@@ -1,0 +1,46 @@
+logging:
+  file:
+    enable: true
+    level: INFO
+    path: logs
+    rotation: "10 MB"
+    retention: "7 days"
+  console:
+    enable: true
+    level: INFO
+
+db_meta:
+  host: localhost
+  port: 3307
+  user: root
+  password: root
+  database: meta
+
+db_dw:
+  host: localhost
+  port: 3307
+  user: root
+  password: root
+  database: dw
+
+qdrant:
+  host: 127.0.0.1
+  port: 16333
+  embedding_size: 1024
+
+embedding:
+  host: 127.0.0.1
+  port: 8081
+  model: BAAI/bge-large-zh-v1.5
+
+
+es:
+  host: 127.0.0.1
+  port: 19200
+  index_name: data-agent-value
+
+
+llm:
+  model_name: qwen3-coder-next
+  api_key: sk-297d5f0396ec4b7faa548b49ad995ab2
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
