@@ -1,0 +1,68 @@
+services:
+  # --- 对象存储 ---
+  zgzk-minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: zgzk-minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
+    volumes:
+      - zgzk-minio-data:/data
+    command: server --console-address ":9001" /data
+
+  # --- Milvus 元数据存储 ---
+  zgzk-etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: zgzk-etcd
+    environment:
+      - ETCD_AUTO_COMPACTION_RETENTION=1h
+      - ETCD_LOG_LEVEL=info
+      - ALLOW_NONE_AUTHENTICATION=yes
+    volumes:
+      - zgzk-etcd-data:/etcd
+    command: etcd --advertise-client-urls http://127.0.0.1:2379 --listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+
+  # --- 向量数据库 ---
+  zgzk-milvus:
+    image: milvusdb/milvus:v2.4.0
+    container_name: zgzk-milvus
+    command: ["milvus", "run", "standalone"]
+    environment:
+      - ETCD_ENDPOINTS=zgzk-etcd:2379    # 注意：这里改成了新的容器名
+      - MINIO_ADDRESS=zgzk-minio:9000   # 注意：这里改成了新的容器名
+    ports:
+      - "19530:19530"
+    depends_on:
+      - "zgzk-etcd"
+      - "zgzk-minio"
+
+  # --- 图数据库 ---
+  zgzk-neo4j:
+    image: neo4j:5.12.0-community
+    container_name: zgzk-neo4j
+    # 增加停止超时时间，给 Neo4j 足够的时间关闭进程并释放 PID 文件锁
+    stop_grace_period: 60s 
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      # 重要：一旦你确定了密码，这行其实可以删掉或注释掉
+      # 因为数据卷已经存在，它不会再起作用，反而可能引起初始化检查逻辑的干扰
+      - NEO4J_AUTH=neo4j/123123123
+    volumes:
+      - zgzk-neo4j-data:/data
+      - zgzk-neo4j-logs:/logs
+
+# 数据卷名也建议同步修改，保持一致性
+volumes:
+  zgzk-minio-data:
+  zgzk-etcd-data:
+  zgzk-neo4j-data:
+  zgzk-neo4j-logs:
+
+networks:
+  default:
+    name: zgzk-net
