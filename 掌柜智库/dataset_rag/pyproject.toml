@@ -3,7 +3,7 @@ name = "dataset-rag"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.12.8"
+requires-python = ">=3.12.8,<3.13"
 dependencies = [
     "fastapi>=0.136.1",
     "flagembedding>=1.4.0",
@@ -25,4 +25,7 @@ dependencies = [
     "python-multipart>=0.0.27",
     "regex>=2026.4.4",
     "uvicorn>=0.46.0",
+    "torch==2.6.0+cu124",
+    "torchvision==0.21.0+cu124",
+    "torchaudio==2.6.0+cu124",
 ]

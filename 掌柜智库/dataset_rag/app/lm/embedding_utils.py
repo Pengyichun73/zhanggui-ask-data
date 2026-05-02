@@ -1,3 +1,6 @@
+import os
+import time
+
 from pymilvus.model.hybrid import BGEM3EmbeddingFunction
 from app.core.logger import logger
 from app.conf.embedding_config import embedding_config
@@ -32,6 +35,12 @@ def get_bge_m3_ef():
             "normalize_embeddings": True
         }
     )
+    if model_name and os.path.isdir(model_name):
+        logger.info(f"BGE-M3模型路径存在: {model_name}")
+    elif model_name:
+        logger.warning(f"BGE-M3模型路径不存在或不可访问: {model_name}")
+
+    start_time = time.perf_counter()
 
     try:
         # 初始化BGE-M3模型，开启原生L2归一化（适配Milvus IP内积检索）
@@ -41,11 +50,17 @@ def get_bge_m3_ef():
             use_fp16=use_fp16,
             normalize_embeddings=True  # 模型原生对稠密+稀疏向量做L2归一化
         )
-        logger.success("BGE-M3模型初始化成功，已开启原生L2归一化")
+        elapsed = time.perf_counter() - start_time
+        logger.success(f"BGE-M3模型初始化成功，已开启原生L2归一化，耗时{elapsed:.2f}s")
         return _bge_m3_ef
     except Exception as e:
-        logger.error(f"BGE-M3模型初始化失败：{str(e)}", exc_info=True)
+        elapsed = time.perf_counter() - start_time
+        logger.error(f"BGE-M3模型初始化失败：{str(e)}，耗时{elapsed:.2f}s", exc_info=True)
         raise  # 向上抛出异常，由调用方处理
+    except BaseException as e:
+        elapsed = time.perf_counter() - start_time
+        logger.error(f"BGE-M3模型初始化被系统级异常中断：{type(e).__name__}，耗时{elapsed:.2f}s", exc_info=True)
+        raise
 
 
 def generate_embeddings(texts):
