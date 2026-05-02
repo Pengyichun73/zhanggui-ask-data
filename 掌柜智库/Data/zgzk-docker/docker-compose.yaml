@@ -39,6 +39,17 @@ services:
       - "zgzk-etcd"
       - "zgzk-minio"
 
+  zgzk-attu:
+    image: zilliz/attu:v2.4.0
+    container_name: zgzk-attu
+    environment:
+      # 内部通信直接使用容器名 zgzk-milvus
+      - MILVUS_URL=zgzk-milvus:19530
+    ports:
+      - "8000:3000"
+    depends_on:
+      - "zgzk-milvus"
+      
   # --- 图数据库 ---
   zgzk-neo4j:
     image: neo4j:5.12.0-community
