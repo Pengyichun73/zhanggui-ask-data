@@ -67,12 +67,23 @@ services:
       - zgzk-neo4j-data:/data
       - zgzk-neo4j-logs:/logs
 
+  # --- 文档数据库 (MongoDB) ---
+  zgzk-mongodb:
+    image: mongo:7.0
+    container_name: zgzk-mongodb
+    restart: unless-stopped
+    ports:
+      - "27018:27017"
+    volumes:
+      - zgzk-mongodb-data:/data/db
+
 # 数据卷名也建议同步修改，保持一致性
 volumes:
   zgzk-minio-data:
   zgzk-etcd-data:
   zgzk-neo4j-data:
   zgzk-neo4j-logs:
+  zgzk-mongodb-data: 
 
 networks:
   default:
