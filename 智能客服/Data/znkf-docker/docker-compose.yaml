@@ -1,0 +1,47 @@
+services:
+
+  znkf-mysql:
+    image: mysql:8.0
+    container_name: znkf-mysql
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=root
+    ports:
+      - "3307:3306"
+    volumes:
+      - znkf-mysql-data:/var/lib/mysql
+      - ./mysql:/docker-entrypoint-initdb.d
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+
+  # --- 图数据库 ---
+  znkf-neo4j:
+    image: neo4j:2026.03-community
+    container_name: znkf-neo4j
+    stop_grace_period: 60s 
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/123123123
+      - NEO4J_PLUGINS=["apoc"]
+      - NEO4J_dbms_security_procedures_unrestricted=apoc.*
+      - NEO4J_dbms_security_procedures_allowlist=apoc.*
+      # 增加这一行，允许旧版本数据在必要时自动升级
+      - NEO4J_dbms_allow__upgrade=true 
+      - NEO4J_server_memory_pagecache_size=2G
+      - NEO4J_server_memory_heap_max__size=2G
+    volumes:
+      - znkf-neo4j-data:/data
+      - znkf-neo4j-logs:/logs
+
+# 数据卷名也建议同步修改，保持一致性
+volumes:
+  znkf-mysql-data:
+  znkf-neo4j-data:
+  znkf-neo4j-logs:
+
+networks:
+  default:
+    name: znkf-net
