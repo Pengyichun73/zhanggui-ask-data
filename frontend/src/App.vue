@@ -30,14 +30,14 @@ function showSource(citation: Citation) { source.value = citation }
   <div class="app-shell">
     <button v-if="menuOpen" class="sidebar-scrim" aria-label="关闭导航" @click="menuOpen = false"></button>
     <aside :class="['sidebar', { 'mobile-open': menuOpen }]">
-      <a class="brand" href="#/workspace"><span class="brand-mark">智</span><span><strong>掌柜智元</strong><small>企业 AI 工作台</small></span></a>
+      <a class="brand" href="#/workspace"><img class="brand-mark" src="/zhanggui-icon.png" width="36" height="36" alt="" /><span><strong>掌柜智元</strong><small>企业 AI 工作台</small></span></a>
       <button class="new-conversation" @click="createSession(); menuOpen = false"><span>＋</span>新建会话</button>
       <nav aria-label="主要导航"><a v-for="item in navigation" :key="item.path" :href="`#${item.path}`" :class="{ active: active === item.path }" :aria-current="active === item.path ? 'page' : undefined"><Icon :name="item.icon" /><span>{{ item.title }}</span></a></nav>
       <div class="history"><span class="sidebar-section-label">最近会话</span><button v-for="item in state.sessions.slice(0, 6)" :key="item.id" :class="{ selected: route.startsWith('/sessions/') && session.id === item.id }" @click="selectSession(item.id)"><span class="history-dot"></span><span>{{ item.title }}</span></button></div>
       <div class="sidebar-footer"><span class="sidebar-footer-note">文档与任务状态以接口为准</span></div>
     </aside>
     <div class="main-shell">
-      <header class="topbar"><div class="breadcrumbs"><button class="mobile-menu quiet" aria-label="打开导航" @click="menuOpen = true"><Icon name="list-checks" /></button><span>掌柜智元</span><span class="breadcrumb-divider">/</span><strong>{{ title }}</strong></div><div class="topbar-actions"><span class="prototype-badge"><span></span>企业 AI 工作台</span><a class="figma-link" href="https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=23-109" target="_blank" rel="noreferrer">设计稿 <Icon name="chevron-right" :size="15" /></a><span class="topbar-avatar">智</span></div></header>
+      <header class="topbar"><div class="breadcrumbs"><button class="mobile-menu quiet" aria-label="打开导航" @click="menuOpen = true"><Icon name="list-checks" /></button><span>掌柜智元</span><span class="breadcrumb-divider">/</span><strong>{{ title }}</strong></div><div class="topbar-actions"><span class="prototype-badge"><span></span>企业 AI 工作台</span><a class="figma-link" href="https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=23-109" target="_blank" rel="noreferrer">设计稿 <Icon name="chevron-right" :size="15" /></a><img class="topbar-avatar" src="/zhanggui-icon.png" width="32" height="32" alt="掌柜智元图标" /></div></header>
       <main id="main-content">
         <section v-if="missingSession" class="page-view empty-state"><h1>当前原型中没有这段会话</h1><p>原型记录仅保存在当前页面内，刷新后会重置。正式接入后由后端归档恢复。</p><button class="button secondary" @click="navigate('/workspace')">返回工作台</button></section>
         <DocumentView v-else-if="route.startsWith('/knowledge/documents/')" :document-id="documentId" />

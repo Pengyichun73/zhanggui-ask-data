@@ -126,7 +126,7 @@ strong { font-weight: 500; }
 
 .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); display: flex; flex-direction: column; background: var(--color-sidebar); color: var(--color-text); border-right: 1px solid var(--color-border); padding: 24px 16px 20px; z-index: 40; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 20px; }
-.brand-mark { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-control); background: var(--color-primary); color: #fff; font-size: 16px; font-weight: 600; }
+.brand-mark { width: 36px; height: 36px; flex: 0 0 auto; display: block; object-fit: contain; border-radius: var(--radius-control); background: var(--color-surface); }
 .brand strong { display: block; color: var(--color-text); font-size: var(--font-section); line-height: var(--line-section); font-weight: 500; }
 .brand small { display: block; font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--color-secondary); margin-top: 2px; }
 .new-conversation { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; border-radius: var(--radius-control); background: var(--color-primary); color: #fff; margin-bottom: 16px; font-weight: 500; font-size: var(--font-table); line-height: var(--line-table); transition: background .15s; }
@@ -158,7 +158,7 @@ strong { font-weight: 500; }
 .prototype-badge span { width: 5px; height: 5px; border-radius: 50%; background: var(--color-primary); }
 .figma-link { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--color-link); }
 .figma-link:hover { color: var(--color-primary); text-decoration: underline; text-underline-offset: 4px; }
-.topbar-avatar { display: grid; place-items: center; width: 32px; height: 32px; background: var(--color-selected); border: 1px solid var(--color-border); border-radius: 50%; font-size: var(--font-auxiliary); color: var(--color-primary); font-weight: 500; }
+.topbar-avatar { display: block; width: 32px; height: 32px; object-fit: contain; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
 .mobile-menu { display: none; }
 .sidebar-scrim { display: none; }
 
@@ -239,6 +239,8 @@ tbody tr:hover { background: var(--color-sidebar); }
 .message { display: flex; gap: 12px; align-items: flex-start; }
 .message-avatar { display: grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: var(--radius-control); background: var(--color-selected); color: var(--color-primary); font-size: var(--font-table); font-weight: 500; margin-top: 2px; }
 .message.user .message-avatar { background: var(--color-muted); color: var(--color-secondary); }
+.message.assistant .message-avatar { background: var(--color-surface); }
+.message-avatar img { display: block; width: 32px; height: 32px; object-fit: contain; border-radius: var(--radius-control); }
 .message-content { min-width: 0; flex: 1; }
 .message-author { display: flex; align-items: center; gap: 10px; font-size: var(--font-table); line-height: var(--line-table); font-weight: 500; margin: 4px 0 10px; color: var(--color-text); }
 .message-author .small { font-size: var(--font-auxiliary); font-weight: 400; }
