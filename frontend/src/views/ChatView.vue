@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Citation, Message, Mode } from '../types'
-import { activeRun, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, send, session, state, startBusiness } from '../platform'
+import { activeRun, askService, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, session, state } from '../platform'
 import Icon from '../components/Icon.vue'
 import Composer from '../components/Composer.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
@@ -14,15 +14,15 @@ const landing = computed(() => !session.value.messages.length && !props.analytic
 const features: { mode: Mode; title: string; description: string; question: string; icon: string; number: string }[] = [
   { mode: 'knowledge', title: '知识问答', description: '检索产品手册与企业文档，提供可追溯引用。', question: '根据设备操作手册，说明启动前的检查事项', icon: 'book-open', number: '01' },
   { mode: 'analytics', title: '智能问数', description: '用自然语言查询销售数仓中的地区、商品与订单指标。', question: '统计去年各地区的销售总额', icon: 'chart-column', number: '02' },
-  { mode: 'service', title: '客服办理', description: '查询订单与物流，办理收货信息修改和售后申请。', question: '查询订单的物流信息', icon: 'headset', number: '03' },
+  { mode: 'service', title: '客服办理', description: '查询订单、物流与售后资格；写入类业务办理暂未开放。', question: '查询订单的物流信息', icon: 'headset', number: '03' },
   { mode: 'auto', title: '多能力协作', description: '组合知识检索与数据分析，整理有来源的说明文档。', question: '结合销售数据与产品资料，整理分析说明', icon: 'list-checks', number: '04' },
 ]
-function choose(mode: Mode, question: string) { if (mode === 'service') startBusiness('logistics'); else { prepare(mode, question); document.getElementById('task-input')?.focus() } }
+function choose(mode: Mode, question: string) { if (mode === 'service') void askService(question); else { prepare(mode, question); document.getElementById('task-input')?.focus() } }
 function messageSource(message: Message): string {
   if (!message.runId) return ''
   const run = state.runs.find(item => item.id === message.runId)
   if (!run) return ''
-  return run.source === 'backend' ? '后端问数结果' : '演示内容'
+  return run.source === 'backend' ? '后端返回' : '演示内容'
 }
 watch(() => session.value.messages.length, async () => { await nextTick(); bottom.value?.scrollIntoView({ behavior: 'smooth', block: 'end' }) })
 watch(() => props.analytics, value => { if (value && !activeRun.value && !pendingInput.value) session.value.mode = 'analytics' }, { immediate: true })
@@ -32,12 +32,12 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
   <section :class="['chat-page', { 'is-landing': landing }]">
     <div class="chat-scroll-region">
     <template v-if="landing">
-      <div class="welcome"><span class="eyebrow"><span class="tiny-dot"></span>你的企业智能协作空间</span><h1>把知识、数据与业务，<br class="title-break" />放进同一次对话。</h1><p>检索文档、分析数据、办理业务，让专业智能体协同完成。</p></div>
+      <div class="welcome"><span class="eyebrow plain">工作台</span><h1>让知识与业务，<br class="title-break" />在同一处开始。</h1><p>从知识检索、数据问答和只读客服查询开始，结果来自实际服务返回。</p></div>
       <div class="feature-grid"><button v-for="feature in features" :key="feature.mode" class="feature-card" @click="choose(feature.mode, feature.question)"><span class="feature-heading"><span class="feature-icon"><Icon :name="feature.icon" :size="23" /></span><strong>{{ feature.title }}</strong><span class="feature-number">{{ feature.number }}</span></span><span class="feature-description">{{ feature.description }}</span><span class="feature-example">{{ feature.question }}<Icon name="chevron-right" :size="15" /></span></button></div>
       <div class="recent-section"><div class="section-heading"><h2>最近处理 <span>演示记录</span></h2><button class="text-button" @click="navigate('/tasks')">全部记录 <Icon name="chevron-right" :size="16" /></button></div><div class="recent-list"><button v-for="run in state.runs.slice(0, 2)" :key="run.id" @click="navigate(`/tasks/${run.id}`)"><span class="recent-icon"><Icon :name="run.mode === 'analytics' ? 'chart-column' : 'file-text'" :size="19" /></span><span>{{ run.title }}</span><span class="badge subtle">{{ run.mode === 'document' ? '文档处理' : modeLabels[run.mode] }}</span><Icon name="chevron-right" :size="16" /></button></div></div>
     </template>
     <template v-else>
-      <div class="page-heading compact"><div><span class="eyebrow plain">{{ analytics ? '数据智能' : '同一会话 · 多种能力' }}</span><h1>{{ analytics ? '用自然语言，查询业务数据' : session.title }}</h1><p>{{ analytics ? '结果、SQL 与口径各有位置，数值始终可追溯。问数已连接后端，其余能力仍为演示。' : '回答与来源一起保留，下一步始终清晰。' }}</p></div><span class="badge subtle">{{ analytics ? '已接入问数后端' : '前端原型' }}</span></div>
+      <div class="page-heading compact"><div><span class="eyebrow plain">{{ analytics ? '数据智能' : '同一会话 · 多种能力' }}</span><h1>{{ analytics ? '用自然语言，查询业务数据' : session.title }}</h1><p>{{ analytics ? '结果、SQL 与口径各有位置，数值始终可追溯。' : '知识问答、智能问数与只读客服查询已接入后端；多能力协作保留本地演示。' }}</p></div><span class="badge subtle">{{ analytics ? '已接入后端' : '工作台会话' }}</span></div>
       <div v-if="analytics && !session.messages.length" class="question-suggestions"><p class="muted small">从一个具体问题开始</p><button class="button secondary" @click="prepare('analytics', '统计去年各地区的销售总额')">统计去年各地区的销售总额 <Icon name="arrow-up" :size="16" /></button></div>
       <div v-if="business && business.step !== 'done'" class="pending-business"><span><Icon name="headset" :size="18" />{{ business.suspended ? '原办理已挂起' : '有待继续的办理' }}</span><button class="text-button" @click="navigate('/service')">继续办理 <Icon name="chevron-right" :size="15" /></button></div>
       <div class="messages"><article v-for="message in session.messages" :key="message.id" :class="['message', message.role]"><div class="message-avatar">{{ message.role === 'user' ? '你' : '智' }}</div><div class="message-content"><div class="message-author">{{ message.role === 'user' ? '你' : '掌柜智元' }}<span v-if="message.role === 'assistant'" class="muted small">{{ messageSource(message) }}</span></div><RunSteps v-if="message.runId && state.runs.find(run => run.id === message.runId)" :run="state.runs.find(run => run.id === message.runId)!" /><ResultBlocks :blocks="message.blocks" @citation="emit('citation', $event)" /><p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(state.runs.find(run => run.id === message.runId)?.status ?? '')" class="typing-indicator"><i></i><i></i><i></i><span>正在执行问数查询</span></p></div></article><div ref="bottom"></div></div>

@@ -19,12 +19,16 @@ class KnowledgeChunk:
     parent_title: str
     item_name: str
     score: float
+    document_id: str = ""
+    page_start: int | None = None
+    page_end: int | None = None
 
 
 class KnowledgeVectorStore:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, ingestion: bool = False) -> None:
         self._uri = settings.milvus_uri
-        self._collection = settings.knowledge_chunks_collection
+        self._collection = settings.knowledge_ingest_collection if ingestion else settings.knowledge_chunks_collection
+        self._ingestion = ingestion
         self._client: Any | None = None
 
     @property
@@ -61,13 +65,19 @@ class KnowledgeVectorStore:
         limit: int,
         item_names: list[str] | None = None,
         sparse_vector: dict[int, float] | None = None,
+        revision_ids: list[str] | None = None,
     ) -> list[KnowledgeChunk]:
         if not vector:
             return []
         filter_expr = ""
+        if self._ingestion:
+            if not revision_ids:
+                return []
+            filter_expr = "revision_id in [" + ",".join(_quote(value) for value in revision_ids) + "]"
         if item_names:
             quoted = ", ".join(_quote(value) for value in item_names)
-            filter_expr = f"item_name in [{quoted}]"
+            item_filter = f"item_name in [{quoted}]"
+            filter_expr = f"({filter_expr}) and ({item_filter})" if filter_expr else item_filter
         try:
             results = self._search(vector, limit, filter_expr, sparse_vector)
         except Exception as exc:  # noqa: BLE001
@@ -89,6 +99,9 @@ class KnowledgeVectorStore:
                     parent_title=str(entity.get("parent_title") or ""),
                     item_name=str(entity.get("item_name") or ""),
                     score=float(hit.get("distance") or 0.0),
+                    document_id=str(entity.get("document_id") or ""),
+                    page_start=entity.get("page_start"),
+                    page_end=entity.get("page_end"),
                 )
             )
         return chunks
@@ -101,6 +114,8 @@ class KnowledgeVectorStore:
         sparse_vector: dict[int, float] | None,
     ) -> Any:
         output_fields = ["chunk_id", "content", "title", "parent_title", "item_name"]
+        if self._ingestion:
+            output_fields.extend(["document_id", "page_start", "page_end"])
         # 集合同时具备 dense/sparse 索引时走混合检索；否则退回纯 dense。
         if sparse_vector:
             from pymilvus import AnnSearchRequest, WeightedRanker

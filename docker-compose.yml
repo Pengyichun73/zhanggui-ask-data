@@ -1,0 +1,210 @@
+name: zhanggui
+
+x-backend-common: &backend-common
+  image: zhanggui-backend:local
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  env_file:
+    - path: ${ZHANGGUI_ENV_FILE:-.env}
+      required: false
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  networks:
+    - zhanggui-net
+
+services:
+  migrate:
+    <<: *backend-common
+    restart: "no"
+    command: ["python", "-m", "zhanggui.migrate"]
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *backend-common
+    container_name: zg-api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    command: ["uvicorn", "zhanggui.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *backend-common
+    container_name: zg-worker
+    restart: unless-stopped
+    command: ["python", "-m", "zhanggui.worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+
+  flow-validate:
+    <<: *backend-common
+    profiles: ["ops"]
+    restart: "no"
+    command: ["python", "-m", "zhanggui.service.flows.validate"]
+    healthcheck:
+      disable: true
+
+  analytics-reindex:
+    <<: *backend-common
+    profiles: ["ops"]
+    restart: "no"
+    command: ["python", "-m", "zhanggui.analytics.indexing"]
+    healthcheck:
+      disable: true
+
+  knowledge-ingest:
+    <<: *backend-common
+    restart: unless-stopped
+    command: ["python", "-m", "zhanggui.knowledge.ingestion.main"]
+    environment:
+      KNOWLEDGE_INGEST_ENABLED: ${KNOWLEDGE_INGEST_ENABLED:-false}
+      KNOWLEDGE_SOURCE_DIR: /data/knowledge-source
+      KNOWLEDGE_ARTIFACTS_DIR: /data/knowledge-artifacts
+    volumes:
+      - type: bind
+        source: ${KNOWLEDGE_SOURCE_HOST_DIR:-./knowledge-source}
+        target: /data/knowledge-source
+        read_only: true
+        bind:
+          create_host_path: false
+      - zg_knowledge_artifacts:/data/knowledge-artifacts
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.0
+    container_name: zg-mysql
+    profiles: ["infra"]
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "${MYSQL_PORT:-3308}:3306"
+    volumes:
+      - zg_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - zhanggui-net
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    container_name: zg-etcd
+    profiles: ["infra"]
+    restart: unless-stopped
+    environment:
+      ETCD_AUTO_COMPACTION_RETENTION: "1h"
+      ETCD_LOG_LEVEL: info
+      ALLOW_NONE_AUTHENTICATION: "yes"
+    command:
+      - etcd
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --data-dir=/etcd
+    volumes:
+      - zg_etcd_data:/etcd
+    networks:
+      - zhanggui-net
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: zg-minio
+    profiles: ["infra"]
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+    command: ["server", "--console-address", ":9001", "/data"]
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - zg_minio_data:/data
+    networks:
+      - zhanggui-net
+
+  milvus:
+    image: milvusdb/milvus:v2.4.0
+    container_name: zg-milvus
+    profiles: ["infra"]
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+    ports:
+      - "${MILVUS_PORT:-19530}:19530"
+    volumes:
+      - zg_milvus_data:/var/lib/milvus
+    depends_on:
+      - etcd
+      - minio
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9091/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - zhanggui-net
+
+  elasticsearch:
+    image: ${ELASTICSEARCH_IMAGE:-zgws-docker-elasticsearch:latest}
+    container_name: zg-elasticsearch
+    profiles: ["infra"]
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms512m -Xmx512m}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "${ELASTICSEARCH_PORT:-19200}:9200"
+    volumes:
+      - zg_es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9200/_cluster/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - zhanggui-net
+
+volumes:
+  zg_knowledge_artifacts:
+  zg_mysql_data:
+  zg_etcd_data:
+  zg_minio_data:
+  zg_milvus_data:
+  zg_es_data:
+
+networks:
+  zhanggui-net:
+    name: zhanggui-net

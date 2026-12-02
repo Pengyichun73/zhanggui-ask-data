@@ -30,6 +30,6 @@ function onFiles(event: Event) { attach((event.target as HTMLInputElement).files
       </div>
     </form>
     <input ref="picker" class="sr-only" type="file" multiple accept=".pdf,.md,.txt,.docx,.xlsx,.xls" @change="onFiles" />
-    <p class="composer-note">原型演示，业务操作不会提交到真实系统</p>
+    <p class="composer-note">问数、知识问答与只读客服查询由后端返回；写入类业务办理暂未开放</p>
   </div>
 </template>

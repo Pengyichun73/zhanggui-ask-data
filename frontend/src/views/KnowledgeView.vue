@@ -1,33 +1,233 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { activeRun, addDocuments, askKnowledge, documentLabels, ingest, navigate, session, state } from '../platform'
+import { computed, ref, watch } from 'vue'
+import type { Citation } from '../types'
+import { activeRun, askKnowledge, knowledgeReply, navigate } from '../platform'
+import {
+  knowledgePipelineStages,
+  knowledgeStatusDescription,
+  knowledgeStatusLabel,
+  knowledgeStatusLabels,
+  knowledgeStatuses,
+  type KnowledgeStatus,
+} from '../services/knowledge'
+import { useKnowledgeDocuments, useKnowledgeIngestion } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
-const picker = ref<HTMLInputElement>()
+const emit = defineEmits<{ citation: [citation: Citation] }>()
+
+const pageSize = 20
+const offset = ref(0)
+const statusFilter = ref<'' | KnowledgeStatus>('')
 const question = ref('')
+
+const query = computed(() => ({
+  limit: pageSize,
+  offset: offset.value,
+  ...(statusFilter.value ? { status: statusFilter.value } : {}),
+}))
+
+const ingestionRead = useKnowledgeIngestion()
+const documentsRead = useKnowledgeDocuments(query)
+
+watch(statusFilter, () => {
+  offset.value = 0
+})
+
+watch(() => documentsRead.data.value, value => {
+  if (value && value.total > 0 && offset.value >= value.total) {
+    offset.value = Math.floor((value.total - 1) / pageSize) * pageSize
+  }
+})
+
 const busy = computed(() => Boolean(activeRun.value))
-const realReply = computed(() => session.value.messages.filter(item => item.role === 'assistant' && item.blocks.length).at(-1))
-function upload(event: Event) { addDocuments((event.target as HTMLInputElement).files); (event.target as HTMLInputElement).value = '' }
-function ask() { void askKnowledge(question.value); question.value = '' }
+const refreshing = computed(() => ingestionRead.loading.value || documentsRead.loading.value)
+
+const heartbeatStale = computed(() => {
+  const summary = ingestionRead.data.value
+  if (!summary || !summary.worker_last_heartbeat_at) return true
+  return summary.worker_heartbeat_age_seconds === null || summary.worker_heartbeat_age_seconds > 45
+})
+
+const runtimeStateText = computed(() => {
+  if (ingestionRead.connection.value === 'loading') return '正在读取入库服务状态…'
+  if (ingestionRead.connection.value === 'disconnected') return '未连接后端服务，暂无法读取实时入库状态'
+  const summary = ingestionRead.data.value
+  if (!summary) return '入库状态待读取'
+  if (!summary.enabled) {
+    return summary.worker_last_heartbeat_at && heartbeatStale.value
+      ? '当前配置：自动入库未启用 · 上次入库进程心跳已过期'
+      : '当前配置：自动入库未启用'
+  }
+  if (!summary.worker_last_heartbeat_at) return '当前配置已启用，尚未收到入库进程心跳'
+  if (heartbeatStale.value) return '入库进程心跳已过期（已暂停或离线）'
+  if (summary.actual_enabled === false) return '入库进程在线，但进程内自动入库开关为关闭'
+  if (summary.scan_running) return '入库进程在线，正在扫描来源目录'
+  return '入库进程在线，按周期巡检来源目录'
+})
+
+const totalPages = computed(() => {
+  const total = documentsRead.data.value?.total ?? 0
+  return Math.max(1, Math.ceil(total / pageSize))
+})
+
+const currentPage = computed(() => Math.floor(offset.value / pageSize) + 1)
+
+function formatTime(value: string | null): string {
+  if (!value) return '暂无'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function refreshAll() {
+  void ingestionRead.refresh()
+  void documentsRead.refresh()
+}
+
+function prevPage() {
+  offset.value = Math.max(0, offset.value - pageSize)
+}
+
+function nextPage() {
+  const total = documentsRead.data.value?.total ?? 0
+  if (offset.value + pageSize < total) offset.value += pageSize
+}
+
+function ask() {
+  const text = question.value.trim()
+  if (!text) return
+  void askKnowledge(text)
+  question.value = ''
+}
 </script>
 
 <template>
   <section class="page-view">
-    <div class="page-heading"><div><span class="eyebrow plain">企业知识</span><h1>把文档变成可引用的知识</h1><p>先上传，再明确加入知识库。临时附件不会自动发布。</p></div><button class="button primary" @click="picker?.click()"><Icon name="file-text" :size="18" />上传文档</button></div>
-    <div class="upload-journey"><div v-for="(step, index) in ['上传文档', '确认加入', '解析处理', '用于问答']" :key="step"><span>{{ String(index + 1).padStart(2, '0') }}</span><strong>{{ step }}</strong><Icon v-if="index < 3" name="chevron-right" :size="16" /></div></div>
+    <div class="page-heading">
+      <div>
+        <h1>知识自动入库</h1>
+        <p>本地 PDF 自动发现，处理状态在此查看。</p>
+      </div>
+    </div>
+
+    <div class="ingestion-banner">
+      <div class="ingestion-banner-head">
+        <h2>自动扫描 · 来源只读</h2>
+        <span :class="['badge', ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.enabled && !heartbeatStale ? 'running' : 'queued') : 'unknown']">
+          {{ ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.enabled ? (heartbeatStale ? '心跳已过期' : '已启用') : '未启用') : (ingestionRead.connection.value === 'loading' ? '读取中' : '未连接') }}
+        </span>
+      </div>
+      <p>自动发现已配置来源中的 PDF，重复副本跳过。移除源文件不删除已发布知识。</p>
+      <div class="ingestion-status-line">
+        <span>{{ runtimeStateText }}</span>
+        <template v-if="ingestionRead.connection.value === 'connected' && ingestionRead.data.value">
+          <span>最近扫描：{{ formatTime(ingestionRead.data.value.last_scan_at) }}</span>
+          <span>已发布：{{ ingestionRead.data.value.counts.published }} / 文档：{{ ingestionRead.data.value.total_documents }}</span>
+          <span v-if="ingestionRead.data.value.scan_error" class="ingestion-error-text">扫描异常：{{ ingestionRead.data.value.scan_error.message }}</span>
+        </template>
+      </div>
+    </div>
+
+    <div class="panel stage-legend-card">
+      <h2>处理阶段说明</h2>
+      <div class="stage-pill-row" aria-label="文档处理阶段顺序">
+        <span
+          v-for="stage in knowledgePipelineStages"
+          :key="stage.key"
+          :class="['stage-pill', stage.key === 'published' ? 'stage-published' : stage.key === 'queued' ? '' : 'stage-active']"
+        >{{ stage.label }}</span>
+      </div>
+      <div class="stage-legend-notes">
+        <span>阶段顺序仅作说明；当前状态以文档记录为准，不表示所有文档均已完成处理。</span>
+        <span>待 OCR：未提取到可用文本；失败：查看文档详情中的错误说明。</span>
+      </div>
+    </div>
+
     <div class="panel knowledge-ask">
-      <div class="section-heading"><h2>知识问答 <span>已接入后端</span></h2><span class="muted small">基于已入库文档回答，并给出引用</span></div>
+      <div class="section-heading">
+        <h2>知识问答 <span>仅检索已发布文档</span></h2>
+        <span class="muted small">回答附带来源引用，资料不足时明确说明</span>
+      </div>
       <form class="knowledge-ask-form" @submit.prevent="ask">
-        <input v-model="question" type="text" placeholder="例如：HAK 180 烫金机开机前要检查什么？" :disabled="busy" aria-label="知识库问题" />
+        <input v-model="question" type="text" placeholder="输入知识库问题，例如：设备启动前需要检查哪些事项？" :disabled="busy" aria-label="知识库问题" />
         <button class="button primary" type="submit" :disabled="busy || !question.trim()">{{ busy ? '处理中' : '提问' }} <Icon name="arrow-up" :size="16" /></button>
       </form>
-      <div v-if="realReply" class="result-blocks real-knowledge-result"><ResultBlocks :blocks="realReply.blocks" /></div>
-      <p class="page-footnote">回答仅来自已发布文档；资料不足时会明确说明，不做推测。</p>
+      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" @citation="emit('citation', $event)" /></div>
     </div>
-    <div class="section-heading"><h2>文档列表 <span>{{ state.documents.length }} 份 · 演示记录</span></h2><span class="muted small">支持 PDF / Markdown</span></div>
-    <div class="panel table-scroll"><table class="document-table"><thead><tr><th>文档名称</th><th>已发布版本</th><th>当前处理阶段</th><th>操作</th></tr></thead><tbody><tr v-for="document in state.documents" :key="document.id"><td><button class="document-name" @click="navigate(`/knowledge/documents/${document.id}`)"><span class="file-icon"><Icon name="file-text" /></span><span><strong>{{ document.name }}</strong><small>{{ Math.max(1, Math.round(document.size / 1024)) }} KB · {{ document.name.toLowerCase().endsWith('.md') ? 'Markdown' : 'PDF' }}</small></span></button></td><td><span v-if="document.activeRevision" class="version-label">{{ document.activeRevision }} · 可用</span><span v-else class="muted">尚未发布</span></td><td><span :class="['badge', document.revisions.at(-1)?.status]">{{ documentLabels[document.revisions.at(-1)!.status] }}</span><small class="stage-label">{{ document.revisions.at(-1)?.stage }}</small></td><td><button v-if="['uploaded', 'failed'].includes(document.revisions.at(-1)!.status)" class="text-button" @click="ingest(document)">{{ document.revisions.at(-1)?.status === 'uploaded' ? '加入知识库（演示）' : '重新处理（演示）' }}</button><button v-else class="text-button" @click="navigate(`/knowledge/documents/${document.id}`)">查看详情 <Icon name="chevron-right" :size="14" /></button></td></tr></tbody></table></div>
-    <p class="page-footnote">原型只登记文件名并演示处理状态，不上传原件、不解析内容、不写入向量库。</p>
-    <input ref="picker" type="file" accept=".pdf,.md" multiple class="sr-only" @change="upload" />
+
+    <div class="queue-header">
+      <div class="section-heading">
+        <h2>
+          文档处理队列
+          <span v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value">共 {{ documentsRead.data.value.total }} 份</span>
+        </h2>
+      </div>
+      <div class="queue-controls">
+        <select v-model="statusFilter" class="status-filter" aria-label="按状态筛选文档">
+          <option value="">全部状态</option>
+          <option v-for="item in knowledgeStatuses" :key="item" :value="item">{{ knowledgeStatusLabels[item] }}</option>
+        </select>
+        <button class="button secondary" type="button" :disabled="refreshing" @click="refreshAll">
+          {{ refreshing ? '读取中…' : '刷新状态' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="panel table-scroll">
+      <table class="document-table">
+        <thead>
+          <tr>
+            <th>文档</th>
+            <th>最近处理阶段</th>
+            <th>处理说明</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="documentsRead.connection.value === 'loading'">
+            <td colspan="4" class="empty-cell">正在读取文档处理队列…</td>
+          </tr>
+          <tr v-else-if="documentsRead.connection.value === 'disconnected'">
+            <td colspan="4" class="empty-cell">
+              <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
+              <button class="text-button" type="button" @click="refreshAll">重新读取</button>
+            </td>
+          </tr>
+          <tr v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length">
+            <td colspan="4" class="empty-cell">{{ statusFilter ? '当前筛选状态下暂无文档。' : '尚未发现文档。' }}</td>
+          </tr>
+          <tr v-for="doc in documentsRead.data.value?.items ?? []" v-else :key="doc.id">
+            <td class="document-cell">
+              <button class="document-title-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">
+                <strong>{{ doc.title || doc.name }}</strong>
+                <small>{{ formatSize(doc.size_bytes) }} · {{ doc.published_revision_id ? '已有发布版本' : '尚未发布' }}<template v-if="doc.source_missing"> · 来源缺失</template></small>
+              </button>
+            </td>
+            <td>
+              <span :class="['badge', doc.status]">{{ knowledgeStatusLabel(doc.status) }}</span>
+            </td>
+            <td class="document-desc-cell">{{ knowledgeStatusDescription(doc) }}</td>
+            <td class="document-action-cell">
+              <button class="text-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">查看详情</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value && documentsRead.data.value.total > pageSize" class="pagination-bar">
+        <span>第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ documentsRead.data.value.total }} 份</span>
+        <div class="inline-actions">
+          <button class="button secondary" type="button" :disabled="offset === 0" @click="prevPage">上一页</button>
+          <button class="button secondary" type="button" :disabled="offset + pageSize >= documentsRead.data.value.total" @click="nextPage">下一页</button>
+        </div>
+      </div>
+    </div>
+
+    <p class="page-footnote">仅已发布文档可用于知识问答。扫描件显示“待 OCR”，不表示 OCR 已启用或正在执行。</p>
   </section>
 </template>

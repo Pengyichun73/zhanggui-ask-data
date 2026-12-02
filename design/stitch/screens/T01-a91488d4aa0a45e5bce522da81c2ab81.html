@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Workspace typography / 全站字体系统 - 掌柜智元</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              DEFAULT: '#624AFF',
+              hover: '#5038EB',
+              subtle: '#F4F2FF',
+              border: '#E3DCFF'
+            },
+            text: {
+              main: '#141743',
+              secondary: '#62677A',
+              muted: '#8E94A8',
+            },
+            surface: {
+              canvas: '#F7F8FC',
+              card: '#FFFFFF',
+              sidebar: '#FFFFFF',
+              subtle: '#F9FAFD',
+              border: '#E7E9F0'
+            },
+            accent: {
+              blue: '#165BBE'
+            }
+          },
+          fontFamily: {
+            sans: ['"PingFang SC"', '"Microsoft YaHei"', '"Helvetica Neue"', 'sans-serif'],
+            mono: ['"SF Mono"', 'Menlo', 'Consolas', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #141743;
+      background-color: #F7F8FC;
+      -webkit-font-smoothing: antialiased;
+    }
+    .specimen-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#F7F8FC] flex text-[#141743]">
+
+  <!-- 左侧固定主导航栏 (232px) -->
+  <aside class="w-[232px] flex-shrink-0 bg-white border-r border-[#E7E9F0] min-h-screen flex flex-col justify-between select-none">
+    <div>
+      <!-- 品牌标识 -->
+      <div class="h-16 px-6 flex items-center border-b border-[#E7E9F0]">
+        <div class="w-8 h-8 rounded-lg bg-[#624AFF] flex items-center justify-center text-white mr-3 shadow-sm font-semibold text-base">
+          智
+        </div>
+        <div>
+          <div class="text-[17px] font-bold leading-none tracking-tight text-[#141743]">掌柜智元</div>
+          <div class="text-[11px] text-[#62677A] mt-1 tracking-wider uppercase font-medium">企业 AI 工作台</div>
+        </div>
+      </div>
+
+      <!-- 导航项列表 -->
+      <nav class="p-3 space-y-1 mt-2">
+        <!-- 工作台 (Selected) -->
+        <a href="javascript:void(0)" class="flex items-center px-3.5 py-2.5 rounded-lg bg-[#F4F2FF] text-[#624AFF] font-medium text-[15px] leading-[24px] border border-[#E3DCFF] transition-colors">
+          <svg class="w-[18px] h-[18px] mr-3 text-[#624AFF]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path>
+          </svg>
+          <span>工作台</span>
+        </a>
+
+        <!-- 知识库 -->
+        <a href="javascript:void(0)" class="flex items-center px-3.5 py-2.5 rounded-lg text-[#62677A] hover:bg-[#F7F8FC] hover:text-[#141743] font-medium text-[15px] leading-[24px] transition-colors">
+          <svg class="w-[18px] h-[18px] mr-3 text-[#8E94A8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
+          </svg>
+          <span>知识库</span>
+        </a>
+
+        <!-- 数据问答 -->
+        <a href="javascript:void(0)" class="flex items-center px-3.5 py-2.5 rounded-lg text-[#62677A] hover:bg-[#F7F8FC] hover:text-[#141743] font-medium text-[15px] leading-[24px] transition-colors">
+          <svg class="w-[18px] h-[18px] mr-3 text-[#8E94A8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+          </svg>
+          <span>数据问答</span>
+        </a>
+
+        <!-- 业务办理 -->
+        <a href="javascript:void(0)" class="flex items-center px-3.5 py-2.5 rounded-lg text-[#62677A] hover:bg-[#F7F8FC] hover:text-[#141743] font-medium text-[15px] leading-[24px] transition-colors">
+          <svg class="w-[18px] h-[18px] mr-3 text-[#8E94A8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
+          </svg>
+          <span>业务办理</span>
+        </a>
+
+        <!-- 任务记录 -->
+        <a href="javascript:void(0)" class="flex items-center px-3.5 py-2.5 rounded-lg text-[#62677A] hover:bg-[#F7F8FC] hover:text-[#141743] font-medium text-[15px] leading-[24px] transition-colors">
+          <svg class="w-[18px] h-[18px] mr-3 text-[#8E94A8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+          <span>任务记录</span>
+        </a>
+      </nav>
+    </div>
+
+    <!-- 侧栏底部版本规范说明 -->
+    <div class="p-4 border-t border-[#E7E9F0]">
+      <div class="px-3 py-2 bg-[#F9FAFD] rounded-lg border border-[#E7E9F0]">
+        <div class="text-[12px] font-medium text-[#141743]">ModelScope v2 规范</div>
+        <div class="text-[11px] text-[#62677A] mt-0.5">主色 #624AFF · 8px 圆角</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 主体工作区 -->
+  <div class="flex-1 flex flex-col min-w-0">
+
+    <!-- 顶栏 Header -->
+    <header class="h-16 bg-white border-b border-[#E7E9F0] px-8 flex items-center justify-between flex-shrink-0">
+      <div class="flex items-center space-x-3">
+        <span class="text-[16px] font-semibold text-[#141743]">工作台</span>
+        <span class="h-4 w-px bg-[#E7E9F0]"></span>
+        <span class="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-medium bg-[#F4F2FF] text-[#624AFF] border border-[#E3DCFF]">
+          示例界面
+        </span>
+      </div>
+
+      <div class="flex items-center space-x-4 text-[13px] text-[#62677A]">
+        <span>掌柜智元前端规范交付视图</span>
+        <span class="inline-block w-1.5 h-1.5 rounded-full bg-[#624AFF]"></span>
+        <span class="font-mono text-[12px] text-[#8E94A8]">typography-v2.md</span>
+      </div>
+    </header>
+
+    <!-- 主体内容滚动区 -->
+    <main class="flex-1 p-8 overflow-y-auto max-w-7xl w-full mx-auto space-y-8">
+
+      <!-- 模块 1：工作台主介绍区 -->
+      <section class="bg-white rounded-lg border border-[#E7E9F0] p-8">
+        <div class="flex items-center space-x-2 mb-3">
+          <span class="inline-block w-2 h-2 rounded-full bg-[#624AFF]"></span>
+          <span class="text-[13px] leading-[20px] font-medium tracking-wide text-[#624AFF] uppercase">工作台</span>
+        </div>
+        <h1 class="text-[24px] leading-[34px] font-bold text-[#141743] tracking-tight">
+          让知识与业务，在同一处开始。
+        </h1>
+        <p class="text-[16px] leading-[26px] text-[#62677A] mt-2.5 max-w-3xl">
+          从知识检索、数据问答和业务查询开始，结果来自实际服务返回。
+        </p>
+
+        <!-- 三张等宽卡片：水平横向排列 -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
+          
+          <!-- 卡片 1: 知识问答 -->
+          <div class="bg-[#F9FAFD] hover:bg-white border border-[#E7E9F0] hover:border-[#624AFF] rounded-lg p-6 flex flex-col justify-between transition-all duration-150">
+            <div>
+              <div class="w-10 h-10 rounded-lg bg-white border border-[#E7E9F0] flex items-center justify-center text-[#624AFF] mb-4 shadow-xs">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
+                </svg>
+              </div>
+              <h2 class="text-[18px] leading-[28px] font-semibold text-[#141743]">知识问答</h2>
+              <p class="text-[14px] leading-[22px] text-[#62677A] mt-2">
+                从已发布文档中查找答案
+              </p>
+            </div>
+            <div class="pt-6 mt-2 border-t border-[#E7E9F0]/60">
+              <a href="javascript:void(0)" class="inline-flex items-center text-[14px] font-medium text-[#624AFF] hover:text-[#5038EB]">
+                <span>进入知识库</span>
+                <svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                </svg>
+              </a>
+            </div>
+          </div>
+
+          <!-- 卡片 2: 数据问答 -->
+          <div class="bg-[#F9FAFD] hover:bg-white border border-[#E7E9F0] hover:border-[#624AFF] rounded-lg p-6 flex flex-col justify-between transition-all duration-150">
+            <div>
+              <div class="w-10 h-10 rounded-lg bg-white border border-[#E7E9F0] flex items-center justify-center text-[#624AFF] mb-4 shadow-xs">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                </svg>
+              </div>
+              <h2 class="text-[18px] leading-[28px] font-semibold text-[#141743]">数据问答</h2>
+              <p class="text-[14px] leading-[22px] text-[#62677A] mt-2">
+                用自然语言查询数据
+              </p>
+            </div>
+            <div class="pt-6 mt-2 border-t border-[#E7E9F0]/60">
+              <a href="javascript:void(0)" class="inline-flex items-center text-[14px] font-medium text-[#624AFF] hover:text-[#5038EB]">
+                <span>开始提问</span>
+                <svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                </svg>
+              </a>
+            </div>
+          </div>
+
+          <!-- 卡片 3: 业务办理 -->
+          <div class="bg-[#F9FAFD] hover:bg-white border border-[#E7E9F0] hover:border-[#624AFF] rounded-lg p-6 flex flex-col justify-between transition-all duration-150">
+            <div>
+              <div class="w-10 h-10 rounded-lg bg-white border border-[#E7E9F0] flex items-center justify-center text-[#624AFF] mb-4 shadow-xs">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
+                </svg>
+              </div>
+              <h2 class="text-[18px] leading-[28px] font-semibold text-[#141743]">业务办理</h2>
+              <p class="text-[14px] leading-[22px] text-[#62677A] mt-2">
+                查看现有业务流程与查询结果
+              </p>
+            </div>
+            <div class="pt-6 mt-2 border-t border-[#E7E9F0]/60">
+              <a href="javascript:void(0)" class="inline-flex items-center text-[14px] font-medium text-[#624AFF] hover:text-[#5038EB]">
+                <span>进入业务办理</span>
+                <svg class="w-4 h-4 ml-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                </svg>
+              </a>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 模块 2：设计交付说明面板 (全站字体规范) -->
+      <section class="bg-white rounded-lg border border-[#E7E9F0] p-8">
+        <div class="flex items-center justify-between pb-5 border-b border-[#E7E9F0]">
+          <div>
+            <div class="flex items-center space-x-2.5">
+              <h2 class="text-[18px] leading-[28px] font-bold text-[#141743]">全站字体规范</h2>
+              <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-[#F7F8FC] text-[#62677A] border border-[#E7E9F0]">
+                Design Documentation / 交付规范
+              </span>
+            </div>
+            <p class="text-[13px] leading-[20px] text-[#62677A] mt-1">
+              本面板为纯设计文档与样式交付参考，非运行时交互组件。各层级统一采用同一样本文本进行对比验证。
+            </p>
+          </div>
+          <div class="text-right text-[12px] text-[#8E94A8] font-mono">
+            Token System: PingFang SC / 141743
+          </div>
+        </div>
+
+        <!-- 字体试样展示列表 -->
+        <div class="divide-y divide-[#E7E9F0]">
+
+          <!-- 级别 1: 页面标题 -->
+          <div class="py-5 grid grid-cols-12 gap-4 items-center">
+            <div class="col-span-3">
+              <div class="text-[14px] font-semibold text-[#141743]">页面标题</div>
+              <div class="text-[12px] text-[#8E94A8] font-mono mt-0.5">24px / 34px · Bold (700)</div>
+              <div class="text-[11px] text-[#62677A] mt-1">主要页面一级标题、工作台首屏主呼应</div>
+            </div>
+            <div class="col-span-2 text-[12px] font-mono text-[#624AFF] bg-[#F4F2FF] px-2.5 py-1 rounded border border-[#E3DCFF] w-fit">
+              #141743 · Primary
+            </div>
+            <div class="col-span-7">
+              <div class="text-[24px] leading-[34px] font-bold text-[#141743]">
+                让知识与业务，在同一处开始。
+              </div>
+            </div>
+          </div>
+
+          <!-- 级别 2: 分区标题 -->
+          <div class="py-5 grid grid-cols-12 gap-4 items-center">
+            <div class="col-span-3">
+              <div class="text-[14px] font-semibold text-[#141743]">分区标题</div>
+              <div class="text-[12px] text-[#8E94A8] font-mono mt-0.5">18px / 28px · SemiBold (600)</div>
+              <div class="text-[11px] text-[#62677A] mt-1">卡片主标题、容器分块与二级板块头</div>
+            </div>
+            <div class="col-span-2 text-[12px] font-mono text-[#624AFF] bg-[#F4F2FF] px-2.5 py-1 rounded border border-[#E3DCFF] w-fit">
+              #141743 · Section
+            </div>
+            <div class="col-span-7">
+              <div class="text-[18px] leading-[28px] font-semibold text-[#141743]">
+                让知识与业务，在同一处开始。
+              </div>
+            </div>
+          </div>
+
+          <!-- 级别 3: 正文 -->
+          <div class="py-5 grid grid-cols-12 gap-4 items-center">
+            <div class="col-span-3">
+              <div class="text-[14px] font-semibold text-[#141743]">正文</div>
+              <div class="text-[12px] text-[#8E94A8] font-mono mt-0.5">16px / 26px · Regular (400)</div>
+              <div class="text-[11px] text-[#62677A] mt-1">核心阐述段落、对话消息体、主说明</div>
+            </div>
+            <div class="col-span-2 text-[12px] font-mono text-[#62677A] bg-[#F9FAFD] px-2.5 py-1 rounded border border-[#E7E9F0] w-fit">
+              #62677A · Body
+            </div>
+            <div class="col-span-7">
+              <div class="text-[16px] leading-[26px] text-[#62677A]">
+                让知识与业务，在同一处开始。
+              </div>
+            </div>
+          </div>
+
+          <!-- 级别 4: 导航 -->
+          <div class="py-5 grid grid-cols-12 gap-4 items-center">
+            <div class="col-span-3">
+              <div class="text-[14px] font-semibold text-[#141743]">导航</div>
+              <div class="text-[12px] text-[#8E94A8] font-mono mt-0.5">15px / 24px · Medium (500)</div>
+              <div class="text-[11px] text-[#62677A] mt-1">左侧持久侧栏、顶部Tab菜单导航项</div>
+            </div>
+            <div class="col-span-2 text-[12px] font-mono text-[#624AFF] bg-[#F4F2FF] px-2.5 py-1 rounded border border-[#E3DCFF] w-fit">
+              #624AFF · Active Nav
+            </div>
+            <div class="col-span-7">
+              <div class="text-[15px] leading-[24px] font-medium text-[#624AFF]">
+                让知识与业务，在同一处开始。
+              </div>
+            </div>
+          </div>
+
+          <!-- 级别 5: 表格 -->
+          <div class="py-5 grid grid-cols-12 gap-4 items-center">
+            <div class="col-span-3">
+              <div class="text-[14px] font-semibold text-[#141743]">表格</div>
+              <div class="text-[12px] text-[#8E94A8] font-mono mt-0.5">14px / 22px · Regular (400)</div>
+              <div class="text-[11px] text-[#62677A] mt-1">数据表格单元格、卡片辅助正文、常规列表</div>
+            </div>
+            <div class="col-span-2 text-[12px] font-mono text-[#141743] bg-[#F9FAFD] px-2.5 py-1 rounded border border-[#E7E9F0] w-fit">
+              #141743 · Data Cell
+            </div>
+            <div class="col-span-7">
+              <div class="text-[14px] leading-[22px] text-[#141743]">
+                让知识与业务，在同一处开始。
+              </div>
+            </div>
+          </div>
+
+          <!-- 级别 6: 辅助说明 -->
+          <div class="py-5 grid grid-cols-12 gap-4 items-center">
+            <div class="col-span-3">
+              <div class="text-[14px] font-semibold text-[#141743]">辅助说明</div>
+              <div class="text-[12px] text-[#8E94A8] font-mono mt-0.5">13px / 20px · Regular (400)</div>
+              <div class="text-[11px] text-[#62677A] mt-1">系统角标、字段备注、底部边界说明</div>
+            </div>
+            <div class="col-span-2 text-[12px] font-mono text-[#8E94A8] bg-[#F9FAFD] px-2.5 py-1 rounded border border-[#E7E9F0] w-fit">
+              #8E94A8 · Caption
+            </div>
+            <div class="col-span-7">
+              <div class="text-[13px] leading-[20px] text-[#8E94A8]">
+                让知识与业务，在同一处开始。
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 最终说明与边界规范 -->
+      <footer class="pt-2 pb-6 flex items-center justify-between text-[13px] leading-[20px] text-[#8E94A8] border-t border-[#E7E9F0]">
+        <div>
+          <span>示例界面；业务内容与状态以接口为准。</span>
+        </div>
+        <div class="flex items-center space-x-4">
+          <span>掌柜智元企业级前端规范</span>
+          <span>·</span>
+          <span>8px 容器圆角</span>
+          <span>·</span>
+          <span>白色画布 / 232px 侧栏</span>
+        </div>
+      </footer>
+
+    </main>
+
+  </div>
+
+</body>
+</html>

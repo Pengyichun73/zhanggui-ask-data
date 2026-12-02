@@ -40,6 +40,9 @@ export const session = computed(() => state.sessions.find(item => item.id === st
 export const business = computed(() => state.businesses[state.sessionId])
 export const pendingInput = computed(() => state.inputs[state.sessionId])
 export const activeRun = computed(() => state.runs.find(item => item.sessionId === state.sessionId && ['queued', 'running', 'cancelling'].includes(item.status)))
+export const knowledgeRuns = computed(() => state.runs.filter(run => run.sessionId === state.sessionId && run.mode === 'knowledge' && run.source === 'backend'))
+export const knowledgeReply = computed(() => session.value.messages.filter(message => message.role === 'assistant'
+  && message.blocks.length && knowledgeRuns.value.some(run => run.id === message.runId)).at(-1))
 let noticeTimer: number | undefined
 export function notify(message: string) {
   state.notice = message

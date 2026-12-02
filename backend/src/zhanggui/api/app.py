@@ -3,10 +3,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from zhanggui.api.routes.platform import router as platform_router
 from zhanggui.api.routes.analytics import router as analytics_router
+from zhanggui.api.routes.knowledge import router as knowledge_router
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
 from zhanggui.core.config import Settings, load_settings
@@ -57,6 +59,14 @@ def create_app(
             await customer_engine.dispose()
 
     app = FastAPI(title="掌柜智元 API", version="1.0.0", lifespan=lifespan)
+    if resolved_settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_origins,
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     app.state.settings = resolved_settings
     app.state.capabilities = registry
     app.state.checkpointer_factory = checkpointer_factory
@@ -89,4 +99,5 @@ def create_app(
 
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(analytics_router, prefix="/api/v1")
+    app.include_router(knowledge_router, prefix="/api/v1")
     return app

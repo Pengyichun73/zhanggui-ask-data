@@ -1,0 +1,11 @@
+{
+  "id": "typography-download-T01-screenshot",
+  "jsonrpc": "2.0",
+  "method": "tools/call",
+  "params": {
+    "name": "google-stitch__download_file",
+    "arguments": {
+      "name": "projects/820785472956709728/files/82ebf25e6ef54e33825b05fa0219aac5"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "jsonrpc":"2.0","id":"typography-ds-official","method":"tools/call",
+  "params":{"name":"update_design_system","arguments":{
+    "name":"assets/13653045950601203413","projectId":"820785472956709728",
+    "designSystem":{"displayName":"掌柜智元 · ModelScope typography v2","theme":{
+      "colorMode":"LIGHT","headlineFont":"NOTO_SANS","bodyFont":"NOTO_SANS","labelFont":"NOTO_SANS","roundness":"ROUND_EIGHT","customColor":"#624AFF",
+      "overridePrimaryColor":"#624AFF","overrideSecondaryColor":"#165BBE","overrideNeutralColor":"#FFFFFF",
+      "designMd":"中文字体使用 PingFang SC、Microsoft Yahei、Helvetica Neue、sans-serif。正文16px行高26px，导航15px行高24px，表格14px行高22px，辅助13px行高20px，分区标题18px行高28px，页面标题24px行高34px。白色画布，浅色侧栏232px，主操作#624AFF，链接#165BBE，文字#141743，辅助#62677A，边框#E7E9F0，选中#F0EDFF。卡片12px圆角，控件8px，内容留白40px，间距24px。参考ModelScope首页2026-12-02实测，行高和工作台边框为可读性适配。仅用于新设计，保留既有屏幕。"
+    }}
+  }}
+}

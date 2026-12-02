@@ -1,0 +1,7 @@
+{
+  "jsonrpc":"2.0","id":"workspace-typography-v2","method":"tools/call",
+  "params":{"name":"google-stitch__generate_screen_from_text","arguments":{
+    "projectId":"820785472956709728","designSystem":"assets/8189368221963402302","deviceType":"DESKTOP",
+    "prompt":"Design one new screen named Workspace typography / 全站字体系统 for 掌柜智元. PLATFORM: Web desktop. Use the project's updated design system. A real workbench layout plus a compact typography handoff area, not a promotional landing page. Sidebar product 掌柜智元 with 工作台 selected, 知识库, 数据问答, 业务办理, 任务记录. Header 工作台 and clear 示例界面 label. Main intro 工作台; headline 让知识与业务，在同一处开始。 Supporting text 从知识检索、数据问答和业务查询开始，结果来自实际服务返回。 Three reusable equal-size entry cards: 知识问答 / 从已发布文档中查找答案 / 进入知识库; 数据问答 / 用自然语言查询数据 / 开始提问; 业务办理 / 查看现有业务流程与查询结果 / 进入业务办理. Do not invent writes, approvals, statistics, users, chat history or connection success. Under cards, a clearly labeled design handoff panel 全站字体规范, with clean specimen rows for 页面标题, 分区标题, 正文, 导航, 表格, 辅助说明; each demonstrates the same Chinese phrase and explicit role, using design system text levels. This panel is design documentation, not proposed runtime UI. A final note says 示例界面；业务内容与状态以接口为准。 No progress bars, upload CTA, avatar or fake recent sessions. Preserve ample whitespace and strong legible Chinese hierarchy, horizontal card layout on desktop, clear action labels."
+  }}
+}

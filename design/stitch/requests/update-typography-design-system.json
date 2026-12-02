@@ -1,0 +1,28 @@
+{
+  "jsonrpc": "2.0", "id": "typography-ds-update", "method": "tools/call",
+  "params": {
+    "name": "google-stitch__update_design_system",
+    "arguments": {
+      "name": "assets/13653045950601203413", "projectId": "820785472956709728",
+      "designSystem": {
+        "displayName": "掌柜智元 · ModelScope typography v2",
+        "theme": {
+          "colorMode": "LIGHT", "headlineFont": "NOTO_SANS", "bodyFont": "NOTO_SANS", "labelFont": "NOTO_SANS",
+          "roundness": "ROUND_EIGHT", "customColor": "#624AFF", "colorVariant": "FIDELITY",
+          "overridePrimaryColor": "#624AFF", "overrideSecondaryColor": "#165BBE", "overrideNeutralColor": "#FFFFFF",
+          "typography": {
+            "display": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"32px","fontWeight":"500","lineHeight":"44px"},
+            "heading": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"24px","fontWeight":"500","lineHeight":"34px"},
+            "section": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"18px","fontWeight":"500","lineHeight":"28px"},
+            "body": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"16px","fontWeight":"400","lineHeight":"26px"},
+            "navigation": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"15px","fontWeight":"400","lineHeight":"24px"},
+            "table": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"14px","fontWeight":"400","lineHeight":"22px"},
+            "auxiliary": {"fontFamily":"PingFang SC, Microsoft Yahei, Helvetica Neue, sans-serif","fontSize":"13px","fontWeight":"400","lineHeight":"20px"}
+          },
+          "spacing": {"xs":"4px","sm":"8px","md":"16px","lg":"24px","xl":"32px","page":"40px"},
+          "designMd": "ModelScope homepage observed 2026-12-02: body CSS stack PingFang SC, Microsoft Yahei, Helvetica Neue, Helvetica, Arial, Hiragino Sans GB, -apple-system, sans-serif; body base 16px, navigation 15px, card title18px, compact text14px; primary CTA #624AFF, link #165BBE, text #141743, page white, white cards 8px radius. Adapted workbench tokens: body16/26, table14/22, helper13/20, nav15/24, heading24/34, section18/28. White main canvas and light #FAFAFF sidebar 232px; border #E7E9F0 1px, secondary #62677A, selected #F0EDFF, muted #F7F8FB, panel radius12, controls8, gaps24, page padding40. No dark green theme, no decorative charts. Chinese text uses system Chinese sans; use Noto Sans SC where unavailable. Clear 1440px desktop enterprise workspace with restrained purple action and blue text links. Existing screens remain intact; new proposals only. Reference values versus adaptations are documented locally. This revision replaces green/Manrope/14px body styling for new screens only."
+        }
+      }
+    }
+  }
+}

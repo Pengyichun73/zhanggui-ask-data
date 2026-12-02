@@ -54,6 +54,9 @@ export class PlatformApi {
   }
 
   getCapabilities(signal?: AbortSignal) { return this.request<{ items: CapabilityInfo[] }>('/capabilities', { signal }) }
+  getKnowledgeDocuments(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents?${query}`, { signal }) }
+  getKnowledgeDocument(documentId: string, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}`, { signal }) }
+  getKnowledgeIngestion(signal?: AbortSignal) { return this.request<unknown>('/knowledge/ingestion', { signal }) }
   createSession(mode?: Mode, signal?: AbortSignal) { return this.request<{ session_id: string; version: number }>('/sessions', { method: 'POST', body: JSON.stringify(mode ? { mode } : {}), signal }) }
   getSession(sessionId: string, signal?: AbortSignal) { return this.request<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`, { signal }) }
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }

@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "method": "tools/call",
+  "id": "typography-download-K01-htmlCode",
+  "params": {
+    "name": "google-stitch__download_file",
+    "arguments": {
+      "name": "projects/820785472956709728/files/81e3aa579f5d4966b0603187271f3067"
+    }
+  }
+}

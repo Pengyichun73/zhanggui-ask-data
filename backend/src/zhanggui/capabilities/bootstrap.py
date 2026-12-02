@@ -21,7 +21,7 @@ def register_capabilities(
     if registry.executor_for("knowledge.query") is None:
         from zhanggui.knowledge.capability import KnowledgeExecutor
 
-        registry.register("knowledge.query", KnowledgeExecutor(settings))
+        registry.register("knowledge.query", KnowledgeExecutor(settings, platform_sessions))
 
     if registry.executor_for("customer_service.turn") is None:
         from zhanggui.service.flow_executor import CustomerFlowExecutor

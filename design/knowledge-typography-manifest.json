@@ -1,0 +1,35 @@
+{
+  "updatedOn":"2026-12-02",
+  "scope":["design/", "docs/design/"],
+  "status":"figma_complete_ready_for_main_agent_view_implementation",
+  "workflow":["ModelScope_computed_style_observation", "Stitch", "Figma"],
+  "reference":{"url":"https://www.modelscope.cn/home", "method":"read_only_browser_getComputedStyle_and_screenshot", "viewport":{"width":1280,"height":720,"dpr":1}, "evidence":"../docs/design/modelscope-reference.md", "firecrawlScrapeExecuted":false},
+  "stitch":{
+    "projectId":"820785472956709728",
+    "previousDesignSystem":"assets/13653045950601203413",
+    "revisionDesignSystem":"assets/8189368221963402302",
+    "previousAssetUpdate":"invalid_argument_in_hub_and_official_mcp; original_preserved",
+    "revisionCreate":"succeeded_via_existing_managed_hub",
+    "screens":{"K01":"455c00da4a884a709eabee25fabecb27", "T01":"a91488d4aa0a45e5bce522da81c2ab81"},
+    "generationSubmissions":{"K01":1,"T01":1},
+    "assetsDownloadedVia":"discovered_google-stitch__download_file",
+    "canonicalImplementationSource":"corrected_Figma_and_local_tokens_not_raw_Stitch_HTML",
+    "revisionReadback":"theme.designMd and palette retained; structured typography/font enums omitted in create response, so no structured-token persistence claim"
+  },
+  "figma":{
+    "fileKey":"VRTfoMKCm4PTXssKDIlNlh", "pageId":"23:109", "pageName":"05 Knowledge + Typography v2",
+    "frames":{"K01":"26:83", "T01":"27:158"},
+    "url":"https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=23-109",
+    "ledger":"figma/typography-ledger.json", "readback":"figma/typography-readback.json",
+    "nativeTextTotal":92, "instanceTotal":49, "textsOutsideFrame":0, "imageFillCount":0,
+    "officialPluginReadAndWrite":"succeeded", "oldFramesOverwritten":false,
+    "libraryDiscovery":"get_libraries returned no subscribed libraries; search_design_system not exposed by current tool search, reused confirmed local icons and created isolated v2 assets",
+    "session":"create_session not exposed; no session ID invented"
+  },
+  "handoff":"../docs/design/knowledge-typography-handoff.md",
+  "tokens":"typography/tokens.json", "cssTokens":"typography/tokens.css",
+  "frontendModified":false, "backendModified":false, "testsGeneratedOrRun":false, "gitCommandsPerformed":false, "deploymentPerformed":false,
+  "sensitiveBusinessDataSentToDesignServices":false,
+  "latestUserConfirmedBaseline":{"publishedDocuments":0,"source":"user_provided_not_API_measured","actualIngestionAuthorized":false},
+  "remainingWorkOwner":"Main agent / frontend Helmholtz: adapter reported ready by user; implement Vue views/global typography now from final Figma mapping. This design task does not change runtime code."
+}

@@ -236,6 +236,68 @@ cd backend
 
 校验命令不连接数据库、不调用模型。API 与 Worker 必须部署同一版 Flow 资源；资源变化后旧交互明确过期，不自动重跑。
 
+## Docker Compose 统一部署
+
+### 自动文档入库
+
+新增独立 `knowledge-ingest` 进程。容器启动后先扫描目录，等待文件大小与修改时间稳定，再计算 SHA-256；重复副本只登记来源，不重复解析或付费向量化。每个进程同时处理一份文档，周期扫描与问答 API 相互独立。
+
+流水线：只读来源 → 校验并缓存原件 → 本地 PDF 文本解析 → 标题/段落切片 → BGE-M3 dense 向量 → 新 Milvus 集合 → MySQL 发布指针。仅当前已发布版本参与新集合检索，原有 `kb_chunks` 保留兼容检索；未完成的向量不用于回答。
+
+根 `.env` 配置示例：
+
+```dotenv
+KNOWLEDGE_INGEST_ENABLED=true
+KNOWLEDGE_SOURCE_HOST_DIR=F:/knowledge-pdfs
+KNOWLEDGE_INGEST_COLLECTION=zg_knowledge_chunks_v2
+KNOWLEDGE_SCAN_INTERVAL_SECONDS=300
+KNOWLEDGE_FILE_STABLE_SECONDS=15
+KNOWLEDGE_INGEST_MAX_ATTEMPTS=3
+KNOWLEDGE_INGEST_RETRY_SECONDS=300
+KNOWLEDGE_CHUNK_CHARS=1400
+KNOWLEDGE_CHUNK_OVERLAP=120
+KNOWLEDGE_MAX_PDF_MB=200
+```
+
+来源目录必须已经存在。修改根 `.env` 后运行：
+
+```powershell
+.\scripts\start-platform.ps1 -Build
+```
+
+启动脚本使用现有 Python 环境与 `python-dotenv`，从根 `.env` 派生被忽略的 `.env.docker`，只转换依赖的 `localhost/127.0.0.1` 为 `host.docker.internal`，不输出凭据；不要单独维护两套配置。Compose 只读挂载来源目录，命名卷 `zg_knowledge_artifacts` 保存原件快照、解析、切片和分批向量缓存。请保留该卷，重启时可继续已缓存阶段。
+
+默认启动包含 `migrate`：只对已配置的平台 schema 幂等创建 `0001/0006/0007` 的平台表，再启动 API、Worker 和入库进程。不会创建业务库、导入旧订单或自动重建原有向量集合；管理员仍需先准备平台 schema 和数据库权限。`infra` profile 只用于另外创建基础设施，不自动迁移宿主机已有数据。
+
+文档状态：`queued/parsing/chunking/embedding/indexing/published/failed/needs_ocr`。失败有限退避，错误码和进度保存在 MySQL；租约接管递增 fencing token，旧 Worker 无法发布。内容变化后保留旧发布内容直至新版完成；来源删除只标记缺失，不删除已发布知识。
+
+当前解析器为本地 `pypdf` 文本提取，不调用云端 MinerU，不上传 PDF 原件，不包含图片摘要、OCR 或精确版面重建。扫描页缺乏可用正文会将整份文档标记 `needs_ocr`，不会发布残缺正文；空白页保留页码。向量化仍使用根 `.env` 已配置的硅基流动 API，会向该供应商提交切片文本并消耗配额。该版本是 **dense-only**，不声称生成了 sparse 向量。
+
+只读管理接口：`GET /api/v1/knowledge/documents?limit=20&offset=0&status=published`、`GET /api/v1/knowledge/documents/{id}`、`GET /api/v1/knowledge/ingestion`。文档 ID 为内容哈希，列表来自真实数据库；扫描与心跳统计不会冒充模型生成质量指标。新表定义见 `migrations/0007_knowledge_ingestion.sql`，内部契约见 `src/zhanggui/knowledge/ingestion/CONTRACT.md`。
+
+API 默认只绑定宿主机 `127.0.0.1`。Vercel 静态部署不包含此目录挂载或本地入库 Worker；未配置受控 HTTPS 后端时，线上页面应明确显示后端未连接。当前身份认证仅提供本地开发模式，不应通过无保护隧道直接公开业务 API。
+
+仓库根目录的 `docker-compose.yml` 与 `backend/Dockerfile` 使用 `runtime` 和 `ingestion` 依赖，不含 GPU/PyTorch 与 Pandoc。通过 profiles 隔离中间件与运维命令：
+
+1. **仅部署统一后端（复用宿主机或外部 MySQL / Milvus / ES）**：
+   在根 `.env` 配置依赖和来源目录，生成容器配置后启动：
+   ```powershell
+   .\scripts\start-platform.ps1 -Build
+   ```
+2. **全新主机创建基础设施**：
+   在根 `.env` 配置 `MYSQL_ROOT_PASSWORD`、`MINIO_ROOT_PASSWORD`，将连接串指向服务名 `mysql`、`milvus`、`elasticsearch`（默认 MySQL 宿主映射端口 `3308`）。先创建基础设施和所需 schema，再启动应用；此流程不搬迁旧数据：
+   ```powershell
+   docker compose --profile infra up -d mysql etcd minio milvus elasticsearch
+   ```
+   首次启动后仍需显式执行 `backend/migrations/` 下的 SQL 迁移与离线校验/索引重建。
+3. **一次性运维命令（`ops` profile）**：
+   ```powershell
+   docker compose --env-file .env.docker --profile ops run --rm flow-validate
+   docker compose --env-file .env.docker --profile ops run --rm analytics-reindex
+   ```
+4. **跨域配置（对接 Vercel 前端）**：
+   若通过公网 HTTPS 暴露后端给 Vercel 前端（`VITE_API_BASE_URL`），在环境文件中设置 `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>` 即可按需开启 CORS。
+
 ## 数据库连接与最小权限
 
 - 平台库、meta 库、dw 库、客服库各自独立连接池，按进程求和预算连接数。

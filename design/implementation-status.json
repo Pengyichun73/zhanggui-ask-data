@@ -102,5 +102,20 @@
     "backend": "182 unit tests passed (1 skipped) + real MySQL/ASGI/SSE integration passed + 8-flow CLI validate passed",
     "frontend": "ServiceClient and ServiceView.vue implemented from Figma S1-S6 frames; npm run build and live browser E2E passed"
   },
+  "knowledgeTypographyDesignTask": {
+    "completedOn": "2026-12-02",
+    "status": "figma_complete_ready_for_frontend_views_and_styles",
+    "manifest": "knowledge-typography-manifest.json",
+    "handoff": "../docs/design/knowledge-typography-handoff.md",
+    "figmaPageId": "23:109",
+    "frames": {"knowledgeAutomation": "26:83", "workspaceTypography": "27:158"},
+    "tokens": "typography/tokens.json",
+    "cssTokens": "typography/tokens.css",
+    "dataMode": "explicit_synthetic_examples_not_live_ingestion",
+    "actualIngestionPerformed": false,
+    "frontendModifiedByDesignTask": false,
+    "backendModifiedByDesignTask": false,
+    "testsGeneratedOrRunByDesignTask": false
+  },
   "nextPhase": "Read-only customer service flow engine and six-state UI complete. Write flows remain disabled until field/authorization/idempotency rules are finalized."
 }

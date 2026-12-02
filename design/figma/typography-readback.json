@@ -1,0 +1,16 @@
+{
+  "capturedOn": "2026-12-02",
+  "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+  "pageId": "23:109",
+  "frames": [
+    {"id":"26:83", "name":"K01 / Knowledge automation v2", "parentPage":"23:109", "width":1440, "height":1100, "nativeTexts":48, "instances":28, "textsOutsideFrame":[], "imageFillCount":0, "screenshot":"screens/K01-26-83-final.png", "sha256":"35C5EB150F9F0BCDB27B6ED8026130339DAC6E1295BAA282F8AF3888F922EEAF"},
+    {"id":"27:158", "name":"T01 / Workspace typography v2", "parentPage":"23:109", "width":1440, "height":1100, "nativeTexts":44, "instances":21, "textsOutsideFrame":[], "imageFillCount":0, "screenshot":"screens/T01-27-158-final.png", "sha256":"57B9760B8E7E0D175275B6750141ABBEBCFA8515042CC6D108E8CE22DE273A28"}
+  ],
+  "workspaceSidebar": {"workspaceState":"Selected", "knowledgeState":"Default"},
+  "componentVariants": {"navigation":2, "button":3, "documentStatus":8, "documentRow":8, "typographySpecimen":6},
+  "styleRoles": ["display", "heading", "section", "body", "navigation", "table", "auxiliary"],
+  "targetedTokenReadback": {"primarySemanticAlias":"VariableID:23:28", "primaryWebSyntax":"var(--color-primary)", "bodySizeSemanticAlias":"VariableID:23:55", "bodyStyle":{"fontSize":16,"lineHeight":26,"sizeBinding":"VariableID:23:94","lineBinding":"VariableID:23:95"}, "tableStyle":{"fontSize":14,"lineHeight":22,"sizeBinding":"VariableID:23:98","lineBinding":"VariableID:23:99"}},
+  "fontSubstitution": "Figma uses confirmed available Noto Sans SC Regular/Medium; Vue retains measured system font stack.",
+  "coverage": "Native Figma structure, final screenshot inspection and file export only. No frontend behavior, API execution, PDF ingestion or responsive rendering acceptance.",
+  "testsGeneratedOrRun": false
+}

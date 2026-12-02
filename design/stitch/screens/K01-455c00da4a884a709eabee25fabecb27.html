@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:"#624AFF","on-primary":"#FFFFFF","primary-container":"#F0EDFF","on-primary-container":"#624AFF",link:"#165BBE",surface:"#FFFFFF","on-surface":"#141743","surface-variant":"#F8F9FC","on-surface-variant":"#62677A","outline-subtle":"#E7E9F0"},fontFamily:{sans:["PingFang SC","Microsoft Yahei","Helvetica Neue","sans-serif"],body:["PingFang SC","Microsoft Yahei","Helvetica Neue","sans-serif"],headline:["PingFang SC","Microsoft Yahei","Helvetica Neue","sans-serif"]},fontSize:{caption:["13px","20px"],table:["14px","22px"],nav:["15px","24px"],body:["16px","26px"],section:["18px","28px"],headline:["24px","34px"]},borderRadius:{card:"12px",control:"8px"},width:{sidebar:"232px"},padding:{sidebar:"232px"}}}}</script></head><body class="bg-[#F9FAFC] font-sans text-on-surface antialiased"><aside class="fixed left-0 top-0 bottom-0 w-[232px] bg-[#FFFFFF] border-r border-outline-subtle z-50 flex flex-col justify-between select-none"><div class="flex flex-col"><div class="h-16 px-5 flex items-center gap-3 border-b border-outline-subtle"><div class="w-9 h-9 rounded-control bg-primary flex items-center justify-center shadow-sm"><span class="material-symbols-outlined text-white text-[20px]">neurology</span></div><div class="flex flex-col justify-center leading-tight"><span class="text-[15px] font-bold text-on-surface tracking-tight">掌柜智元</span><span class="text-[11px] text-on-surface-variant tracking-wider mt-0.5">企业 AI 工作台</span></div></div><div class="px-3 pt-4 pb-2"><span class="px-2.5 text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">核心引擎</span></div><nav class="px-3 space-y-1" data-active-classes="bg-primary-container text-primary font-semibold"><a class="flex items-center gap-3 px-3 h-10 rounded-control text-nav text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors" data-path="workbench" href="#"><span class="material-symbols-outlined text-[20px]">grid_view</span><span>工作台</span></a><a aria-current="page" class="flex items-center gap-3 px-3 h-10 rounded-control transition-colors bg-primary-container text-primary font-semibold" data-path="knowledge-base" href="#"><span class="material-symbols-outlined text-[20px]">menu_book</span><span>知识库</span></a><a class="flex items-center gap-3 px-3 h-10 rounded-control text-nav text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors" data-path="data-qa" href="#"><span class="material-symbols-outlined text-[20px]">query_stats</span><span>数据问答</span></a><a class="flex items-center gap-3 px-3 h-10 rounded-control text-nav text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors" data-path="business-processing" href="#"><span class="material-symbols-outlined text-[20px]">support_agent</span><span>业务办理</span></a><a class="flex items-center gap-3 px-3 h-10 rounded-control text-nav text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors" data-path="task-history" href="#"><span class="material-symbols-outlined text-[20px]">history</span><span>任务记录</span></a></nav></div><div class="p-3 border-t border-outline-subtle bg-surface"><div class="flex items-center justify-between px-2.5 py-2 rounded-control hover:bg-surface-variant transition-colors"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary-container flex items-center justify-center flex-shrink-0 text-primary font-bold text-xs">本地</div><div class="flex flex-col min-w-0"><span class="text-[13px] font-medium text-on-surface truncate">本地演示用户</span><span class="text-[11px] text-on-surface-variant flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>运行就绪</span></div></div><span class="material-symbols-outlined text-on-surface-variant text-[18px]">expand_more</span></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-16 bg-white/95 backdrop-blur-md border-b border-outline-subtle z-40 px-6 flex items-center justify-between"><div class="flex items-center gap-3.5"><div class="flex items-center gap-2 text-table font-medium text-on-surface-variant"><span class="text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">知识库</span><span class="text-outline-subtle font-light">/</span><span class="text-on-surface font-semibold">自动入库</span></div><span class="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-medium bg-[#EBF3FF] text-link border border-[#D4E4FD]">示例数据</span></div><div class="flex items-center gap-4"><button class="flex items-center gap-1.5 px-3 py-1.5 rounded-control text-caption text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors" type="button"><span class="material-symbols-outlined text-[18px]">help</span><span>操作指引</span></button><button class="w-8 h-8 flex items-center justify-center rounded-control text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors relative" type="button"><span class="material-symbols-outlined text-[20px]">notifications</span><span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary"></span></button><div class="h-4 w-px bg-outline-subtle mx-1"></div><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center ring-2 ring-primary-container"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="relative pt-16 min-h-screen bg-[#F9FAFC]"><div class="flex flex-col w-full">
+<div class="w-full max-w-7xl mx-auto px-6 py-8 flex flex-col gap-6">
+<!-- Top Notice & Page Header -->
+<div class="flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-3">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#F0EDFF] text-[#624AFF]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#624AFF]"></span>
+            示例数据 · 非实时业务数据
+          </span>
+<span class="text-[13px] text-[#62677A]">只读流水线监控面板</span>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<h1 class="text-[24px] font-bold text-[#141743] tracking-tight">知识自动入库</h1>
+<p class="text-[14px] text-[#62677A]">本地 PDF 自动发现，处理状态在此查看。</p>
+</div>
+<!-- Information Callout Panel (Strictly no local paths) -->
+<div class="bg-white rounded-[12px] p-4 shadow-sm flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-[#F0EDFF] flex items-center justify-center flex-shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[#624AFF] text-[18px]">info</span>
+</div>
+<div class="flex flex-col gap-0.5">
+<span class="text-[14px] font-medium text-[#141743]">管道扫描规则</span>
+<p class="text-[13px] text-[#62677A] leading-relaxed">
+            自动扫描已配置的只读 PDF 来源；重复副本跳过；移除源文件不删除已发布知识。
+          </p>
+</div>
+</div>
+</div>
+<!-- Compact Horizontal Lifecycle Section -->
+<div class="bg-white rounded-[12px] p-6 shadow-sm flex flex-col gap-5">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="text-[15px] font-semibold text-[#141743]">知识入库生命周期</span>
+<span class="text-[12px] text-[#62677A]">（标准线性流转及异常分流）</span>
+</div>
+<span class="text-[12px] text-[#62677A]">只读解析引擎</span>
+</div>
+<div class="flex flex-col gap-5">
+<!-- Main Linear Pipeline -->
+<div class="flex items-center flex-wrap gap-2 pt-1">
+<!-- Step 1 -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-[8px] bg-[#F8F9FC] text-[#141743] text-[13px] font-medium">
+<span class="w-2 h-2 rounded-full bg-[#62677A]"></span>
+<span>排队</span>
+</div>
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">arrow_forward</span>
+</div>
+<!-- Step 2 -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-[8px] bg-[#F8F9FC] text-[#141743] text-[13px] font-medium">
+<span class="w-2 h-2 rounded-full bg-[#62677A]"></span>
+<span>解析</span>
+</div>
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">arrow_forward</span>
+</div>
+<!-- Step 3 -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-[8px] bg-[#F8F9FC] text-[#141743] text-[13px] font-medium">
+<span class="w-2 h-2 rounded-full bg-[#62677A]"></span>
+<span>分块</span>
+</div>
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">arrow_forward</span>
+</div>
+<!-- Step 4 -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-[8px] bg-[#F0EDFF] text-[#624AFF] text-[13px] font-medium">
+<span class="w-2 h-2 rounded-full bg-[#624AFF]"></span>
+<span>向量化</span>
+</div>
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">arrow_forward</span>
+</div>
+<!-- Step 5 -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-2 px-3 py-1.5 rounded-[8px] bg-[#F8F9FC] text-[#141743] text-[13px] font-medium">
+<span class="w-2 h-2 rounded-full bg-[#62677A]"></span>
+<span>索引</span>
+</div>
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">arrow_forward</span>
+</div>
+<!-- Step 6 -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-2 px-3.5 py-1.5 rounded-[8px] bg-[#EBF7EE] text-[#1E7E34] text-[13px] font-medium">
+<span class="material-symbols-outlined text-[16px]">check_circle</span>
+<span>已发布</span>
+</div>
+</div>
+</div>
+<!-- Exception Branches (Non-linear) -->
+<div class="flex flex-col gap-2 pt-3 bg-[#F8F9FC] rounded-[8px] p-3.5">
+<div class="text-[12px] font-medium text-[#62677A] flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">fork_right</span>
+<span>异常与分流分支（非全部文档均走完完整线性流程）：</span>
+</div>
+<div class="flex items-center gap-6 text-[13px]">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#FFF8EB] text-[#B76E00] font-medium text-[12px]">
+<span class="material-symbols-outlined text-[15px]">document_scanner</span>
+                待 OCR
+              </span>
+<span class="text-[#62677A] text-[12px]">解析阶段未提取到直接文本层，自动挂起分流</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[#FEECEC] text-[#D93025] font-medium text-[12px]">
+<span class="material-symbols-outlined text-[15px]">error</span>
+                失败
+              </span>
+<span class="text-[#62677A] text-[12px]">文件损坏、格式不支持或处理超时中断</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Toolbar Section -->
+<div class="flex items-center justify-between bg-white rounded-[12px] px-5 py-3.5 shadow-sm">
+<div class="flex items-center gap-3">
+<label class="text-[14px] text-[#62677A] font-medium" for="status-filter">状态筛选：</label>
+<div class="relative inline-block">
+<select class="appearance-none bg-[#F8F9FC] text-[#141743] text-[14px] pl-3.5 pr-9 py-1.5 rounded-[8px] outline-none cursor-pointer hover:bg-[#F0EDFF] transition-colors focus:bg-[#F0EDFF]" id="status-filter" onchange="filterDocuments(this.value)">
+<option value="all">全部状态</option>
+<option value="published">已发布</option>
+<option value="vectorizing">向量化</option>
+<option value="ocr_pending">待 OCR</option>
+<option value="failed">失败</option>
+</select>
+<span class="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-[#62677A] pointer-events-none text-[18px]">expand_more</span>
+</div>
+</div>
+<div class="flex items-center gap-3">
+<button class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[8px] bg-[#F8F9FC] hover:bg-[#F0EDFF] text-[#141743] hover:text-[#624AFF] text-[14px] font-medium transition-colors" id="refresh-btn" onclick="triggerRefresh()" type="button">
+<span class="material-symbols-outlined text-[18px] text-[#62677A] transition-transform" id="refresh-icon">refresh</span>
+<span>刷新状态</span>
+</button>
+</div>
+</div>
+<!-- Main Content Layout (70% Table, 30% Side Panel) -->
+<div class="grid grid-cols-1 lg:grid-cols-10 gap-6 items-start">
+<!-- 70% Document Table Area (col-span-7) -->
+<div class="lg:col-span-7 bg-white rounded-[12px] shadow-sm flex flex-col overflow-hidden">
+<div class="px-6 py-4 flex items-center justify-between bg-white">
+<div class="flex items-center gap-2.5">
+<span class="text-[16px] font-semibold text-[#141743]">文档处理队列</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-[#F8F9FC] text-[#62677A]">只读视图</span>
+</div>
+<span class="text-[12px] text-[#62677A] bg-[#F8F9FC] px-2.5 py-1 rounded-[6px]">
+            示例数据 / 非实时业务数据
+          </span>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left text-[14px] text-[#141743]">
+<thead>
+<tr class="bg-[#F8F9FC] text-[#62677A] text-[13px] font-medium">
+<th class="py-3 px-6" scope="col">文档</th>
+<th class="py-3 px-6" scope="col">当前状态</th>
+<th class="py-3 px-6" scope="col">处理说明</th>
+<th class="py-3 px-6 text-right" scope="col">操作</th>
+</tr>
+</thead>
+<tbody id="document-table-body">
+<!-- Row 1: 售后指南.pdf -->
+<tr class="hover:bg-[#F8F9FC]/60 transition-colors" data-status="published">
+<td class="py-4 px-6 font-medium text-[#141743]">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[#624AFF] text-[20px]">picture_as_pdf</span>
+<span>示例·售后指南.pdf</span>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#EBF7EE] text-[#1E7E34]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#1E7E34]"></span>
+                    已发布
+                  </span>
+</td>
+<td class="py-4 px-6 text-[#62677A] text-[13px]">
+                  可用于知识检索
+                </td>
+<td class="py-4 px-6 text-right">
+<button class="text-[#165BBE] hover:text-[#624AFF] text-[13px] font-medium inline-flex items-center gap-0.5" onclick="showDocumentModal('示例·售后指南.pdf', '已发布', '可用于知识检索。文本提取正常，向量计算完成，已入主索引库。')" type="button">
+                    查看详情
+                  </button>
+</td>
+</tr>
+<!-- Row 2: 商品说明.pdf -->
+<tr class="hover:bg-[#F8F9FC]/60 transition-colors" data-status="vectorizing">
+<td class="py-4 px-6 font-medium text-[#141743]">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[#624AFF] text-[20px]">picture_as_pdf</span>
+<span>示例·商品说明.pdf</span>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#F0EDFF] text-[#624AFF]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#624AFF] animate-pulse"></span>
+                    向量化
+                  </span>
+</td>
+<td class="py-4 px-6 text-[#62677A] text-[13px]">
+                  处理中
+                </td>
+<td class="py-4 px-6 text-right">
+<button class="text-[#165BBE] hover:text-[#624AFF] text-[13px] font-medium inline-flex items-center gap-0.5" onclick="showDocumentModal('示例·商品说明.pdf', '向量化', '正在对分块片段生成高维语义向量，待写入向量索引。')" type="button">
+                    查看详情
+                  </button>
+</td>
+</tr>
+<!-- Row 3: 扫描手册.pdf -->
+<tr class="hover:bg-[#F8F9FC]/60 transition-colors" data-status="ocr_pending">
+<td class="py-4 px-6 font-medium text-[#141743]">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[#62677A] text-[20px]">picture_as_pdf</span>
+<span>示例·扫描手册.pdf</span>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#FFF8EB] text-[#B76E00]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#B76E00]"></span>
+                    待 OCR
+                  </span>
+</td>
+<td class="py-4 px-6 text-[#62677A] text-[13px]">
+                  未提取到可用文本
+                </td>
+<td class="py-4 px-6 text-right">
+<button class="text-[#165BBE] hover:text-[#624AFF] text-[13px] font-medium inline-flex items-center gap-0.5" onclick="showDocumentModal('示例·扫描手册.pdf', '待 OCR', '当前文档属于纯图片扫描件或无内置字符流，系统已将其转入「待 OCR」待处理挂起区。')" type="button">
+                    查看详情
+                  </button>
+</td>
+</tr>
+<!-- Row 4: 帮助文档.pdf -->
+<tr class="hover:bg-[#F8F9FC]/60 transition-colors" data-status="failed">
+<td class="py-4 px-6 font-medium text-[#141743]">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[#62677A] text-[20px]">picture_as_pdf</span>
+<span>示例·帮助文档.pdf</span>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium bg-[#FEECEC] text-[#D93025]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#D93025]"></span>
+                    失败
+                  </span>
+</td>
+<td class="py-4 px-6 text-[#62677A] text-[13px]">
+                  处理失败，查看详情
+                </td>
+<td class="py-4 px-6 text-right">
+<button class="text-[#165BBE] hover:text-[#624AFF] text-[13px] font-medium inline-flex items-center gap-0.5" onclick="showDocumentModal('示例·帮助文档.pdf', '失败', '文件存在损坏或加密限制，只读解析管道无法完成流式提取。')" type="button">
+                    查看详情
+                  </button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<!-- 30% Side Detail Summary Area (col-span-3) -->
+<div class="lg:col-span-3 flex flex-col gap-4">
+<div class="bg-white rounded-[12px] p-6 shadow-sm flex flex-col gap-5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[#624AFF] text-[20px]">menu_book</span>
+<h2 class="text-[16px] font-semibold text-[#141743]">入库处理机制说明</h2>
+</div>
+<!-- Calm Notice Callout -->
+<div class="bg-[#F8F9FC] rounded-[8px] p-4 flex flex-col gap-1.5">
+<span class="text-[12px] font-semibold text-[#624AFF] uppercase tracking-wider">准入规则</span>
+<p class="text-[13px] text-[#141743] leading-relaxed font-medium">
+              仅已发布文档可用于知识问答。状态以服务返回为准。
+            </p>
+</div>
+<!-- Section 1: Extraction -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center gap-1.5 text-[14px] font-medium text-[#141743]">
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">text_fields</span>
+<span>默认文本提取</span>
+</div>
+<p class="text-[13px] text-[#62677A] leading-relaxed">
+              系统采用只读管道自动提取文本层。若 PDF 纯由图像构成或文本缺失，将转入「待 OCR」分支等待光学字符识别配置。
+            </p>
+</div>
+<div class="h-px bg-[#F8F9FC] w-full"></div>
+<!-- Section 2: Pipeline Isolation -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center gap-1.5 text-[14px] font-medium text-[#141743]">
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">verified_user</span>
+<span>管道隔离性</span>
+</div>
+<p class="text-[13px] text-[#62677A] leading-relaxed">
+              只读扫描，不修改本地原始文件，重复校验基于散列去重。
+            </p>
+</div>
+<div class="h-px bg-[#F8F9FC] w-full"></div>
+<!-- Section 3: Safe Operations -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center gap-1.5 text-[14px] font-medium text-[#141743]">
+<span class="material-symbols-outlined text-[#62677A] text-[16px]">sync_saved_locally</span>
+<span>知识生命隔离</span>
+</div>
+<p class="text-[13px] text-[#62677A] leading-relaxed">
+              数据入库为异步索引副本，外部源变动不影响检索集群已持久化的向量。
+            </p>
+</div>
+</div>
+</div>
+</div>
+<!-- Clean Footer Note -->
+<div class="py-6 flex items-center justify-center">
+<p class="text-[13px] text-[#62677A] tracking-normal">
+        状态以服务返回为准。原型演示，数据均为示例。
+      </p>
+</div>
+</div>
+<!-- Detail Dialog Modal (Read-Only) -->
+<div class="fixed inset-0 z-50 bg-[#141743]/30 backdrop-blur-sm hidden items-center justify-center p-4" id="detail-modal">
+<div class="bg-white rounded-[12px] shadow-xl w-full max-w-md p-6 flex flex-col gap-5">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[#624AFF] text-[20px]">description</span>
+<h3 class="text-[16px] font-semibold text-[#141743]" id="modal-title">文档详情</h3>
+</div>
+<button class="text-[#62677A] hover:text-[#141743] p-1 rounded-[6px] hover:bg-[#F8F9FC] transition-colors" onclick="closeDocumentModal()" type="button">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</button>
+</div>
+<div class="flex flex-col gap-3 bg-[#F8F9FC] rounded-[8px] p-4 text-[13px]">
+<div class="flex items-center justify-between">
+<span class="text-[#62677A]">状态标记</span>
+<span class="font-medium px-2 py-0.5 rounded text-[12px]" id="modal-status-badge"></span>
+</div>
+<div class="flex flex-col gap-1 pt-2">
+<span class="text-[#62677A]">处理机制反馈说明</span>
+<p class="text-[#141743] leading-relaxed font-normal" id="modal-desc"></p>
+</div>
+</div>
+<div class="flex justify-end">
+<button class="px-4 py-2 rounded-[8px] bg-[#F0EDFF] hover:bg-[#624AFF] text-[#624AFF] hover:text-white text-[13px] font-medium transition-colors" onclick="closeDocumentModal()" type="button">
+          关闭
+        </button>
+</div>
+</div>
+</div>
+<script>
+    function filterDocuments(status) {
+      const rows = document.querySelectorAll('#document-table-body tr');
+      rows.forEach(row => {
+        if (status === 'all' || row.getAttribute('data-status') === status) {
+          row.style.display = '';
+        } else {
+          row.style.display = 'none';
+        }
+      });
+    }
+
+    function triggerRefresh() {
+      const icon = document.getElementById('refresh-icon');
+      if (icon) {
+        icon.classList.add('rotate-180');
+        setTimeout(() => {
+          icon.classList.remove('rotate-180');
+        }, 500);
+      }
+    }
+
+    function showDocumentModal(title, statusText, description) {
+      const modal = document.getElementById('detail-modal');
+      const modalTitle = document.getElementById('modal-title');
+      const badge = document.getElementById('modal-status-badge');
+      const desc = document.getElementById('modal-desc');
+
+      if (!modal || !modalTitle || !badge || !desc) return;
+
+      modalTitle.textContent = title;
+      badge.textContent = statusText;
+      desc.textContent = description;
+
+      badge.className = 'font-medium px-2.5 py-0.5 rounded text-[12px] ';
+      if (statusText === '已发布') {
+        badge.className += 'bg-[#EBF7EE] text-[#1E7E34]';
+      } else if (statusText === '向量化') {
+        badge.className += 'bg-[#F0EDFF] text-[#624AFF]';
+      } else if (statusText === '待 OCR') {
+        badge.className += 'bg-[#FFF8EB] text-[#B76E00]';
+      } else {
+        badge.className += 'bg-[#FEECEC] text-[#D93025]';
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDocumentModal() {
+      const modal = document.getElementById('detail-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+  </script>
+</div></main></div></body></html>

@@ -1,0 +1,28 @@
+{
+  "runId": "2026-12-02-modelscope-v2",
+  "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+  "pageId": "23:109",
+  "pageName": "05 Knowledge + Typography v2",
+  "status": "editable_design_readback_complete_ready_for_main_agent",
+  "stitchProjectId": "820785472956709728",
+  "previousDesignSystem": "assets/13653045950601203413",
+  "designSystemRevision": "assets/8189368221963402302",
+  "collectionIds": ["VariableCollectionId:23:24", "VariableCollectionId:23:63"],
+  "variables": {
+    "color/canvas":"VariableID:23:64", "color/surface":"VariableID:23:65", "color/sidebar":"VariableID:23:66", "color/primary":"VariableID:23:67", "color/link":"VariableID:23:68", "color/text":"VariableID:23:69", "color/secondary":"VariableID:23:70", "color/border":"VariableID:23:71", "color/selected":"VariableID:23:72", "color/muted":"VariableID:23:73", "color/success":"VariableID:23:74", "color/warning":"VariableID:23:75", "color/danger":"VariableID:23:76",
+    "space/4":"VariableID:23:77", "space/8":"VariableID:23:78", "space/12":"VariableID:23:79", "space/16":"VariableID:23:80", "space/20":"VariableID:23:81", "space/24":"VariableID:23:82", "space/32":"VariableID:23:83", "space/40":"VariableID:23:84", "space/48":"VariableID:23:85", "radius/control":"VariableID:23:86", "radius/panel":"VariableID:23:87",
+    "typography/display/size":"VariableID:23:88", "typography/display/line":"VariableID:23:89", "typography/heading/size":"VariableID:23:90", "typography/heading/line":"VariableID:23:91", "typography/section/size":"VariableID:23:92", "typography/section/line":"VariableID:23:93", "typography/body/size":"VariableID:23:94", "typography/body/line":"VariableID:23:95", "typography/navigation/size":"VariableID:23:96", "typography/navigation/line":"VariableID:23:97", "typography/table/size":"VariableID:23:98", "typography/table/line":"VariableID:23:99", "typography/auxiliary/size":"VariableID:23:100", "typography/auxiliary/line":"VariableID:23:101"
+  },
+  "styles": {
+    "display":"S:869ca135d0aa5f39684c25437cf024b6705948da,", "heading":"S:a88cca29aa7499ece479600665545e7b6dc3e584,", "section":"S:85ed332e2eea08f69c5aad29e08ea92fd9e84f63,", "body":"S:982aa99dc79deba80ed38818bb294858a99d1eab,", "navigation":"S:68d8b4abcc64faa0082a6caa704f96257c218dbb,", "table":"S:a27804a124811ec3a6762d17e864b2591db067e0,", "auxiliary":"S:4dece5f42ae23afca7216283de6ec577a10f0741,"
+  },
+  "frames": {"knowledgeAutomation":"26:83", "workspaceTypography":"27:158"},
+  "components": {"navigation":"25:24", "button":"25:39", "status":"25:46", "documentRow":"25:63", "workspaceEntry":"25:112", "sidebar":"26:40", "header":"26:80", "typographySpecimen":"27:133"},
+  "reusedIconComponents": ["5:30", "5:34", "5:40", "5:44", "5:51"],
+  "screenshots": {"knowledgeAutomation":"screens/K01-26-83-final.png", "workspaceTypography":"screens/T01-27-158-final.png"},
+  "readback": {"knowledgeNativeTexts":48, "knowledgeInstances":28, "workspaceNativeTexts":44, "workspaceInstances":21, "textsOutsideFrame":0, "imageFills":0, "frameSize":{"width":1440,"height":1100}, "screenshotsInspected":true},
+  "oldFramesModified": false,
+  "frontendModified": false,
+  "backendModified": false,
+  "testsGeneratedOrRun": false
+}

@@ -1,6 +1,7 @@
 """知识问答 capability：检索 → 组装上下文 → 生成回答 → 输出块。"""
 
 import logging
+import asyncio
 from typing import Any
 
 from zhanggui.analytics.capability import _build_llm
@@ -48,7 +49,8 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
                     "title": chunk.title or chunk.item_name or "知识库片段",
                     "section": chunk.parent_title or chunk.title or "",
                     "text": chunk.content[:800],
-                    "documentId": chunk.item_name or chunk.title or "unknown",
+                    "documentId": chunk.document_id or chunk.item_name or chunk.title or "unknown",
+                    **({"pageStart": chunk.page_start, "pageEnd": chunk.page_end} if chunk.page_start else {}),
                 },
             }
         )
@@ -58,8 +60,9 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
 
 
 class KnowledgeExecutor:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, platform_sessions: Any = None) -> None:
         self._settings = settings
+        self._platform_sessions = platform_sessions
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
@@ -69,16 +72,31 @@ class KnowledgeExecutor:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
 
         store = KnowledgeVectorStore(self._settings)
+        ingested = KnowledgeVectorStore(self._settings, ingestion=True)
         try:
-            if not store.has_collection():
+            revisions: list[str] = []
+            if self._platform_sessions is not None:
+                from zhanggui.knowledge.ingestion.repository import IngestionRepository
+
+                revisions = await IngestionRepository(self._platform_sessions).published_revision_ids(
+                    collection_name=self._settings.knowledge_ingest_collection,
+                    embedding_model=self._settings.knowledge_embedding_model,
+                )
+            has_legacy = await asyncio.to_thread(store.has_collection)
+            has_ingested = bool(revisions) and await asyncio.to_thread(ingested.has_collection)
+            if not has_legacy and not has_ingested:
                 raise PlatformError(
                     "KNOWLEDGE_UNAVAILABLE", "知识库集合尚未建立，请先完成文档导入。", 503
                 )
             vectors = await self._embed(query)
-            candidates = store.search(
-                vectors,
-                limit=self._settings.knowledge_candidate_k,
-            )
+            candidates: list[KnowledgeChunk] = []
+            if has_legacy:
+                candidates.extend(await asyncio.to_thread(store.search, vectors, limit=self._settings.knowledge_candidate_k))
+            if has_ingested:
+                candidates.extend(await asyncio.to_thread(ingested.search, vectors,
+                    limit=self._settings.knowledge_candidate_k, revision_ids=revisions))
+            candidates.sort(key=lambda chunk: chunk.score, reverse=True)
+            candidates = candidates[:self._settings.knowledge_candidate_k]
             # 只有标题、正文近乎为空的切片没有回答价值，先剔除再重排，避免占用预算。
             candidates = [
                 chunk
@@ -105,7 +123,8 @@ class KnowledgeExecutor:
                 )
             return {"blocks": to_blocks(str(content), selected)}
         finally:
-            store.close()
+            await asyncio.to_thread(store.close)
+            await asyncio.to_thread(ingested.close)
 
     async def _embed(self, query: str) -> list[float]:
         # 知识库集合由 BGE-M3 建库，查询必须使用同一模型，否则向量空间不兼容。

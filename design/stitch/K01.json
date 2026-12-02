@@ -1,0 +1,14 @@
+[
+  {
+    "code": "K01",
+    "screenId": "455c00da4a884a709eabee25fabecb27",
+    "name": "projects/820785472956709728/screens/455c00da4a884a709eabee25fabecb27",
+    "title": "知识自动入库 - 掌柜智元",
+    "width": "2560",
+    "height": "2640",
+    "htmlCode": "stitch/screens/K01-455c00da4a884a709eabee25fabecb27.html",
+    "htmlCodeSha256": "E8229C3233BCDECC81EC1E26E881C30F80134E0AE5F8B3F7AE95EA7CC2D0026C",
+    "screenshot": "stitch/screens/K01-455c00da4a884a709eabee25fabecb27.png",
+    "screenshotSha256": "B2E89ED9BF98E64817157CCC7187531AC9DE663953904BDEEB3E45A7FE6B6261"
+  }
+]

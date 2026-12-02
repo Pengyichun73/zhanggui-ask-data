@@ -1,0 +1,12 @@
+{
+  "jsonrpc":"2.0","id":"typography-revision-create","method":"tools/call",
+  "params":{"name":"google-stitch__create_design_system","arguments":{
+    "projectId":"820785472956709728",
+    "designSystem":{"displayName":"掌柜智元 · ModelScope typography v2","theme":{
+      "colorMode":"LIGHT","headlineFont":"NOTO_SANS","bodyFont":"NOTO_SANS","labelFont":"NOTO_SANS","roundness":"ROUND_EIGHT","colorVariant":"FIDELITY","customColor":"#624AFF",
+      "overridePrimaryColor":"#624AFF","overrideSecondaryColor":"#165BBE","overrideNeutralColor":"#FFFFFF",
+      "typography":{"body-md":{"fontFamily":"PingFang SC, Microsoft Yahei, sans-serif","fontSize":"16px","fontWeight":"400","lineHeight":"26px"},"headline-md":{"fontFamily":"PingFang SC, Microsoft Yahei, sans-serif","fontSize":"24px","fontWeight":"500","lineHeight":"34px"},"label-md":{"fontFamily":"PingFang SC, Microsoft Yahei, sans-serif","fontSize":"15px","fontWeight":"400","lineHeight":"24px"}},
+      "designMd":"中文字体PingFang SC、Microsoft Yahei、Helvetica Neue、sans-serif。正文16px/26px，导航15px/24px，表格14px/22px，辅助13px/20px，分区18px/28px，页面标题24px/34px。白色画布，浅色侧栏232px，主操作#624AFF，链接#165BBE，文字#141743，辅助#62677A，细边框#E7E9F0，选中#F0EDFF。卡片12px圆角，控件8px，留白40px，间距24px。基于ModelScope首页实测，行高及工作台边框为适配取值。现有设计系统原稿保持不变，此为新修订资产。"
+    }}
+  }}
+}

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, case_sensitive=False, extra="ignore")
 
     environment: Literal["local", "staging", "production"] = Field("production", validation_alias="APP_ENV")
+    cors_allow_origins: str = Field("", validation_alias="CORS_ALLOW_ORIGINS")
     platform_database_url: SecretStr | None = Field(None, validation_alias="PLATFORM_DATABASE_URL")
     database_pool_size: int = Field(10, ge=1, validation_alias="APP_DATABASE_POOL_SIZE")
     database_max_overflow: int = Field(10, ge=0, validation_alias="APP_DATABASE_MAX_OVERFLOW")
@@ -88,6 +89,18 @@ class Settings(BaseSettings):
     knowledge_chunks_collection: str = Field(
         "kb_chunks", validation_alias="KNOWLEDGE_CHUNKS_COLLECTION"
     )
+    knowledge_ingest_collection: str = Field("zg_knowledge_chunks_v2", validation_alias="KNOWLEDGE_INGEST_COLLECTION")
+    knowledge_source_dir: str = Field("/data/knowledge-source", validation_alias="KNOWLEDGE_SOURCE_DIR")
+    knowledge_artifacts_dir: str = Field("/data/knowledge-artifacts", validation_alias="KNOWLEDGE_ARTIFACTS_DIR")
+    knowledge_ingest_enabled: bool = Field(False, validation_alias="KNOWLEDGE_INGEST_ENABLED")
+    knowledge_scan_interval_seconds: int = Field(300, ge=30, validation_alias="KNOWLEDGE_SCAN_INTERVAL_SECONDS")
+    knowledge_file_stable_seconds: int = Field(15, ge=0, validation_alias="KNOWLEDGE_FILE_STABLE_SECONDS")
+    knowledge_ingest_lease_seconds: int = Field(180, ge=30, validation_alias="KNOWLEDGE_INGEST_LEASE_SECONDS")
+    knowledge_ingest_max_attempts: int = Field(3, ge=1, le=10, validation_alias="KNOWLEDGE_INGEST_MAX_ATTEMPTS")
+    knowledge_ingest_retry_seconds: int = Field(300, ge=30, validation_alias="KNOWLEDGE_INGEST_RETRY_SECONDS")
+    knowledge_chunk_chars: int = Field(1400, ge=200, le=6000, validation_alias="KNOWLEDGE_CHUNK_CHARS")
+    knowledge_chunk_overlap: int = Field(120, ge=0, le=500, validation_alias="KNOWLEDGE_CHUNK_OVERLAP")
+    knowledge_max_pdf_mb: int = Field(200, ge=1, le=1000, validation_alias="KNOWLEDGE_MAX_PDF_MB")
     knowledge_item_collection: str = Field(
         "kb_item_names", validation_alias="KNOWLEDGE_ITEM_COLLECTION"
     )
@@ -147,6 +160,10 @@ class Settings(BaseSettings):
     @property
     def siliconflow_key(self) -> str | None:
         return _secret_or_none(self.siliconflow_api_key)
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_allow_origins.split(",") if origin.strip()]
 
 
 def _secret_or_none(value: SecretStr | None) -> str | None:

@@ -1,0 +1,14 @@
+[
+  {
+    "code": "T01",
+    "screenId": "a91488d4aa0a45e5bce522da81c2ab81",
+    "name": "projects/820785472956709728/screens/a91488d4aa0a45e5bce522da81c2ab81",
+    "title": "Workspace typography / 全站字体系统 - 掌柜智元",
+    "width": "2560",
+    "height": "2838",
+    "htmlCode": "stitch/screens/T01-a91488d4aa0a45e5bce522da81c2ab81.html",
+    "htmlCodeSha256": "9546D9999168386CCFE4FAC7AB92AAF0839CA232B5621A98F54408A92A61B248",
+    "screenshot": "stitch/screens/T01-a91488d4aa0a45e5bce522da81c2ab81.png",
+    "screenshotSha256": "83397EBF116356151BB3F668C75C7BE9E1C401E178EF97D794E5983D812BE006"
+  }
+]
