@@ -1,0 +1,362 @@
+"""问数图的节点实现。
+
+节点只做编排与数据变换，模型、向量、ES、MySQL 都从 Runtime 上下文取得，
+不在模块导入时创建客户端。
+"""
+
+import json
+import re
+from typing import Any
+
+from zhanggui.analytics import prompts
+from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
+from zhanggui.analytics.state import DataAgentContext, DataAgentState
+from zhanggui.core.errors import PlatformError
+
+_JSON_ARRAY = re.compile(r"\[[\s\S]*\]")
+_FENCE = re.compile(r"```(?:sql|json)?\s*([\s\S]*?)```", re.IGNORECASE)
+
+
+def _progress(runtime: Any, step: str, status: str) -> None:
+    writer = getattr(runtime, "stream_writer", None)
+    if writer is not None:
+        writer({"type": "progress", "step": step, "status": status})
+
+
+async def _invoke_text(context: DataAgentContext, prompt: str) -> str:
+    message = await context.llm.ainvoke(prompt)
+    content = getattr(message, "content", message)
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+        )
+    return str(content)
+
+
+def _parse_string_array(raw: str) -> list[str]:
+    match = _JSON_ARRAY.search(raw)
+    if not match:
+        return []
+    try:
+        parsed = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [item.strip() for item in parsed if isinstance(item, str) and item.strip()]
+
+
+def _extract_sql(raw: str) -> str:
+    fence = _FENCE.search(raw)
+    text = fence.group(1) if fence else raw
+    return text.strip().strip("`").strip()
+
+
+async def extract_keywords(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "理解问题", "running")
+    try:
+        raw = await _invoke_text(
+            context, prompts.EXTEND_KEYWORDS.format(query=state["query"])
+        )
+        keywords = _parse_string_array(raw) or [state["query"]]
+    finally:
+        _progress(runtime, "理解问题", "success")
+    return {"keywords": keywords}
+
+
+async def recall_column(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "召回字段", "running")
+    try:
+        raw = await _invoke_text(
+            context, prompts.EXTEND_KEYWORDS.format(query=state["query"])
+        )
+        keywords = list(dict.fromkeys([*state.get("keywords", []), *_parse_string_array(raw)]))
+        found: dict[str, dict[str, Any]] = {}
+        for keyword in keywords:
+            vector = (await context.embeddings.embed([keyword]))[0]
+            for hit in context.vectors.search("column", vector, limit=10):
+                business_id = hit.get("business_id")
+                if business_id and business_id not in found:
+                    found[business_id] = hit
+    finally:
+        _progress(runtime, "召回字段", "success")
+    return {"retrieved_columns": list(found.values())}
+
+
+async def recall_metric(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "召回指标", "running")
+    try:
+        raw = await _invoke_text(
+            context, prompts.EXTEND_KEYWORDS_METRIC.format(query=state["query"])
+        )
+        keywords = list(dict.fromkeys([*state.get("keywords", []), *_parse_string_array(raw)]))
+        found: dict[str, dict[str, Any]] = {}
+        for keyword in keywords:
+            vector = (await context.embeddings.embed([keyword]))[0]
+            for hit in context.vectors.search("metric", vector, limit=10):
+                business_id = hit.get("business_id")
+                if business_id and business_id not in found:
+                    found[business_id] = hit
+    finally:
+        _progress(runtime, "召回指标", "success")
+    return {"retrieved_metrics": list(found.values())}
+
+
+async def recall_value(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "召回取值", "running")
+    try:
+        raw = await _invoke_text(
+            context, prompts.EXTEND_KEYWORDS_VALUE.format(query=state["query"])
+        )
+        keywords = list(dict.fromkeys([*state.get("keywords", []), *_parse_string_array(raw)]))
+        found: dict[str, dict[str, Any]] = {}
+        for keyword in keywords:
+            for hit in await context.values.search(keyword, limit=10):
+                value_id = hit.get("id")
+                if value_id and value_id not in found:
+                    found[value_id] = hit
+    finally:
+        _progress(runtime, "召回取值", "success")
+    return {"retrieved_values": list(found.values())}
+
+
+async def merge_retrieved_info(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    """把召回结果合并成表级与指标级上下文，并补齐 meta 详情。"""
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "整理候选", "running")
+    table_ids: list[str] = []
+    column_ids: list[str] = [hit["business_id"] for hit in state.get("retrieved_columns", [])]
+    for hit in state.get("retrieved_values", []):
+        column_id = hit.get("column_id")
+        if column_id and column_id not in column_ids:
+            column_ids.append(column_id)
+
+    metrics: dict[str, dict[str, Any]] = {}
+    for hit in state.get("retrieved_metrics", []):
+        metric = await context.meta.get_metric(hit["business_id"])
+        if metric is None:
+            continue
+        metrics[metric.id] = {
+            "name": metric.name,
+            "description": metric.description,
+            "relevant_columns": metric.relevant_columns,
+            "alias": list(metric.alias or []),
+        }
+        # 指标的相关列必须进入候选，否则只召回指标时无法定位事实表。
+        for column_id in metric.relevant_columns:
+            if column_id not in column_ids:
+                column_ids.append(column_id)
+
+    tables: dict[str, dict[str, Any]] = {}
+    seen_columns: dict[str, set[str]] = {}
+    for column_id in column_ids:
+        column = await context.meta.get_column(column_id)
+        if column is None or column.table_id is None:
+            continue
+        if column.table_id not in table_ids:
+            table_ids.append(column.table_id)
+        table = tables.get(column.table_id)
+        if table is None:
+            table_meta = await context.meta.get_table(column.table_id)
+            table = {
+                "name": table_meta.name if table_meta else column.table_id,
+                "role": table_meta.role if table_meta else None,
+                "description": table_meta.description if table_meta else None,
+                "columns": [],
+            }
+            tables[column.table_id] = table
+            seen_columns[column.table_id] = set()
+        if column.name in seen_columns[column.table_id]:
+            continue
+        seen_columns[column.table_id].add(column.name)
+        table["columns"].append(
+            {
+                "name": column.name,
+                "type": column.type,
+                "role": column.role,
+                "description": column.description,
+                "alias": list(column.alias or []),
+                "examples": list(column.examples or []),
+            }
+        )
+
+    # 主外键是 JOIN 的必要信息，不能依赖向量召回是否命中。
+    for table_id in list(tables):
+        for key_column in await context.meta.list_key_columns(table_id):
+            if key_column.name in seen_columns[table_id]:
+                continue
+            seen_columns[table_id].add(key_column.name)
+            tables[table_id]["columns"].append(
+                {
+                    "name": key_column.name,
+                    "type": key_column.type,
+                    "role": key_column.role,
+                    "description": key_column.description,
+                    "alias": list(key_column.alias or []),
+                    "examples": list(key_column.examples or []),
+                }
+            )
+
+    _progress(runtime, "整理候选", "success")
+    return {"table_infos": list(tables.values()), "metric_infos": list(metrics.values())}
+
+
+async def filter_table(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    tables = state.get("table_infos", [])
+    if len(tables) <= 1:
+        return {"table_infos": tables}
+    _progress(runtime, "筛选表", "running")
+    try:
+        listing = "\n".join(
+            f"- {table['name']}：{table.get('description') or ''}" for table in tables
+        )
+        raw = await _invoke_text(
+            context, prompts.FILTER_TABLE.format(query=state["query"], tables=listing)
+        )
+        keep = set(_parse_string_array(raw))
+        selected = [table for table in tables if table["name"] in keep] or tables
+    finally:
+        _progress(runtime, "筛选表", "success")
+    return {"table_infos": selected}
+
+
+async def filter_metric(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    metrics = state.get("metric_infos", [])
+    if len(metrics) <= 1:
+        return {"metric_infos": metrics}
+    _progress(runtime, "筛选指标", "running")
+    try:
+        listing = "\n".join(
+            f"- {metric['name']}：{metric.get('description') or ''}" for metric in metrics
+        )
+        raw = await _invoke_text(
+            context, prompts.FILTER_METRIC.format(query=state["query"], metrics=listing)
+        )
+        keep = set(_parse_string_array(raw))
+        selected = [metric for metric in metrics if metric["name"] in keep] or metrics
+    finally:
+        _progress(runtime, "筛选指标", "success")
+    return {"metric_infos": selected}
+
+
+def render_schema(tables: list[dict[str, Any]], metrics: list[dict[str, Any]]) -> str:
+    lines: list[str] = ["# 表"]
+    for table in tables:
+        lines.append(f"表 {table['name']}（{table.get('role') or 'dim'}）：{table.get('description') or ''}")
+        for column in table.get("columns", []):
+            detail = f"  - {column['name']} {column.get('type') or ''} {column.get('role') or ''}：{column.get('description') or ''}"
+            aliases = [alias for alias in column.get("alias") or [] if alias]
+            if aliases:
+                detail += f"；别名：{'、'.join(aliases)}"
+            examples = [str(value) for value in column.get("examples") or [] if str(value).strip()]
+            if examples:
+                detail += f"；示例值：{'、'.join(examples[:5])}"
+            lines.append(detail)
+    if metrics:
+        lines.append("# 指标")
+        for metric in metrics:
+            columns = ", ".join(metric.get("relevant_columns") or [])
+            aliases = [alias for alias in metric.get("alias") or [] if alias]
+            detail = f"- {metric['name']}：{metric.get('description') or ''} 关联列：{columns}"
+            if aliases:
+                detail += f"；别名：{'、'.join(aliases)}"
+            lines.append(detail)
+    return "\n".join(lines)
+
+
+async def add_extra_context(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "补充上下文", "running")
+    try:
+        date_info = await context.warehouse.today()
+        db_info = await context.warehouse.dialect_info()
+    finally:
+        _progress(runtime, "补充上下文", "success")
+    return {"date_info": date_info, "db_info": db_info}
+
+
+async def generate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "生成 SQL", "running")
+    try:
+        schema = render_schema(state.get("table_infos", []), state.get("metric_infos", []))
+        raw = await _invoke_text(
+            context,
+            prompts.GENERATE_SQL.format(
+                query=state["query"],
+                schema=schema,
+                date_info=json.dumps(state.get("date_info") or {}, ensure_ascii=False),
+            ),
+        )
+        sql = _extract_sql(raw)
+    finally:
+        _progress(runtime, "生成 SQL", "success")
+    return {"sql": sql}
+
+
+async def validate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "校验 SQL", "running")
+    sql = state.get("sql", "")
+    try:
+        ensure_explainable_sql(sql)
+        ensure_grouping_intent(state.get("query", ""), sql)
+    except PlatformError as error:
+        _progress(runtime, "校验 SQL", "error")
+        if state.get("correction_attempts", 0) >= 1:
+            raise PlatformError(
+                "SQL_VALIDATION_FAILED",
+                "生成的查询未通过只读或分组校验，已停止执行。",
+                422,
+            ) from error
+        return {"error": error.message}
+    try:
+        await context.warehouse.explain(sql)
+    except Exception as error:  # noqa: BLE001 - 数据库错误需要回传给纠正节点
+        _progress(runtime, "校验 SQL", "error")
+        if state.get("correction_attempts", 0) >= 1:
+            raise PlatformError(
+                "SQL_VALIDATION_FAILED",
+                "生成的查询未通过数据库校验，已停止执行。",
+                422,
+            ) from error
+        return {"error": str(error)}
+    _progress(runtime, "校验 SQL", "success")
+    return {"error": None}
+
+
+async def correct_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "修正 SQL", "running")
+    try:
+        schema = render_schema(state.get("table_infos", []), state.get("metric_infos", []))
+        raw = await _invoke_text(
+            context,
+            prompts.CORRECT_SQL.format(
+                query=state["query"],
+                error=state.get("error") or "",
+                sql=state.get("sql") or "",
+                schema=schema,
+            ),
+        )
+        sql = _extract_sql(raw)
+    finally:
+        _progress(runtime, "修正 SQL", "success")
+    # 修正结果必须重新校验，不能直接进入执行。
+    return {"sql": sql, "error": None, "correction_attempts": state.get("correction_attempts", 0) + 1}
+
+
+async def execute_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
+    context: DataAgentContext = runtime.context
+    _progress(runtime, "执行查询", "running")
+    try:
+        rows, truncated = await context.warehouse.execute_readonly(state["sql"])
+    finally:
+        _progress(runtime, "执行查询", "success")
+    return {"rows": rows, "truncated": truncated}

@@ -1,0 +1,936 @@
+import base64
+import json
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from zhanggui.capabilities.registry import RunMode
+from zhanggui.core.errors import PlatformError
+from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive
+
+
+ACTIVE_RUN_STATUSES = ("queued", "running", "cancelling")
+TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "cancelled", "interrupted", "waiting_input"})
+
+
+class PlatformRepository:
+    def __init__(self, sessions: async_sessionmaker, worker_lease_seconds: int) -> None:
+        self._sessions = sessions
+        self._worker_lease_seconds = worker_lease_seconds
+
+    async def create_session(self, owner_id: str, mode: RunMode) -> PlatformSession:
+        session_record = PlatformSession(
+            id=str(uuid.uuid4()),
+            owner_id=owner_id,
+            title="新会话",
+            mode=mode.value,
+            version=1,
+            state_json={},
+        )
+        async with self._sessions() as session, session.begin():
+            session.add(session_record)
+        return session_record
+
+    async def get_session(self, owner_id: str, session_id: str) -> PlatformSession:
+        async with self._sessions() as session:
+            record = await session.scalar(
+                select(PlatformSession).where(
+                    PlatformSession.id == session_id,
+                    PlatformSession.owner_id == owner_id,
+                )
+            )
+        if record is None:
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+        return record
+
+    async def get_session_detail(self, owner_id: str, session_id: str) -> dict[str, Any]:
+        record = await self.get_session(owner_id, session_id)
+        async with self._sessions() as session:
+            latest = await session.scalar(
+                select(PlatformRun).where(PlatformRun.session_id == session_id, PlatformRun.owner_id == owner_id)
+                .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc()).limit(1)
+            )
+            messages = list(
+                (
+                    await session.scalars(
+                        select(PlatformMessage)
+                        .where(PlatformMessage.session_id == session_id)
+                        .order_by(PlatformMessage.created_at.desc(), PlatformMessage.id.desc())
+                        .limit(50)
+                    )
+                ).all()
+            )
+        return {
+            **_encode_session(record),
+            **record.state_json,
+            "latest_run": {"run_id": latest.id, "status": latest.status} if latest is not None else None,
+            "messages": [
+                {
+                    "id": message.id,
+                    "role": message.role,
+                    "blocks": message.blocks_json,
+                    "run_id": message.run_id,
+                    "created_at": message.created_at.isoformat(),
+                }
+                for message in reversed(messages)
+            ],
+        }
+
+    async def list_sessions(self, owner_id: str, limit: int, cursor: str | None) -> dict[str, Any]:
+        cursor_values = _decode_cursor(cursor)
+        statement = select(PlatformSession).where(PlatformSession.owner_id == owner_id)
+        if cursor_values is not None:
+            created_at, record_id = cursor_values
+            statement = statement.where(
+                or_(
+                    PlatformSession.created_at < created_at,
+                    and_(PlatformSession.created_at == created_at, PlatformSession.id < record_id),
+                )
+            )
+        statement = statement.order_by(PlatformSession.created_at.desc(), PlatformSession.id.desc()).limit(limit + 1)
+        async with self._sessions() as session:
+            rows = list((await session.scalars(statement)).all())
+        next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
+        return {"items": [_encode_session(record) for record in rows[:limit]], "next_cursor": next_cursor}
+
+    async def list_messages(self, owner_id: str, session_id: str, limit: int, cursor: str | None) -> dict[str, Any]:
+        await self.get_session(owner_id, session_id)
+        cursor_values = _decode_message_cursor(cursor)
+        statement = select(PlatformMessage).where(PlatformMessage.session_id == session_id)
+        if cursor_values is not None:
+            created_at, message_id = cursor_values
+            statement = statement.where(
+                or_(
+                    PlatformMessage.created_at < created_at,
+                    and_(PlatformMessage.created_at == created_at, PlatformMessage.id < message_id),
+                )
+            )
+        statement = statement.order_by(PlatformMessage.created_at.desc(), PlatformMessage.id.desc()).limit(limit + 1)
+        async with self._sessions() as session:
+            rows = list((await session.scalars(statement)).all())
+        next_cursor = _encode_message_cursor(rows[limit - 1]) if len(rows) > limit else None
+        return {
+            "items": [
+                {
+                    "id": record.id,
+                    "role": record.role,
+                    "blocks": record.blocks_json,
+                    "run_id": record.run_id,
+                    "created_at": record.created_at.isoformat(),
+                }
+                for record in reversed(rows[:limit])
+            ],
+            "next_cursor": next_cursor,
+        }
+
+    async def create_run(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        mode: RunMode,
+        capability_id: str,
+        input_value: dict[str, Any],
+        idempotency_key: str,
+    ) -> tuple[PlatformRun, bool]:
+        run_id = str(uuid.uuid4())
+        created_at = datetime.utcnow()
+        try:
+            async with self._sessions() as session, session.begin():
+                session_record = await session.scalar(
+                    select(PlatformSession)
+                    .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                    .with_for_update()
+                )
+                if session_record is None:
+                    raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+
+                prior = await session.scalar(
+                    select(PlatformRun).where(
+                        PlatformRun.owner_id == owner_id,
+                        PlatformRun.idempotency_key == idempotency_key,
+                    )
+                )
+                if prior is not None:
+                    if prior.session_id != session_id:
+                        raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
+                    return prior, False
+
+                active_run = await session.scalar(
+                    select(PlatformRun.id)
+                    .where(
+                        PlatformRun.session_id == session_id,
+                        PlatformRun.status.in_(ACTIVE_RUN_STATUSES),
+                    )
+                    .limit(1)
+                )
+                if active_run is not None:
+                    raise PlatformError("SESSION_BUSY", "当前会话已有正在处理的任务。", 409)
+                pending = session_record.state_json.get("pending_input")
+                if mode == RunMode.SERVICE and isinstance(pending, dict) and pending.get("source") == "service":
+                    raise PlatformError("PENDING_SERVICE_INPUT", "请先完成或结束当前客服流程。", 409)
+
+                run = PlatformRun(
+                    id=run_id,
+                    owner_id=owner_id,
+                    session_id=session_id,
+                    mode=mode.value,
+                    capability_id=capability_id,
+                    status="queued",
+                    input_json=input_value,
+                    idempotency_key=idempotency_key,
+                    attempt=0,
+                    last_event_sequence=0,
+                )
+                session_record.version += 1
+                session_record.mode = mode.value
+                query = input_value.get("query")
+                if session_record.title == "新会话" and isinstance(query, str):
+                    session_record.title = query.strip()[:96]
+                if isinstance(query, str):
+                    message = PlatformMessage(
+                        id=str(uuid.uuid4()),
+                        session_id=session_id,
+                        role="user",
+                        blocks_json=[{"type": "text", "text": query}],
+                        created_at=created_at,
+                    )
+                    # 通过关系赋值，让 ORM 先写 platform_runs 再写 platform_messages，
+                    # 否则外键会因插入顺序失败。
+                    message.run = run
+                    session.add(message)
+                else:
+                    session.add(run)
+                _append_event(session, run, "run.queued", {"mode": mode.value})
+                await session.flush()
+        except IntegrityError:
+            prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
+            if prior.session_id != session_id:
+                raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
+            return prior, False
+        return run, True
+
+    async def get_run(self, owner_id: str, run_id: str) -> PlatformRun:
+        async with self._sessions() as session:
+            run = await session.scalar(
+                select(PlatformRun).where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id)
+            )
+        if run is None:
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
+        return run
+
+    async def list_runs(
+        self,
+        owner_id: str,
+        limit: int,
+        cursor: str | None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        cursor_values = _decode_cursor(cursor)
+        statement = select(PlatformRun).where(PlatformRun.owner_id == owner_id)
+        if session_id is not None:
+            statement = statement.where(PlatformRun.session_id == session_id)
+        if cursor_values is not None:
+            created_at, record_id = cursor_values
+            statement = statement.where(
+                or_(
+                    PlatformRun.created_at < created_at,
+                    and_(PlatformRun.created_at == created_at, PlatformRun.id < record_id),
+                )
+            )
+        statement = statement.order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc()).limit(limit + 1)
+        async with self._sessions() as session:
+            rows = list((await session.scalars(statement)).all())
+        next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
+        return {"items": [_encode_run_summary(record) for record in rows[:limit]], "next_cursor": next_cursor}
+
+    async def cancel_run(self, owner_id: str, run_id: str) -> PlatformRun:
+        async with self._sessions() as session, session.begin():
+            await self._lock_session_for_run(session, run_id)
+            run = await session.scalar(
+                select(PlatformRun)
+                .where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id)
+                .with_for_update()
+            )
+            if run is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
+            if run.status in {"queued", "waiting_input"}:
+                run.status = "cancelled"
+                run.lease_owner = None
+                run.lease_expires_at = None
+                session_record = await session.scalar(
+                    select(PlatformSession).where(PlatformSession.id == run.session_id).with_for_update()
+                )
+                if session_record is not None:
+                    pending = session_record.state_json.get("pending_input") or {}
+                    if pending.get("target_run_id") == run.id:
+                        session_record.version += 1
+                        session_record.state_json = {**session_record.state_json, "pending_input": None}
+                _append_event(session, run, "run.cancelled", {})
+            elif run.status == "running":
+                run.status = "cancelling"
+                _append_event(session, run, "run.cancellation_requested", {})
+            return run
+
+    async def get_latest_run(self, owner_id: str, session_id: str) -> PlatformRun | None:
+        await self.get_session(owner_id, session_id)
+        async with self._sessions() as session:
+            return await session.scalar(
+                select(PlatformRun)
+                .where(PlatformRun.owner_id == owner_id, PlatformRun.session_id == session_id)
+                .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
+                .limit(1)
+            )
+
+    async def create_action_run(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        action_id: str,
+        service_version: int,
+        idempotency_key: str,
+    ) -> tuple[PlatformRun, bool]:
+        run_id = str(uuid.uuid4())
+        try:
+            async with self._sessions() as session, session.begin():
+                session_record = await session.scalar(
+                    select(PlatformSession)
+                    .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                    .with_for_update()
+                )
+                if session_record is None:
+                    raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+                prior = await session.scalar(
+                    select(PlatformRun).where(
+                        PlatformRun.owner_id == owner_id,
+                        PlatformRun.idempotency_key == idempotency_key,
+                    )
+                )
+                if prior is not None:
+                    if prior.session_id != session_id:
+                        raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
+                    return prior, False
+                if session_record.version != service_version:
+                    raise PlatformError("STALE_ACTION", "客服办理状态已更新，请刷新后重试。", 409)
+                latest = await session.scalar(
+                    select(PlatformRun)
+                    .where(PlatformRun.session_id == session_id)
+                    .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
+                    .limit(1)
+                    .with_for_update()
+                )
+                if latest is None or latest.status != "waiting_input" or latest.mode != RunMode.SERVICE.value:
+                    raise PlatformError("STALE_ACTION", "当前会话没有可继续的客服办理任务。", 409)
+                if session_record.version != service_version:
+                    raise PlatformError("STALE_ACTION", "客服办理状态已更新，请刷新后重试。", 409)
+                pending_action = latest.input_json.get("pending_action") or {}
+                options = pending_action.get("options") or []
+                selected = next((option for option in options if option.get("action_id") == action_id), None)
+                if selected is None:
+                    raise PlatformError("STALE_ACTION", "该办理选项已失效，请刷新后重新选择。", 409)
+                active = await session.scalar(
+                    select(PlatformRun.id)
+                    .where(
+                        PlatformRun.session_id == session_id,
+                        PlatformRun.status.in_(ACTIVE_RUN_STATUSES),
+                    )
+                    .limit(1)
+                )
+                if active is not None:
+                    raise PlatformError("SESSION_BUSY", "当前会话已有正在处理的任务。", 409)
+                run = PlatformRun(
+                    id=run_id,
+                    owner_id=owner_id,
+                    session_id=session_id,
+                    mode=RunMode.SERVICE.value,
+                    capability_id="customer_service.turn",
+                    status="queued",
+                    input_json={
+                        "action_id": action_id,
+                        "service_version": service_version,
+                        "pending_action": pending_action,
+                        "answer": selected["value"],
+                    },
+                    idempotency_key=idempotency_key,
+                    attempt=0,
+                    last_event_sequence=0,
+                )
+                session_record.version += 1
+                latest.status = "completed"
+                _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
+                session_record.state_json = {**session_record.state_json, "pending_input": None}
+                session.add(run)
+                _append_event(session, run, "run.queued", {"mode": RunMode.SERVICE.value})
+                await session.flush()
+        except IntegrityError:
+            prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
+            if prior.session_id != session_id:
+                raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
+            return prior, False
+        return run, True
+
+    async def create_input_run(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        interaction_id: str,
+        interaction_version: int,
+        text: str,
+        idempotency_key: str,
+    ) -> tuple[PlatformRun, bool]:
+        run_id = str(uuid.uuid4())
+        try:
+            async with self._sessions() as session, session.begin():
+                session_record = await session.scalar(
+                    select(PlatformSession)
+                    .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                    .with_for_update()
+                )
+                if session_record is None:
+                    raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+                prior = await session.scalar(
+                    select(PlatformRun).where(
+                        PlatformRun.owner_id == owner_id,
+                        PlatformRun.idempotency_key == idempotency_key,
+                    )
+                )
+                if prior is not None:
+                    if prior.session_id != session_id:
+                        raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
+                    return prior, False
+                latest = await session.scalar(
+                    select(PlatformRun)
+                    .where(PlatformRun.session_id == session_id)
+                    .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
+                    .limit(1)
+                    .with_for_update()
+                )
+                if latest is None or latest.status != "waiting_input":
+                    raise PlatformError("STALE_INPUT", "当前会话没有待处理的澄清问题。", 409)
+                if latest.input_json.get("interaction_id") != interaction_id:
+                    raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
+                if latest.input_json.get("interaction_version") != interaction_version:
+                    raise PlatformError("STALE_INPUT", "澄清状态已更新，请刷新后重试。", 409)
+                if latest.capability_id not in {"knowledge.query", "analytics.query", "customer_service.turn"}:
+                    raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
+                if latest.mode == "service":
+                    options = (latest.input_json.get("pending_action") or {}).get("options") or []
+                    if options and text not in [option.get("value") for option in options]:
+                        raise PlatformError("INVALID_INPUT", "请选择当前有效订单选项。", 400)
+                active = await session.scalar(
+                    select(PlatformRun.id)
+                    .where(
+                        PlatformRun.session_id == session_id,
+                        PlatformRun.status.in_(ACTIVE_RUN_STATUSES),
+                    )
+                    .limit(1)
+                )
+                if active is not None:
+                    raise PlatformError("SESSION_BUSY", "当前会话已有正在处理的任务。", 409)
+                run = PlatformRun(
+                    id=run_id,
+                    owner_id=owner_id,
+                    session_id=session_id,
+                    mode=RunMode(latest.mode),
+                    capability_id=latest.capability_id,
+                    status="queued",
+                    input_json={
+                        "query": latest.input_json.get("query"),
+                        "interaction_id": interaction_id,
+                        "interaction_version": interaction_version,
+                        "answer": text,
+                        **({"pending_action": latest.input_json.get("pending_action")} if latest.mode == "service" else {}),
+                    },
+                    idempotency_key=idempotency_key,
+                    attempt=0,
+                    last_event_sequence=0,
+                )
+                session_record.version += 1
+                latest.status = "completed"
+                _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
+                session_record.state_json = {**session_record.state_json, "pending_input": None}
+                session.add(run)
+                _append_event(session, run, "run.queued", {"mode": latest.mode, "continuation": True})
+                await session.flush()
+        except IntegrityError:
+            prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
+            if prior.session_id != session_id:
+                raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
+            return prior, False
+        return run, True
+
+    async def abandon_pending_input(
+        self,
+        owner_id: str,
+        session_id: str,
+        interaction_id: str,
+        interaction_version: int,
+    ) -> PlatformSession:
+        async with self._sessions() as session, session.begin():
+            session_record = await session.scalar(
+                select(PlatformSession)
+                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                .with_for_update()
+            )
+            if session_record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            latest = await session.scalar(
+                select(PlatformRun)
+                .where(PlatformRun.session_id == session_id)
+                .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
+                .limit(1)
+                .with_for_update()
+            )
+            if (
+                latest is None
+                or latest.status != "waiting_input"
+                or latest.input_json.get("interaction_id") != interaction_id
+                or latest.input_json.get("interaction_version") != interaction_version
+            ):
+                raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
+            if latest.capability_id not in {"knowledge.query", "analytics.query"}:
+                raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
+            latest.status = "cancelled"
+            latest.error_json = {"code": "INPUT_ABANDONED", "message": "用户已放弃本次澄清。"}
+            session_record.version += 1
+            session_record.state_json = {**session_record.state_json, "pending_input": None}
+            session.add(
+                PlatformMessage(
+                    id=str(uuid.uuid4()),
+                    session_id=session_id,
+                    run_id=latest.id,
+                    role="assistant",
+                    blocks_json=[{"type": "text", "text": "已放弃本次澄清，原业务办理状态已保留。"}],
+                )
+            )
+            _append_event(session, latest, "input.abandoned", {"interaction_id": interaction_id})
+            await session.flush()
+        return session_record
+
+    async def list_run_events(self, owner_id: str, run_id: str, after_sequence: int) -> list[PlatformRunEvent]:
+        await self.get_run(owner_id, run_id)
+        async with self._sessions() as session:
+            statement = (
+                select(PlatformRunEvent)
+                .join(PlatformRun, PlatformRun.id == PlatformRunEvent.run_id)
+                .where(
+                    PlatformRun.id == run_id,
+                    PlatformRun.owner_id == owner_id,
+                    PlatformRunEvent.sequence > after_sequence,
+                )
+                .order_by(PlatformRunEvent.sequence.asc())
+                .limit(200)
+            )
+            return list((await session.scalars(statement)).all())
+
+    async def claim_next_run(self, worker_id: str) -> PlatformRun | None:
+        async with self._sessions() as session, session.begin():
+            now = datetime.utcnow()
+            candidate = await session.scalar(
+                select(PlatformRun)
+                .where(
+                    or_(
+                        PlatformRun.status == "queued",
+                        and_(PlatformRun.status.in_(("running", "cancelling")), PlatformRun.lease_expires_at < now),
+                    )
+                )
+                .order_by(PlatformRun.created_at.asc(), PlatformRun.id.asc())
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if candidate is None:
+                return None
+            if candidate.status == "cancelling":
+                candidate.status = "cancelled"
+                candidate.lease_owner = None
+                candidate.lease_expires_at = None
+                _append_event(session, candidate, "run.cancelled", {})
+                return None
+            candidate.status = "running"
+            candidate.attempt += 1
+            candidate.lease_owner = worker_id
+            candidate.lease_expires_at = now + timedelta(seconds=self._worker_lease_seconds)
+            _append_event(session, candidate, "run.started", {"attempt": candidate.attempt})
+            await session.flush()
+            return candidate
+
+    async def cancel_stale_run(self) -> PlatformRun | None:
+        async with self._sessions() as session, session.begin():
+            now = datetime.utcnow()
+            candidate = await session.scalar(
+                select(PlatformRun)
+                .where(
+                    PlatformRun.status == "cancelling",
+                    or_(PlatformRun.lease_expires_at.is_(None), PlatformRun.lease_expires_at <= now),
+                )
+                .order_by(PlatformRun.updated_at.asc(), PlatformRun.id.asc())
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if candidate is None:
+                return None
+            candidate.status = "cancelled"
+            candidate.lease_owner = None
+            candidate.lease_expires_at = None
+            _append_event(session, candidate, "run.cancelled", {})
+            await session.flush()
+            return candidate
+
+    async def extend_lease(self, run_id: str, worker_id: str, attempt: int) -> bool:
+        async with self._sessions() as session, session.begin():
+            run = await session.scalar(
+                select(PlatformRun)
+                .where(
+                    PlatformRun.id == run_id,
+                    PlatformRun.status == "running",
+                    PlatformRun.lease_owner == worker_id,
+                    PlatformRun.attempt == attempt,
+                    PlatformRun.lease_expires_at > datetime.utcnow(),
+                )
+                .with_for_update()
+            )
+            if run is None:
+                return False
+            now = utc_now_naive()
+            if run.lease_expires_at is None or run.lease_expires_at <= now:
+                return False
+            run.lease_expires_at = now + timedelta(
+                seconds=self._worker_lease_seconds
+            )
+            await session.flush()
+            return True
+
+    async def should_cancel_run(self, run_id: str, worker_id: str, attempt: int) -> bool:
+        async with self._sessions() as session:
+            run = await session.scalar(
+                select(PlatformRun.status).where(
+                    PlatformRun.id == run_id,
+                    PlatformRun.lease_owner == worker_id,
+                    PlatformRun.attempt == attempt,
+                    PlatformRun.lease_expires_at > datetime.utcnow(),
+                )
+            )
+            return run == "cancelling"
+
+    async def complete_run(
+        self,
+        run_id: str,
+        worker_id: str,
+        attempt: int,
+        result_value: dict[str, Any],
+    ) -> None:
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status not in ("running", "cancelling"):
+                return
+            run.status = "completed"
+            run.result_json = result_value
+            if run.mode == "service":
+                session_record = await session.scalar(
+                    select(PlatformSession).where(PlatformSession.id == run.session_id).with_for_update()
+                )
+                if session_record is not None:
+                    session_record.version += 1
+                    result_value = {
+                        **result_value,
+                        "service": {**result_value.get("service", {}), "version": session_record.version},
+                    }
+                    run.result_json = result_value
+                    session_record.state_json = {
+                        **session_record.state_json,
+                        "pending_input": None,
+                        "service": result_value["service"],
+                    }
+            run.lease_owner = None
+            run.lease_expires_at = None
+            _append_event(session, run, "run.completed", {"result": result_value})
+            session.add(
+                PlatformMessage(
+                    id=str(uuid.uuid4()),
+                    session_id=run.session_id,
+                    run_id=run.id,
+                    role="assistant",
+                    blocks_json=_result_blocks(result_value),
+                )
+            )
+
+    async def fail_run(
+        self,
+        run_id: str,
+        worker_id: str,
+        attempt: int,
+        error_code: str,
+        message: str,
+    ) -> None:
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            run.status = "failed"
+            run.error_json = {"code": error_code, "message": message}
+            run.lease_owner = None
+            run.lease_expires_at = None
+            _append_event(session, run, "run.failed", {"error": run.error_json})
+            session.add(
+                PlatformMessage(
+                    id=str(uuid.uuid4()),
+                    session_id=run.session_id,
+                    run_id=run.id,
+                    role="assistant",
+                    blocks_json=[{"type": "text", "text": message}],
+                )
+            )
+
+    async def cancel_claimed_run(self, run_id: str, worker_id: str, attempt: int) -> None:
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status != "cancelling":
+                return
+            run.status = "cancelled"
+            run.lease_owner = None
+            run.lease_expires_at = None
+            _append_event(session, run, "run.cancelled", {})
+
+    async def await_input(
+        self,
+        run_id: str,
+        worker_id: str,
+        attempt: int,
+        *,
+        interaction_id: str,
+        question: str,
+        source: str,
+        pending_action: dict[str, Any] | None = None,
+        interaction_details: dict[str, Any] | None = None,
+        blocks: list[dict[str, Any]] | None = None,
+        service_state: dict[str, Any] | None = None,
+    ) -> None:
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status != "running":
+                raise PlatformError("WORKER_LEASE_LOST", "任务取消或租约失效。", 409)
+            run.status = "waiting_input"
+            run.input_json = {
+                **run.input_json,
+                "interaction_id": interaction_id,
+                "interaction_version": 1,
+                "question": question,
+                "source": source,
+                "pending_action": pending_action,
+            }
+            run.lease_owner = None
+            run.lease_expires_at = None
+            session_record = await session.scalar(
+                select(PlatformSession).where(PlatformSession.id == run.session_id).with_for_update()
+            )
+            if session_record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            session_record.version += 1
+            session_record.state_json = {
+                **session_record.state_json,
+                "pending_input": {
+                    "id": interaction_id,
+                    "version": 1,
+                    "question": question,
+                    "source": source,
+                    "target_run_id": run.id,
+                },
+                **({"service": {**service_state, "version": session_record.version}} if service_state is not None else {}),
+            }
+            interaction = {
+                **(interaction_details or {}),
+                "interaction_id": interaction_id,
+                "interaction_version": 1,
+                "question": question,
+                "options": (pending_action or {}).get("options", []),
+                "pending_action": pending_action,
+                "service_version": session_record.version,
+            }
+            run.result_json = {"blocks": blocks or [], "interaction": interaction}
+            session.add(
+                PlatformMessage(
+                    id=str(uuid.uuid4()),
+                    session_id=run.session_id,
+                    run_id=run.id,
+                    role="assistant",
+                    blocks_json=blocks or [{"type": "text", "text": question}],
+                )
+            )
+            _append_event(
+                session,
+                run,
+                "run.waiting_input" if run.mode == "service" else "input.required",
+                interaction,
+            )
+
+    async def store_service_state(self, run_id: str, worker_id: str, attempt: int, state: dict[str, Any]) -> None:
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status != "running":
+                raise PlatformError("WORKER_LEASE_LOST", "任务取消或租约失效。", 409)
+            session_record = await session.scalar(
+                select(PlatformSession).where(PlatformSession.id == run.session_id).with_for_update()
+            )
+            if session_record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            session_record.version += 1
+            session_record.state_json = {**session_record.state_json, "service": state}
+
+    async def mark_input_abandoned(
+        self,
+        owner_id: str,
+        session_id: str,
+        interaction_id: str,
+        interaction_version: int,
+    ) -> None:
+        async with self._sessions() as session, session.begin():
+            session_record = await session.scalar(
+                select(PlatformSession)
+                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                .with_for_update()
+            )
+            if session_record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            pending = session_record.state_json.get("pending_input")
+            if (
+                not isinstance(pending, dict)
+                or pending.get("id") != interaction_id
+                or pending.get("version") != interaction_version
+            ):
+                raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
+            run = await session.scalar(
+                select(PlatformRun)
+                .where(
+                    PlatformRun.id == pending.get("target_run_id"),
+                    PlatformRun.session_id == session_id,
+                    PlatformRun.owner_id == owner_id,
+                    PlatformRun.status == "waiting_input",
+                )
+                .with_for_update()
+            )
+            if run is None:
+                raise PlatformError("STALE_INPUT", "该澄清任务已变化，请刷新后重试。", 409)
+            if run.capability_id not in {"knowledge.query", "analytics.query"}:
+                raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
+            run.status = "cancelled"
+            run.error_json = {"code": "INPUT_ABANDONED", "message": "用户已放弃本次澄清。"}
+            session_record.version += 1
+            session_record.state_json = {**session_record.state_json, "pending_input": None}
+            session.add(
+                PlatformMessage(
+                    id=str(uuid.uuid4()),
+                    session_id=session_id,
+                    run_id=run.id,
+                    role="assistant",
+                    blocks_json=[{"type": "text", "text": "已放弃本次澄清，原业务办理状态已保留。"}],
+                )
+            )
+            _append_event(session, run, "input.abandoned", {"interaction_id": interaction_id})
+
+    async def get_run_by_idempotency(self, owner_id: str, idempotency_key: str) -> PlatformRun:
+        async with self._sessions() as session:
+            run = await session.scalar(
+                select(PlatformRun).where(
+                    PlatformRun.owner_id == owner_id,
+                    PlatformRun.idempotency_key == idempotency_key,
+                )
+            )
+        if run is None:
+            raise PlatformError("REQUEST_CONFLICT", "请求状态无法确认，请稍后查询任务状态。", 409)
+        return run
+
+    async def _lock_session_for_run(self, session: Any, run_id: str) -> None:
+        session_id = await session.scalar(select(PlatformRun.session_id).where(PlatformRun.id == run_id))
+        if session_id is not None:
+            await session.scalar(select(PlatformSession).where(PlatformSession.id == session_id).with_for_update())
+
+    async def _owned_run(self, session: Any, run_id: str, worker_id: str, attempt: int) -> PlatformRun:
+        await self._lock_session_for_run(session, run_id)
+        run = await session.scalar(
+            select(PlatformRun)
+            .where(
+                PlatformRun.id == run_id,
+                PlatformRun.status.in_(("running", "cancelling")),
+                PlatformRun.lease_owner == worker_id,
+                PlatformRun.attempt == attempt,
+                PlatformRun.lease_expires_at > datetime.utcnow(),
+            )
+            .with_for_update()
+        )
+        if run is None or run.lease_expires_at is None or run.lease_expires_at <= utc_now_naive():
+            raise PlatformError("WORKER_LEASE_LOST", "任务执行租约已失效。", 409)
+        return run
+
+
+def _append_event(session: Any, run: PlatformRun, event_type: str, payload: dict[str, Any]) -> None:
+    run.last_event_sequence += 1
+    session.add(
+        PlatformRunEvent(
+            run_id=run.id,
+            sequence=run.last_event_sequence,
+            event_type=event_type,
+            payload_json=payload,
+        )
+    )
+
+
+def _encode_run_summary(record: PlatformRun) -> dict[str, Any]:
+    return {
+        "run_id": record.id,
+        "session_id": record.session_id,
+        "mode": record.mode,
+        "status": record.status,
+        "created_at": record.created_at.isoformat(),
+        "result": record.result_json,
+        "error": record.error_json,
+    }
+
+
+def _encode_session(record: PlatformSession) -> dict[str, Any]:
+    return {
+        "session_id": record.id,
+        "title": record.title,
+        "mode": record.mode,
+        "version": record.version,
+        "created_at": record.created_at.isoformat(),
+        "updated_at": record.updated_at.isoformat(),
+    }
+
+
+def _encode_cursor(record: Any) -> str:
+    payload = json.dumps([record.created_at.isoformat(), record.id], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str | None) -> tuple[datetime, str] | None:
+    if not cursor:
+        return None
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        created_at, record_id = json.loads(raw)
+        return datetime.fromisoformat(created_at), str(record_id)
+    except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
+        raise PlatformError("INVALID_CURSOR", "分页游标格式无效。", 400) from None
+
+
+def _encode_message_cursor(record: PlatformMessage) -> str:
+    payload = json.dumps([record.created_at.isoformat(), record.id], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+
+
+def _decode_message_cursor(cursor: str | None) -> tuple[datetime, str] | None:
+    return _decode_cursor(cursor)
+
+
+def _result_blocks(result_value: dict[str, Any]) -> list[dict[str, Any]]:
+    blocks = result_value.get("blocks")
+    if isinstance(blocks, list):
+        return blocks
+    text = result_value.get("text")
+    if isinstance(text, str):
+        return [{"type": "text", "text": text}]
+    return [{"type": "text", "text": "任务已完成。"}]

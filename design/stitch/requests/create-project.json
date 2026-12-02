@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": "zhanggui-create-project",
+  "method": "tools/call",
+  "params": {
+    "name": "create_project",
+    "arguments": { "title": "掌柜智元 · 企业 AI 工作台" }
+  }
+}

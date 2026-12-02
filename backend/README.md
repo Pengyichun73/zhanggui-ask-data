@@ -1,0 +1,243 @@
+# 掌柜智元统一后端
+
+新后端按单一 Python 包构建，旧项目源码保持原位，迁移完成前不删除或改写旧服务。
+
+## 统一数据选型
+
+目标为 MySQL（平台/语义/分析/交易四个数据域）+ Milvus（统一向量）+ Elasticsearch（字段取值检索）+ MinIO/S3（文件）。不使用 GraphRAG，Neo4j 不进入新后端；Qdrant 与 MongoDB 在职责迁入后退出新后端，旧实例和数据卷不删除。
+
+依据、数据映射与未完成项见 [统一数据存储方案](docs/storage-architecture.md)。该文档是迁移目标，不代表存储适配器和实例迁移已经完成。
+
+## 当前状态
+
+- 已建立 FastAPI 应用工厂、唯一根目录 `.env` 配置入口、会话/任务表和独立 Worker。
+- LangChain、LangGraph 与 DeepAgents 已按当前上游版本约束统一到 Python 3.12。
+- 知识库、问数、客服与网络搜索通过显式 capability 接口登记；尚未完成的模块会返回 `CAPABILITY_UNAVAILABLE`。
+- 平台状态只使用独立平台 MySQL schema；不会自动建表，不会连接或修改旧业务库。
+- PDF 转换不会依赖 Pandoc；Markdown 是当前文档交付格式。
+
+## 环境与启动
+
+复制根目录 `.env.example` 为 `.env`，只填写本机或部署环境自己的配置。数据库密码含 URL 特殊字符时需按 URL 规则编码。合并旧的问数/客服 YAML 时，仅迁移业务定义；数据库地址、密码、API Key 等运行机密应由配置负责人重新配置，不能盲目将旧值复制到新文件。
+
+管理员需要先创建空的平台 schema，并单独执行 `migrations/0001_platform_core.sql`。此 SQL 不会导入、清理或更改旧系统数据。
+
+```powershell
+uv sync --project backend
+uv run --project backend -- uvicorn zhanggui.main:app --app-dir backend/src --host 127.0.0.1 --port 8000
+```
+
+后台任务通过独立进程消费持久队列：
+
+```powershell
+uv run --project backend -- python -m zhanggui.worker
+```
+
+运行多个 Worker 时，它们共享 MySQL 任务表，使用 `SKIP LOCKED` 认领任务，并按租约和 attempt 防止失效进程覆写结果。`APP_WORKER_CONCURRENCY` 控制每个进程内并发任务数；GPU 推理部署仍应先根据显存限制设为较小值。
+
+本地演示身份只在显式设置 `APP_ENV=local` 时启用；`staging` 和 `production` 在认证提供方接入前会拒绝身份请求。
+
+## 可选依赖组
+
+- `uv sync --project backend --extra knowledge`：Milvus、MinerU、Embedding 和对象存储适配。
+- `uv sync --project backend --extra analytics`：Qdrant、Elasticsearch 和问数专属组件。
+- `uv sync --project backend --extra customer-service`：客服对话引擎与自然语言组件（不含 GraphRAG/Neo4j）。
+- `uv sync --project backend --extra agent-tools`：DeepAgents 文件、搜索和数据库工具。
+- `uv sync --project backend --extra gpu-cu124`：现有 Windows CUDA 12.4 模型栈。
+
+这些 extra 目前记录实际迁移候选依赖，并不代表四个业务模块已经接入。`agent-tools` 内与 Text2SQL、联网、文件处理重复的旧工具将在主调度适配完成后逐项删除。
+
+## 已提供：问数 MySQL 接入基础代码（未连库）
+
+`backend/docs/db-schema/mysql/` 归档了用户提供的 `meta.sql`、`dw.sql`。
+
+配置（根 `.env`，密码按 URL 编码）：
+
+```dotenv
+PLATFORM_DATABASE_URL=mysql+asyncmy://<user>:<password>@<host>:3306/zg_platform
+ANALYTICS_META_DATABASE_URL=mysql+asyncmy://<user>:<password>@<host>:3306/zg_meta
+ANALYTICS_DW_DATABASE_URL=mysql+asyncmy://<user>:<password>@<host>:3306/zg_dw
+CUSTOMER_DATABASE_URL=mysql+asyncmy://<user>:<password>@<host>:3306/zg_business
+```
+
+四个 schema 名由迁移脚本固定为 `zg_platform`、`zg_meta`、`zg_dw`、`zg_business`，排序规则统一为 `utf8mb4_0900_ai_ci`（MySQL 8 默认）。连接串中的库名必须与之一致；迁移期如需沿用旧库名，只改连接串，不改脚本。
+
+迁移执行顺序：
+
+```powershell
+mysql -u <user> -p < backend/migrations/0001_platform_core.sql
+mysql -u <user> -p < backend/migrations/0004_analytics_meta_schema.sql
+mysql -u <user> -p < backend/migrations/0005_analytics_dw_data.sql
+mysql -u <user> -p < backend/migrations/0003_customer_schema.sql
+mysql -u <user> -p zg_meta < backend/migrations/analytics_meta/0002_correct_aov.sql
+```
+
+`0001` 需要在已创建并选中的 `zg_platform` 中执行；`0003/0004/0005` 自带 `CREATE DATABASE` 与 `USE`。`0002` 是数据修正，不是建表，必须在 `0004` 之后执行。
+
+两个库各自建独立连接池（`APP_ANALYTICS_POOL_SIZE` / `APP_ANALYTICS_MAX_OVERFLOW`，默认 5+5），
+与平台库连接池分离，避免单进程占满 MySQL 连接数。
+
+连接数仍需按全部 API/Worker 进程求和预算，当前配置不构成高并发容量保证。客服交易库与问数 dw 不是同一份订单数据，不能直接合表或跨库推断用户关系。
+
+合并版业务元数据在 `resources/analytics/meta_config.yaml`，修正了 AOV 的数量列关联与“平均单价”歧义别名；原始导出不修改。已导入 meta 的修正文件为 `migrations/analytics_meta/0002_correct_aov.sql`，应在备份后的目标 meta 库显式执行，本轮未执行。运行时元数据构建 Worker 尚未迁入，资源文件不会自动更新数据库或向量索引。
+
+只读接口（均需 `APP_ENV=local` 或后续接入身份认证）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/analytics/tables` | 表清单（表级摘要） |
+| GET | `/api/v1/analytics/tables/{table_id}/columns` | 指定表的列定义 |
+| GET | `/api/v1/analytics/metrics` | 指标定义 |
+| GET | `/api/v1/analytics/schema-context` | 渲染 Text2SQL 用的分级 Schema 提示词 |
+| POST | `/api/v1/analytics/sql/explain` | 仅 EXPLAIN，不返回数据 |
+| POST | `/api/v1/analytics/sql/preview` | 只读试跑，最多 500 行，超限返回 `truncated: true` |
+
+`sql_guard` 是初步关键字过滤，不是完整 SQL 安全边界；生产环境必须给 dw 账号最小 SELECT 权限，并补齐查询超时、结果预算和安全解析。当前返回前截断行数不保证驱动不会先缓冲大结果，接口不应未经加固直接公开。
+
+## 问数全链路（已接入）
+
+`analytics.query` 已注册执行器，`POST /api/v1/sessions/{id}/runs` 在 `mode=analytics` 时不再返回 `CAPABILITY_UNAVAILABLE`。链路为：
+
+```
+query → 关键词提取 → Milvus 列/指标向量召回 → ES 值召回 → RRF 合并
+      → 表/指标过滤 → Schema 渲染 → LLM 生成 SQL → 静态校验
+      → 执行/失败反思纠正 → 只读执行 → {"blocks":[sql, table]}
+```
+
+- `analytics/graph.py`：12 节点 LangGraph 图，使用 `init_chat_model` 与 `langgraph.runtime.Runtime`，依赖全部由 `Runtime` 注入，导入不触发客户端初始化。
+- 纠正回路：`correct_sql` 之后必须回到 `validate_sql`，不会直接执行；已纠正一次仍失败则抛出 `SQL_VALIDATION_FAILED` 终止，避免无限循环与带病执行。
+- `analytics/providers.py`：硅基流动 embedding / rerank 客户端，显式校验 1024 维、条数一致、分数有限，超时有界。
+- `analytics/milvus_repository.py`：`zg_analytics_columns_v1` / `zg_analytics_metrics_v1`，COSINE 1024 维，按名称/说明/别名建立多个检索点，用稳定 ID 去重。
+- `analytics/es_repository.py`：`zg-analytics-value` 索引承担字段取值召回。
+- `analytics/repository.py`：`execute_readonly` 先过 `sql_guard` 再执行并 `fetchmany(max_rows+1)` 判定截断；`EXPLAIN` 只用于诊断，内层语句仍须只读；查询在 `asyncio.wait_for` 预算内执行，超时让连接失效并返回 `QUERY_TIMEOUT`。
+- `analytics/capability.py`：把图输出转换为前端块，失败统一转为 `PlatformError`。
+- 召回合并：指标的相关列会并入候选，主外键字段按表补齐，避免只召回指标时丢失事实表或 JOIN 条件。
+
+### 索引重建（显式命令）
+
+不在 API/Worker 启动时自动执行，避免隐性付费调用与启动副作用：
+
+```powershell
+uv run --project backend -- python -m zhanggui.analytics.indexing
+```
+
+依赖 Milvus（`MILVUS_URI`）、Elasticsearch（`ELASTICSEARCH_URL`，需 `analysis-ik`）与 `SILICONFLOW_API_KEY`。
+
+### 新增配置项
+
+```dotenv
+SILICONFLOW_API_KEY=
+EMBEDDING_BASE_URL=https://api.siliconflow.cn/v1
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B
+EMBEDDING_DIMENSIONS=1024
+EMBEDDING_BATCH_SIZE=16
+RERANK_BASE_URL=https://api.siliconflow.cn/v1
+RERANK_MODEL=Qwen/Qwen3-Reranker-0.6B
+RERANK_MAX_DOCUMENTS=64
+INFERENCE_TIMEOUT_SECONDS=60
+MILVUS_URI=http://127.0.0.1:19530
+MILVUS_COLUMN_COLLECTION=zg_analytics_columns_v1
+MILVUS_METRIC_COLLECTION=zg_analytics_metrics_v1
+ELASTICSEARCH_URL=http://127.0.0.1:19200
+ELASTICSEARCH_VALUE_INDEX=zg-analytics-value
+```
+
+Chat 仍走 `LLM_BASE_URL` / `LLM_MODEL`（默认 Magpie `http://127.0.0.1:3425/v1` + `group/auto`）。Magpie 只代理 chat，`/v1/embeddings` 不可用，向量必须走硅基流动。
+
+### 安全边界
+
+- `sql_guard` 拒绝注释内隐藏的写关键字、非常规前缀与多语句；`EXPLAIN UPDATE` 会被拒绝。
+- `ensure_grouping_intent`：问题含“各/按/每个”等分组语义时，SQL 必须出现 `GROUP BY`；这是确定性兜底，不依赖模型遵守提示词。
+- 但 MySQL 8 的 `EXPLAIN UPDATE` 本身会成功执行，因此**必须**给 dw 账号 SELECT-only 权限，应用层过滤不能替代数据库授权。
+- 查询超时（`ANALYTICS_QUERY_TIMEOUT_SECONDS`）与结果行数（`ANALYTICS_MAX_RESULT_ROWS`）是预算控制，不是安全隔离。
+
+### 前端接线
+
+`frontend/src/services/analytics.ts` 复用 `PlatformApi`，封装“建会话 → 提交 run → 订阅 SSE → 取最终结果”；`platform.ts` 在 `mode=analytics` 时走真实链路，其余模式仍为演示并标注来源。`run.completed` 的 `payload.result` 固定为 `{"blocks":[{"type":"sql"...},{"type":"table"...}]}`。
+
+## 知识问答（已接入）
+
+复用旧智库已建好的 Milvus 集合，不在请求路径里重新解析或入库。
+
+- 集合：`kb_chunks`（BGE-M3 dense + sparse，1024 维），`kb_item_names` 为实体名集合。
+- 查询向量必须用 **BGE-M3**（`BAAI/bge-m3`），不能用问数的 Qwen3 向量，两者向量空间不兼容。
+- 流程：向量召回 → 过滤空片段与低分 → 硅基流动重排 → 上下文预算裁剪 → LLM 回答 → 文本块 + 引用块。
+- 资料不足时提示词要求明确回答“现有资料未覆盖”，不做推测。
+
+```dotenv
+KNOWLEDGE_CHUNKS_COLLECTION=kb_chunks
+KNOWLEDGE_ITEM_COLLECTION=kb_item_names
+KNOWLEDGE_EMBEDDING_MODEL=BAAI/bge-m3
+KNOWLEDGE_TOP_K=5
+KNOWLEDGE_CANDIDATE_K=20
+KNOWLEDGE_MIN_SCORE=0.25
+KNOWLEDGE_MIN_CHUNK_CHARS=30
+KNOWLEDGE_MAX_CONTEXT_CHARS=12000
+```
+
+`POST /api/v1/sessions/{id}/runs` 在 `mode=knowledge` 时返回 `text` + `citation` 块。前端知识库页提供真实问答入口。
+
+## 客服办理（只读能力已接入）
+
+本期只开放只读查询，写入能力明确未实现。
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| 订单列表 | 已接入 | 按用户查询，含商品摘要与金额 |
+| 订单详情 | 已接入 | 状态、商品明细、收货信息 |
+| 物流查询 | 已接入 | 关联 `order_logistics` → `logistics` |
+| 售后资格检查 | 已接入 | 校验签收状态与 N 天期限 |
+| 售后提交 | **未接入** | 涉及真实写入，需字段映射与授权 |
+| 修改收货信息 | **未接入** | 同上 |
+| 取消订单 | **未接入** | 同上 |
+
+```dotenv
+CUSTOMER_DATABASE_URL=mysql+asyncmy://<user>:<password>@<host>:3306/<schema>
+APP_CUSTOMER_POOL_SIZE=5
+APP_CUSTOMER_MAX_OVERFLOW=5
+CUSTOMER_DEFAULT_USER_ID=1001
+CUSTOMER_POSTSALE_WINDOW_DAYS=7
+```
+
+客服交易域使用独立连接池，避免与平台库、问数库互相挤占。当前客服仅使用确定性规则选择 Flow；无法匹配时明确返回错误，不猜测业务意图，也不调用模型。
+
+### 关于 `flow_postsale.yml` 的字段冲突
+
+原 Flow 收集 `postsale_order_id`，但动作读取 `order_id`。新后端资源已显式统一为 `order_id`，校验器与回归用例阻止该错配再次加载；旧 `ecs_demo` 保持不变。只读资格检查使用独立 `check_postsale` Flow。恢复售后提交前仍必须确定：
+
+1. 确认提交字段、身份授权及脱敏展示规则（槽位名已统一）。
+2. 确认售后记录按 `order_detail_id` 拆分写入的规则。
+3. 确认订单状态流转与并发幂等（同一订单不能重复提交）。
+
+### 类型化 Flow 与中断恢复
+
+- 唯一资源入口为 `backend/resources/service/{flows,domains}`。未知字段、无效槽位、未注册动作、错误跳转与不可达步骤在加载阶段报错。
+- YAML 编译为 LangGraph。`collect` 用 `interrupt()`，续接用 `Command(resume=...)`；每次执行重新构图，避免复用已关闭的数据库 session。
+- `thread_id=session_id`。Checkpoint 与 pending writes 保存在平台 MySQL，而非 Worker 内存；新 Worker 可从平台保存的 checkpoint ID 恢复。写 checkpoint 时与平台 run 租约在同一事务校验，失去租约的 Worker 无权更新。
+- `run.waiting_input` 与交互选项、客服状态同事务提交。选择用 `/actions`，文本补充用 `/inputs`；均带版本与幂等键，拒绝过期选项。取消等待仅取消平台任务，不取消订单。
+- 写入 Flow 与账号切换入口未开放；写动作返回 `ACTION_NOT_IMPLEMENTED`，不得将确认卡片解释为业务写入成功。
+- 本期不包含任务栈或跨能力插问恢复。根 `.env` 统一管理运行配置，业务 YAML 不放密钥。
+
+```dotenv
+SERVICE_FLOWS_DIR=backend/resources/service/flows
+SERVICE_DOMAINS_DIR=backend/resources/service/domains
+SERVICE_FLOW_VALIDATE_ON_STARTUP=true
+```
+
+以上相对路径以仓库根目录解析；省略时使用包路径推导的默认资源目录。设为 `false` 仅延后到首次执行校验，不允许执行非法 Flow。
+
+部署前在平台 schema 显式执行 `backend/migrations/0006_service_checkpoints.sql`，仅新增两张平台表，不迁移 `ecs`。启动 API 不会自动建表。
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m zhanggui.service.flows.validate
+.\.venv\Scripts\python.exe -m zhanggui.worker
+```
+
+校验命令不连接数据库、不调用模型。API 与 Worker 必须部署同一版 Flow 资源；资源变化后旧交互明确过期，不自动重跑。
+
+## 数据库连接与最小权限
+
+- 平台库、meta 库、dw 库、客服库各自独立连接池，按进程求和预算连接数。
+- `dw` 账号必须是 **SELECT-only**；应用层 `sql_guard` 不是安全边界。
+- 客服只读能力也应以只读账号运行；写入能力接入时再单独授予最小写权限。

@@ -1,0 +1,12 @@
+[
+  {
+    "pageId": "P01",
+    "screenId": "234f29e9e9994c87b27d32d6ae5f9fae",
+    "resource": "projects/820785472956709728/screens/234f29e9e9994c87b27d32d6ae5f9fae",
+    "title": "工作台 (演示文案修正) - 掌柜智元",
+    "width": "2560",
+    "height": "2272",
+    "htmlCode": "screens/P01-234f29e9e9994c87b27d32d6ae5f9fae.html",
+    "screenshot": "screens/P01-234f29e9e9994c87b27d32d6ae5f9fae.png"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "params": {
+    "arguments": {
+      "name": "projects/820785472956709728/files/0438ea729cc746b29171936ee9db7bdb"
+    },
+    "name": "download_file"
+  },
+  "id": "download-S4-htmlCode",
+  "method": "tools/call"
+}

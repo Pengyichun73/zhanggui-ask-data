@@ -1,0 +1,90 @@
+{
+  "projectId": "820785472956709728",
+  "designSystem": "assets/13653045950601203413",
+  "pages": [
+    {
+      "pageId": "P01",
+      "screenId": "234f29e9e9994c87b27d32d6ae5f9fae",
+      "title": "工作台 (演示文案修正) - 掌柜智元",
+      "htmlCode": "screens/P01-234f29e9e9994c87b27d32d6ae5f9fae.html",
+      "screenshot": "screens/P01-234f29e9e9994c87b27d32d6ae5f9fae.png",
+      "htmlSha256": "415DD6EC9553E2ADAC2FADD3CBF0DD29DE9AE55F3635D84790927EED4CE5E661",
+      "imageSha256": "F3D459C2AC1EF3FB64759BE7563882181CD1CC3978F9698889BE5582158C73F2"
+    },
+    {
+      "pageId": "P02",
+      "screenId": "72aca7235186427885934d099ff2dec0",
+      "title": "知识问答详情 (演示内容收敛) - 掌柜智元",
+      "htmlCode": "screens/P02-72aca7235186427885934d099ff2dec0.html",
+      "screenshot": "screens/P02-72aca7235186427885934d099ff2dec0.png",
+      "htmlSha256": "BABC8240B33F8ED2002D9158B8B065E679177FC24841614D71187B2DB4C1348C",
+      "imageSha256": "B7888CA718A8F7972467D4266C155186470A1B5F5F32EEDD46F55CBB60FE3B23"
+    },
+    {
+      "pageId": "P03",
+      "screenId": "bfae1b3bd1b8433abbb05f941818c957",
+      "title": "知识库 - 掌柜智元",
+      "htmlCode": "screens/P03-bfae1b3bd1b8433abbb05f941818c957.html",
+      "screenshot": "screens/P03-bfae1b3bd1b8433abbb05f941818c957.png",
+      "htmlSha256": "22C1E1D54974D3163E28ACBD45F84B940FD0EFB5BE43007EA95EC0953A48AA63",
+      "imageSha256": "E2B88DB6B5213B2B1AFA84A0E2B215DA9A8F58D49AC7B10F0BE45D470D67F6EA"
+    },
+    {
+      "pageId": "P04",
+      "screenId": "bc25e6e31c5142e984f6d544cb60dea5",
+      "title": "知识文档修订详情 - 掌柜智元",
+      "htmlCode": "screens/P04-bc25e6e31c5142e984f6d544cb60dea5.html",
+      "screenshot": "screens/P04-bc25e6e31c5142e984f6d544cb60dea5.png",
+      "htmlSha256": "3AC356B990DB8588EB22245EDB3B20568391E112299D1C961BDCAFE18C407F13",
+      "imageSha256": "19A2A39B7349FDF60CEB1C8260402F23E810786D30A0AED68909C8E4583185D4"
+    },
+    {
+      "pageId": "P05",
+      "screenId": "23c7a44b5b4b4305be039b24dec52d21",
+      "title": "智能问数结果详情 - 掌柜智元",
+      "htmlCode": "screens/P05-23c7a44b5b4b4305be039b24dec52d21.html",
+      "screenshot": "screens/P05-23c7a44b5b4b4305be039b24dec52d21.png",
+      "htmlSha256": "4D0BFE9DECEE4DDC8751EEFC2431FD3DCFBC51D47AB670A8B2527877742013FE",
+      "imageSha256": "CA358B42CEEDACAEB6851FBE0FFD0FA0818A4BE021AD78696FE5740A93FF45E3"
+    },
+    {
+      "pageId": "P06",
+      "screenId": "e9ba5b4502d248919593d32bb98e195c",
+      "title": "客服办理 - 掌柜智元",
+      "htmlCode": "screens/P06-e9ba5b4502d248919593d32bb98e195c.html",
+      "screenshot": "screens/P06-e9ba5b4502d248919593d32bb98e195c.png",
+      "htmlSha256": "6169A9DAEA9E8F0546398AE8510DD9401653E071B495B4AC1234B077D9B53F5D",
+      "imageSha256": "B225308C14770709B136FFA9922CECEC42D8B0779C661F7AF0C77B44D76E1698"
+    },
+    {
+      "pageId": "P07",
+      "screenId": "be077996240146acb95aa40167ee0a3c",
+      "title": "任务记录 - 掌柜智元",
+      "htmlCode": "screens/P07-be077996240146acb95aa40167ee0a3c.html",
+      "screenshot": "screens/P07-be077996240146acb95aa40167ee0a3c.png",
+      "htmlSha256": "988956EC7A01497ECACD97E80EF37E9275CA13C9315F464AAF94723AC62211EB",
+      "imageSha256": "06695A537712F76BF2EC9869B1CA0076FB002219F085D6C6B665566CC9729B92"
+    },
+    {
+      "pageId": "P08",
+      "screenId": "8685161682e0461ba6c5f35455554d9b",
+      "title": "多能力任务详情 - 掌柜智元",
+      "htmlCode": "screens/P08-8685161682e0461ba6c5f35455554d9b.html",
+      "screenshot": "screens/P08-8685161682e0461ba6c5f35455554d9b.png",
+      "htmlSha256": "6B472900F5D3E6E11CD47053AD6AEE42EB04B25E1390DAC16F281154B7FF8702",
+      "imageSha256": "FC6225519BDB2CCC9C1AA59FF73ABF88B548B659DD660E8BC093CCB08CBC3C53"
+    }
+  ],
+  "stateProposalManifest": "../state-chain-manifest.json",
+  "stateScreenIds": {
+    "S1": "3a8fea41537b483d8dfea34f4773b13a",
+    "S2": "a06a6d6db0984a2597f9c3158485d7c2",
+    "S3": "ed5ad083aa674488848cfc2c4cf0bd8f",
+    "S4": "a457eb2fb2ab4a80b175bfe042ff8b83",
+    "S5": "bb6002b25b7a4fe9ae83b88c4d7e398e",
+    "S6": "a652c1ccf27a4c3394e1e42b3f67e1b6"
+  },
+  "stateDesignAuthority": "Corrected editable Figma frames recorded in ../state-chain-manifest.json; raw generated state HTML and PNG are not the implementation target.",
+  "generatedOutputIsProposal": true,
+  "adoptedDesign": "../implementation-status.json"
+}

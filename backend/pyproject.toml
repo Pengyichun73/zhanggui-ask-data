@@ -1,0 +1,87 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zhanggui-backend"
+version = "0.1.0"
+description = "Unified backend for the Zhanggui AI platform"
+requires-python = ">=3.12.8,<3.13"
+dependencies = [
+    "asyncmy>=0.2.11,<1.0.0",
+    "deepagents>=0.7.43,<0.8.0",
+    "fastapi>=0.136.1,<1.0.0",
+    "langchain>=1.5.2,<2.0.0",
+    "langchain-core>=1.8.5,<2.0.0",
+    "langchain-openai>=1.8.5,<2.0.0",
+    "langgraph>=1.2.24,<2.0.0",
+    "pydantic-settings>=2.2.0,<3.0.0",
+    "pyyaml>=6.0.3,<7",
+    "python-dotenv>=1.2.2,<2.0.0",
+    "sqlglot>=27,<28",
+    "sqlalchemy[asyncio]>=2.0.49,<3.0.0",
+    "uvicorn[standard]>=0.46.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+knowledge = [
+    "flagembedding>=1.4.0",
+    "langchain-text-splitters>=1.1.0,<2.0.0",
+    "magic-pdf>=1.3.12",
+    "minio>=7.2.20",
+    "modelscope>=1.36.3",
+    "pymilvus>=2.6.12",
+    "pymilvus-model>=0.3.2",
+    "pymongo>=4.17.0",
+    "python-multipart>=0.0.27",
+]
+analytics = [
+    "elasticsearch[async]>=8,<9",
+    "jieba>=0.42.1",
+    "langchain-huggingface>=1.3.0,<2.0.0",
+    "omegaconf>=2.3.0",
+    "pymilvus>=2.6.12",
+    "pyyaml>=6.0.3",
+]
+customer-service = [
+    "click>=8.1.0,<9.0.0",
+    "jinja2>=3.1.0",
+    "langchain-community>=0.4.1,<1.0.0",
+    "onnxruntime>=1.17.0,<2.0.0",
+    "python-socketio>=5.11.0,<6.0.0",
+    "sentence-transformers>=2.7.0,<6.0.0",
+]
+agent-tools = [
+    "markdown>=3.5.0",
+    "mysql-connector-python>=8.0.0",
+    "openpyxl>=3.1.0",
+    "pandas>=2.0.0",
+    "pypdf>=3.0.0",
+    "python-docx>=1.0.0",
+    "ragflow-sdk>=0.1.0",
+    "tavily-python>=0.3.0",
+]
+gpu-cu124 = [
+    "torch==2.6.0+cu124; sys_platform == 'win32' and python_version == '3.12'",
+    "torchvision==0.21.0+cu124; sys_platform == 'win32' and python_version == '3.12'",
+    "torchaudio==2.6.0+cu124; sys_platform == 'win32' and python_version == '3.12'",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+torchaudio = { index = "pytorch-cu124" }

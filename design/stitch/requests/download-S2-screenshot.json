@@ -1,0 +1,11 @@
+{
+  "method": "tools/call",
+  "id": "download-S2-screenshot",
+  "params": {
+    "name": "download_file",
+    "arguments": {
+      "name": "projects/820785472956709728/files/a1b99e7816954ed1b17973f941152d3c"
+    }
+  },
+  "jsonrpc": "2.0"
+}

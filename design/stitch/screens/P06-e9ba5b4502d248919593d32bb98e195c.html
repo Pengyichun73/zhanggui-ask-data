@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;font-family:'Manrope','Microsoft YaHei','PingFang SC',sans-serif;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:'#0f766e','primary-hover':'#115e59','on-primary':'#ffffff','primary-container':'#ccfbf1','on-primary-container':'#115e59','sidebar-bg':'#091e20','sidebar-surface':'#0e2a2d','sidebar-border':'#13373b','surface':'#f8fafc','surface-white':'#ffffff','surface-container-low':'#f1f5f9','surface-container-high':'#e2e8f0','on-surface':'#0f172a','on-surface-variant':'#64748b','outline':'#cbd5e1','outline-variant':'#e2e8f0','sidebar-text':'#94a3b8','sidebar-text-hover':'#f1f5f9'},borderRadius:{'lg':'8px','xl':'12px'}}}};</script></head><body class="bg-surface font-body text-on-surface text-[14px] leading-[24px]"><aside class="fixed left-0 top-0 h-full w-[232px] bg-sidebar-bg z-50 flex flex-col justify-between select-none shadow-[1px_0_0_rgba(255,255,255,0.06)]"><div class="flex flex-col h-full"><div class="px-4 pt-5 pb-4 flex items-center gap-2.5"><div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary font-bold text-sm tracking-wider shadow-sm">智</div><div class="flex flex-col min-w-0"><span class="text-[15px] font-bold text-white tracking-tight leading-5 truncate">掌柜智元</span><span class="text-[11px] text-teal-400/80 font-medium tracking-wide leading-4 truncate">企业 AI 工作台</span></div></div><div class="px-3 pb-3"><button class="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] rounded-lg transition-colors shadow-sm" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>新建会话</span></button></div><nav class="px-2 space-y-0.5 mt-1" data-active-classes="bg-[#0a4d46] text-white font-medium shadow-[inset_2px_0_0_#0f766e]"><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="workbench" href="#"><span class="material-symbols-outlined text-[18px]">grid_view</span><span>工作台</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="knowledge-base" href="#"><span class="material-symbols-outlined text-[18px]">menu_book</span><span>知识库</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="smart-analytics" href="#"><span class="material-symbols-outlined text-[18px]">query_stats</span><span>智能问数</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[#0a4d46] text-white font-medium shadow-[inset_2px_0_0_#0f766e] transition-colors text-[13px]" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[18px] text-teal-300">support_agent</span><span>客服办理</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="task-history" href="#"><span class="material-symbols-outlined text-[18px]">checklist</span><span>任务记录</span></a></nav><div class="flex-1 overflow-y-auto px-2 mt-4"><div class="px-3 pb-1.5 text-[11px] font-medium text-slate-500 uppercase tracking-wider">最近会话</div><div class="space-y-0.5"><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">催发货及延期赔付业务单</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">上月销售退换货归因分析</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">Q2渠道佣金规则核对</span></a></div></div><div class="p-3 bg-sidebar-bg/60 border-t border-sidebar-border/40 mt-auto"><div class="flex items-center justify-between px-1 py-1"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary/20 border border-teal-500/30 flex items-center justify-center text-teal-300 font-semibold text-[13px] flex-shrink-0">智元</div><div class="flex flex-col min-w-0"><span class="text-[12px] font-medium text-white truncate leading-4">企业管理员</span><span class="text-[11px] text-slate-400 truncate leading-3.5">本地演示用户</span></div></div><a class="text-sidebar-text hover:text-white transition-colors" data-path="system-settings" href="#"><span class="material-symbols-outlined text-[18px]">settings</span></a></div></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-14 bg-surface-white/95 backdrop-blur-md shadow-[0_1px_4px_rgba(0,0,0,0.03)] border-b border-outline-variant/60 z-40 flex items-center justify-between px-8"><div class="flex items-center gap-2 text-sm"><span class="text-on-surface-variant">掌柜智元</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface font-semibold">客服办理</span></div><div class="flex items-center gap-4"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 border border-teal-200/60">前端原型</span><a class="flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors" href="#"><span class="material-symbols-outlined text-[16px]">help_outline</span><span>业务指南</span></a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="relative pt-14 bg-surface min-h-screen px-8 py-6"><div class="flex flex-col w-full">
+<!-- 环境提示横幅 (极简干净企业级，无边框风格) -->
+<div class="mb-5 px-4 py-2.5 bg-amber-500/10 text-amber-900 rounded-xl flex items-center justify-between shadow-sm">
+<div class="flex items-center gap-2 text-[13px] font-medium">
+<span class="material-symbols-outlined text-[18px] text-amber-700">info</span>
+<span>前端原型 · 演示环境，所有记录与数据为布局演示，业务操作不会提交到真实系统</span>
+</div>
+<span class="text-[12px] text-amber-800/80 font-mono">FLOW: CS-20240518-8921</span>
+</div>
+<!-- 页面头部区: 办理事项标题、状态、操作与能力胶囊 -->
+<div class="bg-surface-white rounded-xl shadow-sm p-5 mb-6">
+<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4">
+<div class="flex items-center gap-3 flex-wrap">
+<div class="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[22px]">edit_location_alt</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<h1 class="text-base font-bold text-on-surface tracking-tight">修改订单收货地址与配送联系人</h1>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[12px] font-semibold bg-emerald-50 text-teal-800">
+<span class="w-1.5 h-1.5 rounded-full bg-teal-600 animate-pulse"></span>
+              正在办理中 · 临时插话已恢复
+            </span>
+</div>
+<p class="text-[12px] text-on-surface-variant mt-0.5 font-mono">流水号：CS-20240518-8921 · 关联订单：#240819-8921</p>
+</div>
+</div>
+<!-- 操作与安全免责提示 -->
+<div class="flex items-center gap-2.5">
+<button class="px-3 py-1.5 rounded text-[13px] font-medium bg-surface-container-low text-on-surface hover:bg-surface-container-high transition-colors" title="仅重置本单办理流，不影响平台任务系统" type="button">
+          重新发起办理
+        </button>
+<button class="px-3 py-1.5 rounded text-[13px] font-medium bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors" onclick="alert('提示：终止当前事项仅重置本单办理流，不影响平台任务系统。')" type="button">
+          终止本次办理
+        </button>
+</div>
+</div>
+<!-- 现有能力快捷入口胶囊栏 -->
+<div class="pt-3 flex items-center gap-2 overflow-x-auto">
+<span class="text-[12px] font-semibold text-on-surface-variant flex-shrink-0 mr-1">快捷办理能力：</span>
+<button class="px-3 py-1.5 rounded-full text-[12px] font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high transition-all flex items-center gap-1.5 flex-shrink-0" type="button">
+<span class="material-symbols-outlined text-[15px]">receipt_long</span>
+<span>订单详情</span>
+<span class="text-[11px] text-on-surface-variant/70 font-mono">240819-8921</span>
+</button>
+<button class="px-3 py-1.5 rounded-full text-[12px] font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high transition-all flex items-center gap-1.5 flex-shrink-0" type="button">
+<span class="material-symbols-outlined text-[15px]">local_shipping</span>
+<span>物流查询</span>
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+<span class="text-[11px] text-teal-800">顺丰实时运输</span>
+</button>
+<button class="px-3 py-1.5 rounded-full text-[12px] font-semibold bg-primary text-on-primary shadow-sm flex items-center gap-1.5 flex-shrink-0" type="button">
+<span class="material-symbols-outlined text-[15px]">home_pin</span>
+<span>收货信息修改</span>
+<span class="px-1.5 py-0.2 bg-white/20 rounded-full text-[10px]">办理中</span>
+</button>
+<button class="px-3 py-1.5 rounded-full text-[12px] font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high transition-all flex items-center gap-1.5 flex-shrink-0" type="button">
+<span class="material-symbols-outlined text-[15px]">cancel</span>
+<span>订单取消</span>
+</button>
+<button class="px-3 py-1.5 rounded-full text-[12px] font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high transition-all flex items-center gap-1.5 flex-shrink-0" type="button">
+<span class="material-symbols-outlined text-[15px]">assignment_return</span>
+<span>售后申请 (退/换)</span>
+</button>
+</div>
+</div>
+<!-- 核心主工作区：左 65% 双向交互与槽位流，右 35% 状态机与实体抽屉看板 -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- 左侧会话办理与状态交互流 (约 65% 宽) -->
+<div class="lg:col-span-8 flex flex-col space-y-5">
+<!-- 会话流容器 -->
+<div class="bg-surface-white rounded-xl shadow-sm p-6 space-y-6">
+<!-- 消息1：用户发起复合需求 -->
+<div class="flex items-start justify-end gap-3">
+<div class="flex flex-col items-end max-w-[85%]">
+<div class="flex items-center gap-2 mb-1">
+<span class="text-[11px] text-on-surface-variant">客户 · 李明</span>
+<span class="text-[11px] text-on-surface-variant/60 font-mono">10:42:08</span>
+</div>
+<div class="p-3.5 bg-primary text-on-primary rounded-xl rounded-tr-none text-[14px] leading-relaxed shadow-sm">
+              帮我把订单 240819-8921 的收货地址改一下，顺便帮我查下这个订单里包含的商品预计什么时候能送达？
+            </div>
+</div>
+<div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-700 flex-shrink-0 text-[12px] font-bold">李</div>
+</div>
+<!-- 消息2：AI识别出复合诉求，挂载主事项 + 临时查询独立回复卡片 -->
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary flex-shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[18px]">smart_toy</span>
+</div>
+<div class="flex flex-col max-w-[92%] space-y-3">
+<div class="flex items-center gap-2">
+<span class="text-[12px] font-bold text-on-surface">掌柜智元 AI 客服助理</span>
+<span class="px-1.5 py-0.5 bg-teal-50 text-teal-800 text-[10px] font-semibold rounded">复合意图解析</span>
+<span class="text-[11px] text-on-surface-variant/60 font-mono">10:42:11</span>
+</div>
+<!-- 临时查询独立回复卡片 (轻量黄/青区分) -->
+<div class="bg-amber-500/10 rounded-xl p-3.5 shadow-sm space-y-2">
+<div class="flex items-center justify-between">
+<span class="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 uppercase">
+<span class="material-symbols-outlined text-[14px]">bolt</span>
+                  临时插话查询 · 时效预估
+                </span>
+<span class="text-[11px] text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded font-medium">已自动办结并恢复主线</span>
+</div>
+<p class="text-[13px] text-on-surface leading-normal">
+                商品已于昨日由苏州自动化仓发出，经由 <span class="font-semibold text-amber-950">顺丰特快 (SF189201948)</span> 配送。根据实时陆运路由，预计 <strong class="text-teal-900">明日（5月19日）14:00 前</strong> 送达。
+              </p>
+<div class="text-[12px] text-on-surface-variant pt-1">
+                —— 临时查询已完成，已为您恢复原办理任务：<span class="text-primary font-medium">【收货地址修改】</span>。
+              </div>
+</div>
+<!-- 主任务槽位填充说明卡片 (Slot Filling) -->
+<div class="bg-surface-container-low rounded-xl p-4 shadow-sm space-y-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5 text-[13px] font-bold text-on-surface">
+<span class="material-symbols-outlined text-primary text-[18px]">contact_page</span>
+<span>原订单预留信息与待补全槽位</span>
+</div>
+<span class="text-[11px] px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-medium">槽位抽取中 (Slot Filling)</span>
+</div>
+<div class="bg-surface-white p-3 rounded-lg text-[13px] space-y-1.5">
+<div class="text-[11px] text-on-surface-variant font-medium">当前原收货信息：</div>
+<div class="flex items-center gap-2">
+<span class="font-semibold text-on-surface">李明</span>
+<span class="text-on-surface-variant font-mono">138****0029</span>
+</div>
+<div class="text-on-surface-variant text-[12px]">江苏省苏州市工业园区星湖街 328 号创意产业园</div>
+</div>
+<div class="text-[13px] text-on-surface">
+                请在下方对话框提供您的 <span class="text-primary font-bold">新收货人姓名、手机号码及省市区详细地址</span>。
+              </div>
+</div>
+</div>
+</div>
+<!-- 消息3：用户提供新信息 -->
+<div class="flex items-start justify-end gap-3">
+<div class="flex flex-col items-end max-w-[85%]">
+<div class="flex items-center gap-2 mb-1">
+<span class="text-[11px] text-on-surface-variant">客户 · 李明</span>
+<span class="text-[11px] text-on-surface-variant/60 font-mono">10:43:15</span>
+</div>
+<div class="p-3.5 bg-primary text-on-primary rounded-xl rounded-tr-none text-[14px] leading-relaxed shadow-sm">
+              改送到：张伟，13912345678，上海市浦东新区张江高科祖冲之路887号7号楼401室
+            </div>
+</div>
+<div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-700 flex-shrink-0 text-[12px] font-bold">李</div>
+</div>
+<!-- 消息4：AI澄清与关键确认卡片 (State: Pending Confirm) -->
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary flex-shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[18px]">smart_toy</span>
+</div>
+<div class="flex flex-col max-w-[95%] w-full space-y-3">
+<div class="flex items-center gap-2">
+<span class="text-[12px] font-bold text-on-surface">掌柜智元 AI 客服助理</span>
+<span class="px-2 py-0.5 bg-amber-500/10 text-amber-900 text-[11px] font-bold rounded">待确认 · Confirmation Required</span>
+<span class="text-[11px] text-on-surface-variant/60 font-mono">10:43:18</span>
+</div>
+<!-- 核心确认卡片 -->
+<div class="bg-surface-white rounded-xl shadow-md p-5 space-y-4">
+<div class="flex items-center justify-between pb-3">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">assignment_turned_in</span>
+<span class="font-bold text-[14px] text-on-surface">核对收货变更与中途转寄影响</span>
+</div>
+<span class="text-[11px] font-mono text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded">
+                  目标对象：#240819-8921 (智能数码降噪耳机 XM5 黑色等2件)
+                </span>
+</div>
+<!-- 变更内容高亮对照表 (使用背景层级区隔，无边框) -->
+<div class="bg-surface-container-low rounded-xl p-3.5 space-y-3">
+<div class="grid grid-cols-12 gap-3 text-[12px] font-semibold text-on-surface-variant px-2">
+<div class="col-span-3">变更维度</div>
+<div class="col-span-4">变更前 (原预留)</div>
+<div class="col-span-5 text-teal-800">变更后 (拟修改为)</div>
+</div>
+<div class="bg-surface-white rounded-lg p-3 space-y-2.5 text-[13px]">
+<div class="grid grid-cols-12 gap-3 items-center">
+<span class="col-span-3 text-on-surface-variant text-[12px]">收件联系人</span>
+<span class="col-span-4 text-on-surface">李明 · 138****0029</span>
+<span class="col-span-5 font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded w-fit">张伟 · 13912345678</span>
+</div>
+<div class="grid grid-cols-12 gap-3 items-start">
+<span class="col-span-3 text-on-surface-variant text-[12px]">目的地详细</span>
+<span class="col-span-4 text-on-surface-variant text-[12px]">江苏省苏州市工业园区星湖街 328 号创意产业园</span>
+<span class="col-span-5 font-semibold text-on-surface bg-teal-50 text-teal-900 p-1.5 rounded text-[12px]">
+                      上海市 浦东新区 张江高科祖冲之路887号7号楼401室
+                    </span>
+</div>
+</div>
+</div>
+<!-- 业务影响评估告警 (Alert) -->
+<div class="bg-teal-500/10 p-3.5 rounded-xl flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[20px] mt-0.5 flex-shrink-0">warning_amber</span>
+<div class="text-[12px] text-teal-950 leading-relaxed">
+<span class="font-bold">业务影响须知：</span> 由于订单已完成苏州自动化仓出库并在途运输中，修改目的地跨省市（苏州 → 上海），将自动调用顺丰中途改单转寄接口。<span class="font-semibold text-primary">运费差额 ¥0.00（平台全额承保）</span>，因中途改派，预计派送时效将顺延半天（新预估为 5月19日 18:30 前）。
+                </div>
+</div>
+<!-- 操作按钮组与专属 Target 隔离 -->
+<div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
+<div class="text-[11px] text-on-surface-variant">
+                  * 选项仅作用于当前收货修改事项，提交后将写入物流电子面单。
+                </div>
+<div class="flex items-center gap-2.5">
+<button class="px-3.5 py-2 rounded text-[13px] font-medium bg-surface-container-high text-on-surface hover:bg-slate-300 transition-colors" target="action_modify_input_draft" type="button">
+                    修改录入信息
+                  </button>
+<button class="px-5 py-2 rounded text-[13px] font-semibold bg-primary hover:bg-primary-hover text-on-primary shadow-md transition-all flex items-center gap-1.5" onclick="alert('【原型动作】触发中台转寄接口调用：sf_intercept_and_redirect(240819-8921)已就绪，状态转移至「提交中」。')" target="action_commit_address_change" type="button">
+<span class="material-symbols-outlined text-[17px]">check</span>
+<span>确认提交修改</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 消息5：演示插话澄清与状态挂起机制 (Pending Context Demo) -->
+<div class="pt-2 space-y-4">
+<!-- 用户即时提问插话 -->
+<div class="flex items-start justify-end gap-3">
+<div class="flex flex-col items-end max-w-[85%]">
+<div class="flex items-center gap-2 mb-1">
+<span class="text-[11px] text-on-surface-variant">客户 · 李明</span>
+<span class="text-[11px] text-on-surface-variant/60 font-mono">10:44:02</span>
+</div>
+<div class="p-3 bg-slate-700 text-white rounded-xl rounded-tr-none text-[13px] leading-relaxed shadow-sm">
+                对了，退货的话运费险管不管？
+              </div>
+</div>
+<div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-700 flex-shrink-0 text-[12px] font-bold">李</div>
+</div>
+<!-- AI智能挂起提示条与澄清选项 -->
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-amber-600 flex items-center justify-center text-white flex-shrink-0 shadow-sm">
+<span class="material-symbols-outlined text-[17px]">pause_circle</span>
+</div>
+<div class="flex flex-col max-w-[95%] w-full space-y-2.5">
+<div class="flex items-center gap-2">
+<span class="text-[12px] font-bold text-on-surface">掌柜智元 AI 客服助理</span>
+<span class="px-2 py-0.5 bg-amber-100 text-amber-900 text-[11px] font-semibold rounded">上下文已安全保全</span>
+<span class="text-[11px] text-on-surface-variant/60 font-mono">10:44:03</span>
+</div>
+<div class="bg-surface-container-low rounded-xl p-4 shadow-sm space-y-3">
+<div class="flex items-center gap-2 text-[12px] text-amber-900 font-medium">
+<span class="material-symbols-outlined text-[16px]">sync_alt</span>
+<span>检测到新的业务咨询【退货运费险规则】，主办理事项【收货信息修改】已自动挂起保全。</span>
+</div>
+<div class="text-[13px] text-on-surface leading-relaxed">
+                  本订单已包含 <strong>“大件数码退货免运费险”</strong>，7 天内无理由退货顺丰上门免费取件，无需自垫运费。
+                </div>
+<!-- 交互隔离按钮 -->
+<div class="flex items-center gap-3 pt-1">
+<button class="px-3.5 py-1.5 rounded bg-primary text-on-primary text-[12px] font-semibold shadow-sm hover:bg-primary-hover transition-colors flex items-center gap-1" target="action_resume_address_flow" type="button">
+<span class="material-symbols-outlined text-[15px]">arrow_back</span>
+<span>放弃本次查询，继续办理(收货修改)</span>
+</button>
+<button class="px-3.5 py-1.5 rounded bg-surface-white text-on-surface text-[12px] font-medium shadow-sm hover:bg-surface-container-high transition-colors" target="action_view_aftersales_policy" type="button">
+                    查看退货售后细则
+                  </button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 底部高质感圆角企业级会话输入区 -->
+<div class="bg-surface-white rounded-xl shadow-md p-3.5 space-y-2.5">
+<div class="flex items-center justify-between px-1">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-teal-50 text-teal-800 text-[11px] font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-teal-600"></span>
+              协同办理模式开启
+            </span>
+<span class="text-[11px] text-on-surface-variant">支持多轮澄清、地址自动解析与业务校验</span>
+</div>
+<div class="flex items-center gap-2 text-on-surface-variant">
+<button class="p-1 hover:text-primary transition-colors" title="上传截图附件" type="button">
+<span class="material-symbols-outlined text-[19px]">attach_file</span>
+</button>
+<button class="p-1 hover:text-primary transition-colors" title="快速短语" type="button">
+<span class="material-symbols-outlined text-[19px]">quickreply</span>
+</button>
+</div>
+</div>
+<div class="flex items-end gap-2 bg-surface-container-low rounded-xl p-2 focus-within:ring-2 focus-within:ring-primary/20 transition-all">
+<textarea class="w-full bg-transparent text-[13px] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none resize-none px-2 py-1" placeholder="输入订单问题、补充修改信息，或点击上方确认按钮... (按 Enter 发送)" rows="2"></textarea>
+<button class="px-4 py-2 bg-primary hover:bg-primary-hover text-on-primary rounded text-[13px] font-semibold flex items-center gap-1 shadow-sm transition-colors flex-shrink-0" type="button">
+<span>发送</span>
+<span class="material-symbols-outlined text-[16px]">send</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 右侧状态机与业务抽屉看板 (约 35% 宽) -->
+<div class="lg:col-span-4 flex flex-col space-y-5">
+<!-- 卡片1：当前办理上下文看板 (Context Board) -->
+<div class="bg-surface-white rounded-xl shadow-sm p-5 space-y-4">
+<div class="flex items-center justify-between pb-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">layers</span>
+<span class="font-bold text-[14px] text-on-surface">当前办理上下文看板</span>
+</div>
+<span class="text-[11px] font-mono text-teal-800 bg-teal-50 px-2 py-0.5 rounded font-semibold">Live Synced</span>
+</div>
+<!-- 订单简要实体快照 -->
+<div class="bg-surface-container-low rounded-xl p-3.5 space-y-2.5 text-[12px]">
+<div class="flex justify-between items-center">
+<span class="text-on-surface-variant">关联业务单号</span>
+<span class="font-mono font-bold text-on-surface">240819-8921</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-on-surface-variant">实付金额</span>
+<span class="font-bold text-on-surface font-mono">¥1,299.00</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-on-surface-variant">承运快递 / 单号</span>
+<span class="font-mono text-primary font-semibold">顺丰 SF189201948</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-on-surface-variant">包含商品</span>
+<span class="text-on-surface truncate max-w-[170px]" title="索尼 WH-1000XM5 无线降噪耳机 黑色 + 原装收纳包">XM5 无线降噪耳机(黑)+配件</span>
+</div>
+</div>
+<!-- 物流轻量步进器 -->
+<div class="pt-1">
+<div class="text-[11px] font-semibold text-on-surface-variant mb-2">在途路由快照</div>
+<div class="flex items-center justify-between text-[11px] relative">
+<div class="flex flex-col items-center z-10">
+<span class="w-4 h-4 rounded-full bg-teal-600 text-white flex items-center justify-center text-[10px]">✓</span>
+<span class="text-teal-900 mt-1 font-medium">已揽收</span>
+</div>
+<div class="h-0.5 flex-1 bg-teal-600 -mt-3"></div>
+<div class="flex flex-col items-center z-10">
+<span class="w-4 h-4 rounded-full bg-teal-600 text-white flex items-center justify-center text-[10px]">✓</span>
+<span class="text-teal-900 mt-1 font-medium">苏南分拨中心</span>
+</div>
+<div class="h-0.5 flex-1 bg-teal-400 -mt-3"></div>
+<div class="flex flex-col items-center z-10">
+<span class="w-4 h-4 rounded-full bg-primary animate-ping opacity-75 text-[10px]"></span>
+<span class="w-4 h-4 rounded-full bg-primary text-white flex items-center justify-center text-[9px] absolute top-0">●</span>
+<span class="text-primary mt-1 font-bold">转运中(拟改单)</span>
+</div>
+<div class="h-0.5 flex-1 bg-surface-container-high -mt-3"></div>
+<div class="flex flex-col items-center z-10">
+<span class="w-4 h-4 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center text-[10px]">4</span>
+<span class="text-on-surface-variant mt-1">待派送</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 卡片2：状态机演示全景 (State Machine Live Preview - 7大核心状态) -->
+<div class="bg-surface-white rounded-xl shadow-sm p-5 space-y-4">
+<div class="flex items-center justify-between pb-1">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">account_tree</span>
+<span class="font-bold text-[14px] text-on-surface">客服办理状态机全景</span>
+</div>
+<span class="text-[11px] text-on-surface-variant font-mono">STATE: S3</span>
+</div>
+<p class="text-[12px] text-on-surface-variant leading-relaxed">
+          规范化客服事务遵循 7 态有限状态机流转。当前办理处于：
+        </p>
+<!-- 7大状态列表与当前高亮节点 -->
+<div class="space-y-2">
+<!-- 1. 待选择 -->
+<div class="p-2.5 rounded-lg bg-surface-container-low flex items-start gap-2.5 text-[12px] opacity-75">
+<div class="w-5 h-5 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">1</div>
+<div>
+<div class="font-bold text-on-surface">待选择 (Ready to Select)</div>
+<div class="text-[11px] text-on-surface-variant">候选订单/服务诉求列表匹配</div>
+</div>
+</div>
+<!-- 2. 待输入 -->
+<div class="p-2.5 rounded-lg bg-surface-container-low flex items-start gap-2.5 text-[12px] opacity-75">
+<div class="w-5 h-5 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">2</div>
+<div>
+<div class="font-bold text-on-surface">待输入 (Slot Filling)</div>
+<div class="text-[11px] text-on-surface-variant">录入新收货人姓名、手机及新省市区</div>
+</div>
+</div>
+<!-- 3. 待确认 (当前高亮点亮) -->
+<div class="p-3 rounded-lg bg-primary text-on-primary flex items-start gap-2.5 text-[12px] shadow-md">
+<div class="w-5 h-5 rounded-full bg-white text-primary flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">3</div>
+<div class="flex-1">
+<div class="flex items-center justify-between">
+<span class="font-bold">待确认 (Pending Confirm)</span>
+<span class="text-[10px] bg-white/20 px-2 py-0.5 rounded font-mono font-semibold">当前聚焦</span>
+</div>
+<div class="text-[11px] text-white/90 mt-0.5">明确操作对象、新旧地址对比及顺延时效影响</div>
+</div>
+</div>
+<!-- 4. 提交中 -->
+<div class="p-2.5 rounded-lg bg-surface-container-low flex items-start gap-2.5 text-[12px] opacity-70">
+<div class="w-5 h-5 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">4</div>
+<div>
+<div class="font-bold text-on-surface">提交中 (Submitting)</div>
+<div class="text-[11px] text-on-surface-variant">顺丰转寄接口及 ERP 改单调用中</div>
+</div>
+</div>
+<!-- 5. 选项过期 -->
+<div class="p-2.5 rounded-lg bg-surface-container-low flex items-start gap-2.5 text-[12px] opacity-70">
+<div class="w-5 h-5 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">5</div>
+<div>
+<div class="font-bold text-on-surface">选项过期 (Expired)</div>
+<div class="text-[11px] text-on-surface-variant">超时防重复安全锁，旧卡片置灰失效</div>
+</div>
+</div>
+<!-- 6. 业务完成 -->
+<div class="p-2.5 rounded-lg bg-surface-container-low flex items-start gap-2.5 text-[12px] opacity-70">
+<div class="w-5 h-5 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">6</div>
+<div>
+<div class="font-bold text-on-surface">业务完成 (Completed)</div>
+<div class="text-[11px] text-on-surface-variant">转运面单回写完毕，短信通知发送客户</div>
+</div>
+</div>
+<!-- 7. 业务结果不确定 -->
+<div class="p-2.5 rounded-lg bg-surface-container-low flex items-start gap-2.5 text-[12px] opacity-70">
+<div class="w-5 h-5 rounded-full bg-surface-container-high text-on-surface-variant flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0">7</div>
+<div>
+<div class="font-bold text-on-surface">业务结果不确定 (Indeterminate)</div>
+<div class="text-[11px] text-on-surface-variant">中台超时或不可抗力，自动转派二级人工客服</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 卡片3：安全合规与隔离沙箱说明 -->
+<div class="bg-surface-container-low rounded-xl p-4 text-[12px] text-on-surface-variant space-y-2 shadow-sm">
+<div class="flex items-center gap-1.5 font-bold text-on-surface">
+<span class="material-symbols-outlined text-primary text-[17px]">security</span>
+<span>上下文隔离与操作安全规范</span>
+</div>
+<p class="leading-relaxed">
+          1. 办理面板动作（如“确认提交修改”）通过唯一 <code class="bg-surface-white px-1 py-0.5 rounded font-mono text-primary">target</code> 绑定主办理槽位，禁止跨上下文提交。
+        </p>
+<p class="leading-relaxed">
+          2. 当客户发起旁路提问时，主事务自动进入内存暂存态，保障长流程业务不丢失。
+        </p>
+</div>
+</div>
+</div>
+</div></main></div></body></html>

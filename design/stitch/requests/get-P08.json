@@ -1,0 +1,11 @@
+{
+  "params": {
+    "name": "get_screen",
+    "arguments": {
+      "name": "projects/820785472956709728/screens/8685161682e0461ba6c5f35455554d9b"
+    }
+  },
+  "id": "zhanggui-read-P08",
+  "jsonrpc": "2.0",
+  "method": "tools/call"
+}

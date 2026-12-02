@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "method": "tools/call",
+  "params": {
+    "arguments": {
+      "name": "projects/820785472956709728/files/5059b7c429c248aaa1ca08ab72cf126c"
+    },
+    "name": "download_file"
+  },
+  "id": "download-S1-screenshot"
+}

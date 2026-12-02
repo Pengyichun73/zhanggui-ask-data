@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;font-family:'Manrope','Microsoft YaHei','PingFang SC',sans-serif;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:'#0f766e','primary-hover':'#115e59','on-primary':'#ffffff','primary-container':'#ccfbf1','on-primary-container':'#115e59','sidebar-bg':'#091e20','sidebar-surface':'#0e2a2d','sidebar-border':'#13373b','surface':'#f8fafc','surface-white':'#ffffff','surface-container-low':'#f1f5f9','surface-container-high':'#e2e8f0','on-surface':'#0f172a','on-surface-variant':'#64748b','outline':'#cbd5e1','outline-variant':'#e2e8f0','sidebar-text':'#94a3b8','sidebar-text-hover':'#f1f5f9'},borderRadius:{'lg':'8px','xl':'12px'}}}};</script></head><body class="bg-surface font-body text-on-surface text-[14px] leading-[24px]"><aside class="fixed left-0 top-0 h-full w-[232px] bg-sidebar-bg z-50 flex flex-col justify-between select-none shadow-[1px_0_0_rgba(255,255,255,0.06)]"><div class="flex flex-col h-full"><div class="px-4 pt-5 pb-4 flex items-center gap-2.5"><div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary font-bold text-sm tracking-wider shadow-sm">智</div><div class="flex flex-col min-w-0"><span class="text-[15px] font-bold text-white tracking-tight leading-5 truncate">掌柜智元</span><span class="text-[11px] text-teal-400/80 font-medium tracking-wide leading-4 truncate">企业 AI 工作台</span></div></div><div class="px-3 pb-3"><button class="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] rounded-lg transition-colors shadow-sm" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>新建会话</span></button></div><nav class="px-2 space-y-0.5 mt-1" data-active-classes="bg-sidebar-surface text-white font-medium shadow-[inset_2px_0_0_#0f766e]"><a aria-current="page" class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors bg-sidebar-surface text-white font-medium shadow-[inset_2px_0_0_#0f766e]" data-path="workbench" href="#"><span class="material-symbols-outlined text-[18px]">grid_view</span><span>工作台</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="knowledge-base" href="#"><span class="material-symbols-outlined text-[18px]">menu_book</span><span>知识库</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="smart-analytics" href="#"><span class="material-symbols-outlined text-[18px]">query_stats</span><span>智能问数</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[18px]">support_agent</span><span>客服办理</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="task-history" href="#"><span class="material-symbols-outlined text-[18px]">checklist</span><span>任务记录</span></a></nav><div class="flex-1 overflow-y-auto px-2 mt-4"><div class="px-3 pb-1.5 text-[11px] font-medium text-slate-500 uppercase tracking-wider">最近会话</div><div class="space-y-0.5"><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">上月销售退换货归因分析</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">Q2渠道佣金规则核对</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">大客户定制物流超时单</span></a></div></div><div class="p-3 bg-sidebar-bg/60 border-t border-sidebar-border/40 mt-auto"><div class="flex items-center justify-between px-1 py-1"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary/20 border border-teal-500/30 flex items-center justify-center text-teal-300 font-semibold text-[13px] flex-shrink-0">智元</div><div class="flex flex-col min-w-0"><span class="text-[12px] font-medium text-white truncate leading-4">企业管理员</span><span class="text-[11px] text-slate-400 truncate leading-3.5">掌柜用户 · 在线</span></div></div><a class="text-sidebar-text hover:text-white transition-colors" data-path="system-settings" href="#"><span class="material-symbols-outlined text-[18px]">settings</span></a></div></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-14 bg-surface-white/95 backdrop-blur-md shadow-[0_1px_4px_rgba(0,0,0,0.03)] border-b border-outline-variant/60 z-40 flex items-center justify-between px-8"><div class="flex items-center gap-2 text-sm"><span class="text-on-surface-variant">掌柜智元</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface font-semibold">工作台</span></div><div class="flex items-center gap-4"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 border border-teal-200/60">前端原型</span><a class="flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors" href="#"><span class="material-symbols-outlined text-[16px]">help_outline</span><span>业务指南</span></a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="relative pt-14 bg-surface min-h-screen px-8 py-6"><div class="max-w-[1208px] mx-auto"><div class="flex flex-col w-full pb-36">
+<!-- 顶部引导问候区 -->
+<section class="pt-4 pb-8 flex flex-col items-start select-none">
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container/60 text-on-primary-container text-[12px] font-semibold tracking-wide">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+<span>你的企业智能协作空间</span>
+</div>
+<h1 class="mt-4 text-[26px] font-bold text-on-surface tracking-tight leading-[36px]">
+      把知识、数据与业务，放进同一次对话。
+    </h1>
+<p class="mt-1 text-[14px] text-on-surface-variant font-normal leading-[24px]">
+      检索文档、分析数据、办理业务，让专业智能体协同完成。
+    </p>
+</section>
+<!-- 核心 2×2 任务入口卡片网格 -->
+<section class="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+<!-- 卡片 1: 知识问答 -->
+<div class="group bg-surface-white rounded-xl p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-primary group-hover:bg-primary-container/80 transition-colors">
+<span class="material-symbols-outlined text-[20px]">menu_book</span>
+</div>
+<div>
+<h3 class="text-[15px] font-bold text-on-surface leading-tight">知识问答</h3>
+<span class="text-[11px] text-on-surface-variant">标准规范与文档检索</span>
+</div>
+</div>
+<p class="mt-3.5 text-[13px] text-on-surface-variant leading-[22px]">
+          从企业知识库、产品手册与管理制度中准确定位依据并给出答案。
+        </p>
+</div>
+<div class="mt-4 pt-3 flex flex-col gap-1.5">
+<span class="text-[11px] font-medium text-slate-400">推荐提问</span>
+<button class="text-left w-fit max-w-full px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-teal-50 hover:text-primary text-[12px] text-on-surface-variant transition-colors flex items-center gap-1.5 truncate group/btn" onclick="fillPrompt('查一下最新店铺售后折损补偿执行标准')" type="button">
+<span class="material-symbols-outlined text-[14px] text-slate-400 group-hover/btn:text-primary">chat</span>
+<span class="truncate">查一下最新店铺售后折损补偿执行标准</span>
+</button>
+</div>
+</div>
+<!-- 卡片 2: 智能问数 -->
+<div class="group bg-surface-white rounded-xl p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-primary group-hover:bg-primary-container/80 transition-colors">
+<span class="material-symbols-outlined text-[20px]">query_stats</span>
+</div>
+<div>
+<h3 class="text-[15px] font-bold text-on-surface leading-tight">智能问数</h3>
+<span class="text-[11px] text-on-surface-variant">经营指标与实时看板</span>
+</div>
+</div>
+<p class="mt-3.5 text-[13px] text-on-surface-variant leading-[22px]">
+          用自然语言直接提取经营报表、转化漏斗与商品库存关键指标。
+        </p>
+</div>
+<div class="mt-4 pt-3 flex flex-col gap-1.5">
+<span class="text-[11px] font-medium text-slate-400">推荐提问</span>
+<button class="text-left w-fit max-w-full px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-teal-50 hover:text-primary text-[12px] text-on-surface-variant transition-colors flex items-center gap-1.5 truncate group/btn" onclick="fillPrompt('统计华东地区上周复购率低于 15% 的 Top 5 单品')" type="button">
+<span class="material-symbols-outlined text-[14px] text-slate-400 group-hover/btn:text-primary">query_stats</span>
+<span class="truncate">统计华东地区上周复购率低于 15% 的 Top 5 单品</span>
+</button>
+</div>
+</div>
+<!-- 卡片 3: 客服办理 -->
+<div class="group bg-surface-white rounded-xl p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-primary group-hover:bg-primary-container/80 transition-colors">
+<span class="material-symbols-outlined text-[20px]">support_agent</span>
+</div>
+<div>
+<h3 class="text-[15px] font-bold text-on-surface leading-tight">客服办理</h3>
+<span class="text-[11px] text-on-surface-variant">售后核验与工单操作</span>
+</div>
+</div>
+<p class="mt-3.5 text-[13px] text-on-surface-variant leading-[22px]">
+          自动核验异常订单流向、发起物流拦截或批量登记退款工单。
+        </p>
+</div>
+<div class="mt-4 pt-3 flex flex-col gap-1.5">
+<span class="text-[11px] font-medium text-slate-400">推荐提问</span>
+<button class="text-left w-fit max-w-full px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-teal-50 hover:text-primary text-[12px] text-on-surface-variant transition-colors flex items-center gap-1.5 truncate group/btn" onclick="fillPrompt('针对订单号 240819-8921 进行异常物流拦截与跟进')" type="button">
+<span class="material-symbols-outlined text-[14px] text-slate-400 group-hover/btn:text-primary">local_shipping</span>
+<span class="truncate">针对订单号 240819-8921 进行异常物流拦截与跟进</span>
+</button>
+</div>
+</div>
+<!-- 卡片 4: 多能力协作 -->
+<div class="group bg-surface-white rounded-xl p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-primary group-hover:bg-primary-container/80 transition-colors">
+<span class="material-symbols-outlined text-[20px]">hub</span>
+</div>
+<div>
+<h3 class="text-[15px] font-bold text-on-surface leading-tight">多能力协作</h3>
+<span class="text-[11px] text-on-surface-variant">跨流程闭环处理</span>
+</div>
+</div>
+<p class="mt-3.5 text-[13px] text-on-surface-variant leading-[22px]">
+          串联知识规范查验、数据核对与业务履约，输出完整处理方案。
+        </p>
+</div>
+<div class="mt-4 pt-3 flex flex-col gap-1.5">
+<span class="text-[11px] font-medium text-slate-400">推荐提问</span>
+<button class="text-left w-fit max-w-full px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-teal-50 hover:text-primary text-[12px] text-on-surface-variant transition-colors flex items-center gap-1.5 truncate group/btn" onclick="fillPrompt('综合本月客诉集中点与供应链退货明细，生成周度复盘报告')" type="button">
+<span class="material-symbols-outlined text-[14px] text-slate-400 group-hover/btn:text-primary">insights</span>
+<span class="truncate">综合本月客诉集中点与供应链退货明细，生成周度复盘报告</span>
+</button>
+</div>
+</div>
+</section>
+<!-- 下方紧凑的“最近处理”列表 -->
+<section class="mt-8 bg-surface-white rounded-xl p-5 shadow-sm">
+<div class="flex items-center justify-between pb-3">
+<div class="flex items-baseline gap-2">
+<h2 class="text-[15px] font-bold text-on-surface tracking-tight">最近处理</h2>
+<span class="text-[12px] text-on-surface-variant">近 24 小时内的任务协作记录</span>
+</div>
+<a class="text-[12px] font-medium text-primary hover:text-primary-hover flex items-center gap-0.5 transition-colors" href="#">
+<span>全部记录</span>
+<span class="material-symbols-outlined text-[14px]">chevron_right</span>
+</a>
+</div>
+<div class="divide-y divide-surface-container-high/60 mt-1">
+<!-- 任务项 1 -->
+<div class="py-2.5 flex items-center justify-between hover:bg-surface-container-low/50 px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-3 min-w-0 pr-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 flex-shrink-0">智能问数</span>
+<span class="text-[13px] text-on-surface font-medium truncate">上月女装品类退换货归因分析与 SKU 交叉核验</span>
+</div>
+<div class="flex items-center gap-4 flex-shrink-0 text-[12px]">
+<span class="inline-flex items-center gap-1 text-slate-600 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已完成
+          </span>
+<span class="text-on-surface-variant text-[11px]">10 分钟前</span>
+</div>
+</div>
+<!-- 任务项 2 -->
+<div class="py-2.5 flex items-center justify-between hover:bg-surface-container-low/50 px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-3 min-w-0 pr-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-sky-50 text-sky-800 flex-shrink-0">客服办理</span>
+<span class="text-[13px] text-on-surface font-medium truncate">批量核验顺丰陆运超时件（共 14 单）并派发补偿券</span>
+</div>
+<div class="flex items-center gap-4 flex-shrink-0 text-[12px]">
+<span class="inline-flex items-center gap-1 text-amber-600 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>等待确认
+          </span>
+<span class="text-on-surface-variant text-[11px]">42 分钟前</span>
+</div>
+</div>
+<!-- 任务项 3 -->
+<div class="py-2.5 flex items-center justify-between hover:bg-surface-container-low/50 px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-3 min-w-0 pr-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-50 text-indigo-800 flex-shrink-0">多能力协作</span>
+<span class="text-[13px] text-on-surface font-medium truncate">对齐 Q2 华北分仓履约考核细则与赔付政策条款</span>
+</div>
+<div class="flex items-center gap-4 flex-shrink-0 text-[12px]">
+<span class="inline-flex items-center gap-1 text-teal-600 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>处理中
+          </span>
+<span class="text-on-surface-variant text-[11px]">1 小时前</span>
+</div>
+</div>
+<!-- 任务项 4 -->
+<div class="py-2.5 flex items-center justify-between hover:bg-surface-container-low/50 px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-3 min-w-0 pr-4">
+<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-teal-50 text-teal-800 flex-shrink-0">知识问答</span>
+<span class="text-[13px] text-on-surface font-medium truncate">跨境直邮退货报关与税费扣减流程操作口径检索</span>
+</div>
+<div class="flex items-center gap-4 flex-shrink-0 text-[12px]">
+<span class="inline-flex items-center gap-1 text-slate-600 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已完成
+          </span>
+<span class="text-on-surface-variant text-[11px]">昨天 17:20</span>
+</div>
+</div>
+</div>
+</section>
+<!-- 浮动底部输入框区 -->
+<div class="fixed bottom-0 left-[232px] right-0 p-4 bg-gradient-to-t from-surface via-surface/90 to-transparent flex flex-col items-center pointer-events-none z-30">
+<div class="w-full max-w-[840px] pointer-events-auto">
+<div class="bg-surface-white rounded-xl shadow-lg ring-1 ring-black/5 hover:ring-primary/40 focus-within:ring-2 focus-within:ring-primary transition-all p-3 flex flex-col">
+<!-- 多行输入区域 -->
+<textarea class="w-full bg-transparent resize-none border-0 outline-none text-[14px] text-on-surface placeholder:text-slate-400 leading-normal" id="task-input" placeholder="描述你要完成的任务，或上传一份资料…" rows="2"></textarea>
+<!-- 底部功能栏 -->
+<div class="flex items-center justify-between pt-2 mt-1">
+<!-- 左侧操作 -->
+<div class="flex items-center gap-2">
+<!-- 模式切换 -->
+<div class="relative inline-block text-left" id="mode-dropdown-container">
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-[12px] font-medium text-on-surface transition-colors" id="mode-dropdown-btn" onclick="toggleModeMenu()" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">auto_mode</span>
+<span id="current-mode-label">自动协作</span>
+<span class="material-symbols-outlined text-[14px] text-slate-400">expand_more</span>
+</button>
+<!-- 下拉菜单 -->
+<div class="hidden absolute left-0 bottom-full mb-1 w-36 bg-surface-white rounded-lg shadow-xl py-1 ring-1 ring-black/5 text-[12px] z-50" id="mode-menu">
+<button class="w-full text-left px-3 py-1.5 hover:bg-surface-container-low flex items-center gap-2 text-on-surface" onclick="selectMode('自动协作', 'auto_mode')" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">auto_mode</span>
+<span>自动协作</span>
+</button>
+<button class="w-full text-left px-3 py-1.5 hover:bg-surface-container-low flex items-center gap-2 text-on-surface" onclick="selectMode('知识问答', 'menu_book')" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">menu_book</span>
+<span>知识问答</span>
+</button>
+<button class="w-full text-left px-3 py-1.5 hover:bg-surface-container-low flex items-center gap-2 text-on-surface" onclick="selectMode('智能问数', 'query_stats')" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">query_stats</span>
+<span>智能问数</span>
+</button>
+<button class="w-full text-left px-3 py-1.5 hover:bg-surface-container-low flex items-center gap-2 text-on-surface" onclick="selectMode('客服办理', 'support_agent')" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">support_agent</span>
+<span>客服办理</span>
+</button>
+</div>
+</div>
+<!-- 附件上传菜单 -->
+<div class="relative inline-block text-left" id="upload-dropdown-container">
+<button class="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-surface-container-low text-[12px] text-on-surface-variant transition-colors" id="upload-dropdown-btn" onclick="toggleUploadMenu()" title="添加文件" type="button">
+<span class="material-symbols-outlined text-[18px]">attach_file</span>
+<span>上传</span>
+</button>
+<div class="hidden absolute left-0 bottom-full mb-1 w-44 bg-surface-white rounded-lg shadow-xl py-1 ring-1 ring-black/5 text-[12px] z-50" id="upload-menu">
+<button class="w-full text-left px-3 py-2 hover:bg-surface-container-low flex flex-col" onclick="triggerUpload('attachment')" type="button">
+<span class="font-medium text-on-surface flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px]">upload_file</span>
+                    上传单次附件
+                  </span>
+<span class="text-[11px] text-slate-400 pl-5">仅用于本次会话临时分析</span>
+</button>
+<div class="my-1 border-t border-slate-100"></div>
+<button class="w-full text-left px-3 py-2 hover:bg-surface-container-low flex flex-col" onclick="triggerUpload('knowledge')" type="button">
+<span class="font-medium text-on-surface flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-primary">post_add</span>
+                    加入企业知识库
+                  </span>
+<span class="text-[11px] text-slate-400 pl-5">同步至企业长期知识索引</span>
+</button>
+</div>
+</div>
+<input class="hidden" id="real-file-input" onchange="handleFileSelected(this)" type="file"/>
+<span class="hidden items-center gap-1 px-2 py-0.5 rounded bg-surface-container-high text-[11px] text-on-surface truncate max-w-[140px]" id="selected-file-badge">
+<span class="material-symbols-outlined text-[12px]">description</span>
+<span class="truncate" id="file-name"></span>
+<button class="hover:text-red-500 ml-0.5" onclick="removeFile()" type="button"><span class="material-symbols-outlined text-[12px]">close</span></button>
+</span>
+</div>
+<!-- 右侧操作 -->
+<div class="flex items-center gap-2">
+<span class="text-[11px] text-slate-400 hidden sm:inline">Enter 发送</span>
+<button class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary transition-colors shadow-sm" onclick="submitTask()" title="发送任务" type="button">
+<span class="material-symbols-outlined text-[18px]">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 辅助合规说明 -->
+<div class="mt-2 text-center text-[12px] text-slate-400 tracking-wide select-none">
+        回答会保留引用来源，数据变更与业务操作将在确认后执行
+      </div>
+</div>
+</div>
+<!-- 右侧详情抽屉切换按钮与抽屉主体 -->
+<div class="fixed right-6 top-20 z-40">
+<button class="bg-surface-white hover:bg-surface-container-low text-on-surface-variant p-2 rounded-lg shadow-sm border border-outline-variant/60 flex items-center gap-1.5 text-[12px] font-medium transition-all" onclick="toggleDrawer()" title="查看当前系统接入详情" type="button">
+<span class="material-symbols-outlined text-[16px]">dock_to_left</span>
+<span>智能体面板</span>
+</button>
+</div>
+<!-- 侧边抽屉面板 (默认收起) -->
+<aside class="fixed right-0 top-14 bottom-0 w-80 bg-surface-white border-l border-outline-variant/60 shadow-xl z-50 transform translate-x-full transition-transform duration-300 flex flex-col" id="system-drawer">
+<div class="p-4 border-b border-outline-variant/60 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-primary">hub</span>
+<span class="font-bold text-[14px] text-on-surface">智能体协同概览</span>
+</div>
+<button class="text-slate-400 hover:text-on-surface" onclick="toggleDrawer()" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+<div class="p-4 overflow-y-auto space-y-4 flex-1 text-[13px]">
+<div class="bg-surface-container-low rounded-lg p-3">
+<div class="font-medium text-on-surface mb-1">活跃接入状态</div>
+<div class="text-[12px] text-on-surface-variant space-y-1.5 mt-2">
+<div class="flex items-center justify-between">
+<span>ERP 业务数据库</span>
+<span class="inline-flex items-center gap-1 text-emerald-600"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已就绪</span>
+</div>
+<div class="flex items-center justify-between">
+<span>顺丰/京东运单接口</span>
+<span class="inline-flex items-center gap-1 text-emerald-600"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>已就绪</span>
+</div>
+<div class="flex items-center justify-between">
+<span>企业核心规则知识库</span>
+<span class="inline-flex items-center gap-1 text-emerald-600"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>同步至 09:30</span>
+</div>
+</div>
+</div>
+<div>
+<span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">执行守则</span>
+<ul class="mt-2 space-y-2 text-[12px] text-on-surface-variant leading-relaxed">
+<li class="flex items-start gap-1.5">
+<span class="material-symbols-outlined text-[14px] text-primary flex-shrink-0 mt-0.5">verified</span>
+<span>涉及资金流转、退换货批准及批量修改操作需人工二次确认。</span>
+</li>
+<li class="flex items-start gap-1.5">
+<span class="material-symbols-outlined text-[14px] text-primary flex-shrink-0 mt-0.5">verified</span>
+<span>报表查询自动遵循企业数据分级权限，敏感信息自动脱敏。</span>
+</li>
+</ul>
+</div>
+</div>
+</aside>
+</div>
+<script>
+  function fillPrompt(text) {
+    const input = document.getElementById('task-input');
+    if (input) {
+      input.value = text;
+      input.focus();
+      // 平滑滚动到底部
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+    }
+  }
+
+  function toggleModeMenu() {
+    const menu = document.getElementById('mode-menu');
+    menu.classList.toggle('hidden');
+    document.getElementById('upload-menu').classList.add('hidden');
+  }
+
+  function selectMode(label, iconName) {
+    document.getElementById('current-mode-label').innerText = label;
+    document.getElementById('mode-menu').classList.add('hidden');
+  }
+
+  function toggleUploadMenu() {
+    const menu = document.getElementById('upload-menu');
+    menu.classList.toggle('hidden');
+    document.getElementById('mode-menu').classList.add('hidden');
+  }
+
+  function triggerUpload(type) {
+    const fileInput = document.getElementById('real-file-input');
+    fileInput.dataset.uploadType = type;
+    fileInput.click();
+    document.getElementById('upload-menu').classList.add('hidden');
+  }
+
+  function handleFileSelected(input) {
+    if (input.files && input.files[0]) {
+      const fileName = input.files[0].name;
+      const type = input.dataset.uploadType === 'knowledge' ? '[入库]' : '[附件]';
+      document.getElementById('file-name').innerText = type + ' ' + fileName;
+      document.getElementById('selected-file-badge').classList.remove('hidden');
+      document.getElementById('selected-file-badge').classList.add('inline-flex');
+    }
+  }
+
+  function removeFile() {
+    const input = document.getElementById('real-file-input');
+    input.value = '';
+    document.getElementById('selected-file-badge').classList.add('hidden');
+    document.getElementById('selected-file-badge').classList.remove('inline-flex');
+  }
+
+  function submitTask() {
+    const input = document.getElementById('task-input');
+    if (input && input.value.trim() !== '') {
+      alert('已提交协作任务：' + input.value);
+      input.value = '';
+      removeFile();
+    }
+  }
+
+  function toggleDrawer() {
+    const drawer = document.getElementById('system-drawer');
+    drawer.classList.toggle('translate-x-full');
+  }
+
+  // 点击外部收起弹出层
+  document.addEventListener('click', function(e) {
+    const modeContainer = document.getElementById('mode-dropdown-container');
+    const uploadContainer = document.getElementById('upload-dropdown-container');
+    if (modeContainer && !modeContainer.contains(e.target)) {
+      document.getElementById('mode-menu').classList.add('hidden');
+    }
+    if (uploadContainer && !uploadContainer.contains(e.target)) {
+      document.getElementById('upload-menu').classList.add('hidden');
+    }
+  });
+
+  // 支持回车提交 (Shift+Enter换行)
+  document.getElementById('task-input')?.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submitTask();
+    }
+  });
+</script></div></main></div></body></html>

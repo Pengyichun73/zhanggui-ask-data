@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;font-family:'Manrope','Microsoft YaHei','PingFang SC',sans-serif;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:'#0f766e','primary-hover':'#115e59','on-primary':'#ffffff','primary-container':'#ccfbf1','on-primary-container':'#115e59','sidebar-bg':'#091e20','sidebar-surface':'#0e2a2d','sidebar-border':'#13373b','surface':'#f8fafc','surface-white':'#ffffff','surface-container-low':'#f1f5f9','surface-container-high':'#e2e8f0','on-surface':'#0f172a','on-surface-variant':'#64748b','outline':'#cbd5e1','outline-variant':'#e2e8f0','sidebar-text':'#94a3b8','sidebar-text-hover':'#f1f5f9'},borderRadius:{'lg':'8px','xl':'12px'}}}};</script></head><body class="bg-surface font-body text-on-surface text-[14px] leading-[24px]"><aside class="fixed left-0 top-0 h-full w-[232px] bg-sidebar-bg z-50 flex flex-col justify-between select-none shadow-[1px_0_0_rgba(255,255,255,0.06)]"><div class="flex flex-col h-full"><div class="px-4 pt-5 pb-4 flex items-center gap-2.5"><div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary font-bold text-sm tracking-wider shadow-sm">智</div><div class="flex flex-col min-w-0"><span class="text-[15px] font-bold text-white tracking-tight leading-5 truncate">掌柜智元</span><span class="text-[11px] text-teal-400/80 font-medium tracking-wide leading-4 truncate">企业 AI 工作台</span></div></div><div class="px-3 pb-3"><button class="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] rounded-lg transition-colors shadow-sm" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>新建会话</span></button></div><nav class="px-2 space-y-0.5 mt-1" data-active-classes="bg-[#0a4d46] text-white font-medium shadow-[inset_2px_0_0_#0f766e]"><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="workbench" href="#"><span class="material-symbols-outlined text-[18px]">grid_view</span><span>工作台</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="knowledge-base" href="#"><span class="material-symbols-outlined text-[18px]">menu_book</span><span>知识库</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="smart-analytics" href="#"><span class="material-symbols-outlined text-[18px]">query_stats</span><span>智能问数</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[#0a4d46] text-white font-medium shadow-[inset_2px_0_0_#0f766e] transition-colors text-[13px]" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[18px] text-teal-300">support_agent</span><span>客服办理</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="task-history" href="#"><span class="material-symbols-outlined text-[18px]">checklist</span><span>任务记录</span></a></nav><div class="flex-1 overflow-y-auto px-2 mt-4"><div class="px-3 pb-1.5 text-[11px] font-medium text-slate-500 uppercase tracking-wider">最近会话</div><div class="space-y-0.5"><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">催发货及延期赔付业务单</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">上月销售退换货归因分析</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">Q2渠道佣金规则核对</span></a></div></div><div class="p-3 bg-sidebar-bg/60 border-t border-sidebar-border/40 mt-auto"><div class="flex items-center justify-between px-1 py-1"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary/20 border border-teal-500/30 flex items-center justify-center text-teal-300 font-semibold text-[13px] flex-shrink-0">智元</div><div class="flex flex-col min-w-0"><span class="text-[12px] font-medium text-white truncate leading-4">企业管理员</span><span class="text-[11px] text-slate-400 truncate leading-3.5">本地演示用户</span></div></div><a class="text-sidebar-text hover:text-white transition-colors" data-path="system-settings" href="#"><span class="material-symbols-outlined text-[18px]">settings</span></a></div></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-14 bg-surface-white/95 backdrop-blur-md shadow-[0_1px_4px_rgba(0,0,0,0.03)] border-b border-outline-variant/60 z-40 flex items-center justify-between px-8"><div class="flex items-center gap-2 text-sm"><span class="text-on-surface-variant">掌柜智元</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface font-semibold">客服办理</span></div><div class="flex items-center gap-4"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 border border-teal-200/60">前端原型</span><a class="flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors" href="#"><span class="material-symbols-outlined text-[16px]">help_outline</span><span>业务指南</span></a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="relative pt-14 bg-surface min-h-screen px-8 py-6"><div class="flex flex-col w-full space-y-6">
+<!-- 顶部状态提示与告警横幅 -->
+<div class="w-full bg-amber-500/10 rounded-xl p-3.5 flex items-center justify-between text-amber-900 shadow-sm">
+<div class="flex items-center gap-3">
+<div class="w-7 h-7 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-700 flex-shrink-0">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-bold text-[13px] tracking-tight text-amber-900">设计演示 · 全部为合成数据 · 非业务执行结果</span>
+<span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+<span class="text-[12px] text-amber-800/80">当前处于只读模拟环境，仅当后端主动提出需补充订单号时触发此屏</span>
+</div>
+</div>
+<div class="flex items-center gap-2 text-[12px] text-amber-800 font-mono">
+<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-900 font-medium">ENV: MOCK_SANDBOX</span>
+<span>WRITE_OPS: LOCKED</span>
+</div>
+</div>
+<!-- 页面主控标题与状态栏 -->
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface-white p-5 rounded-xl shadow-sm">
+<div class="flex flex-col gap-1 min-w-0">
+<div class="flex items-center gap-2 text-xs text-on-surface-variant font-mono">
+<span>SESSION_CTX</span>
+<span>/</span>
+<span>ACT_9942_TRACE</span>
+<span>/</span>
+<span class="text-primary font-semibold">STAGE_S2</span>
+</div>
+<div class="flex items-center gap-3">
+<h1 class="text-xl font-bold text-on-surface tracking-tight">S2 槽位收集 - 客服办理</h1>
+<div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-500/10 text-primary font-medium text-xs">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+<span>阶段 S2 · 等待补充信息 (S2 槽位收集)</span>
+</div>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+        后端针对用户意图判定缺少必要单据标识，正处于单槽位挂起等待；非全量查询必经路径，仅用于当前会话定向提问。
+      </p>
+</div>
+<div class="flex items-center gap-3 flex-shrink-0">
+<div class="bg-surface-container-low px-3 py-1.5 rounded-lg flex flex-col items-end">
+<span class="text-[11px] text-on-surface-variant leading-none">槽位锁定期望</span>
+<span class="font-mono text-xs font-semibold text-primary mt-1">ORDER_SN (严格单值)</span>
+</div>
+<button class="px-3 py-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">terminal</span>
+<span>查看会话报文</span>
+</button>
+</div>
+</div>
+<!-- 主体工作区（左右双列） -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- 左侧：会话办理交互区 (7列) -->
+<div class="lg:col-span-7 flex flex-col space-y-4">
+<!-- 办理对话容器 -->
+<div class="bg-surface-white rounded-xl shadow-sm p-6 flex flex-col space-y-6">
+<div class="flex items-center justify-between pb-3">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">forum</span>
+<span class="font-bold text-sm text-on-surface">办理会话流</span>
+<span class="text-xs text-on-surface-variant">（主流程挂起等待单据输入）</span>
+</div>
+<span class="text-[11px] font-mono bg-surface-container-low px-2 py-0.5 rounded text-on-surface-variant">STATUS: SUSPENDED_WAIT_SLOT</span>
+</div>
+<!-- 历史前置消息 (只读上下文) -->
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 flex-shrink-0 text-xs font-semibold">
+            买家
+          </div>
+<div class="flex flex-col max-w-[85%]">
+<div class="flex items-center gap-2 mb-1">
+<span class="text-xs font-medium text-on-surface">客户 (淘系渠道端)</span>
+<span class="text-[11px] text-on-surface-variant font-mono">14:20:05</span>
+</div>
+<div class="bg-surface-container-low rounded-xl rounded-tl-sm px-4 py-2.5 text-xs text-on-surface leading-5">
+              麻烦帮我看一下我买的那款冲锋衣发货了没，一直没更新物流记录，到底什么时候能送到？
+            </div>
+</div>
+</div>
+<!-- AI助手节点：发起槽位收集要求 -->
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary flex-shrink-0 text-xs font-bold shadow-sm">
+            智
+          </div>
+<div class="flex flex-col flex-1 min-w-0">
+<div class="flex items-center justify-between mb-1">
+<div class="flex items-center gap-2">
+<span class="text-xs font-semibold text-primary">掌柜智元 AI 客服助理</span>
+<span class="text-[11px] px-1.5 py-0.2 rounded bg-teal-50 text-teal-800 text-[10px] font-medium">系统节点</span>
+</div>
+<span class="text-[11px] text-on-surface-variant font-mono">14:20:06</span>
+</div>
+<!-- 助手消息正文与插槽收集表单卡片 -->
+<div class="bg-surface-container-low rounded-xl rounded-tl-sm p-4 space-y-4">
+<div class="flex items-start gap-2 text-on-surface">
+<span class="material-symbols-outlined text-primary text-[18px] mt-0.5">contact_support</span>
+<p class="text-xs font-medium leading-relaxed">
+                  请补充本次查询的订单号。系统需依据具体单号调取仓配履约轨迹与物流时效状态。
+                </p>
+</div>
+<!-- 核心唯一输入组件：订单号槽位 -->
+<div class="bg-surface-white p-4 rounded-xl shadow-sm space-y-3">
+<div class="flex items-center justify-between">
+<label class="text-xs font-bold text-on-surface flex items-center gap-1.5" for="slot-order-sn">
+<span>订单号</span>
+<span class="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded">必填槽位</span>
+</label>
+<div class="flex items-center gap-1.5">
+<span class="inline-block w-2 h-2 rounded-full bg-amber-500"></span>
+<span class="text-[11px] font-medium text-amber-800 bg-amber-500/10 px-2 py-0.5 rounded">
+                      [当前草稿] 待提交 · 未正式提交至流程
+                    </span>
+</div>
+</div>
+<div class="relative">
+<input class="w-full bg-surface text-on-surface font-mono text-sm px-3.5 py-2.5 rounded-lg outline-none focus:bg-white transition-all shadow-inner" id="slot-order-sn" placeholder="请输入需核实的订单号，如 DEMO-ORDER-001" type="text" value="DEMO-ORDER-001"/>
+<div class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-on-surface-variant font-mono flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px] text-teal-700">edit_note</span>
+<span>DRAFT</span>
+</div>
+</div>
+<p class="text-[11px] text-on-surface-variant leading-relaxed">
+                  仅用于当前查询，不从其他办理自动继承。系统不主动读取客户历史非相关订单。
+                </p>
+<!-- 操作区 -->
+<div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="flex items-center gap-1.5 text-[11px] text-on-surface-variant">
+<span class="material-symbols-outlined text-[15px] text-primary">schema</span>
+<span>当前槽位由当前办理问题决定；前端不自由构造槽位</span>
+</div>
+<button class="px-5 py-2 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-xs rounded-lg transition-all shadow-sm flex items-center justify-center gap-1.5 flex-shrink-0" type="button">
+<span>继续</span>
+<span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</button>
+</div>
+</div>
+<!-- 附加旁路说明与约束规则提示 -->
+<div class="p-3 bg-teal-500/5 rounded-lg flex items-start gap-2.5">
+<span class="material-symbols-outlined text-teal-700 text-[16px] mt-0.5 flex-shrink-0">info</span>
+<div class="text-[11px] leading-relaxed text-teal-900">
+<strong class="font-medium">旁路澄清规则：</strong>
+                  旁路查询的回答不得填入本槽位，查询待澄清时保持本表单等待。若买家输入如「运费多少」「还有赠品吗」等偏离单号意图的信息，主状态机将保持 S2 并弹出旁路分支解析，槽位不被污染。
+                </div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 状态防呆与严苛负向验证指示条 -->
+<div class="bg-surface-white p-4 rounded-xl shadow-sm flex items-center justify-between text-xs text-on-surface-variant">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-slate-400">lock</span>
+<span>字段抑制生效中：收货地址、收件人、手机号等未请求字段已全局剔除</span>
+</div>
+<span class="font-mono text-[11px] text-slate-400">STRICT_SCHEMA: ON</span>
+</div>
+</div>
+<!-- 右侧：当前办理上下文看板 (5列) -->
+<div class="lg:col-span-5 flex flex-col space-y-4">
+<!-- 状态机进度与阶段看板 -->
+<div class="bg-surface-white rounded-xl shadow-sm p-6 flex flex-col space-y-5">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">account_tree</span>
+<h2 class="text-sm font-bold text-on-surface">当前办理上下文</h2>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-low font-mono text-[11px] text-on-surface-variant font-medium">SESSION_ID: #SS-88021</span>
+</div>
+<!-- 流程推演指示步骤条 -->
+<div class="space-y-3">
+<span class="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">执行流程推演 (流水线跟踪)</span>
+<div class="space-y-2.5 relative">
+<!-- 步骤 1 -->
+<div class="flex items-start gap-3 p-3 bg-surface-container-low rounded-lg">
+<div class="w-6 h-6 rounded-full bg-teal-100 text-teal-800 flex items-center justify-center flex-shrink-0 text-xs font-bold mt-0.5">
+<span class="material-symbols-outlined text-[14px]">done</span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between">
+<span class="text-xs font-semibold text-on-surface">步骤 1 · 识别意图</span>
+<span class="text-[10px] font-mono text-teal-800 font-medium">MATCHED</span>
+</div>
+<p class="text-[11px] text-on-surface-variant mt-0.5">成功识别意图：物流发货进度催促与轨迹跟踪 (INTENT_LOGISTICS_TRACE)</p>
+</div>
+</div>
+<!-- 步骤 2 (当前停留在 S2) -->
+<div class="flex items-start gap-3 p-3.5 bg-teal-500/10 rounded-lg shadow-sm">
+<div class="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center flex-shrink-0 text-xs font-bold mt-0.5 animate-pulse">
+                2
+              </div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between">
+<span class="text-xs font-bold text-primary">步骤 2 · 补充关键槽位 (当前停留在 S2)</span>
+<span class="text-[10px] font-mono bg-primary text-on-primary px-1.5 py-0.2 rounded font-semibold">ACTIVE</span>
+</div>
+<p class="text-[11px] text-on-surface leading-relaxed mt-1 font-medium">
+                  当前停留在 S2: 订单号槽位提取。意图缺乏唯一约束项，正在等待用户输入赋值。
+                </p>
+<div class="mt-2 text-[10px] text-teal-900 font-mono bg-teal-500/10 p-1.5 rounded flex items-center justify-between">
+<span>REQUIRED: [ORDER_SN]</span>
+<span>CURRENT: DRAFT_ONLY</span>
+</div>
+</div>
+</div>
+<!-- 步骤 3 -->
+<div class="flex items-start gap-3 p-3 bg-surface-container-low/60 rounded-lg opacity-60">
+<div class="w-6 h-6 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center flex-shrink-0 text-xs font-bold mt-0.5">
+                3
+              </div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between">
+<span class="text-xs font-semibold text-slate-700">步骤 3 · 轨迹渲染与结果生成</span>
+<span class="text-[10px] font-mono text-slate-500">PENDING</span>
+</div>
+<p class="text-[11px] text-slate-500 mt-0.5">依赖 S2 槽位提交成功后，调取真实 ERP/物流 API 执行渲染。</p>
+</div>
+</div>
+</div>
+</div>
+<!-- 关键约束卡片组 -->
+<div class="pt-2 space-y-3">
+<span class="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">业务约束基线</span>
+<div class="p-3 bg-surface-container-low rounded-lg space-y-1.5">
+<div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface">
+<span class="material-symbols-outlined text-[16px] text-primary">filter_center_focus</span>
+<span>槽位作用域 (Scope)</span>
+</div>
+<p class="text-[11px] text-on-surface-variant leading-relaxed">
+              单一查询会话独立，不跨任务继承。每次发起针对物流的催促/追踪均需独立锚定有效单据，杜绝上下文幽灵污染。
+            </p>
+</div>
+<div class="p-3 bg-surface-container-low rounded-lg space-y-1.5">
+<div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface">
+<span class="material-symbols-outlined text-[16px] text-amber-700">shield_lock</span>
+<span>权限与安全声明</span>
+</div>
+<p class="text-[11px] text-on-surface-variant leading-relaxed">
+              写入操作未开放；这里仅补充查询信息。系统不会对用户订单产生取消、修改地址或退款等任何变更指令。
+            </p>
+</div>
+<div class="p-3 bg-surface-container-low rounded-lg space-y-1.5">
+<div class="flex items-center gap-1.5 text-xs font-semibold text-on-surface">
+<span class="material-symbols-outlined text-[16px] text-teal-700">call_split</span>
+<span>旁路状态说明</span>
+</div>
+<p class="text-[11px] text-on-surface-variant leading-relaxed">
+              旁路澄清中时，主流程槽位维持挂起等待。输入其他咨询时，引擎会切入问答临时分支，本 S2 状态卡将保持冻结直至单号输入。
+            </p>
+</div>
+</div>
+</div>
+<!-- 模拟遥测与状态检视 -->
+<div class="bg-surface-white rounded-xl shadow-sm p-4 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+<span class="text-xs font-mono text-on-surface">SESSION_HEALTH: IDLE_WAITING</span>
+</div>
+<div class="text-[11px] font-mono text-on-surface-variant">
+          LATENCY: 18ms
+        </div>
+</div>
+</div>
+</div>
+<!-- 页尾辅助说明与沙箱声明 -->
+<footer class="pt-2 pb-6 flex flex-col sm:flex-row items-center justify-between text-xs text-on-surface-variant gap-3">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-teal-700">terminal</span>
+<span>写入操作未开放；这里仅补充查询信息</span>
+<span class="text-on-surface-variant/40">|</span>
+<span>当前架构协议：STATE_MACHINE_V2_SLOT_COLLECTOR</span>
+</div>
+<div class="flex items-center gap-3 text-[11px] font-mono text-slate-500">
+<span>SANDBOX: ISOLATED</span>
+<span>掌柜智元 · 前端原型验证系统</span>
+</div>
+</footer>
+</div>
+<script>
+  // 仅包含轻量交互，保证原型保真体验
+  (function initSlotScreen() {
+    const input = document.getElementById('slot-order-sn');
+    if (!input) return;
+
+    input.addEventListener('focus', function() {
+      this.classList.add('shadow-md');
+    });
+
+    input.addEventListener('blur', function() {
+      this.classList.remove('shadow-md');
+    });
+  })();
+</script></main></div></body></html>

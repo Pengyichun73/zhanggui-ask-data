@@ -1,0 +1,11 @@
+{
+  "method": "tools/call",
+  "id": "download-S2-htmlCode",
+  "params": {
+    "name": "download_file",
+    "arguments": {
+      "name": "projects/820785472956709728/files/f340704af1e84f90a59df127e31daf47"
+    }
+  },
+  "jsonrpc": "2.0"
+}

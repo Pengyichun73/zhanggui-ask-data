@@ -1,0 +1,12 @@
+[
+  {
+    "pageId": "S3",
+    "screenId": "ed5ad083aa674488848cfc2c4cf0bd8f",
+    "resource": "projects/820785472956709728/screens/ed5ad083aa674488848cfc2c4cf0bd8f",
+    "title": "S3 确认只读查询 - 客服办理 - 掌柜智元",
+    "width": "2560",
+    "height": "2048",
+    "htmlCode": "screens/S3-ed5ad083aa674488848cfc2c4cf0bd8f.html",
+    "screenshot": "screens/S3-ed5ad083aa674488848cfc2c4cf0bd8f.png"
+  }
+]

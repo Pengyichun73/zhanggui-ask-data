@@ -1,0 +1,34 @@
+{
+  "jsonrpc": "2.0",
+  "id": "zhanggui-create-design-system",
+  "method": "tools/call",
+  "params": {
+    "name": "create_design_system",
+    "arguments": {
+      "projectId": "820785472956709728",
+      "designSystem": {
+        "displayName": "掌柜智元 · 清晰工作台",
+        "theme": {
+          "colorMode": "LIGHT",
+          "headlineFont": "MANROPE",
+          "bodyFont": "MANROPE",
+          "labelFont": "MANROPE",
+          "roundness": "ROUND_TWELVE",
+          "colorVariant": "FIDELITY",
+          "customColor": "#087F75",
+          "overridePrimaryColor": "#087F75",
+          "overrideSecondaryColor": "#17292D",
+          "overrideNeutralColor": "#F5F7F7",
+          "spacing": { "space-xs": "4px", "space-sm": "8px", "space-md": "16px", "space-lg": "24px", "space-xl": "32px" },
+          "typography": {
+            "headline-lg": { "fontFamily": "Manrope, Microsoft YaHei, sans-serif", "fontSize": "28px", "fontWeight": "600", "lineHeight": "40px" },
+            "headline-md": { "fontFamily": "Manrope, Microsoft YaHei, sans-serif", "fontSize": "20px", "fontWeight": "600", "lineHeight": "30px" },
+            "body-md": { "fontFamily": "Manrope, Microsoft YaHei, sans-serif", "fontSize": "14px", "fontWeight": "400", "lineHeight": "24px" },
+            "label-md": { "fontFamily": "Manrope, Microsoft YaHei, sans-serif", "fontSize": "12px", "fontWeight": "500", "lineHeight": "18px" }
+          },
+          "designMd": "企业 AI 操作工作台，左侧深墨青导航，浅灰内容画布与白色结果区域。主导航宽约232px，主区留白32px。使用青绿色主要操作、细边框和轻柔层次。中文正文采用Microsoft YaHei，英文采用Manrope；正文14px且行高24px。页面容器12px圆角，主要按钮8px。产品名称为掌柜智元。面向真实任务的对话、表格、文档引用和业务选项，不采用营销落地页或虚构指标。"
+        }
+      }
+    }
+  }
+}

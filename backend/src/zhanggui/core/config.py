@@ -1,0 +1,161 @@
+from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=None, case_sensitive=False, extra="ignore")
+
+    environment: Literal["local", "staging", "production"] = Field("production", validation_alias="APP_ENV")
+    platform_database_url: SecretStr | None = Field(None, validation_alias="PLATFORM_DATABASE_URL")
+    database_pool_size: int = Field(10, ge=1, validation_alias="APP_DATABASE_POOL_SIZE")
+    database_max_overflow: int = Field(10, ge=0, validation_alias="APP_DATABASE_MAX_OVERFLOW")
+    database_pool_timeout_seconds: float = Field(30, gt=0, validation_alias="APP_DATABASE_POOL_TIMEOUT_SECONDS")
+    analytics_meta_database_url: SecretStr | None = Field(
+        None, validation_alias="ANALYTICS_META_DATABASE_URL"
+    )
+    analytics_dw_database_url: SecretStr | None = Field(
+        None, validation_alias="ANALYTICS_DW_DATABASE_URL"
+    )
+    analytics_pool_size: int = Field(5, ge=1, validation_alias="APP_ANALYTICS_POOL_SIZE")
+    analytics_max_overflow: int = Field(5, ge=0, validation_alias="APP_ANALYTICS_MAX_OVERFLOW")
+    customer_database_url: SecretStr | None = Field(
+        None, validation_alias="CUSTOMER_DATABASE_URL"
+    )
+    customer_fallback_to_dw_instance: bool = Field(
+        True, validation_alias="CUSTOMER_FALLBACK_TO_DW_INSTANCE"
+    )
+    customer_fallback_schema: str = Field(
+        "ecs", validation_alias="CUSTOMER_FALLBACK_SCHEMA"
+    )
+    customer_pool_size: int = Field(5, ge=1, validation_alias="APP_CUSTOMER_POOL_SIZE")
+    customer_max_overflow: int = Field(5, ge=0, validation_alias="APP_CUSTOMER_MAX_OVERFLOW")
+    customer_default_user_id: str = Field(
+        "1001", validation_alias="CUSTOMER_DEFAULT_USER_ID"
+    )
+    customer_postsale_window_days: int = Field(
+        7, ge=0, le=365, validation_alias="CUSTOMER_POSTSALE_WINDOW_DAYS"
+    )
+    service_flows_dir: str = Field(
+        str(PROJECT_ROOT / "backend/resources/service/flows"), validation_alias="SERVICE_FLOWS_DIR"
+    )
+    service_domains_dir: str = Field(
+        str(PROJECT_ROOT / "backend/resources/service/domains"), validation_alias="SERVICE_DOMAINS_DIR"
+    )
+    service_flow_validate_on_startup: bool = Field(
+        True, validation_alias="SERVICE_FLOW_VALIDATE_ON_STARTUP"
+    )
+    analytics_max_result_rows: int = Field(200, ge=1, le=5000, validation_alias="ANALYTICS_MAX_RESULT_ROWS")
+    analytics_query_timeout_seconds: float = Field(
+        30, gt=0, le=300, validation_alias="ANALYTICS_QUERY_TIMEOUT_SECONDS"
+    )
+    siliconflow_api_key: SecretStr | None = Field(None, validation_alias="SILICONFLOW_API_KEY")
+    embedding_base_url: str = Field(
+        "https://api.siliconflow.cn/v1", validation_alias="EMBEDDING_BASE_URL"
+    )
+    embedding_model: str = Field(
+        "Qwen/Qwen3-Embedding-0.6B", validation_alias="EMBEDDING_MODEL"
+    )
+    embedding_dimensions: int = Field(1024, ge=1, validation_alias="EMBEDDING_DIMENSIONS")
+    embedding_batch_size: int = Field(16, ge=1, le=64, validation_alias="EMBEDDING_BATCH_SIZE")
+    rerank_base_url: str = Field(
+        "https://api.siliconflow.cn/v1", validation_alias="RERANK_BASE_URL"
+    )
+    rerank_model: str = Field(
+        "Qwen/Qwen3-Reranker-0.6B", validation_alias="RERANK_MODEL"
+    )
+    rerank_max_documents: int = Field(64, ge=1, le=500, validation_alias="RERANK_MAX_DOCUMENTS")
+    inference_timeout_seconds: float = Field(
+        60, gt=0, le=300, validation_alias="INFERENCE_TIMEOUT_SECONDS"
+    )
+    milvus_uri: str = Field("http://127.0.0.1:19530", validation_alias="MILVUS_URI")
+    milvus_column_collection: str = Field(
+        "zg_analytics_columns_v1", validation_alias="MILVUS_COLUMN_COLLECTION"
+    )
+    milvus_metric_collection: str = Field(
+        "zg_analytics_metrics_v1", validation_alias="MILVUS_METRIC_COLLECTION"
+    )
+    elasticsearch_url: str = Field("http://127.0.0.1:19200", validation_alias="ELASTICSEARCH_URL")
+    elasticsearch_value_index: str = Field(
+        "zg-analytics-value", validation_alias="ELASTICSEARCH_VALUE_INDEX"
+    )
+    knowledge_chunks_collection: str = Field(
+        "kb_chunks", validation_alias="KNOWLEDGE_CHUNKS_COLLECTION"
+    )
+    knowledge_item_collection: str = Field(
+        "kb_item_names", validation_alias="KNOWLEDGE_ITEM_COLLECTION"
+    )
+    knowledge_embedding_model: str = Field(
+        "BAAI/bge-m3", validation_alias="KNOWLEDGE_EMBEDDING_MODEL"
+    )
+    knowledge_top_k: int = Field(5, ge=1, le=20, validation_alias="KNOWLEDGE_TOP_K")
+    knowledge_candidate_k: int = Field(20, ge=5, le=100, validation_alias="KNOWLEDGE_CANDIDATE_K")
+    knowledge_min_chunk_chars: int = Field(
+        30, ge=0, le=2000, validation_alias="KNOWLEDGE_MIN_CHUNK_CHARS"
+    )
+    knowledge_min_score: float = Field(
+        0.25, ge=0, le=1, validation_alias="KNOWLEDGE_MIN_SCORE"
+    )
+    knowledge_max_context_chars: int = Field(
+        12000, ge=1000, le=100_000, validation_alias="KNOWLEDGE_MAX_CONTEXT_CHARS"
+    )
+    worker_poll_interval_seconds: float = Field(0.5, gt=0, validation_alias="APP_WORKER_POLL_INTERVAL_SECONDS")
+    worker_lease_seconds: int = Field(60, ge=15, validation_alias="APP_WORKER_LEASE_SECONDS")
+    worker_concurrency: int = Field(1, ge=1, validation_alias="APP_WORKER_CONCURRENCY")
+    llm_provider: str = Field("openai", validation_alias="LLM_PROVIDER")
+    llm_model: str | None = Field(None, validation_alias="LLM_MODEL")
+    llm_api_key: SecretStr | None = Field(None, validation_alias="LLM_API_KEY")
+    llm_base_url: str | None = Field(None, validation_alias="LLM_BASE_URL")
+    llm_timeout_seconds: float = Field(60, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
+
+    @property
+    def database_dsn(self) -> str | None:
+        return _secret_or_none(self.platform_database_url)
+
+    @property
+    def analytics_meta_dsn(self) -> str | None:
+        return _secret_or_none(self.analytics_meta_database_url)
+
+    @property
+    def analytics_dw_dsn(self) -> str | None:
+        return _secret_or_none(self.analytics_dw_database_url)
+
+    @property
+    def customer_dsn(self) -> str | None:
+        """客服库连接串。
+
+        未显式配置时回退到与 dw 同实例的 `ecs` 库：迁移期旧交易库仍在原实例，
+        切换库名即可读取，无需复制口令。显式配置始终优先。
+        """
+        explicit = _secret_or_none(self.customer_database_url)
+        if explicit:
+            return explicit
+        if not self.customer_fallback_to_dw_instance:
+            return None
+        dw = _secret_or_none(self.analytics_dw_database_url)
+        if not dw:
+            return None
+        base, _, _ = dw.rpartition("/")
+        return f"{base}/{self.customer_fallback_schema}"
+
+    @property
+    def siliconflow_key(self) -> str | None:
+        return _secret_or_none(self.siliconflow_api_key)
+
+
+def _secret_or_none(value: SecretStr | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.get_secret_value().strip()
+    return stripped or None
+
+
+def load_settings() -> Settings:
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+    return Settings()

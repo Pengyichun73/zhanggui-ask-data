@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;font-family:'Manrope','Microsoft YaHei','PingFang SC',sans-serif;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:'#0f766e','primary-hover':'#115e59','on-primary':'#ffffff','primary-container':'#ccfbf1','on-primary-container':'#115e59','sidebar-bg':'#091e20','sidebar-surface':'#0e2a2d','sidebar-border':'#13373b','surface':'#f8fafc','surface-white':'#ffffff','surface-container-low':'#f1f5f9','surface-container-high':'#e2e8f0','on-surface':'#0f172a','on-surface-variant':'#64748b','outline':'#cbd5e1','outline-variant':'#e2e8f0','sidebar-text':'#94a3b8','sidebar-text-hover':'#f1f5f9'},borderRadius:{'lg':'8px','xl':'12px'}}}};</script></head><body class="bg-surface font-body text-on-surface text-[14px] leading-[24px]"><aside class="fixed left-0 top-0 h-full w-[232px] bg-sidebar-bg z-50 flex flex-col justify-between select-none shadow-[1px_0_0_rgba(255,255,255,0.06)]"><div class="flex flex-col h-full"><div class="px-4 pt-5 pb-4 flex items-center gap-2.5"><div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary font-bold text-sm tracking-wider shadow-sm">智</div><div class="flex flex-col min-w-0"><span class="text-[15px] font-bold text-white tracking-tight leading-5 truncate">掌柜智元</span><span class="text-[11px] text-teal-400/80 font-medium tracking-wide leading-4 truncate">企业 AI 工作台</span></div></div><div class="px-3 pb-3"><button class="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] rounded-lg transition-colors shadow-sm" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>新建会话</span></button></div><nav class="px-2 space-y-0.5 mt-1" data-active-classes="bg-sidebar-surface text-white font-medium shadow-[inset_2px_0_0_#0f766e]"><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="workbench" href="#"><span class="material-symbols-outlined text-[18px]">grid_view</span><span>工作台</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="knowledge-base" href="#"><span class="material-symbols-outlined text-[18px]">menu_book</span><span>知识库</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="smart-analytics" href="#"><span class="material-symbols-outlined text-[18px]">query_stats</span><span>智能问数</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[18px]">support_agent</span><span>客服办理</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="task-history" href="#"><span class="material-symbols-outlined text-[18px]">checklist</span><span>任务记录</span></a></nav><div class="flex-1 overflow-y-auto px-2 mt-4"><div class="px-3 pb-1.5 text-[11px] font-medium text-slate-500 uppercase tracking-wider">最近会话</div><div class="space-y-0.5"><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">上月销售退换货归因分析</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">Q2渠道佣金规则核对</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">大客户定制物流超时单</span></a></div></div><div class="p-3 bg-sidebar-bg/60 border-t border-sidebar-border/40 mt-auto"><div class="flex items-center justify-between px-1 py-1"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary/20 border border-teal-500/30 flex items-center justify-center text-teal-300 font-semibold text-[13px] flex-shrink-0">智元</div><div class="flex flex-col min-w-0"><span class="text-[12px] font-medium text-white truncate leading-4">企业管理员</span><span class="text-[11px] text-slate-400 truncate leading-3.5">本地演示用户</span></div></div><a class="text-sidebar-text hover:text-white transition-colors" data-path="system-settings" href="#"><span class="material-symbols-outlined text-[18px]">settings</span></a></div></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-14 bg-surface-white/95 backdrop-blur-md shadow-[0_1px_4px_rgba(0,0,0,0.03)] border-b border-outline-variant/60 z-40 flex items-center justify-between px-8"><div class="flex items-center gap-2 text-sm"><span class="text-on-surface-variant">掌柜智元</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface font-semibold">知识库</span></div><div class="flex items-center gap-4"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 border border-teal-200/60">前端原型</span><a class="flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors" href="#"><span class="material-symbols-outlined text-[16px]">help_outline</span><span>业务指南</span></a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="relative pt-14 bg-surface min-h-screen px-8 py-6"><div class="flex flex-col w-full gap-6">
+<!-- 顶部页面控制与修订选择器卡片 -->
+<section class="bg-surface-white rounded-xl p-6 shadow-sm flex flex-col gap-5">
+<!-- 第一行：返回、文档标题与操作入口 -->
+<div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+<div class="flex flex-col gap-2 min-w-0">
+<div class="flex items-center gap-3">
+<a class="inline-flex items-center gap-1.5 text-[13px] font-medium text-on-surface-variant hover:text-primary transition-colors" href="#">
+<span class="material-symbols-outlined text-[16px]">arrow_back</span>
+<span>返回知识库</span>
+</a>
+<span class="text-on-surface-variant/40 text-xs">/</span>
+<span class="text-[12px] font-mono text-on-surface-variant">DOC-2025-0418</span>
+</div>
+<div class="flex flex-wrap items-center gap-3">
+<h1 class="text-[20px] font-bold text-on-surface tracking-tight truncate">烘干机主轴总成检修指南_v2.1.pdf</h1>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-semibold bg-primary-container text-on-primary-container" id="status-badge">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span>已发布</span>
+</span>
+</div>
+<div class="flex flex-wrap items-center gap-2 text-[13px] text-on-surface-variant">
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-[15px]">picture_as_pdf</span>
+<span>PDF</span>
+</span>
+<span>·</span>
+<span>14.8 MB</span>
+<span>·</span>
+<span>工业维修知识库</span>
+</div>
+</div>
+<!-- 顶部操作区 -->
+<div class="flex flex-wrap items-center gap-2.5 shrink-0">
+<button class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface text-[13px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[17px]">visibility</span>
+<span>查看原件</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface text-[13px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[17px]">data_object</span>
+<span>结构资源 (JSON)</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface text-[13px] font-medium transition-colors" type="button">
+<span class="material-symbols-outlined text-[17px]">terminal</span>
+<span>处理任务入口</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-[13px] font-medium transition-colors shadow-sm" type="button">
+<span class="material-symbols-outlined text-[17px]">publish</span>
+<span>设为当前发布版本 / 发布控制</span>
+</button>
+</div>
+</div>
+<!-- 第二行：修订选择器与隔离提示 -->
+<div class="bg-surface-container-low rounded-xl p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+<div class="flex flex-wrap items-center gap-2">
+<span class="text-[12px] font-semibold text-on-surface-variant mr-1">修订版本：</span>
+<div class="inline-flex p-1 rounded-lg bg-surface-white shadow-sm">
+<button class="rev-btn px-3 py-1.5 rounded-md text-[13px] font-semibold bg-primary text-on-primary transition-all" data-rev="v1.0" type="button">
+            v1.0 · 当前已发布
+          </button>
+<button class="rev-btn px-3 py-1.5 rounded-md text-[13px] font-medium text-on-surface-variant hover:text-on-surface transition-all" data-rev="v2.1" type="button">
+            v2.1 · 新修订处理中 (65%)
+          </button>
+</div>
+</div>
+<div class="flex items-center gap-2 text-[12px] text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] text-primary">info</span>
+<span>切换版本时仅展示所选修订的结构清单，新版本处理中不混用旧版结构</span>
+</div>
+</div>
+<!-- 第三行：紧凑状态说明条（5种状态逻辑） -->
+<div class="flex flex-wrap items-center gap-2 pt-1">
+<span class="text-[12px] font-medium text-on-surface-variant mr-1">支持状态逻辑：</span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary-container text-on-primary-container text-[12px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+        当前发布版本
+      </span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low text-on-surface-variant text-[12px]">
+<span class="w-1.5 h-1.5 rounded-full bg-primary/60"></span>
+        新修订处理中
+      </span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low text-on-surface-variant text-[12px]">
+<span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant/40"></span>
+        结构尚未生成（空态说明当前阶段，不用假内容填满）
+      </span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low text-on-surface-variant text-[12px]">
+<span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant/40"></span>
+        解析失败（展示报错与重试入口）
+      </span>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low text-on-surface-variant text-[12px]">
+<span class="w-1.5 h-1.5 rounded-full bg-on-surface-variant/40"></span>
+        发布冲突（提示版本覆盖确认）
+      </span>
+</div>
+</section>
+<!-- 主体双栏布局：左侧主区约 68%，右侧辅助面板约 32%，间距 32px (gap-8) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+<!-- 左侧主区 (8/12 ≈ 66.7%) -->
+<div class="lg:col-span-8 flex flex-col gap-6 min-w-0">
+<!-- 1. 当前修订处理时间线 -->
+<section class="bg-surface-white rounded-xl p-6 shadow-sm flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-primary">timeline</span>
+<h2 class="text-[15px] font-bold text-on-surface">当前修订处理时间线</h2>
+</div>
+<span class="text-[12px] font-mono text-on-surface-variant" id="timeline-meta">修订 v1.0 · 总耗时 42.6s</span>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-5 gap-3" id="timeline-steps">
+<!-- Step 1 -->
+<div class="bg-surface-container-low rounded-xl p-3 flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[11px] font-bold text-primary">01</span>
+<span class="material-symbols-outlined text-[16px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<div class="text-[13px] font-semibold text-on-surface leading-snug">对象存储上传</div>
+<div class="text-[11px] text-on-surface-variant">已完成 · 2.1s</div>
+</div>
+<!-- Step 2 -->
+<div class="bg-surface-container-low rounded-xl p-3 flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[11px] font-bold text-primary">02</span>
+<span class="material-symbols-outlined text-[16px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<div class="text-[13px] font-semibold text-on-surface leading-snug">文本抽取与OCR</div>
+<div class="text-[11px] text-on-surface-variant">已完成 · 18.4s</div>
+</div>
+<!-- Step 3 -->
+<div class="bg-surface-container-low rounded-xl p-3 flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[11px] font-bold text-primary">03</span>
+<span class="material-symbols-outlined text-[16px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<div class="text-[13px] font-semibold text-on-surface leading-snug">标题树与切块生成</div>
+<div class="text-[11px] text-on-surface-variant">已完成 · 12.8s</div>
+</div>
+<!-- Step 4 -->
+<div class="bg-surface-container-low rounded-xl p-3 flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[11px] font-bold text-primary">04</span>
+<span class="material-symbols-outlined text-[16px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</div>
+<div class="text-[13px] font-semibold text-on-surface leading-snug">向量化嵌入</div>
+<div class="text-[11px] text-on-surface-variant">已完成 · 9.3s</div>
+</div>
+<!-- Step 5 -->
+<div class="bg-primary-container rounded-xl p-3 flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[11px] font-bold text-on-primary-container">05</span>
+<span class="material-symbols-outlined text-[16px] text-on-primary-container" style="font-variation-settings: 'FILL' 1;">verified</span>
+</div>
+<div class="text-[13px] font-semibold text-on-primary-container leading-snug">正式发布</div>
+<div class="text-[11px] text-on-primary-container/80">已生效 · 线上检索</div>
+</div>
+</div>
+</section>
+<!-- 2. 标题树与选中章节内容（v1.0 视图） -->
+<section class="bg-surface-white rounded-xl shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12" id="v1-structure-panel">
+<!-- 左侧标题树 -->
+<div class="md:col-span-5 bg-surface-container-low p-5 flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<h3 class="text-[13px] font-bold text-on-surface">标题树（来自选定修订 v1.0 结构清单）</h3>
+</div>
+<div class="flex flex-col gap-1 text-[13px]">
+<button class="tree-node text-left px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-white hover:text-on-surface transition-colors flex items-center gap-2" type="button">
+<span class="material-symbols-outlined text-[16px]">article</span>
+<span class="truncate">1. 安全总则与停机规范</span>
+</button>
+<button class="tree-node text-left px-3 py-2 rounded-lg text-on-surface font-medium hover:bg-surface-white transition-colors flex items-center gap-2" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">folder_open</span>
+<span class="truncate">2. 主轴总成拆解步骤</span>
+</button>
+<div class="pl-5 flex flex-col gap-1">
+<button class="tree-node text-left px-3 py-2 rounded-lg bg-primary-container text-on-primary-container font-semibold transition-colors flex items-center justify-between gap-2" type="button">
+<span class="truncate">2.1 轴承座拆卸与间隙测量</span>
+<span class="text-[11px] font-mono opacity-80 shrink-0">#14</span>
+</button>
+<button class="tree-node text-left px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-white hover:text-on-surface transition-colors flex items-center justify-between gap-2" type="button">
+<span class="truncate">2.2 传动皮带张紧度校准</span>
+<span class="text-[11px] font-mono opacity-60 shrink-0">#18</span>
+</button>
+</div>
+<button class="tree-node text-left px-3 py-2 rounded-lg text-on-surface-variant hover:bg-surface-white hover:text-on-surface transition-colors flex items-center gap-2" type="button">
+<span class="material-symbols-outlined text-[16px]">table_chart</span>
+<span class="truncate">3. 常见故障排查表</span>
+</button>
+</div>
+</div>
+<!-- 右侧选中章节内容 -->
+<div class="md:col-span-7 p-6 flex flex-col gap-4">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<div class="flex flex-col">
+<span class="text-[11px] font-semibold uppercase tracking-wider text-primary">选中章节内容</span>
+<h3 class="text-[16px] font-bold text-on-surface">2.1 轴承座拆卸与间隙测量</h3>
+</div>
+<span class="px-2.5 py-1 rounded-md bg-surface-container-low text-on-surface-variant font-mono text-[12px] font-semibold">
+              Chunk #14
+            </span>
+</div>
+<div class="bg-surface-container-low rounded-xl p-4 text-[14px] leading-[24px] text-on-surface">
+            拆卸主轴前需确认设备已完全断电并挂牌上锁（LOTO）。使用专用液压拉马平稳退出轴承座端盖，禁止直接锤击主轴轴颈。拆卸后采用高精度塞尺对调心滚子轴承径向游隙进行多点复测，确保测量点位于主轴正上方 12 点钟方向。
+          </div>
+<!-- 关键参数表格 -->
+<div class="flex flex-col gap-2">
+<span class="text-[12px] font-semibold text-on-surface-variant">结构化提取 · 关键参数表</span>
+<div class="rounded-xl overflow-hidden bg-surface-container-low">
+<table class="w-full text-left border-collapse text-[13px]">
+<thead>
+<tr class="bg-surface-container-high/60 text-on-surface-variant">
+<th class="py-2.5 px-3.5 font-semibold">检测项目</th>
+<th class="py-2.5 px-3.5 font-semibold">标准阈值</th>
+<th class="py-2.5 px-3.5 font-semibold">测量工具</th>
+</tr>
+</thead>
+<tbody>
+<tr class="bg-surface-white">
+<td class="py-2.5 px-3.5 font-medium text-on-surface">轴承径向游隙标准</td>
+<td class="py-2.5 px-3.5 font-mono text-primary font-semibold">0.03–0.05 mm</td>
+<td class="py-2.5 px-3.5 text-on-surface-variant">高精度塞尺</td>
+</tr>
+<tr class="bg-surface-container-low/50">
+<td class="py-2.5 px-3.5 font-medium text-on-surface">端盖螺栓紧固力矩</td>
+<td class="py-2.5 px-3.5 font-mono text-on-surface">85 ± 5 N·m</td>
+<td class="py-2.5 px-3.5 text-on-surface-variant">数显扭矩扳手</td>
+</tr>
+<tr class="bg-surface-white">
+<td class="py-2.5 px-3.5 font-medium text-on-surface">允许运行温升上限</td>
+<td class="py-2.5 px-3.5 font-mono text-on-surface">≤ 40 ℃</td>
+<td class="py-2.5 px-3.5 text-on-surface-variant">红外测温仪</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</section>
+<!-- v2.1 新修订处理中空态（默认隐藏，切换至 v2.1 时展示，不混用旧版结构） -->
+<section class="hidden bg-surface-white rounded-xl p-10 shadow-sm flex-col items-center justify-center text-center gap-3" id="v2-empty-panel">
+<div class="w-12 h-12 rounded-full bg-primary-container flex items-center justify-center text-on-primary-container">
+<span class="material-symbols-outlined text-[24px]">hourglass_top</span>
+</div>
+<h3 class="text-[16px] font-bold text-on-surface">v2.1 结构尚未生成（新修订处理中 65%）</h3>
+<p class="text-[13px] text-on-surface-variant max-w-md">
+          当前正在执行「3. 标题树与切块生成」阶段。为保证数据严谨性，处理完成前不展示或混用 v1.0 旧版结构清单。
+        </p>
+</section>
+</div>
+<!-- 右侧辅助面板 (4/12 ≈ 33.3%) -->
+<aside class="lg:col-span-4 flex flex-col gap-6 min-w-0">
+<!-- 1. 原件信息与预览 -->
+<section class="bg-surface-white rounded-xl p-5 shadow-sm flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-primary">description</span>
+<h2 class="text-[15px] font-bold text-on-surface">原件信息与预览</h2>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-low text-on-surface-variant text-[12px] font-mono">第 12–14 页</span>
+</div>
+<div class="bg-surface-container-low rounded-xl p-3.5 flex flex-col gap-2 text-[13px]">
+<div class="flex items-center justify-between">
+<span class="text-on-surface-variant">原件文件名</span>
+<span class="font-medium text-on-surface truncate max-w-[180px]">烘干机主轴总成检修指南_v2.1.pdf</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-on-surface-variant">当前引用页码</span>
+<span class="font-mono font-semibold text-primary">P.12 - P.14</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-on-surface-variant">总页数 / 解析率</span>
+<span class="font-mono text-on-surface">38 页 / 100%</span>
+</div>
+</div>
+<button class="w-full py-2.5 px-4 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-[13px] font-medium transition-colors flex items-center justify-center gap-2 shadow-sm" type="button">
+<span class="material-symbols-outlined text-[18px]">open_in_new</span>
+<span>打开原件预览</span>
+</button>
+</section>
+<!-- 2. 图片来源 -->
+<section class="bg-surface-white rounded-xl p-5 shadow-sm flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-primary">image</span>
+<h2 class="text-[15px] font-bold text-on-surface">图片来源</h2>
+</div>
+<span class="text-[12px] text-on-surface-variant">关联 2 张</span>
+</div>
+<div class="flex flex-col gap-3.5">
+<!-- 图 2-1 -->
+<div class="bg-surface-container-low rounded-xl p-3 flex flex-col gap-2.5">
+<div class="w-full h-36 rounded-lg overflow-hidden bg-surface-white">
+<img class="w-full h-full object-cover" data-alt="Technical engineering cross-section diagram of an industrial dryer main shaft bearing housing assembly, clean CAD blueprint style on a crisp off-white background with deep teal and slate technical callout lines, high precision mechanical illustration." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCsA9nag-Ir655J9ivyeFGTspXrrIvyrxOm5gYRw7kUAzswgEIRlIITPXB1itsWMvuHPIHw9K2ZYAJgNhMVLmmWppbQa2XHfysfvsbW58zETRCtxGjYOZnByY0IBlC3tQPcQ-hSXJhnCNM-PHHxp5KQi9Hy2KwbJWAp5UvHGFQBADlbztYzJsu0Sdgs2Cn3BqbQx_yRUYx0qd_Gb7tZZ8XJmAL7i2JMXOBCyTK38iMq6FgcLNXxBn_0eQS6-Pz5"/>
+</div>
+<div class="flex items-center justify-between gap-2">
+<span class="text-[13px] font-semibold text-on-surface truncate">图 2-1 主轴轴承座剖面图</span>
+<span class="text-[11px] font-mono text-on-surface-variant shrink-0">第 12 页</span>
+</div>
+</div>
+<!-- 图 2-2 -->
+<div class="bg-surface-container-low rounded-xl p-3 flex flex-col gap-2.5">
+<div class="w-full h-36 rounded-lg overflow-hidden bg-surface-white">
+<img class="w-full h-full object-cover" data-alt="Close-up industrial maintenance schematic showing feeler gauge measurement points on a spherical roller bearing radial clearance, clean technical manual illustration with deep teal highlights and crisp slate linework." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB5yscMpDGfh-54Lk6-eSMqNBANF51rCQE0872Oz-D839e4Xudxrnho46KWuuYsCLmdwZXDwRjrqn8PtwNR54xD-f9jX-7PWppLWDLL18Sgi-vomiR0et6R9FUIiLS9ITfvygk7RvOsoYc8cF32E1KDv_vE9xpSZDhdnvfIbQFn8notNwUog_hpb4L3qY_HaDj9fKrHenuW1kX14ppdN4mjLfRZIXsmIs7_bmrcz9bMrL4NgUjB3cc6NB_W9mzH"/>
+</div>
+<div class="flex items-center justify-between gap-2">
+<span class="text-[13px] font-semibold text-on-surface truncate">图 2-2 塞尺测量点位</span>
+<span class="text-[11px] font-mono text-on-surface-variant shrink-0">第 13 页</span>
+</div>
+</div>
+</div>
+</section>
+</aside>
+</div>
+<!-- 底部原型演示说明 -->
+<footer class="pt-2 pb-4 text-center text-[12px] text-on-surface-variant">
+    原型演示，所有记录和数据为布局演示，业务操作不会提交到真实系统
+  </footer>
+</div>
+<script>
+  (function () {
+    const revButtons = document.querySelectorAll('.rev-btn');
+    const v1Panel = document.getElementById('v1-structure-panel');
+    const v2Panel = document.getElementById('v2-empty-panel');
+    const statusBadge = document.getElementById('status-badge');
+    const timelineMeta = document.getElementById('timeline-meta');
+
+    revButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rev = btn.getAttribute('data-rev');
+        revButtons.forEach((b) => {
+          b.classList.remove('bg-primary', 'text-on-primary', 'font-semibold');
+          b.classList.add('text-on-surface-variant', 'font-medium');
+        });
+        btn.classList.add('bg-primary', 'text-on-primary', 'font-semibold');
+        btn.classList.remove('text-on-surface-variant', 'font-medium');
+
+        if (rev === 'v2.1') {
+          v1Panel.classList.add('hidden');
+          v2Panel.classList.remove('hidden');
+          v2Panel.classList.add('flex');
+          statusBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span><span>处理中 (65%)</span>';
+          timelineMeta.textContent = '修订 v2.1 · 正在生成标题树与切块';
+        } else {
+          v2Panel.classList.add('hidden');
+          v2Panel.classList.remove('flex');
+          v1Panel.classList.remove('hidden');
+          statusBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-primary"></span><span>已发布</span>';
+          timelineMeta.textContent = '修订 v1.0 · 总耗时 42.6s';
+        }
+      });
+    });
+  })();
+</script></main></div></body></html>

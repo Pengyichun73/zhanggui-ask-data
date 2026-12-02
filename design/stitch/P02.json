@@ -1,0 +1,12 @@
+[
+  {
+    "pageId": "P02",
+    "screenId": "72aca7235186427885934d099ff2dec0",
+    "resource": "projects/820785472956709728/screens/72aca7235186427885934d099ff2dec0",
+    "title": "知识问答详情 (演示内容收敛) - 掌柜智元",
+    "width": "2560",
+    "height": "3866",
+    "htmlCode": "screens/P02-72aca7235186427885934d099ff2dec0.html",
+    "screenshot": "screens/P02-72aca7235186427885934d099ff2dec0.png"
+  }
+]

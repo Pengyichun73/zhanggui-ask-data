@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;font-family:'Manrope','Microsoft YaHei','PingFang SC',sans-serif;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:'#0f766e','primary-hover':'#115e59','on-primary':'#ffffff','primary-container':'#ccfbf1','on-primary-container':'#115e59','sidebar-bg':'#091e20','sidebar-surface':'#0e2a2d','sidebar-border':'#13373b','surface':'#f8fafc','surface-white':'#ffffff','surface-container-low':'#f1f5f9','surface-container-high':'#e2e8f0','on-surface':'#0f172a','on-surface-variant':'#64748b','outline':'#cbd5e1','outline-variant':'#e2e8f0','sidebar-text':'#94a3b8','sidebar-text-hover':'#f1f5f9'},borderRadius:{'lg':'8px','xl':'12px'}}}};</script></head><body class="bg-surface font-body text-on-surface text-[14px] leading-[24px]"><aside class="fixed left-0 top-0 h-full w-[232px] bg-sidebar-bg z-50 flex flex-col justify-between select-none shadow-[1px_0_0_rgba(255,255,255,0.06)]"><div class="flex flex-col h-full"><div class="px-4 pt-5 pb-4 flex items-center gap-2.5"><div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary font-bold text-sm tracking-wider shadow-sm">智</div><div class="flex flex-col min-w-0"><span class="text-[15px] font-bold text-white tracking-tight leading-5 truncate">掌柜智元</span><span class="text-[11px] text-teal-400/80 font-medium tracking-wide leading-4 truncate">企业 AI 工作台</span></div></div><div class="px-3 pb-3"><button class="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] rounded-lg transition-colors shadow-sm" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>新建会话</span></button></div><nav class="px-2 space-y-0.5 mt-1" data-active-classes="bg-sidebar-surface text-white font-medium shadow-[inset_2px_0_0_#0f766e]"><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="workbench" href="#"><span class="material-symbols-outlined text-[18px]">grid_view</span><span>工作台</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="knowledge-base" href="#"><span class="material-symbols-outlined text-[18px]">menu_book</span><span>知识库</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="smart-analytics" href="#"><span class="material-symbols-outlined text-[18px]">query_stats</span><span>智能问数</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="customer-service" href="#"><span class="material-symbols-outlined text-[18px]">support_agent</span><span>客服办理</span></a><a class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="task-history" href="#"><span class="material-symbols-outlined text-[18px]">checklist</span><span>任务记录</span></a></nav><div class="flex-1 overflow-y-auto px-2 mt-4"><div class="px-3 pb-1.5 text-[11px] font-medium text-slate-500 uppercase tracking-wider">最近会话</div><div class="space-y-0.5"><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] bg-sidebar-surface text-teal-300 font-medium shadow-[inset_2px_0_0_#0f766e] transition-colors truncate" data-path="knowledge-qa-chat" href="#"><span class="material-symbols-outlined text-[15px] text-teal-400 flex-shrink-0">chat</span><span class="truncate">设备操作手册启动检查问答</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">上月销售退换货归因分析</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">Q2渠道佣金规则核对</span></a><a class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="material-symbols-outlined text-[15px] opacity-70 flex-shrink-0">chat_bubble_outline</span><span class="truncate">大客户定制物流超时单</span></a></div></div><div class="p-3 bg-sidebar-bg/60 border-t border-sidebar-border/40 mt-auto"><div class="flex items-center justify-between px-1 py-1"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary/20 border border-teal-500/30 flex items-center justify-center text-teal-300 font-semibold text-[13px] flex-shrink-0">智元</div><div class="flex flex-col min-w-0"><span class="text-[12px] font-medium text-white truncate leading-4">企业管理员</span><span class="text-[11px] text-slate-400 truncate leading-3.5">本地演示用户</span></div></div><a class="text-sidebar-text hover:text-white transition-colors" data-path="system-settings" href="#"><span class="material-symbols-outlined text-[18px]">settings</span></a></div></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-14 bg-surface-white/95 backdrop-blur-md shadow-[0_1px_4px_rgba(0,0,0,0.03)] border-b border-outline-variant/60 z-40 flex items-center justify-between px-8"><div class="flex items-center gap-2 text-sm"><span class="text-on-surface-variant">掌柜智元</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface-variant">知识问答</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface font-semibold">会话详情</span></div><div class="flex items-center gap-4"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 border border-teal-200/60">前端原型</span><a class="flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors" href="#"><span class="material-symbols-outlined text-[16px]">help_outline</span><span>业务指南</span></a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="relative pt-14 bg-surface min-h-screen px-8 py-6"><div class="flex flex-col w-full">
+<!-- 顶部免责与原型说明条 -->
+<div class="mb-4 flex items-center justify-between px-4 py-2.5 bg-emerald-50/80 rounded-xl text-[12px] text-teal-900 shadow-sm"><div class="flex items-center gap-2"><span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-teal-600 text-white tracking-wide">演示环境</span><span class="text-teal-950 font-medium">掌柜智元 · 原型功能展示</span><span class="text-teal-700/60">|</span><span class="text-teal-800">当前为前端演示环境，不连接生产数据库或企业后台系统。</span></div><div class="flex items-center gap-2 text-teal-700 text-[11px]"><span class="material-symbols-outlined text-[15px]">info</span><span>演示数据示例</span></div></div>
+<!-- 顶部会话级工具条 -->
+<div class="bg-surface-white rounded-xl p-4 shadow-sm mb-5 flex flex-wrap items-center justify-between gap-4">
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-2.5 flex-wrap">
+<h1 class="text-[17px] font-bold text-on-surface tracking-tight truncate max-w-xl">
+          设备操作手册：工业伺服压合机启动前检查规范与安全须知
+        </h1>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-medium bg-emerald-50 text-emerald-700">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          已完成检索
+        </span>
+<span class="text-[12px] text-on-surface-variant font-mono">今天 10:28:14</span>
+</div>
+<div class="flex items-center gap-3 mt-1 text-[12px] text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-[15px] text-teal-700">menu_book</span>知识库：装备制造-机修规范组 (V4.2)</span>
+<span>·</span>
+<span>上下文命中率: 98.4%</span>
+<span>·</span>
+<span class="text-teal-700 font-medium">模型响应耗时: 1.28s</span>
+</div>
+</div>
+<!-- 快捷操作按钮组 -->
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-container-low text-on-surface text-[12px] font-medium transition-colors shadow-sm" title="查看本会话完整变更历史" type="button">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">history</span>
+<span>会话历史 (3)</span>
+</button>
+<button class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-container-low text-on-surface text-[12px] font-medium transition-colors shadow-sm" title="清空缓存并重新执行检索" type="button">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">cached</span>
+<span>重新检索</span>
+</button>
+<div class="relative group">
+<button class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-[12px] font-medium transition-colors shadow-sm" type="button">
+<span class="material-symbols-outlined text-[16px]">file_download</span>
+<span>导出文档</span>
+<span class="material-symbols-outlined text-[14px]">expand_more</span>
+</button>
+<div class="absolute right-0 top-full mt-1 w-36 bg-surface-white rounded-lg shadow-lg py-1 hidden group-hover:block z-30 text-[12px]">
+<a class="flex items-center gap-2 px-3 py-1.5 hover:bg-surface-container-low text-on-surface" href="#">
+<span class="material-symbols-outlined text-[15px] text-red-600">picture_as_pdf</span>导出为 PDF
+          </a>
+<a class="flex items-center gap-2 px-3 py-1.5 hover:bg-surface-container-low text-on-surface" href="#">
+<span class="material-symbols-outlined text-[15px] text-blue-600">description</span>导出为 Markdown
+          </a>
+</div>
+</div>
+</div>
+</div>
+<!-- 主布局分栏：左侧问答流 + 右侧溯源面板 -->
+<div class="flex gap-6 items-start pb-44">
+<!-- 左侧对话主区域 (随内容自适应伸展) -->
+<div class="flex-1 flex flex-col gap-6 min-w-0">
+<!-- 用户提问气泡 -->
+<div class="flex gap-3.5 justify-end pl-12">
+<div class="flex flex-col items-end max-w-2xl">
+<div class="flex items-center gap-2 mb-1.5">
+<span class="text-[12px] text-on-surface-variant">今天 10:27:52</span>
+<span class="text-[13px] font-semibold text-on-surface">企业管理员</span>
+<span class="text-[11px] px-1.5 py-0.2 rounded bg-surface-container-high text-on-surface-variant">演示用户</span>
+</div>
+<div class="bg-primary-container text-on-primary-container px-4 py-3 rounded-2xl rounded-tr-sm shadow-sm text-[14px] leading-[24px]"><p>根据设备操作手册，说明启动前的检查事项。</p></div>
+<div class="flex items-center gap-2 mt-1 text-[11px] text-on-surface-variant">
+<span>匹配范围: 伺服压合车间标准库</span>
+<span>·</span>
+<span class="text-teal-700">首查成功</span>
+</div>
+</div>
+<div class="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-on-primary flex-shrink-0 shadow-sm font-semibold text-[13px]">
+          管
+        </div>
+</div>
+<!-- 智能体应答卡片容器 -->
+<div class="flex gap-3.5 items-start pr-4">
+<div class="w-9 h-9 rounded-xl bg-sidebar-bg flex items-center justify-center text-teal-400 font-bold text-sm tracking-wider flex-shrink-0 shadow-sm">
+          智
+        </div>
+<div class="flex-1 bg-surface-white rounded-2xl p-6 shadow-sm flex flex-col gap-5 min-w-0">
+<!-- 执行跟踪折叠器 (Execution Trace) -->
+<div class="bg-surface rounded-xl overflow-hidden shadow-inner">
+<button class="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-surface-container-low transition-colors" id="trace-toggle-btn" type="button">
+<div class="flex items-center gap-2"><span class="material-symbols-outlined text-[18px] text-teal-700">account_tree</span><span class="text-[13px] font-semibold text-on-surface">检索与执行跟踪 (Execution Trace)</span><span class="px-2 py-0.5 rounded text-[11px] bg-teal-100 text-teal-800 font-medium">已完成 4 项检索与整理步骤</span></div>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant transition-transform rotate-180" id="trace-chevron">expand_more</span>
+</button>
+<div class="px-4 pb-4 pt-1 flex flex-col gap-2.5 text-[12px] text-on-surface-variant" id="trace-content"><div class="flex items-start gap-2.5 p-2 rounded-lg bg-surface-white shadow-sm"><span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5">check_circle</span><div class="flex-1"><div class="flex items-center justify-between"><span class="font-medium text-on-surface">步骤 1：理解问题</span><span class="text-[11px] font-mono text-emerald-700">已完成</span></div><p class="text-[12px] text-on-surface-variant mt-0.5">解析提问意图，提取启动前检查及安全规程关注要点。</p></div></div><div class="flex items-start gap-2.5 p-2 rounded-lg bg-surface-white shadow-sm"><span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5">check_circle</span><div class="flex-1"><div class="flex items-center justify-between"><span class="font-medium text-on-surface">步骤 2：检索文档</span><span class="text-[11px] font-mono text-emerald-700">已匹配相关段落</span></div><p class="text-[12px] text-on-surface-variant mt-0.5">在演示知识库《设备操作手册（演示文档）》中检索日常维护与启动安全章节。</p></div></div><div class="flex items-start gap-2.5 p-2 rounded-lg bg-surface-white shadow-sm"><span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5">check_circle</span><div class="flex-1"><div class="flex items-center justify-between"><span class="font-medium text-on-surface">步骤 3：整理来源</span><span class="text-[11px] font-mono text-emerald-700">已定位原文条目</span></div><p class="text-[12px] text-on-surface-variant mt-0.5">提取关键检查要求，标记对应的来源手册段落与引用说明。</p></div></div><div class="flex items-start gap-2.5 p-2 rounded-lg bg-surface-white shadow-sm"><span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5">check_circle</span><div class="flex-1"><div class="flex items-center justify-between"><span class="font-medium text-on-surface">步骤 4：生成回答</span><span class="text-[11px] font-mono text-teal-700">已完成概括</span></div><p class="text-[12px] text-on-surface-variant mt-0.5">输出结构化开机前点检指引，并标注演示说明。</p></div></div></div>
+</div>
+<!-- 回答正文 -->
+<div class="text-[14px] leading-[26px] text-on-surface space-y-4"><div class="p-3 bg-amber-50 border border-teal-200/60 rounded-xl text-amber-900 text-[13px] flex items-start gap-2.5"><span class="material-symbols-outlined text-[18px] text-amber-700 mt-0.5 flex-shrink-0">info</span><div><strong class="font-semibold text-amber-950">【演示内容】</strong><span>以上为结构化概括示意，正式操作规程与具体阈值请以入库文档原文为准。</span></div></div><p class="text-on-surface leading-[26px]">根据《设备操作手册（演示文档）》，设备每日开机启动前应进行例行点检，确认作业环境、动力源及安全联锁均符合运行条件后方可通电作业。主要检查要点概括如下：</p><div class="bg-surface-container-low p-4 rounded-xl space-y-3"><div class="flex items-start gap-3"><span class="w-6 h-6 rounded-md bg-teal-700 text-white flex items-center justify-center text-[12px] font-bold flex-shrink-0 mt-0.5">1</span><div><div class="font-semibold text-on-surface text-[14px]">确认作业区域环境与防护门状态</div><p class="text-on-surface-variant text-[13px] mt-0.5">目视检查台面及活动模具区域无杂物遗留，确认安全防护门滑动顺畅且光栅传感器无遮挡或油污污损。</p></div></div><div class="flex items-start gap-3"><span class="w-6 h-6 rounded-md bg-teal-700 text-white flex items-center justify-center text-[12px] font-bold flex-shrink-0 mt-0.5">2</span><div><div class="font-semibold text-on-surface text-[14px]">检查主供气压力与润滑油位处于规定窗口</div><p class="text-on-surface-variant text-[13px] mt-0.5">检查气动调压三联件与压力表指针处于正常指示范围内；确认集中润滑泵油位处于标尺有效刻度，排水杯无过量积液。</p></div></div><div class="flex items-start gap-3"><span class="w-6 h-6 rounded-md bg-teal-700 text-white flex items-center justify-center text-[12px] font-bold flex-shrink-0 mt-0.5">3</span><div><div class="font-semibold text-on-surface text-[14px]">确认紧急停机与控制面板复位有效</div><p class="text-on-surface-variant text-[13px] mt-0.5">确认操作箱各急停旋钮已复位解锁，双手控制按钮动作响应灵活，控制屏无历史故障告警滞留。</p></div></div></div></div>
+<!-- 生成的附带文件卡片组 -->
+<div class="bg-surface-container-low rounded-xl p-4"><div class="flex items-center justify-between mb-3"><span class="text-[13px] font-bold text-on-surface flex items-center gap-1.5"><span class="material-symbols-outlined text-[18px] text-teal-700">description</span>演示生成附件 (2 份)</span><span class="text-[11px] text-on-surface-variant">原型结构化导出示例</span></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3"><div class="flex items-center justify-between p-3 bg-surface-white rounded-lg shadow-sm hover:shadow transition-shadow"><div class="flex items-center gap-3 min-w-0"><div class="w-9 h-9 rounded bg-teal-50 text-teal-700 flex items-center justify-center font-bold text-[11px] flex-shrink-0">MD</div><div class="min-w-0"><div class="text-[13px] font-medium text-on-surface truncate" title="检查事项说明.md">检查事项说明.md</div><div class="text-[11px] text-on-surface-variant flex items-center gap-2"><span>12 KB</span><span>·</span><span>Markdown 文本文档</span></div></div></div><div class="flex items-center gap-1 flex-shrink-0 ml-2"><button class="px-2 py-1 rounded hover:bg-surface-container-high text-teal-700 text-[12px] font-medium" type="button">预览</button><button class="px-2 py-1 rounded hover:bg-surface-container-high text-on-surface-variant text-[12px]" type="button">复制</button></div></div><div class="flex items-center justify-between p-3 bg-surface-white rounded-lg shadow-sm hover:shadow transition-shadow"><div class="flex items-center gap-3 min-w-0"><div class="w-9 h-9 rounded bg-red-50 text-red-600 flex items-center justify-center font-bold text-[11px] flex-shrink-0">PDF</div><div class="min-w-0"><div class="text-[13px] font-medium text-on-surface truncate" title="检查事项_摘要.pdf">检查事项_摘要.pdf</div><div class="text-[11px] text-on-surface-variant flex items-center gap-2"><span>420 KB</span><span>·</span><span>标准打印摘要版</span></div></div></div><div class="flex items-center gap-1 flex-shrink-0 ml-2"><button class="px-2 py-1 rounded hover:bg-surface-container-high text-teal-700 text-[12px] font-medium" type="button">预览</button><button class="px-2 py-1 rounded hover:bg-surface-container-high text-on-surface-variant text-[12px]" type="button">下载</button></div></div></div></div>
+<!-- 回答底部反馈交互行 -->
+<div class="flex items-center justify-between pt-2 border-t border-surface-container-high text-[12px] text-on-surface-variant">
+<div class="flex items-center gap-4">
+<button class="hover:text-teal-700 flex items-center gap-1 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">thumb_up</span>有帮助
+              </button>
+<button class="hover:text-teal-700 flex items-center gap-1 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">thumb_down</span>内容需校准
+              </button>
+<button class="hover:text-teal-700 flex items-center gap-1 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">content_copy</span>复制解答
+              </button>
+</div>
+<span class="text-[11px] text-slate-400">掌柜智元 向量检索引擎 v3.6.1 · 知识库标识 ID: KB-PRESS-2024</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 右侧常驻：来源文档与图纸溯源面板 (Source Citation Drawer/Panel) -->
+<div class="w-[370px] bg-surface-white rounded-2xl p-5 shadow-sm sticky top-20 flex-shrink-0 flex flex-col gap-4"><div class="flex items-center justify-between pb-3 border-b border-surface-container-high"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-teal-700 text-[20px]">menu_book</span><div><div class="flex items-center gap-1.5"><h2 class="text-[14px] font-bold text-on-surface leading-tight">来源依据 · 原文对照</h2><span class="px-1.5 py-0.2 rounded text-[10px] font-medium bg-teal-100 text-teal-800">演示内容</span></div><p class="text-[11px] text-on-surface-variant">知识库参考段落摘录</p></div></div><div class="flex items-center gap-1"><span class="px-2 py-0.5 text-[11px] rounded bg-teal-50 text-teal-700 font-mono font-medium">2 条引用</span></div></div><div class="flex p-1 bg-surface-container-low rounded-lg text-[12px]"><button class="citation-tab flex-1 py-1.5 rounded text-center font-medium bg-surface-white text-teal-900 shadow-sm transition-all" id="tab-ref-1" onclick="selectCitation(1)" type="button">引用 1</button><button class="citation-tab flex-1 py-1.5 rounded text-center text-on-surface-variant hover:text-on-surface transition-all" id="tab-ref-2" onclick="selectCitation(2)" type="button">引用 2</button></div><div class="flex flex-col gap-3.5" id="citation-card-detail"><div class="p-3 bg-surface rounded-xl flex flex-col gap-1.5"><div class="flex items-center justify-between"><span class="text-[11px] font-bold uppercase tracking-wider text-teal-800 bg-teal-100/60 px-2 py-0.5 rounded">演示文档</span><span class="text-[11px] font-medium text-slate-500 flex items-center gap-0.5"><span class="material-symbols-outlined text-[14px]">verified</span>知识库入库</span></div><div class="text-[13px] font-bold text-on-surface mt-1" id="source-doc-title">《设备操作手册（演示文档）》</div><div class="text-[11px] text-on-surface-variant flex items-center gap-1 font-mono" id="source-doc-path"><span class="material-symbols-outlined text-[13px]">folder_open</span>第三章 设备例行维护 &gt; 3.1 班前检查要求</div></div><div class="relative pl-3.5 pr-3 py-3 bg-emerald-50/60 rounded-xl"><div class="absolute left-0 top-2 bottom-2 w-1 bg-teal-600 rounded-r"></div><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-teal-900">原文摘录</span><span class="text-[10px] text-teal-700/80 font-mono">章节参考：P12</span></div><p class="text-[12px] leading-[22px] text-teal-950" id="source-quote-text">“操作人员在合闸通电前，必须对设备工作区域进行目视确认，确保模具无干涉异物；检查防护门与安全保护装置就位；气源与润滑液面处于正常刻度线范围内，方可开启控制系统进行复位与点动试运行。”</p></div><div class="pt-2 border-t border-surface-container-high space-y-1.5 text-[11px] text-on-surface-variant"><div class="flex justify-between"><span>文档类型：</span><span class="font-mono text-on-surface font-medium">标准作业规程 (SOP)</span></div><div class="flex justify-between"><span>收录状态：</span><span class="text-teal-800 font-medium">已完成向量化索引</span></div><div class="flex justify-between"><span>演示标识：</span><span class="font-mono text-slate-500">DEMO-KB-MANUAL-01</span></div></div></div></div>
+</div>
+<!-- 底部常驻悬浮/固定输入交互区 (预留充足底距，不遮挡正文) -->
+<div class="fixed bottom-0 left-[232px] right-0 bg-surface/90 backdrop-blur-md px-8 pb-5 pt-3 border-t border-outline-variant/60 z-30">
+<div class="max-w-5xl mx-auto flex flex-col gap-2">
+<!-- 快捷能力协作切换胶囊条 -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5 bg-surface-container-high/60 p-1 rounded-lg text-[12px]">
+<button class="px-3 py-1 rounded-md bg-primary text-on-primary font-medium shadow-sm flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-[15px]">menu_book</span>知识问答 (当前)
+          </button>
+<button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-white transition-colors flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-[15px]">query_stats</span>智能问数
+          </button>
+<button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-white transition-colors flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-[15px]">support_agent</span>客服办理
+          </button>
+<button class="px-3 py-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-white transition-colors flex items-center gap-1" type="button">
+<span class="material-symbols-outlined text-[15px]">hub</span>多能力协作
+          </button>
+</div>
+<div class="flex items-center gap-3 text-[12px] text-on-surface-variant">
+<span class="flex items-center gap-1">
+<span class="material-symbols-outlined text-[15px] text-teal-700">tune</span>
+            模式：<strong class="text-on-surface font-medium">严谨检索 (精准引用模式)</strong>
+</span>
+<button class="hover:text-primary transition-colors text-[11px]" type="button">切换为探究发散</button>
+</div>
+</div>
+<!-- 输入卡片主框 -->
+<div class="bg-surface-white rounded-xl shadow-md p-2.5 flex flex-col gap-2">
+<textarea class="w-full bg-transparent resize-none text-[13px] leading-[22px] text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none px-2 pt-1" placeholder="基于该设备手册继续提问（例如：压力低于0.48MPa时排查电磁阀与供气端漏气的先后顺序...），或拖入相关补充文档..." rows="2"></textarea>
+<div class="flex items-center justify-between pt-1 border-t border-surface-container-high/60">
+<div class="flex items-center gap-1 text-on-surface-variant">
+<button class="p-1.5 rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-colors" title="添加文档或图片附件" type="button">
+<span class="material-symbols-outlined text-[18px]">attach_file</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-colors" title="插入参数表格模版" type="button">
+<span class="material-symbols-outlined text-[18px]">table_rows</span>
+</button>
+<button class="p-1.5 rounded-lg hover:bg-surface-container-low hover:text-on-surface transition-colors" title="引用指定设备编号" type="button">
+<span class="material-symbols-outlined text-[18px]">tag</span>
+</button>
+<div class="h-4 w-px bg-outline-variant/60 mx-1"></div>
+<span class="text-[11px] text-slate-400">Shift + Enter 换行 · Enter 发送</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="px-4 py-1.5 rounded-lg bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] flex items-center gap-1.5 shadow-sm transition-colors" type="button">
+<span>发送提问</span>
+<span class="material-symbols-outlined text-[16px]">send</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 底部合规声明 -->
+<div class="text-center text-[11px] text-on-surface-variant/80">
+        掌柜智元 AI 工作台 · 原型演示环境，所有回答均来源于模拟设备知识库，业务操作不会提交到真实企业制造系统。
+      </div>
+</div>
+</div>
+<!-- 轻量行内交互脚本：切换引用条目与折叠Trace -->
+<script>
+    // 溯源引用数据模型
+    const citationsData = {
+      1: {
+        docTitle: "《工业伺服压合机安全操作手册 (2024修订版)》",
+        docPath: "第三章 设备日常维护 > 3.2 班前机械与气路点检规范",
+        page: "页码：P42-43",
+        match: "98% 语义匹配",
+        quote: "“3.2.1 操作工在开启主电闸前，须目视确认冲模无异物，气动三联件油位处于警戒线之间，供气主管路稳压表读数需达到 0.60±0.05 MPa，严禁在低于 0.48 MPa 的气源欠压状态下执行伺服连动动作……”",
+        diagramTitle: "图3-2 气源压力表与三联件油位视窗",
+        alt: "Technical schematic diagram of an industrial pneumatic regulator and pressure gauge assembly on a heavy servo press machine, mechanical blueprint aesthetic, sharp labels pointing to oil level sight glass and 0.6 MPa dial indicator, teal technical annotations, clean crisp studio industrial equipment illustration."
+      },
+      2: {
+        docTitle: "《伺服压合系统气动控制回路规程附录》",
+        docPath: "第四章 技术指标对照表 > 表4-1 工作压力与流量安全范围",
+        page: "页码：P88",
+        match: "95% 语义匹配",
+        quote: "“表4-1明确规定：主供气主管路额定工作区间为 0.55 MPa ~ 0.65 MPa。当系统压力传感器检测到低于 0.48 MPa 并持续超过 200ms 时，硬件安全回路强制断开伺服动力输出……”",
+        diagramTitle: "图4-1 气路供压互锁传感器线路拓扑",
+        alt: "Vector engineering electrical blueprint diagram showing pneumatic pressure interlock circuit topology for servo press safety system, digital display readout of 0.48 MPa trip point, teal blueprint lines on slate background."
+      },
+      3: {
+        docTitle: "《冲压成形设备突发故障紧急处置规范》",
+        docPath: "第七章 气动故障快速排查 > 7.4 压力滑移与紧急制动检查",
+        page: "页码：P112",
+        match: "92% 语义匹配",
+        quote: "“7.4 伺服离合制动气压必须稳定在 0.50±0.02 MPa。任何高于 0.70 MPa 的过压可能损坏气缸皮碗，导致紧急制动时摩擦片无法及时抱死产生超程危险……”",
+        diagramTitle: "图7-4 离合制动器气压阻尼响应曲线",
+        alt: "Industrial measurement graph showing servo clutch pneumatic damping curve and pressure threshold tolerances, technical plotting style with green and slate color accents, clean vector line style."
+      }
+    };
+
+    function selectCitation(id) {
+      // 切换Tab样式
+      [1, 2, 3].forEach(i => {
+        const tab = document.getElementById(`tab-ref-${i}`);
+        if (!tab) return;
+        if (i === id) {
+          tab.className = "citation-tab flex-1 py-1.5 rounded text-center font-medium bg-surface-white text-teal-900 shadow-sm transition-all";
+        } else {
+          tab.className = "citation-tab flex-1 py-1.5 rounded text-center text-on-surface-variant hover:text-on-surface transition-all";
+        }
+      });
+
+      // 切换内容
+      const data = citationsData[id];
+      if (!data) return;
+
+      document.getElementById('source-doc-title').textContent = data.docTitle;
+      document.getElementById('source-doc-path').innerHTML = '<span class="material-symbols-outlined text-[13px]">folder_open</span> ' + data.docPath;
+      document.getElementById('source-quote-text').textContent = data.quote;
+      document.getElementById('diagram-title').textContent = data.diagramTitle;
+      
+      const img = document.getElementById('source-diagram-img');
+      img.setAttribute('data-alt', data.alt);
+    }
+
+    // 绑定问答正文里的引用角标点击联动
+    document.querySelectorAll('.citation-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const refId = parseInt(btn.getAttribute('data-ref'), 10);
+        if (refId) {
+          selectCitation(refId);
+        }
+      });
+    });
+
+    // 折叠/展开 Execution Trace
+    const traceBtn = document.getElementById('trace-toggle-btn');
+    const traceContent = document.getElementById('trace-content');
+    const traceChevron = document.getElementById('trace-chevron');
+
+    if (traceBtn && traceContent && traceChevron) {
+      traceBtn.addEventListener('click', () => {
+        const isHidden = traceContent.classList.contains('hidden');
+        if (isHidden) {
+          traceContent.classList.remove('hidden');
+          traceChevron.classList.add('rotate-180');
+        } else {
+          traceContent.classList.add('hidden');
+          traceChevron.classList.remove('rotate-180');
+        }
+      });
+    }
+  </script>
+</div></main></div></body></html>

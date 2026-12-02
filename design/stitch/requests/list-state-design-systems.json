@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": "list-state-design-systems-20261202",
+  "method": "tools/call",
+  "params": {
+    "name": "list_design_systems",
+    "arguments": { "projectId": "820785472956709728" }
+  }
+}

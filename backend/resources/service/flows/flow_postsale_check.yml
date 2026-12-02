@@ -1,0 +1,16 @@
+version: "3.1"
+flows:
+  check_postsale:
+    name: 售后资格检查
+    description: 只读检查订单售后资格，不提交申请
+    steps:
+      - set_slots:
+          goto: action_ask_order_id_after_delivered
+      - collect: order_id
+        next:
+          - if: slots.order_id != "false"
+            then: check
+          - else: END
+      - id: check
+        action: action_check_postsale_eligible
+        next: END

@@ -1,0 +1,143 @@
+"""知识库 Milvus 检索。
+
+复用旧智库已建好的 `kb_chunks` 集合（BGE-M3 dense + sparse），只做只读检索。
+不负责解析、切片、入库；这些属于离线导入流水线，不能混进请求路径。
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+from zhanggui.core.config import Settings
+from zhanggui.core.errors import PlatformError
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeChunk:
+    chunk_id: str
+    content: str
+    title: str
+    parent_title: str
+    item_name: str
+    score: float
+
+
+class KnowledgeVectorStore:
+    def __init__(self, settings: Settings) -> None:
+        self._uri = settings.milvus_uri
+        self._collection = settings.knowledge_chunks_collection
+        self._client: Any | None = None
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            try:
+                from pymilvus import MilvusClient
+            except ImportError as exc:  # pragma: no cover
+                raise PlatformError(
+                    "DEPENDENCY_UNAVAILABLE", "缺少 pymilvus 依赖，请安装 analytics extra。", 503
+                ) from exc
+            self._client = MilvusClient(uri=self._uri)
+        return self._client
+
+    def close(self) -> None:
+        if self._client is not None:
+            close = getattr(self._client, "close", None)
+            if callable(close):
+                close()
+            self._client = None
+
+    def has_collection(self) -> bool:
+        try:
+            return bool(self.client.has_collection(collection_name=self._collection))
+        except Exception as exc:  # noqa: BLE001
+            raise PlatformError(
+                "KNOWLEDGE_UNAVAILABLE", "知识库向量服务不可用。", 503
+            ) from exc
+
+    def search(
+        self,
+        vector: list[float],
+        *,
+        limit: int,
+        item_names: list[str] | None = None,
+        sparse_vector: dict[int, float] | None = None,
+    ) -> list[KnowledgeChunk]:
+        if not vector:
+            return []
+        filter_expr = ""
+        if item_names:
+            quoted = ", ".join(_quote(value) for value in item_names)
+            filter_expr = f"item_name in [{quoted}]"
+        try:
+            results = self._search(vector, limit, filter_expr, sparse_vector)
+        except Exception as exc:  # noqa: BLE001
+            raise PlatformError("KNOWLEDGE_UNAVAILABLE", "知识库检索失败。", 503) from exc
+        if not results:
+            return []
+
+        chunks: list[KnowledgeChunk] = []
+        for hit in results[0]:
+            entity = hit.get("entity") or {}
+            content = str(entity.get("content") or "").strip()
+            if not content:
+                continue
+            chunks.append(
+                KnowledgeChunk(
+                    chunk_id=str(entity.get("chunk_id") or ""),
+                    content=content,
+                    title=str(entity.get("title") or ""),
+                    parent_title=str(entity.get("parent_title") or ""),
+                    item_name=str(entity.get("item_name") or ""),
+                    score=float(hit.get("distance") or 0.0),
+                )
+            )
+        return chunks
+
+    def _search(
+        self,
+        vector: list[float],
+        limit: int,
+        filter_expr: str,
+        sparse_vector: dict[int, float] | None,
+    ) -> Any:
+        output_fields = ["chunk_id", "content", "title", "parent_title", "item_name"]
+        # 集合同时具备 dense/sparse 索引时走混合检索；否则退回纯 dense。
+        if sparse_vector:
+            from pymilvus import AnnSearchRequest, WeightedRanker
+
+            dense_req = AnnSearchRequest(
+                data=[vector],
+                anns_field="dense_vector",
+                param={"metric_type": "COSINE"},
+                expr=filter_expr,
+                limit=limit,
+            )
+            sparse_req = AnnSearchRequest(
+                data=[sparse_vector],
+                anns_field="sparse_vector",
+                param={"metric_type": "IP"},
+                expr=filter_expr,
+                limit=limit,
+            )
+            return self.client.hybrid_search(
+                collection_name=self._collection,
+                reqs=[dense_req, sparse_req],
+                ranker=WeightedRanker(0.8, 0.2, norm_score=True),
+                limit=limit,
+                output_fields=output_fields,
+            )
+        return self.client.search(
+            collection_name=self._collection,
+            data=[vector],
+            anns_field="dense_vector",
+            limit=limit,
+            filter=filter_expr,
+            output_fields=output_fields,
+            search_params={"metric_type": "COSINE"},
+        )
+
+
+def _quote(value: str) -> str:
+    """Milvus 表达式里的字符串字面量；转义反斜杠与双引号。"""
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'

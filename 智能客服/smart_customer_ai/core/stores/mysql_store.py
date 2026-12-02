@@ -48,7 +48,7 @@ class MySQLTrackerStore(TrackerStore):
         port: int = 3306,
         db: str = "smart_customer",
         username: str = "root",
-        password: str = "",
+        password: str = "123456",
         url: Optional[str] = None,
         table_name: str = "trackers",
         **kwargs,

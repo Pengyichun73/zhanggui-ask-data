@@ -1,0 +1,47 @@
+{
+  "checkedOn": "2026-12-01",
+  "projectTitle": "掌柜智元 · 企业 AI 工作台",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "status": "project_design_system_and_screens_created",
+    "endpoint": "https://stitch.googleapis.com/mcp",
+    "toolDiscovery": "succeeded_via_direct_tools_list",
+    "magpieListProjects": "succeeded",
+    "keySource": "process_environment_STITCH_API_KEY",
+    "environmentReferenceExpanded": true,
+    "readOnlyGetProject": { "httpStatus": 200, "rpcError": false, "toolBusinessError": false },
+    "createProject": { "httpStatus": 200, "rpcError": false, "toolBusinessError": false },
+    "currentTransportEof": false,
+    "currentHttp401Or403": false,
+    "currentToolBusinessError": false,
+    "previousDiagnosis": "superseded_unexpanded_environment_reference_was_sent_as_a_literal",
+    "oauthUsedInCurrentAttempt": false,
+    "designSystem": "assets/13653045950601203413",
+    "canonicalScreenCount": 8,
+    "screensGenerated": true,
+    "assetDownloadTransportError": "transient_eof_resolved_by_read_retry"
+  },
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/",
+    "readVerified": true,
+    "observedPages": [
+      { "id": "0:1", "name": "00 Foundations" },
+      { "id": "5:24", "name": "01 Components" },
+      { "id": "6:56", "name": "02 Screens" },
+      { "id": "8:24", "name": "03 States" },
+      { "id": "9:24", "name": "04 Flows" }
+    ],
+    "writeAttempted": true,
+    "status": "editable_design_created",
+    "screenPageId": "6:56",
+    "frameMappings": "../implementation-status.json"
+  },
+  "localDeliverables": ["DESIGN.md", "screen-briefs.md", "P01.json through P08.json", "screens", "../implementation-status.json"],
+  "nextRequiredAction": "Review the completed frontend prototype before the separately scoped backend integration.",
+  "workflow": ["Stitch", "Figma", "frontend"],
+  "frontendImplementationStarted": true,
+  "frontendPreviewUrl": "http://127.0.0.1:5190/",
+  "testsRun": false,
+  "credentialsStoredInTheseFiles": false
+}

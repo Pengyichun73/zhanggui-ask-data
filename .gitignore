@@ -1,0 +1,48 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Runtime & logs
+.runid
+*.log
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend
+node_modules/
+.vite/
+*.local
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Large local model weights & Docker plugin archives
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.onnx
+掌柜问数/资料/zgws-docker/elasticsearch/plugins/*.zip
+
+# Large raw MCP / Stitch response & discovery caches
+design/stitch/responses/
+design/tools/discovery/
+
+# Existing workspace ignores
+docs/

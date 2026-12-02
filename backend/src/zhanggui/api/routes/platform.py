@@ -1,0 +1,230 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+
+from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi.responses import StreamingResponse
+
+from zhanggui.api.dependencies import get_owner_id
+from zhanggui.api.schemas import (
+    CreateRunRequest,
+    CreateSessionRequest,
+    CreateSessionResponse,
+    AbandonInputRequest,
+    SubmitActionRequest,
+    SubmitInputRequest,
+    encode_run,
+)
+from zhanggui.capabilities.registry import RunMode
+from zhanggui.core.errors import PlatformError
+from zhanggui.storage.repository import PlatformRepository
+
+
+router = APIRouter()
+
+
+def _repository(request: Request) -> PlatformRepository:
+    repository = request.app.state.repository
+    if repository is None:
+        raise PlatformError("DEPENDENCY_UNAVAILABLE", "请配置 PLATFORM_DATABASE_URL 并准备平台数据库。", 503)
+    return repository
+
+
+@router.get("/capabilities")
+async def list_capabilities(request: Request) -> dict[str, list[dict[str, str | bool]]]:
+    return {"items": request.app.state.capabilities.public_status()}
+
+
+@router.get("/sessions")
+async def list_sessions(
+    request: Request,
+    limit: int = Query(20, ge=1, le=100),
+    cursor: str | None = None,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    return await _repository(request).list_sessions(owner_id, limit, cursor)
+
+
+@router.post("/sessions", response_model=CreateSessionResponse)
+async def create_session(
+    payload: CreateSessionRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, str | int]:
+    record = await _repository(request).create_session(owner_id, payload.mode)
+    return {"session_id": record.id, "version": record.version}
+
+
+@router.get("/sessions/{session_id}")
+async def get_session(
+    session_id: str,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    return await _repository(request).get_session_detail(owner_id, session_id)
+
+
+@router.get("/sessions/{session_id}/messages")
+async def list_session_messages(
+    session_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    cursor: str | None = None,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    return await _repository(request).list_messages(owner_id, session_id, limit, cursor)
+
+
+@router.post("/sessions/{session_id}/runs")
+async def create_session_run(
+    session_id: str,
+    payload: CreateRunRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, str]:
+    capability = request.app.state.capabilities.capability_for_mode(payload.mode)
+    if request.app.state.capabilities.executor_for(capability.id) is None:
+        raise PlatformError("CAPABILITY_UNAVAILABLE", f"{capability.label}能力尚未接入统一后端。", 503)
+    record, _ = await _repository(request).create_run(
+        owner_id=owner_id,
+        session_id=session_id,
+        mode=payload.mode,
+        capability_id=capability.id,
+        input_value={"query": payload.query, "artifact_ids": payload.artifact_ids},
+        idempotency_key=payload.idempotency_key,
+    )
+    return {"run_id": record.id, "status": record.status}
+
+
+@router.get("/runs")
+async def list_runs(
+    request: Request,
+    limit: int = Query(20, ge=1, le=100),
+    cursor: str | None = None,
+    session_id: str | None = None,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    return await _repository(request).list_runs(owner_id, limit, cursor, session_id)
+
+
+@router.get("/runs/{run_id}")
+async def get_run(
+    run_id: str,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    return encode_run(await _repository(request).get_run(owner_id, run_id))
+
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run(
+    run_id: str,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, str]:
+    record = await _repository(request).cancel_run(owner_id, run_id)
+    return {"run_id": record.id, "status": record.status}
+
+
+@router.get("/runs/{run_id}/events")
+async def stream_run_events(
+    run_id: str,
+    request: Request,
+    last_event_id: str | None = Header(None, alias="Last-Event-ID"),
+    owner_id: str = Depends(get_owner_id),
+) -> StreamingResponse:
+    repository = _repository(request)
+    after_sequence = 0
+    if last_event_id:
+        try:
+            after_sequence = max(0, int(last_event_id))
+        except ValueError:
+            raise PlatformError("INVALID_CURSOR", "事件游标格式无效。", 400) from None
+
+    async def events() -> AsyncIterator[str]:
+        nonlocal after_sequence
+        while not await request.is_disconnected():
+            rows = await repository.list_run_events(owner_id, run_id, after_sequence)
+            if rows:
+                for event in rows:
+                    after_sequence = event.sequence
+                    packet = {
+                        "run_id": run_id,
+                        "sequence": event.sequence,
+                        "type": event.event_type,
+                        "step_id": event.step_id,
+                        "payload": event.payload_json,
+                    }
+                    yield f"id: {event.sequence}\nevent: {event.event_type}\ndata: {json.dumps(packet, ensure_ascii=False, separators=(',', ':'))}\n\n"
+            else:
+                record = await repository.get_run(owner_id, run_id)
+                if record.status in {"completed", "failed", "cancelled", "interrupted", "waiting_input"}:
+                    break
+                yield ": keep-alive\n\n"
+            await asyncio.sleep(0.5)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/sessions/{session_id}/actions")
+async def submit_service_action(
+    session_id: str,
+    payload: SubmitActionRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, str]:
+    capability = "customer_service.turn"
+    if request.app.state.capabilities.executor_for(capability) is None:
+        raise PlatformError("CAPABILITY_UNAVAILABLE", "客服办理状态机尚未迁入统一后端。", 503)
+    run, _ = await _repository(request).create_action_run(
+        owner_id=owner_id,
+        session_id=session_id,
+        action_id=payload.action_id,
+        service_version=payload.service_version,
+        idempotency_key=payload.idempotency_key,
+    )
+    return {"run_id": run.id, "status": run.status}
+
+
+@router.post("/sessions/{session_id}/inputs")
+async def submit_interaction_input(
+    session_id: str,
+    payload: SubmitInputRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, str]:
+    run, _ = await _repository(request).create_input_run(
+        owner_id=owner_id,
+        session_id=session_id,
+        interaction_id=payload.interaction_id,
+        interaction_version=payload.interaction_version,
+        text=payload.text,
+        idempotency_key=payload.idempotency_key,
+    )
+    if request.app.state.capabilities.executor_for(run.capability_id) is None:
+        raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
+    return {"run_id": run.id, "status": run.status}
+
+
+@router.post("/sessions/{session_id}/inputs/{interaction_id}/abandon")
+async def abandon_interaction_input(
+    session_id: str,
+    interaction_id: str,
+    payload: AbandonInputRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    if payload.interaction_id != interaction_id:
+        raise PlatformError("STALE_INPUT", "该澄清问题标识已变化。", 409)
+    await _repository(request).mark_input_abandoned(
+        owner_id,
+        session_id,
+        interaction_id,
+        payload.interaction_version,
+    )
+    session = await _repository(request).get_session(owner_id, session_id)
+    return {"session_id": session.id, "version": session.version, "pending_input": None}

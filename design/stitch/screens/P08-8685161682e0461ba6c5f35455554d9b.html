@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;font-family:'Manrope','Microsoft YaHei','PingFang SC',sans-serif;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{primary:'#0f766e','primary-hover':'#115e59','on-primary':'#ffffff','primary-container':'#ccfbf1','on-primary-container':'#115e59','sidebar-bg':'#091e20','sidebar-surface':'#0e2a2d','sidebar-border':'#13373b','surface':'#f8fafc','surface-white':'#ffffff','surface-container-low':'#f1f5f9','surface-container-high':'#e2e8f0','on-surface':'#0f172a','on-surface-variant':'#64748b','outline':'#cbd5e1','outline-variant':'#e2e8f0','sidebar-text':'#94a3b8','sidebar-text-hover':'#f1f5f9'},borderRadius:{'lg':'8px','xl':'12px'}}}};</script></head><body class="bg-surface font-body text-on-surface text-[14px] leading-[24px]"><aside class="fixed left-0 top-0 h-full w-[232px] bg-sidebar-bg z-50 flex flex-col justify-between select-none shadow-[1px_0_0_rgba(255,255,255,0.06)]"><div class="flex flex-col h-full"><div class="px-4 pt-5 pb-4 flex items-center gap-2.5"><div class="w-7 h-7 rounded-lg bg-primary flex items-center justify-center text-on-primary font-bold text-sm tracking-wider shadow-sm">智</div><div class="flex flex-col min-w-0"><span class="text-[15px] font-bold text-white tracking-tight leading-5 truncate">掌柜智元</span><span class="text-[11px] text-teal-400/80 font-medium tracking-wide leading-4 truncate">企业 AI 工作台</span></div></div><div class="px-3 pb-3"><button class="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-primary hover:bg-primary-hover active:bg-primary-hover text-on-primary font-medium text-[13px] rounded-lg transition-colors shadow-sm" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>新建会话</span></button></div><nav class="px-2 space-y-0.5 mt-1" data-active-classes="bg-sidebar-surface text-white font-medium shadow-[inset_2px_0_0_#0f766e]"><a class="flex items-center px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="workbench" href="#">工作台</a><a class="flex items-center px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="knowledge-base" href="#">知识库</a><a class="flex items-center px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="smart-analytics" href="#">智能问数</a><a class="flex items-center px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="customer-service" href="#">客服办理</a><a class="flex items-center px-3 py-2 rounded-lg text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors text-[13px]" data-path="task-history" href="#">任务记录</a></nav><div class="flex-1 overflow-y-auto px-2 mt-4"><div class="px-3 pb-1.5 text-[11px] font-medium text-slate-500 uppercase tracking-wider">最近会话</div><div class="space-y-0.5"><a class="flex items-center px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="truncate">上月销售退换货归因分析</span></a><a class="flex items-center px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="truncate">Q2渠道佣金规则核对</span></a><a class="flex items-center px-3 py-1.5 rounded-lg text-[12px] text-sidebar-text hover:bg-sidebar-surface hover:text-sidebar-text-hover transition-colors truncate" data-path="workbench" href="#"><span class="truncate">大客户定制物流超时单</span></a></div></div><div class="p-3 bg-sidebar-bg/60 border-t border-sidebar-border/40 mt-auto"><div class="flex items-center justify-between px-1 py-1"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-primary/20 border border-teal-500/30 flex items-center justify-center text-teal-300 font-semibold text-[13px] flex-shrink-0">智元</div><div class="flex flex-col min-w-0"><span class="text-[12px] font-medium text-white truncate leading-4">企业管理员</span><span class="text-[11px] text-slate-400 truncate leading-3.5">本地演示用户</span></div></div><a class="text-sidebar-text hover:text-white transition-colors flex items-center justify-center" data-path="system-settings" href="#"><span class="material-symbols-outlined text-[18px]">settings</span></a></div></div></div></aside><div class="pl-[232px]"><header class="fixed top-0 left-[232px] right-0 h-14 bg-surface-white/95 backdrop-blur-md shadow-[0_1px_4px_rgba(0,0,0,0.03)] border-b border-outline-variant/60 z-40 flex items-center justify-between px-8"><div class="flex items-center gap-2 text-sm"><span class="text-on-surface-variant">掌柜智元</span><span class="text-on-surface-variant/40">/</span><span class="text-on-surface font-semibold">任务记录</span></div><div class="flex items-center gap-4"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-teal-800 border border-teal-200/60">前端原型</span><a class="flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors" href="#"><span class="material-symbols-outlined text-[16px]">help_outline</span><span>业务指南</span></a><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary"><span class="material-symbols-outlined text-[18px]">person</span></div></div></header><main class="relative pt-14 bg-surface min-h-screen px-8 py-6"><div class="flex flex-col w-full pb-10 space-y-5">
+<!-- 顶部面包屑与状态条 -->
+<div class="flex flex-col gap-3">
+<!-- 原型合规横幅 -->
+<div class="flex items-center justify-between px-4 py-2 bg-emerald-50 rounded-lg text-[13px] text-teal-900 shadow-sm">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-primary flex-shrink-0" style="font-variation-settings: 'FILL' 1;">info</span>
+<span><strong class="font-semibold text-primary">前端原型 · 演示内容</strong> | 本页面为多能力协作任务演示，数据与生成文件仅供流程示意，不连接生产业务系统</span>
+</div>
+<span class="text-xs text-teal-700/80 font-mono hidden md:inline-block">ENV: SANDBOX_MOCK_READONLY</span>
+</div>
+<!-- 导航动作与面包屑栏 -->
+<div class="flex flex-wrap items-center justify-between gap-3 bg-surface-white px-5 py-3 rounded-xl shadow-sm">
+<div class="flex items-center gap-3">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-[13px] rounded-lg transition-colors font-medium" type="button">
+<span class="material-symbols-outlined text-[16px]">arrow_back</span>
+<span>返回任务记录</span>
+</button>
+<div class="h-4 w-[1px] bg-outline-variant/80 mx-1"></div>
+<div class="flex items-center gap-1.5 text-[13px]">
+<span class="text-on-surface-variant">任务记录</span>
+<span class="text-on-surface-variant/40">/</span>
+<span class="font-medium text-on-surface font-mono">TASK-20240518-8133</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-container-low hover:bg-surface-container-high text-on-surface text-[13px] rounded-lg transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">refresh</span>
+<span>刷新任务状态</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary text-[13px] rounded-lg transition-colors font-medium" type="button">
+<span class="material-symbols-outlined text-[16px]">chat_bubble_outline</span>
+<span>查看关联会话 (#CS-20240518-DOC03)</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 任务总览看板头部 -->
+<div class="bg-surface-white rounded-xl p-6 shadow-sm flex flex-col gap-5">
+<div class="flex flex-wrap items-start justify-between gap-4">
+<div class="space-y-1.5">
+<div class="flex items-center gap-3 flex-wrap">
+<h1 class="text-lg font-bold text-on-surface tracking-tight">产品销售与资料分析说明</h1>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-teal-800">
+<span class="w-1.5 h-1.5 rounded-full bg-teal-600 animate-pulse"></span>
+            已完成（演示）
+          </span>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-container-low text-on-surface-variant">多能力协作型</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+          调用知识库切片检索、销售数据离线聚合、多模态编排引擎生成的只读结构化报告。
+        </p>
+</div>
+<!-- 操作与限制提示 -->
+<div class="flex flex-col items-end gap-1.5">
+<div class="flex items-center gap-2">
+<button class="cursor-not-allowed inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-surface-container-high/70 text-on-surface-variant/60 text-[13px] rounded-lg font-medium select-none shadow-none" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]">replay</span>
+<span>重新运行任务（仅只读安全任务可用）</span>
+</button>
+</div>
+<div class="text-[11px] text-on-surface-variant/70 text-right max-w-sm">
+          提示：仅符合规则的只读查询失败任务可重试；业务结果不确定时显示“需核对业务结果”，不提供直接重跑。
+        </div>
+</div>
+</div>
+<!-- 元信息网格 -->
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-3 border-t border-surface-container-high/60">
+<div class="flex flex-col">
+<span class="text-xs text-on-surface-variant">协同编排模式</span>
+<span class="text-sm font-semibold text-on-surface mt-0.5">多代理协同 (Multi-Agent)</span>
+</div>
+<div class="flex flex-col">
+<span class="text-xs text-on-surface-variant">执行总耗时</span>
+<span class="text-sm font-semibold text-on-surface mt-0.5 font-mono">14.2s (演示)</span>
+</div>
+<div class="flex flex-col">
+<span class="text-xs text-on-surface-variant">任务创建时间</span>
+<span class="text-sm font-semibold text-on-surface mt-0.5 font-mono">2024-05-18 10:48:30</span>
+</div>
+<div class="flex flex-col">
+<span class="text-xs text-on-surface-variant">任务完成时间</span>
+<span class="text-sm font-semibold text-on-surface mt-0.5 font-mono">2024-05-18 10:48:44</span>
+</div>
+<div class="flex flex-col">
+<span class="text-xs text-on-surface-variant">任务发起人</span>
+<span class="text-sm font-semibold text-on-surface mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px] text-primary">account_circle</span>
+          本地演示用户
+        </span>
+</div>
+</div>
+</div>
+<!-- 双栏主体布局 -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+<!-- 左侧栏：实际步骤时间线 (占 4 列，约 320px 宽度) -->
+<div class="lg:col-span-4 flex flex-col space-y-4">
+<!-- 实际执行链路卡片 -->
+<div class="bg-surface-white rounded-xl p-5 shadow-sm space-y-4">
+<div class="flex items-center justify-between pb-3 border-b border-surface-container-high/50">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-primary">alt_route</span>
+<span class="font-bold text-sm text-on-surface">协作执行链路</span>
+</div>
+<span class="text-xs font-mono font-semibold px-2 py-0.5 bg-primary/10 text-primary rounded">4/4 步已完成</span>
+</div>
+<div class="relative pl-6 space-y-6 before:content-[''] before:absolute before:left-3 before:top-2 before:bottom-2 before:w-[2px] before:bg-primary/20">
+<!-- 步骤 1 -->
+<div class="relative group">
+<div class="absolute -left-6 top-0 w-6 h-6 rounded-full bg-primary flex items-center justify-center text-white text-[12px] shadow-sm">
+<span class="material-symbols-outlined text-[14px]">psychology</span>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-semibold text-[13px] text-on-surface">步骤 1：分析问题</span>
+<span class="text-[11px] font-mono text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">1.2s</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+                解析销售数据查询维度与产品规格匹配需求，明确时间窗口为 2024 Q1-Q2。
+              </p>
+<div class="text-[11px] text-teal-700 font-medium mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">check_circle</span>
+                已完成意图提取 (Intent: Query_And_Doc)
+              </div>
+</div>
+</div>
+<!-- 步骤 2 -->
+<div class="relative group">
+<div class="absolute -left-6 top-0 w-6 h-6 rounded-full bg-primary flex items-center justify-center text-white text-[12px] shadow-sm">
+<span class="material-symbols-outlined text-[14px]">query_stats</span>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-semibold text-[13px] text-on-surface">步骤 2：查询销售数据</span>
+<span class="text-[11px] font-mono text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">4.6s</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+                调用销售数仓接口，读取各区域订单销售汇总（只读安全沙箱环境）。
+              </p>
+<div class="text-[11px] text-teal-700 font-medium mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">check_circle</span>
+                已获取 4 个核心区域指标集
+              </div>
+</div>
+</div>
+<!-- 步骤 3 -->
+<div class="relative group">
+<div class="absolute -left-6 top-0 w-6 h-6 rounded-full bg-primary flex items-center justify-center text-white text-[12px] shadow-sm">
+<span class="material-symbols-outlined text-[14px]">menu_book</span>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-semibold text-[13px] text-on-surface">步骤 3：检索产品资料</span>
+<span class="text-[11px] font-mono text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">5.1s</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+                匹配向量切片，命中《2024产品线规格与销售白皮书_v1.4》对应章节。
+              </p>
+<div class="text-[11px] text-teal-700 font-medium mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">check_circle</span>
+                知识命中：第 4.2 节渠道选型规范
+              </div>
+</div>
+</div>
+<!-- 步骤 4 -->
+<div class="relative group">
+<div class="absolute -left-6 top-0 w-6 h-6 rounded-full bg-primary flex items-center justify-center text-white text-[12px] shadow-sm">
+<span class="material-symbols-outlined text-[14px]">article</span>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-semibold text-[13px] text-on-surface">步骤 4：整理说明</span>
+<span class="text-[11px] font-mono text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">3.3s</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+                综合多维数据与知识引用，编排结构化说明并生成分析报告文本。
+              </p>
+<div class="text-[11px] text-teal-700 font-medium mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">task_alt</span>
+                产出已固化至当前任务详情
+              </div>
+</div>
+</div>
+</div>
+</div>
+<!-- 任务生命周期与取消状态示意卡片 -->
+<div class="bg-surface-white rounded-xl p-5 shadow-sm space-y-3">
+<div class="flex items-center gap-2 pb-2 border-b border-surface-container-high/50">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">schema</span>
+<span class="font-semibold text-xs text-on-surface">任务状态流转规范说明</span>
+</div>
+<!-- 紧凑生命周期指示器 -->
+<div class="bg-surface-container-low p-2.5 rounded-lg flex items-center justify-between text-[11px] font-medium text-on-surface-variant">
+<span class="text-teal-900 font-semibold">执行中</span>
+<span class="text-on-surface-variant/40">→</span>
+<span>请求取消</span>
+<span class="text-on-surface-variant/40">→</span>
+<span>取消处理中</span>
+<span class="text-on-surface-variant/40">→</span>
+<span>已取消</span>
+</div>
+<!-- 规范说明文案 -->
+<div class="text-[11px] text-on-surface-variant leading-[19px] space-y-1.5 bg-amber-50/50 p-2.5 rounded-lg border-l-2 border-amber-400">
+<p class="font-medium text-amber-900">执行机制约束说明：</p>
+<p>※ 若执行完成先于取消确认，以最终业务状态为准仍显示“已完成”。</p>
+<p>※ 对于因网络抖动等只读失败任务支持重试；若任务涉及外部不可逆业务状态或结果不确定时，锁定显示“需核对业务结果”，禁止无差别自动重跑。</p>
+</div>
+</div>
+<!-- 沙箱安全环境标牌 -->
+<div class="bg-surface-container-low/70 rounded-xl p-4 flex items-center gap-3">
+<span class="material-symbols-outlined text-primary text-[24px]">verified_user</span>
+<div class="flex flex-col">
+<span class="text-xs font-semibold text-on-surface">沙箱只读执行保障</span>
+<span class="text-[11px] text-on-surface-variant">所有接口交互均处于受限权限域内</span>
+</div>
+</div>
+</div>
+<!-- 右侧主结果区：多能力产出成果与最终报告 (占 8 列) -->
+<div class="lg:col-span-8 flex flex-col space-y-5">
+<!-- 成果卡片头部与附件产物 -->
+<div class="bg-surface-white rounded-xl p-5 shadow-sm space-y-4">
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-surface-container-high/50">
+<div>
+<h2 class="font-bold text-base text-on-surface">任务综合产出结果</h2>
+<div class="flex items-center gap-2 mt-1">
+<span class="text-xs text-on-surface-variant">编排成果交付包</span>
+<span class="text-[11px] font-medium text-primary bg-primary-container px-2 py-0.5 rounded">
+                包含 1 份分析文档、1 张数据表格、1 份知识来源对照
+              </span>
+</div>
+</div>
+</div>
+<!-- 附件卡片 -->
+<div class="bg-surface-container-low p-3.5 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-10 h-10 rounded-lg bg-teal-100 flex items-center justify-center text-teal-800 flex-shrink-0">
+<span class="material-symbols-outlined text-[22px]">markdown</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-[13px] font-semibold text-on-surface truncate">分析说明.md</span>
+<span class="text-[11px] text-on-surface-variant">标准 Markdown 文档 · 48 KB · 包含结构化排版章节</span>
+</div>
+</div>
+<div class="flex items-center gap-2 flex-shrink-0 self-end sm:self-center">
+<button class="inline-flex items-center gap-1 px-3 py-1.5 bg-surface-white hover:bg-surface-container-high text-on-surface text-[12px] font-medium rounded-lg shadow-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px]">visibility</span>
+<span>预览</span>
+</button>
+<button class="inline-flex items-center gap-1 px-3 py-1.5 bg-primary hover:bg-primary-hover text-on-primary text-[12px] font-medium rounded-lg shadow-sm transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px]">download</span>
+<span>下载产物</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 模块一：综合分析正文说明 -->
+<div class="bg-surface-white rounded-xl p-6 shadow-sm space-y-4">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-4 bg-primary rounded-full"></span>
+<h3 class="font-bold text-sm text-on-surface tracking-tight">一、综合分析正文说明</h3>
+<span class="text-[11px] text-on-surface-variant font-normal">（数据及分析结论均为演示模拟示例）</span>
+</div>
+<div class="text-[13px] leading-[22px] text-on-surface/90 space-y-3 bg-surface-container-low/40 p-4 rounded-xl">
+<p>
+            结合 2024 年 Q1-Q2 阶段各区域销售推进情况，华东与华南区域在重点产品线的渗透表现显著优于其他大区。配合最新发布的《产品线规格与销售白皮书》，现有规格组合在华东地区的技术契合度达到了 94.2%，大客户定制化需求得到有效抑制，标准化交付效率显著提升。
+          </p>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+<div class="p-3 bg-surface-white rounded-lg shadow-xs">
+<div class="flex items-center gap-1.5 text-teal-800 font-semibold text-xs mb-1">
+<span class="material-symbols-outlined text-[16px]">trending_up</span>
+                核心结论 1：标准化款型拉动利润率
+              </div>
+<p class="text-xs text-on-surface-variant">
+                华东大区主力推行白皮书规程 4.2 节标准机型后，交付周期缩短 38%，综合毛利率达成率达到 106.8%，成为 Q2 核心增长引擎。
+              </p>
+</div>
+<div class="p-3 bg-surface-white rounded-lg shadow-xs">
+<div class="flex items-center gap-1.5 text-blue-800 font-semibold text-xs mb-1">
+<span class="material-symbols-outlined text-[16px]">info</span>
+                核心结论 2：华北及华中存在选型错配
+              </div>
+<p class="text-xs text-on-surface-variant">
+                华北与华中部分渠道依然存在低配多销、客单价偏离白皮书建议区间的情况，后续需通过渠道认证考核强化技术选型规程。
+              </p>
+</div>
+</div>
+</div>
+</div>
+<!-- 模块二：销售数据明细表 -->
+<div class="bg-surface-white rounded-xl p-6 shadow-sm space-y-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-4 bg-primary rounded-full"></span>
+<h3 class="font-bold text-sm text-on-surface tracking-tight">二、各区域销售数据明细表</h3>
+<span class="text-[11px] text-on-surface-variant font-normal">（演示样本数据 · 聚合口径）</span>
+</div>
+<span class="text-[11px] text-on-surface-variant font-mono">单位：元 / 单</span>
+</div>
+<!-- 数据表格 -->
+<div class="overflow-x-auto">
+<table class="w-full text-left text-[13px] border-collapse">
+<thead>
+<tr class="bg-surface-container-low text-on-surface-variant text-[12px] font-semibold">
+<th class="py-2.5 px-3 rounded-l-lg">区域名称</th>
+<th class="py-2.5 px-3">覆盖规格款型</th>
+<th class="py-2.5 px-3 text-right">成交订单量(单)</th>
+<th class="py-2.5 px-3 text-right">销售总额(元·演示)</th>
+<th class="py-2.5 px-3 text-right">达成率</th>
+<th class="py-2.5 px-3 rounded-r-lg text-center">环比趋势</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-surface-container-high/40">
+<tr class="hover:bg-surface-container-low/50 transition-colors">
+<td class="py-2.5 px-3 font-medium text-on-surface">华东大区</td>
+<td class="py-2.5 px-3 text-on-surface-variant">Series-X / Series-Pro</td>
+<td class="py-2.5 px-3 text-right font-mono">1,420</td>
+<td class="py-2.5 px-3 text-right font-mono font-medium">¥ 14,820,000</td>
+<td class="py-2.5 px-3 text-right font-mono text-teal-700 font-semibold">106.8%</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-flex items-center text-xs text-emerald-600 font-medium">
+<span class="material-symbols-outlined text-[14px]">arrow_upward</span>+12.4%
+                  </span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-low/50 transition-colors">
+<td class="py-2.5 px-3 font-medium text-on-surface">华南大区</td>
+<td class="py-2.5 px-3 text-on-surface-variant">Series-Pro / Mini</td>
+<td class="py-2.5 px-3 text-right font-mono">1,180</td>
+<td class="py-2.5 px-3 text-right font-mono font-medium">¥ 11,210,000</td>
+<td class="py-2.5 px-3 text-right font-mono text-teal-700 font-semibold">98.5%</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-flex items-center text-xs text-emerald-600 font-medium">
+<span class="material-symbols-outlined text-[14px]">arrow_upward</span>+5.1%
+                  </span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-low/50 transition-colors">
+<td class="py-2.5 px-3 font-medium text-on-surface">华北大区</td>
+<td class="py-2.5 px-3 text-on-surface-variant">Series-Standard</td>
+<td class="py-2.5 px-3 text-right font-mono">840</td>
+<td class="py-2.5 px-3 text-right font-mono font-medium">¥ 7,390,000</td>
+<td class="py-2.5 px-3 text-right font-mono text-amber-700 font-semibold">82.1%</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-flex items-center text-xs text-rose-600 font-medium">
+<span class="material-symbols-outlined text-[14px]">arrow_downward</span>-2.3%
+                  </span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-low/50 transition-colors">
+<td class="py-2.5 px-3 font-medium text-on-surface">华中大区</td>
+<td class="py-2.5 px-3 text-on-surface-variant">Series-Standard / Mini</td>
+<td class="py-2.5 px-3 text-right font-mono">610</td>
+<td class="py-2.5 px-3 text-right font-mono font-medium">¥ 5,140,000</td>
+<td class="py-2.5 px-3 text-right font-mono text-amber-700 font-semibold">79.0%</td>
+<td class="py-2.5 px-3 text-center">
+<span class="inline-flex items-center text-xs text-emerald-600 font-medium">
+<span class="material-symbols-outlined text-[14px]">arrow_upward</span>+0.8%
+                  </span>
+</td>
+</tr>
+</tbody>
+<tfoot>
+<tr class="bg-surface-container-low/80 font-semibold text-on-surface">
+<td class="py-2 px-3 rounded-l-lg">全区合计 (演示)</td>
+<td class="py-2 px-3 text-xs text-on-surface-variant font-normal">全规格线覆盖</td>
+<td class="py-2 px-3 text-right font-mono">4,050</td>
+<td class="py-2 px-3 text-right font-mono text-primary">¥ 38,560,000</td>
+<td class="py-2 px-3 text-right font-mono text-teal-800">93.4%</td>
+<td class="py-2 px-3 rounded-r-lg text-center text-xs text-on-surface-variant font-normal">综合环比 +4.9%</td>
+</tr>
+</tfoot>
+</table>
+</div>
+<p class="text-[11px] text-on-surface-variant/80">
+          统计口径：按 Q1-Q2 阶段归档已支付确认订单结算，不包含未出库预售金；指标为演示模型模拟，非生产即时流式库。
+        </p>
+</div>
+<!-- 模块三：产品资料引用卡片 (知识库来源回溯) -->
+<div class="bg-surface-white rounded-xl p-6 shadow-sm space-y-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-1.5 h-4 bg-primary rounded-full"></span>
+<h3 class="font-bold text-sm text-on-surface tracking-tight">三、产品资料与规程引用回溯</h3>
+</div>
+<span class="text-xs text-on-surface-variant">知识库切片引用度 99.1%</span>
+</div>
+<div class="bg-surface-container-low/60 rounded-xl p-4 space-y-3">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-surface-container-high/60">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-primary text-[20px]">description</span>
+<span class="font-bold text-xs text-on-surface truncate">《2024产品线规格与销售白皮书_v1.4》</span>
+<span class="font-mono text-[11px] bg-primary/10 text-primary px-1.5 py-0.5 rounded">#CHUNK-8021</span>
+</div>
+<div class="flex items-center gap-2 text-[11px] text-on-surface-variant">
+<span>入库时间：2024-04-12 14:00</span>
+<button class="text-primary hover:text-primary-hover font-medium inline-flex items-center gap-0.5" type="button">
+<span>查看知识原文</span>
+<span class="material-symbols-outlined text-[13px]">open_in_new</span>
+</button>
+</div>
+</div>
+<!-- 摘录内容 -->
+<div class="bg-surface-white p-3 rounded-lg text-xs leading-[20px] text-on-surface/90 space-y-1">
+<div class="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wide">
+              第 4.2 节「渠道定价与技术选型指引」原文摘录：
+            </div>
+<p class="italic text-on-surface-variant">
+              “各区域在进行大客户方案提报时，应优先采用标准选型清单中的 Series-X 与 Series-Pro 型号组合。对于年采购额超过 1,000 万元的核心渠道，定制化选型须经过技术委员会专项评估，以确保交付周期的稳定性与毛利目标达成。”
+            </p>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 底部任务审计底栏 -->
+<div class="mt-4 bg-surface-white px-6 py-4 rounded-xl shadow-sm flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-on-surface-variant">
+<div class="flex items-center gap-2">
+<span class="font-mono font-semibold text-on-surface">TASK-20240518-8133</span>
+<span class="text-on-surface-variant/40">|</span>
+<span>掌柜智元协作引擎 v2.4</span>
+<span class="text-on-surface-variant/40">|</span>
+<span class="text-teal-800 font-medium">隔离只读沙箱环境</span>
+</div>
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] text-amber-600">lock_open</span>
+<span>原型演示状态 · 本页面所有业务操作均不会写入真实生产系统</span>
+</div>
+</div>
+</div></main></div></body></html>

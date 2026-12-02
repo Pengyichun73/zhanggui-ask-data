@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type { Citation, Run } from '../types'
+import { navigate, session, state } from '../platform'
+import { PlatformApi, PlatformApiError } from '../services/api'
+import { resolveBaseUrl } from '../services/analytics'
+import { ServiceClient, ServiceClientError, type ServiceOption, type ServiceRunResult } from '../services/service'
+import Icon from '../components/Icon.vue'
+import ResultBlocks from '../components/ResultBlocks.vue'
+
+defineEmits<{ citation: [citation: Citation] }>()
+type Screen = 'welcome' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'failed' | 'cancelled' | 'running'
+const api = new PlatformApi(resolveBaseUrl())
+let client = new ServiceClient()
+let controller = new AbortController()
+let generation = 0
+const result = ref<ServiceRunResult | null>(null)
+const selected = ref<ServiceOption | null>(null)
+const question = ref('')
+const answer = ref('')
+const busy = ref(false)
+const connected = ref(false)
+const offline = ref(false)
+const failure = ref('')
+const exception = ref<'S5' | 'S6' | null>(null)
+const demo = ref<Screen | null>(null)
+const demoOptions: ServiceOption[] = [
+  { action_id: 'demo:1', label: '演示订单 DEMO-ORDER-001', description: '演示商品 A · 非真实订单', value: 'DEMO-ORDER-001' },
+  { action_id: 'demo:2', label: '演示订单 DEMO-ORDER-002', description: '演示商品 B · 非真实订单', value: 'DEMO-ORDER-002' },
+]
+const entries = [
+  { label: '订单详情', query: '查一下我的订单' },
+  { label: '物流查询', query: '查一下订单物流' },
+  { label: '售后资格检查', query: '检查售后资格' },
+]
+const titles: Record<Screen, string> = {
+  welcome: '查询与办理，都有清晰的下一步', S1: '订单选择', S2: '补充当前查询信息',
+  S3: '本地查询对象确认', S4: '查询完成', S5: '选项已失效', S6: '结果暂不能确定',
+  failed: '本次查询未完成', cancelled: '本次查询已结束', running: '正在读取查询结果',
+}
+const screen = computed<Screen>(() => {
+  if (demo.value) return demo.value
+  if (exception.value) return exception.value
+  if (selected.value) return 'S3'
+  if (result.value?.status === 'waiting_input') return result.value.interaction?.options.length ? 'S1' : 'S2'
+  if (result.value?.status === 'completed') return 'S4'
+  if (result.value?.status === 'failed') return 'failed'
+  if (result.value?.status === 'cancelled') return 'cancelled'
+  if (result.value?.status === 'interrupted') return 'S6'
+  return busy.value || ['queued', 'running', 'cancelling'].includes(result.value?.status ?? '') ? 'running' : 'welcome'
+})
+const options = computed(() => demo.value ? demoOptions : result.value?.interaction?.options ?? [])
+const locked = computed(() => busy.value || ['S5', 'S6', 'running'].includes(screen.value))
+const canStart = computed(() => connected.value && !demo.value && !locked.value && !result.value?.interaction)
+const orderId = computed(() => String(selected.value?.value ?? result.value?.service?.slots?.order_id ?? '尚未选择'))
+const flowNames: Record<string, string> = { query_order_detail: '订单详情', query_shipping_order_logistics: '订单物流', check_postsale: '售后资格检查' }
+const flowName = computed(() => flowNames[result.value?.service?.flow_id ?? ''] ?? '只读客服查询')
+const contextRule = computed(() => ({
+  S1: '只使用当前问题返回的订单选项，不从历史办理中自动选择。',
+  S2: '仅补充当前问题要求的信息，不继承其他业务槽位。',
+  S3: '只核对查询对象与内容，不提供任何业务写入确认入口。',
+  S4: '结果来自本次只读查询，不表示订单修改或售后提交成功。',
+  S5: '仅重新读取会话，不创建运行、不重放旧动作。',
+  S6: '不自动重试、不创建新运行、不重新提交业务。',
+})[screen.value as 'S1'] ?? '以当前会话返回的问题和结果为准，不推断尚未取得的信息。')
+const storageKey = () => `zhanggui.service.session:${session.value.id}`
+
+function remember() {
+  if (client.sessionId) sessionStorage.setItem(storageKey(), client.sessionId)
+}
+
+function recordRun(value: ServiceRunResult) {
+  if (!value.runId) return
+  const existing = state.runs.find(run => run.id === value.runId)
+  const record: Run = {
+    id: value.runId, backendRunId: value.runId, sessionId: session.value.id,
+    title: '客服只读查询', mode: 'service', source: 'backend',
+    status: value.status ?? 'running', blocks: value.blocks,
+    createdAt: existing?.createdAt ?? new Date().toLocaleString('zh-CN', { hour12: false }),
+    steps: [{ title: value.interaction ? '等待当前问题的回答' : '读取业务结果', status: value.status === 'completed' ? 'completed' : 'running' }],
+    error: value.error,
+  }
+  if (existing) Object.assign(existing, record)
+  else state.runs.unshift(record)
+  if (['completed', 'failed', 'cancelled'].includes(value.status ?? '') && !session.value.messages.some(message => message.runId === value.runId)) {
+    session.value.messages.push({ id: crypto.randomUUID(), role: 'assistant', runId: value.runId,
+      blocks: value.blocks.length ? value.blocks : [{ type: 'text', text: value.error ?? '本次只读查询已结束。' }] })
+  }
+}
+
+function apply(value: ServiceRunResult) {
+  result.value = { ...value }
+  recordRun(value)
+  remember()
+}
+
+async function perform(operation: () => Promise<ServiceRunResult>) {
+  if (busy.value || demo.value) return
+  const captured = generation
+  busy.value = true
+  failure.value = ''
+  exception.value = null
+  try {
+    const value = await operation()
+    if (captured !== generation) return
+    selected.value = null
+    apply(value)
+  } catch (error) {
+    if (captured !== generation) return
+    remember()
+    failure.value = error instanceof Error ? error.message : '暂时无法读取客服服务。'
+    if (error instanceof ServiceClientError) {
+      if (['STALE_ACTION', 'STALE_INPUT'].includes(error.code)) exception.value = 'S5'
+      else if (error.outcomeUnknown || error.runId) exception.value = 'S6'
+    }
+  } finally {
+    if (captured === generation) busy.value = false
+  }
+}
+
+function requestOptions() {
+  const captured = generation
+  return { signal: controller.signal, onEvent: () => {
+    if (captured === generation && client.state) apply(client.state)
+  } }
+}
+
+async function start(text = question.value) {
+  if (!canStart.value || !text.trim()) return
+  const query = text.trim()
+  question.value = query
+  await perform(() => client.start(query, requestOptions()))
+  if (!exception.value && !failure.value) { question.value = ''; session.value.draft = '' }
+}
+
+function choose(option: ServiceOption) {
+  if (locked.value) return
+  selected.value = option
+  if (demo.value) demo.value = 'S3'
+}
+
+async function confirm() {
+  if (!selected.value || !result.value?.interaction || locked.value) return
+  const option = selected.value
+  const version = result.value.interaction.service_version
+  await perform(() => client.choose(option.action_id, version, requestOptions()))
+}
+
+async function submitAnswer() {
+  const interaction = result.value?.interaction
+  if (!interaction || !answer.value.trim() || locked.value || demo.value) return
+  await perform(() => client.answer(interaction.interaction_id, interaction.interaction_version, answer.value.trim(), requestOptions()))
+  if (!exception.value && !failure.value) answer.value = ''
+}
+
+async function refresh() {
+  const id = client.sessionId ?? sessionStorage.getItem(storageKey())
+  if (!id || busy.value || demo.value) return
+  await perform(() => client.restore(id, requestOptions()))
+}
+
+async function cancel() {
+  if (!result.value?.runId || busy.value || demo.value || exception.value) return
+  const captured = generation
+  busy.value = true
+  try {
+    await client.cancel(result.value.runId, { signal: controller.signal })
+    if (captured !== generation) return
+    apply(await client.restore(result.value.sessionId, { signal: controller.signal }))
+    selected.value = null
+  } catch (error) {
+    if (captured !== generation) return
+    exception.value = 'S6'
+    failure.value = error instanceof Error ? error.message : '结束请求的结果待核对。'
+  } finally { if (captured === generation) busy.value = false }
+}
+
+async function initialize() {
+  const captured = ++generation
+  controller.abort()
+  controller = new AbortController()
+  client = new ServiceClient()
+  result.value = null
+  selected.value = null
+  exception.value = null
+  demo.value = null
+  question.value = session.value.draft
+  failure.value = ''
+  connected.value = false
+  offline.value = false
+  busy.value = true
+  try {
+    const capabilities = await api.getCapabilities(controller.signal)
+    if (captured !== generation) return
+    connected.value = capabilities.items.some(item => item.id === 'customer_service.turn' && item.available)
+    if (!connected.value) failure.value = '后端可访问，但客服能力尚未注册。'
+    const id = sessionStorage.getItem(storageKey())
+    if (id && connected.value) {
+      const value = await client.restore(id, requestOptions())
+      if (captured === generation) apply(value)
+    }
+  } catch (error) {
+    if (captured !== generation) return
+    offline.value = error instanceof TypeError || (error instanceof PlatformApiError && [500, 502, 504].includes(error.status))
+    failure.value = error instanceof Error ? error.message : '客服服务暂不可用。'
+  } finally { if (captured === generation) busy.value = false }
+}
+
+watch(() => session.value.id, initialize, { immediate: true })
+onBeforeUnmount(() => { ++generation; controller.abort() })
+</script>
+
+<template>
+  <section class="page-view flow-page" :data-flow-state="screen" aria-labelledby="flow-title">
+    <div :class="['flow-banner', { 'flow-demo-banner': demo }]" role="status">
+      <Icon name="headset" :size="18" />
+      <span>{{ demo ? '离线设计演示 · 全部为合成数据 · 非业务执行结果' : connected ? '真实客服数据 · 仅只读查询 · 写入操作未开放' : '客服连接尚未就绪 · 不展示虚构查询结果' }}</span>
+    </div>
+    <div class="page-heading"><div><span class="eyebrow plain">客服 Flow · {{ demo ? '离线演示' : '服务端状态' }}</span><h1 id="flow-title">{{ titles[screen] }}</h1><p>{{ screen === 'S3' ? '待发起查询 · 仅在本地核对查询对象；这不是业务写入确认。' : screen === 'S5' || screen === 'S6' ? contextRule : '订单、物流、售后资格查询；每一步以服务端返回状态为准。' }}</p></div><a class="text-button" href="https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=8-24" target="_blank" rel="noreferrer">六状态设计稿 <Icon name="chevron-right" :size="15" /></a></div>
+    <div class="business-entry" aria-label="只读查询入口"><button v-for="entry in entries" :key="entry.label" class="button secondary" :disabled="!canStart" @click="start(entry.query)">{{ entry.label }}</button><button class="button secondary" disabled title="涉及真实写入，当前未开放">修改收货信息 · 未开放</button><button class="button secondary" disabled>取消订单 · 未开放</button><button class="button secondary" disabled>售后提交 · 未开放</button></div>
+    <p v-if="failure" class="flow-error" role="alert">{{ failure }}</p>
+    <div v-if="offline" class="panel flow-offline"><h2>后端连接不可用</h2><p>可以查看明确标注的合成设计状态；演示不发送业务请求。</p><div class="inline-actions wrap"><button v-for="item in ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'] as Screen[]" :key="item" class="button secondary" @click="demo = item; selected = item === 'S3' ? demoOptions[0]! : null">{{ item }} {{ titles[item] }}</button><button class="text-button" @click="initialize">检查连接</button></div></div>
+    <div class="flow-layout">
+      <div class="panel flow-card" aria-live="polite" :aria-busy="busy">
+        <template v-if="screen === 'S1'">
+          <div class="flow-message"><span class="eyebrow plain">{{ demo ? '掌柜智元 · 演示问题' : '当前问题' }}</span><p>{{ result?.interaction?.question ?? '请选择要查询的订单。以下候选均为合成示例。' }}</p></div>
+          <div class="flow-options"><button v-for="option in options" :key="option.action_id" class="flow-order-option" :disabled="locked" @click="choose(option)"><span class="badge subtle">{{ demo ? '合成示例' : '当前有效选项' }}</span><strong>{{ option.label }}</strong><p>{{ option.description }}</p><span class="text-button">选择此订单 <Icon name="chevron-right" :size="16" /></span></button></div>
+          <p class="flow-footnote">选择只用于当前查询；选项与当前交互版本绑定。</p>
+        </template>
+        <form v-else-if="screen === 'S2'" class="flow-slot-form" @submit.prevent="submitAnswer">
+          <h2>{{ result?.interaction?.question ?? '请补充本次查询的信息。' }}</h2><label for="service-slot">{{ String(result?.interaction?.pending_action?.slot ?? '当前所需信息') }}<input id="service-slot" v-model="answer" autocomplete="off" :disabled="locked || !!demo" placeholder="仅填写当前问题要求的信息" /></label><p class="muted small">仅在实际需要补充信息时显示；不从其他办理自动继承槽位。</p><div class="inline-actions"><button class="button primary" :disabled="locked || !answer.trim() || !!demo">继续</button><button type="button" class="button secondary" :disabled="busy || !!demo" @click="cancel">结束当前查询</button></div>
+        </form>
+        <template v-else-if="screen === 'S3'">
+          <h2>核对本次只读查询</h2><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ orderId }}</dd></div><div><dt>查询内容</dt><dd>{{ flowName }}</dd></div><div><dt>操作影响</dt><dd>只读取业务信息，不修改订单</dd></div></dl><div class="flow-notice"><strong>写入操作未开放</strong><p>修改收货信息、取消订单、售后提交不可用。</p></div><div class="inline-actions wrap"><button class="button primary" :disabled="locked || !!demo" @click="confirm">确认查询</button><button class="button secondary" :disabled="busy" @click="selected = null; demo = demo ? 'S1' : null">返回选择</button></div>
+        </template>
+        <template v-else-if="screen === 'S4'">
+          <span class="done-icon"><Icon name="check" :size="25" /></span><h2>查询完成 · 只读</h2><p>本次查询已结束，未修改订单，也未创建售后申请。</p><div v-if="demo" class="flow-message">合成结果展示位置 · DEMO-ORDER-001 · 不编造真实物流轨迹。</div><ResultBlocks v-else :blocks="result?.blocks ?? []" @citation="$emit('citation', $event)" /><button class="button secondary" @click="navigate(`/sessions/${session.id}`)">返回会话 <Icon name="chevron-right" :size="16" /></button>
+        </template>
+        <template v-else-if="screen === 'S5' || screen === 'S6'">
+          <h2>{{ titles[screen] }}</h2><p>{{ screen === 'S5' ? '旧选项不可继续提交。请先读取当前会话，再使用最新问题与选项。' : '尚未取得足以确认结果的信息，不能判断成功或失败。请勿重复提交。' }}</p><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ demo ? 'DEMO-ORDER-001 · 合成示例' : orderId }}</dd></div><div><dt>结果</dt><dd>{{ screen === 'S5' ? '旧选项已失效' : '待核对' }}</dd></div></dl><div class="flow-notice"><strong>不自动重试</strong><p>保留草稿与上下文。查看当前状态只读取会话，不创建运行、不重放动作。</p></div><button class="button primary" :disabled="busy || !!demo || !client.sessionId" @click="refresh">查看当前状态</button>
+        </template>
+        <template v-else-if="screen === 'failed' || screen === 'cancelled'">
+          <h2>{{ titles[screen] }}</h2><p>{{ result?.error ?? '结束的是本次平台查询任务，不是取消业务订单。' }}</p><ResultBlocks :blocks="result?.blocks ?? []" @citation="$emit('citation', $event)" /><p class="flow-footnote">不会自动重试；可在确认当前结果后主动发起其他只读查询。</p>
+        </template>
+        <template v-else-if="screen === 'running'">
+          <span class="badge running">{{ busy ? '正在处理' : '服务端执行中' }}</span><h2>正在读取服务端状态</h2><p>请勿重复提交。不显示推测的耗时或完成百分比。</p><button v-if="!busy" class="button secondary" @click="refresh">查看当前状态</button>
+        </template>
+        <template v-else>
+          <span class="feature-icon"><Icon name="headset" :size="28" /></span><h2>从一件具体查询开始</h2><p>选择订单详情、物流查询或售后资格检查。订单由后端查询，不混入演示记录。</p><span class="badge subtle">业务写入未开放</span>
+        </template>
+      </div>
+      <aside class="panel flow-context"><h2>当前办理上下文</h2><span class="text-button">{{ titles[screen] }}</span><p>当前目的：{{ flowName }}</p><p class="muted small">{{ contextRule }}</p><strong class="flow-write-warning">写入操作未开放</strong><p class="muted small">以当前会话返回的问题和选项为准，不推断未取得的信息。</p><dl v-if="!demo && result" class="flow-context-ids"><dt>订单号</dt><dd>{{ orderId }}</dd><dt>版本</dt><dd>{{ result.service?.version ?? result.interaction?.service_version ?? '尚未返回' }}</dd><dt>任务编号</dt><dd>{{ result.runId }}</dd></dl><button v-if="result?.interaction && !exception && !demo" class="text-button" :disabled="busy" @click="cancel">结束当前查询</button><button v-if="client.sessionId && !demo && !busy && screen !== 'S5' && screen !== 'S6'" class="text-button" @click="refresh">读取当前状态</button></aside>
+    </div>
+    <div v-if="screen === 'S5' || screen === 'S6'" class="panel flow-draft"><span class="eyebrow plain">输入草稿保留 · 本状态不提交</span><p>{{ question || answer || '没有已填写草稿。' }}</p></div>
+    <form v-else class="panel flow-composer" @submit.prevent="start()"><label class="sr-only" for="service-question">客服查询问题</label><textarea id="service-question" v-model="question" rows="2" placeholder="描述本次只读查询，例如：查一下我的订单" :disabled="!canStart" /><div class="flow-composer-toolbar"><span class="muted small">{{ result?.interaction ? '请先回答当前问题，或结束本次查询。' : '仅只读客服查询 · 不上传附件、不切换身份' }}</span><button class="button primary" :disabled="!canStart || !question.trim()">查询 <Icon name="arrow-up" :size="16" /></button></div></form>
+    <p class="flow-footnote">客服状态来自后端持久化 Flow；本地确认不会修改业务数据。当前不提供跨能力插问与自动恢复任务栈。</p>
+  </section>
+</template>
+
+<style scoped>
+.flow-page{padding:32px;gap:24px;max-width:1264px}.flow-banner{display:flex;align-items:center;gap:10px;border-radius:12px;padding:18px 24px;background:var(--mint);color:var(--primary);line-height:1.8}.flow-demo-banner{background:#fff4dd;color:var(--warning)}.flow-page .page-heading h1{font-size:24px;margin-top:8px}.flow-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}.flow-card{padding:24px;display:flex;flex-direction:column;gap:16px;min-width:0}.flow-context{padding:24px;display:flex;flex-direction:column;gap:16px;min-width:0}.flow-card>p,.flow-context>p{font-size:14px;line-height:1.8}.flow-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.flow-order-option{display:flex;flex-direction:column;align-items:flex-start;gap:12px;text-align:left;border:1px solid var(--border);border-radius:10px;padding:20px;background:var(--surface);min-width:0;overflow-wrap:anywhere}.flow-order-option:hover:not(:disabled){border-color:var(--primary);background:var(--mint)}.flow-order-option>p{font-size:13px;color:var(--muted)}.flow-message{padding:16px;border-radius:8px;background:var(--canvas);line-height:1.8}.flow-message p{margin-top:8px}.flow-details{display:flex;flex-direction:column;gap:8px;margin:0}.flow-details>div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;border-radius:8px;background:var(--canvas);padding:16px}.flow-details dt{color:var(--muted);font-size:13px}.flow-details dd{margin:0;font-size:14px;overflow-wrap:anywhere}.flow-notice{border:1px solid var(--border);background:var(--canvas);border-radius:12px;padding:16px;line-height:1.8}.flow-notice strong,.flow-write-warning{font-size:14px;color:var(--warning);font-weight:500}.flow-notice p{font-size:13px;color:var(--muted);margin-top:8px}.flow-context-ids{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;font-size:12px;margin:0}.flow-context-ids dt{color:var(--muted)}.flow-context-ids dd{margin:0;overflow-wrap:anywhere}.flow-slot-form{display:flex;flex-direction:column;gap:20px}.flow-slot-form label{display:flex;flex-direction:column;gap:8px}.flow-slot-form input{padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--canvas);color:var(--text)}.flow-error{padding:14px 18px;border:1px solid #e9d4cd;background:#fff8f3;border-radius:8px;color:var(--danger);overflow-wrap:anywhere}.flow-composer{padding:20px;display:flex;flex-direction:column;gap:20px}.flow-composer textarea{resize:vertical;min-height:50px;border:0;background:transparent;color:var(--text);line-height:1.8;width:100%}.flow-composer-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.flow-footnote{font-size:12px;color:var(--muted);line-height:1.8}.flow-draft{display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere}.flow-offline{display:flex;flex-direction:column;gap:16px}
+@media(max-width:1200px){.flow-layout{grid-template-columns:minmax(0,1fr) 280px}.flow-options{grid-template-columns:1fr}}
+@media(max-width:1000px){.flow-layout{grid-template-columns:1fr}.flow-context{order:1}.flow-context-ids{grid-template-columns:65px minmax(0,1fr)}.flow-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.flow-page{padding:24px 20px}.flow-page .page-heading{flex-direction:column}.flow-options{grid-template-columns:1fr}.flow-details>div{grid-template-columns:1fr;gap:8px}.flow-composer-toolbar{align-items:flex-start;flex-direction:column}.flow-banner{padding:16px}.flow-card,.flow-context{padding:20px}}
+</style>

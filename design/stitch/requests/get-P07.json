@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "id": "zhanggui-read-P07",
+  "method": "tools/call",
+  "params": {
+    "arguments": {
+      "name": "projects/820785472956709728/screens/be077996240146acb95aa40167ee0a3c"
+    },
+    "name": "get_screen"
+  }
+}

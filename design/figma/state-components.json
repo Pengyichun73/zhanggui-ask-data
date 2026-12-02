@@ -1,0 +1,31 @@
+{
+  "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+  "sessionId": null,
+  "pageId": "5:24",
+  "createdOn": "2026-12-02",
+  "fontFamily": "Noto Sans SC",
+  "components": {
+    "banner": "16:58",
+    "detailRow": "16:60",
+    "notice": "16:63",
+    "context": "16:66",
+    "orderOptions": "16:73",
+    "orderAvailable": "16:74",
+    "orderExpired": "16:80"
+  },
+  "reusedComponents": {
+    "sidebar": "5:87",
+    "sidebarReferenceInstance": "6:495",
+    "header": "5:133",
+    "message": "5:69",
+    "primaryButton": "5:59",
+    "secondaryButton": "5:61",
+    "formField": "10:58",
+    "composer": "5:81"
+  },
+  "tokenCollection": "VariableCollectionId:4:2",
+  "componentWriteSucceeded": true,
+  "screensCreated": true,
+  "visualReadbackPerformed": true,
+  "visualEvidence": "state-readback.json"
+}

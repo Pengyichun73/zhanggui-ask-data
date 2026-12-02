@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": "list-state-source-20261202",
+  "method": "tools/call",
+  "params": {
+    "name": "list_screens",
+    "arguments": { "projectId": "820785472956709728" }
+  }
+}

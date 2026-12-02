@@ -1,0 +1,136 @@
+"""知识问答 capability：检索 → 组装上下文 → 生成回答 → 输出块。"""
+
+import logging
+from typing import Any
+
+from zhanggui.analytics.capability import _build_llm
+from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
+from zhanggui.core.config import Settings
+from zhanggui.core.errors import PlatformError
+from zhanggui.knowledge import prompts
+from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
+
+logger = logging.getLogger(__name__)
+
+
+def _truncate_context(chunks: list[KnowledgeChunk], max_chars: int) -> list[KnowledgeChunk]:
+    """按顺序累加，超预算即停止，保证进入模型的上下文可预期。"""
+    selected: list[KnowledgeChunk] = []
+    used = 0
+    for chunk in chunks:
+        cost = len(chunk.content) + 2
+        if selected and used + cost > max_chars:
+            break
+        selected.append(chunk)
+        used += cost
+    return selected
+
+
+def build_context(chunks: list[KnowledgeChunk]) -> str:
+    parts: list[str] = []
+    for index, chunk in enumerate(chunks, start=1):
+        title = chunk.title or chunk.item_name or "未命名片段"
+        parts.append(f"[{index}] [title={title}] [chunk_id={chunk.chunk_id}]\n{chunk.content}")
+    return "\n\n".join(parts) if parts else "无参考资料"
+
+
+def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = []
+    text = (answer or "").strip()
+    if text:
+        blocks.append({"type": "text", "text": text})
+    for index, chunk in enumerate(chunks, start=1):
+        blocks.append(
+            {
+                "type": "citation",
+                "citation": {
+                    "id": chunk.chunk_id or f"chunk-{index}",
+                    "title": chunk.title or chunk.item_name or "知识库片段",
+                    "section": chunk.parent_title or chunk.title or "",
+                    "text": chunk.content[:800],
+                    "documentId": chunk.item_name or chunk.title or "unknown",
+                },
+            }
+        )
+    if not blocks:
+        blocks.append({"type": "text", "text": "未检索到可回答该问题的资料。"})
+    return blocks
+
+
+class KnowledgeExecutor:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
+        query = str(payload.get("query") or "").strip()
+        if not query:
+            raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
+        if not self._settings.siliconflow_key:
+            raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
+
+        store = KnowledgeVectorStore(self._settings)
+        try:
+            if not store.has_collection():
+                raise PlatformError(
+                    "KNOWLEDGE_UNAVAILABLE", "知识库集合尚未建立，请先完成文档导入。", 503
+                )
+            vectors = await self._embed(query)
+            candidates = store.search(
+                vectors,
+                limit=self._settings.knowledge_candidate_k,
+            )
+            # 只有标题、正文近乎为空的切片没有回答价值，先剔除再重排，避免占用预算。
+            candidates = [
+                chunk
+                for chunk in candidates
+                if len(chunk.content) >= self._settings.knowledge_min_chunk_chars
+                and chunk.score >= self._settings.knowledge_min_score
+            ]
+            filtered = await self._rerank(query, candidates)
+            if not filtered:
+                return {"blocks": to_blocks("", [])}
+
+            selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)
+            llm = _build_llm(self._settings)
+            prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
+            try:
+                message = await llm.ainvoke(prompt)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Knowledge answer generation failed")
+                raise PlatformError("KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
+            content = getattr(message, "content", message)
+            if isinstance(content, list):
+                content = "".join(
+                    part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+                )
+            return {"blocks": to_blocks(str(content), selected)}
+        finally:
+            store.close()
+
+    async def _embed(self, query: str) -> list[float]:
+        # 知识库集合由 BGE-M3 建库，查询必须使用同一模型，否则向量空间不兼容。
+        provider = SiliconFlowEmbeddings(
+            self._settings.model_copy(
+                update={"embedding_model": self._settings.knowledge_embedding_model}
+            )
+        )
+        return (await provider.embed([query]))[0]
+
+    async def _rerank(
+        self, query: str, chunks: list[KnowledgeChunk]
+    ) -> list[KnowledgeChunk]:
+        """用交叉编码器精排；重排不可用时退回向量分数，不静默丢弃结果。"""
+        if not chunks:
+            return []
+        top_k = self._settings.knowledge_top_k
+        if len(chunks) == 1:
+            return chunks
+        reranker = SiliconFlowReranker(self._settings)
+        try:
+            scored = await reranker.rerank(
+                query, [chunk.content for chunk in chunks], min(top_k, len(chunks))
+            )
+        except PlatformError:
+            logger.warning("Knowledge rerank unavailable, falling back to vector order")
+            return chunks[:top_k]
+        return [chunks[index] for index, _ in scored]

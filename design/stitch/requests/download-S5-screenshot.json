@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "params": {
+    "arguments": {
+      "name": "projects/820785472956709728/files/dcc3fd014b4a4880b51a85d6b250e03e"
+    },
+    "name": "download_file"
+  },
+  "id": "download-S5-screenshot",
+  "method": "tools/call"
+}

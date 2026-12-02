@@ -1,0 +1,92 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from zhanggui.api.routes.platform import router as platform_router
+from zhanggui.api.routes.analytics import router as analytics_router
+from zhanggui.capabilities.registry import CapabilityRegistry
+from zhanggui.capabilities.bootstrap import register_capabilities
+from zhanggui.core.config import Settings, load_settings
+from zhanggui.core.database import (
+    create_analytics_engines,
+    create_customer_engine,
+    create_database_engine,
+    create_session_factory,
+)
+from zhanggui.core.errors import PlatformError
+from zhanggui.storage.repository import PlatformRepository
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    capabilities: CapabilityRegistry | None = None,
+    checkpointer_factory: Any | None = None,
+) -> FastAPI:
+    resolved_settings = settings or load_settings()
+    registry = capabilities or CapabilityRegistry()
+    engine = create_database_engine(resolved_settings)
+    session_factory = create_session_factory(engine)
+    analytics_engines = create_analytics_engines(resolved_settings)
+    analytics_session_factories = {
+        name: create_session_factory(analytics_engine)
+        for name, analytics_engine in analytics_engines.items()
+    }
+    customer_engine = create_customer_engine(resolved_settings)
+    customer_session_factory = create_session_factory(customer_engine)
+    repository = (
+        PlatformRepository(session_factory, resolved_settings.worker_lease_seconds)
+        if session_factory is not None
+        else None
+    )
+    register_capabilities(
+        registry, resolved_settings, analytics_session_factories, customer_session_factory, session_factory
+    )
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        if engine is not None:
+            await engine.dispose()
+        for analytics_engine in analytics_engines.values():
+            await analytics_engine.dispose()
+        if customer_engine is not None:
+            await customer_engine.dispose()
+
+    app = FastAPI(title="掌柜智元 API", version="1.0.0", lifespan=lifespan)
+    app.state.settings = resolved_settings
+    app.state.capabilities = registry
+    app.state.checkpointer_factory = checkpointer_factory
+    app.state.engine = engine
+    app.state.session_factory = session_factory
+    app.state.analytics_engines = analytics_engines
+    app.state.analytics_session_factories = analytics_session_factories
+    app.state.customer_engine = customer_engine
+    app.state.customer_session_factory = customer_session_factory
+    app.state.repository = repository
+
+    @app.exception_handler(PlatformError)
+    async def platform_error_handler(_: Request, error: PlatformError) -> JSONResponse:
+        return JSONResponse(
+            status_code=error.status_code,
+            content={"error": {"code": error.code, "message": error.message}},
+        )
+
+    @app.get("/healthz")
+    async def health() -> dict[str, object]:
+        return {
+            "status": "ready",
+            "environment": resolved_settings.environment,
+            "platform_database_configured": session_factory is not None,
+            "analytics_databases": sorted(analytics_engines),
+            "available_capabilities": sum(
+                entry["available"] is True for entry in registry.public_status()
+            ),
+        }
+
+    app.include_router(platform_router, prefix="/api/v1")
+    app.include_router(analytics_router, prefix="/api/v1")
+    return app

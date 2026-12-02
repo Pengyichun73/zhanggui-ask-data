@@ -1,0 +1,112 @@
+{
+  "updatedOn": "2026-12-02",
+  "scope": ["design/", "docs/design/"],
+  "workflow": ["Stitch", "Figma"],
+  "stitchProjectId": "820785472956709728",
+  "designSystem": "assets/13653045950601203413",
+  "figmaFileKey": "VRTfoMKCm4PTXssKDIlNlh",
+  "figmaPageId": "8:24",
+  "dataMode": "explicit_synthetic_design_examples_only",
+  "generationPolicy": "One submission per screen. Timeout at 300 seconds does not authorize resubmission. Recover the existing screen or operation first.",
+  "status": "figma_editable_six_states_ready_for_view_implementation",
+  "authoritativeDesign": "Figma corrected native layouts; raw Stitch proposals are not implementation contracts.",
+  "figmaUrl": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=8-24",
+  "componentManifest": "figma/state-components.json",
+  "readbackEvidence": "figma/state-readback.json",
+  "handoff": "../docs/design/service-state-handoff.md",
+  "screens": [
+    {
+      "id": "S1", "title": "订单选择", "status": "figma_read_back",
+      "stitchScreenId": "3a8fea41537b483d8dfea34f4773b13a", "stitchSessionId": "11126654784064443435",
+      "figmaFrameId": "17:62", "stitchAssetManifest": "stitch/S1.json",
+      "request": "stitch/requests/generate-S1.json", "response": "stitch/responses/generate-S1.json",
+      "htmlSha256": "A98C6BA76FBD14EE2FFE8B204CCB8D8E7E07F591A21742C9332EE6FE6827E154",
+      "imageSha256": "0C6D7ECD15D061B234666031FEB08B668F1074C5C7A7275449781FEA7011E54F"
+    },
+    {
+      "id": "S2", "title": "槽位收集", "status": "figma_read_back",
+      "stitchScreenId": "a06a6d6db0984a2597f9c3158485d7c2", "stitchSessionId": "2887240071810417733",
+      "figmaFrameId": "17:227", "stitchAssetManifest": "stitch/S2.json",
+      "request": "stitch/requests/generate-S2.json", "response": "stitch/responses/generate-S2.json",
+      "htmlSha256": "D2B1E9389B30D8825936B3EA9FD8DBC780A56D756894D889D7B78859E2F5BEE1",
+      "imageSha256": "BFC6B28D126E8B4879529D803F51A62F3ABC5FE50FF676B6D8688ADDDDE22A7E"
+    },
+    {
+      "id": "S3", "title": "本地查询对象确认", "status": "figma_read_back",
+      "stitchScreenId": "ed5ad083aa674488848cfc2c4cf0bd8f", "stitchSessionId": "15983239701791348086",
+      "figmaFrameId": "17:308", "stitchAssetManifest": "stitch/S3.json",
+      "request": "stitch/requests/generate-S3.json", "response": "stitch/responses/generate-S3.json",
+      "htmlSha256": "1A3FF6127596540A77C461A297EA9490DE93C245C2DE27E42466E03E58B991ED",
+      "imageSha256": "E892BD913C9A515BD24B25BECD16810CDB34A21F8ED073BCC3B10E26CDA6EA91",
+      "confirmation": "local_query_object_only_not_business_confirmation"
+    },
+    {
+      "id": "S4", "title": "查询完成非写入成功", "status": "figma_read_back",
+      "stitchScreenId": "a457eb2fb2ab4a80b175bfe042ff8b83", "stitchSessionId": "15515414809969729816",
+      "figmaFrameId": "17:397", "stitchAssetManifest": "stitch/S4.json",
+      "request": "stitch/requests/generate-S4.json", "response": "stitch/responses/generate-S4.json",
+      "htmlSha256": "B9B2A351BBFDD446F3D5399FE28370B4604D10DDDE087540AC9AC8077E2D35E8",
+      "imageSha256": "D61464C3E5F3E09CFBCB8FB7121488A5C439A2432C673ECF3234FF92672C6F7B"
+    },
+    {
+      "id": "S5", "title": "选项过期无重跑", "status": "figma_read_back",
+      "stitchScreenId": "bb6002b25b7a4fe9ae83b88c4d7e398e", "stitchSessionId": "13170351915924933712",
+      "figmaFrameId": "17:482", "stitchAssetManifest": "stitch/S5.json",
+      "request": "stitch/requests/generate-S5.json", "response": "stitch/responses/generate-S5.json",
+      "htmlSha256": "2C9A4AC809CCAF443CE79986DB756757C89BAD275437B1FE806A7175791F96A7",
+      "imageSha256": "F549AA7E9AD9CF5E28C3BF6FE3B81C41FADE4D81D13EEA0D7818DC70376CDA18"
+    },
+    {
+      "id": "S6", "title": "结果不确定不自动重试", "status": "figma_read_back",
+      "stitchScreenId": "a652c1ccf27a4c3394e1e42b3f67e1b6", "stitchSessionId": "14265389428989562109",
+      "figmaFrameId": "17:561", "stitchAssetManifest": "stitch/S6.json",
+      "request": "stitch/requests/generate-S6.json", "response": "stitch/responses/generate-S6.json",
+      "htmlSha256": "00A0396CF57B3A5BF4FFF3FEBE311DC7769BB862BBD531296C97C1C232290830",
+      "imageSha256": "0060CC52DF86A5D678C93A923BA4DC3458F0434B27F5809A7CB9D1D7DDBF77B6"
+    }
+  ],
+  "connectionEvidence": {
+    "hub": "http://127.0.0.1:3425/mcp/magpie/hub/codex",
+    "hubToolsDiscovery": "succeeded",
+    "hubGetProject": "succeeded_with_project_content",
+    "hubListScreens": "empty_object_envelope_not_proof_of_empty_project",
+    "officialToolsDiscovery": "succeeded",
+    "officialListDesignSystems": "confirmed_assets/13653045950601203413",
+    "officialListScreens": "empty_object_envelope_not_used_as_proof_of_absence",
+    "generationTransport": "existing_direct_official_mcp_script_original_process_key",
+    "generationSuccessCount": 6,
+    "generationSubmissionCount": 6,
+    "generationTimeouts": 0,
+    "assetDownload": "download_file_tool_confirmed_schema",
+    "assetDownloadTransientTlsFailure": "S2_screenshot_recovered_after_other_downloads_succeeded",
+    "figma": "official_plugin_reads_and_writes_succeeded",
+    "unresolvedBlockingLayer": null,
+    "authenticationChanged": false
+  },
+  "review": {
+    "stitchHtmlAndScreenshotsRead": ["S1", "S2", "S3", "S4", "S5", "S6"],
+    "figmaNativeLayersAndScreenshotsRead": ["S1", "S2", "S3", "S4", "S5", "S6"],
+    "rejectedGeneratedDetails": [
+      "Invented sandbox guarantees, mounted credentials, permission levels and HTTP method blocking",
+      "Invented schemas such as ORDER_SN and fabricated API GET /logistics/mock",
+      "Invented latency, context retention period, actor roles and timestamps",
+      "Wrong S2 logistics loading and S6 refresh/success stage suggestions",
+      "Invented payment amount, carrier, payment method and persisted-record count",
+      "S5 automatic snapshot fetch success and global input freezing",
+      "S6 address-change submission history, forwarding, frozen thread and fabricated idempotency key"
+    ],
+    "correctedInFigma": true,
+    "rawStitchProposalUpdated": false,
+    "rawStitchIsImplementationTarget": false,
+    "pixelPerfectClaim": false,
+    "realBusinessAcceptanceClaim": false
+  },
+  "constraints": {
+    "businessWritesEnabled": false,
+    "frontendModified": false,
+    "backendModified": false,
+    "testsGeneratedOrRun": false,
+    "deploymentPerformed": false,
+    "gitCommandsPerformed": false
+  }
+}
