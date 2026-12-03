@@ -30,9 +30,12 @@ sed -e 's/listen 80;/listen 127.0.0.1:5190;/' \
 export SERVER_APP_ENV_FILE=/opt/zhanggui/app.env
 export SERVER_APP_NGINX_FILE=/opt/zhanggui/server-app.nginx.conf
 docker compose -f docker-compose.server-app.yml config --quiet
-docker compose -f docker-compose.server-app.yml up -d --no-build --wait --wait-timeout 120
+docker compose -f docker-compose.server-app.yml up -d --no-build --wait --wait-timeout 120 api frontend
+docker compose -f docker-compose.server-app.yml up -d --no-build worker
 docker compose -f docker-compose.server-app.yml ps
 curl --fail http://127.0.0.1:5190/healthz
 ```
 
 启动不自动迁移平台表，不创建入库服务。更新前确认没有活跃任务，并保存当前发布标识；失败时切回旧目录及其 `APP_REVISION`，重建三个应用容器，保留数据服务和卷。部署核验应同时检查源码哈希、镜像 revision、HTTP/SSE、模型网关连通性及实际 Worker 日志，健康接口成功不能替代业务验收。
+
+API 和前端使用健康检查等待；Worker 单独启动并核对运行状态与任务完成日志。服务器现有 Compose 2.27 对显式禁用健康检查的 Worker 使用 `up --wait` 会返回错误，即使该进程已经启动；不要因此重复部署或重启数据库。
