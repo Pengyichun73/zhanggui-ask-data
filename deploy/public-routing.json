@@ -1,0 +1,34 @@
+{
+  "usage": "historical-public-routing",
+  "currentEntry": "http://127.0.0.1:5190",
+  "localApiReverseForwardEnabled": false,
+  "projectId": "prj_AhQnhHUeDHHgvxuvkM8AkzKPMT8h",
+  "teamId": "team_PBtBzaDl8GJ8IZcgHn1WjXIp",
+  "frontendOrigin": "https://ask.takagihub.online",
+  "gatewayOrigin": "https://ask-api.takagihub.online",
+  "liveVersionId": "4e301b40-a538-4f1d-9a27-262f697773f5",
+  "sshReverseBind": "127.0.0.1:18000",
+  "routes": [
+    {
+      "id": "zhanggui-local-api",
+      "name": "Zhanggui authenticated local API",
+      "description": "Forward API requests through the authenticated HTTPS gateway and private SSH reverse tunnel.",
+      "enabled": true,
+      "route": {
+        "src": "^/api/(.*)$",
+        "dest": "https://ask-api.takagihub.online/api/$1",
+        "respectOriginCacheControl": true
+      }
+    },
+    {
+      "id": "zhanggui-local-health",
+      "name": "Zhanggui authenticated health endpoint",
+      "enabled": true,
+      "route": {
+        "src": "^/healthz$",
+        "dest": "https://ask-api.takagihub.online/healthz",
+        "respectOriginCacheControl": true
+      }
+    }
+  ]
+}

@@ -238,7 +238,69 @@ cd backend
 
 ## Docker Compose 统一部署
 
-### 自动文档入库
+### 推荐：服务器 / 本机分离部署
+
+当前入口见仓库 `deploy/README.md`。服务器使用 `docker-compose.server.yml`，运行 MySQL、Milvus、etcd、MinIO、ES；本机使用 `docker-compose.local.yml`，运行前端、API、业务任务 Worker、SSH 正向数据隧道，按需启动入库 Worker。本机不启动数据库。当前只使用本机页面，不经过公网域名、Vercel 或 API 反向转发；服务器共享网关保留给其他项目使用。
+
+两台机器分别用自己根目录的 `.env`，模板为 `deploy/server.env.example` / `deploy/local.env.example`。数据库和向量集合只保留服务器一套，本机通过 SSH 隧道访问；本机保存 PDF 原件与处理缓存。应用及数据容器均为 `restart: "no"`、手动启动；共享网关沿用 `always`，本机访问不依赖它。
+
+```powershell
+# 本机：启动前端、API、业务 Worker 与隧道；不会创建入库容器
+.\scripts\start-platform.ps1 -Build
+# 仅准备好凭据、来源目录并打开入库开关后才执行
+.\scripts\start-platform.ps1 -Ingest -Build
+```
+
+首次建表或代码包含平台表结构变更时，本机通过 `--profile ops run --rm migrate` 显式执行迁移，使用 `LOCAL_MIGRATION_DATABASE_URL`。普通启动不执行迁移。本机前端访问 `http://127.0.0.1:5190`，Nginx 同源代理 API/SSE；不需要 Vercel 或单独运行 uvicorn。
+
+下方的单机全套 Compose/`.env.docker` 说明保留为旧模式参考；使用旧入口必须显式 `-Mode Legacy`，不能把本机分离模式和旧模式同时运行。服务器初始化步骤、SSH 主机指纹与 key 权限、数据迁移及停止方法，以 `deploy/README.md` 为准。
+
+### 手动启动策略与 4 核 8GB 服务器
+
+统一 Compose 的全部服务均设为 `restart: "no"`。Docker/系统重启后不按重启策略拉起这些容器；进程崩溃或 OOM 后也不会自动恢复，需人工查看日志再启动。没有为本项目注册 systemd、定时任务或 Docker 自动拉起服务。
+
+Linux 服务器使用仓库根目录的 `.env` 管理配置，不要直接复制 Windows 的 `.env.docker`：该文件含本机宿主服务地址，F 盘来源路径和 Magpie 的本机模型地址在云服务器不可用。容器之间使用 Compose 服务名和内部端口；宿主机或外部服务必须配置容器可达地址。实际启用入库前再配置 Linux PDF 目录，并保持 `KNOWLEDGE_INGEST_ENABLED=false`，不在部署诊断时处理文档。
+
+如果复用外部或宿主机已经准备好的数据库/向量服务，在配置好 `.env` 后手动操作：
+
+```bash
+docker compose version
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=100 api worker
+docker compose stop
+```
+
+`up` 会显式执行平台建表步骤，平台 schema 与最小数据库权限必须先准备好；不会导入业务数据。再次启用推荐仍使用 `docker compose up -d`，使一次性迁移和依赖条件按配置执行，而不是不加区分地 `docker compose start`。
+
+若同机创建整套基础设施，先手动启动基础服务，确认健康、建立 schema/账户并显式迁移业务数据，再启动应用：
+
+```bash
+docker compose --profile infra up -d mysql etcd minio milvus elasticsearch
+docker compose --profile infra ps
+docker compose up -d --build
+docker compose --profile infra stop
+```
+
+普通 `docker compose stop` 不一定包含未激活 profile 的中间件，停止整套服务须带 `--profile infra`；不要使用 `down -v`，以免删除持久化数据。现有本地特制镜像 `zgws-docker-elasticsearch:latest` 不会随 Git 传到服务器，需要预先构建或从可信镜像仓库拉取含 IK 的对应镜像。
+
+修改 YAML 不会自动修改已经创建的容器。对旧配置已创建的本项目容器，可在服务器项目目录按服务分组更新策略，无需修改其他项目：
+
+```bash
+ids="$(docker compose ps -aq)"
+if [ -n "$ids" ]; then docker update --restart=no $ids; fi
+ids="$(docker compose --profile infra ps -aq)"
+if [ -n "$ids" ]; then docker update --restart=no $ids; fi
+```
+
+以上策略不覆盖服务器上既有的 systemd/cron/面板自动执行 `docker compose up` 的规则；如果存在，必须另行停用该项目的启动规则。若 Docker 配置了 live-restore，daemon 重启时原进程可能保持运行；需要停服务时应先执行上述 `stop`，不能仅依赖重启 Docker。
+
+4 核 8GB 适合当前外部模型 API + 单 Worker 的低并发演示后端，不包含本地大模型或 OCR/GPU 推理。全套 MySQL、Milvus、etcd、MinIO、ES 与应用同机部署资源偏紧；8GB 不是稳定高并发容量保证。先检查 `free -h`、`df -h`、`docker system df` 和 `docker stats --no-stream`；系统盘仅 40GiB 时须预留镜像构建、依赖、索引和文档产物空间，不自动清理既有卷。API 保持回环地址绑定；未经认证与受控 HTTPS 反向代理，不向公网暴露 API 或数据库端口。
+
+### 自动文档入库（以下为 Legacy 单机模式）
+
+当前分离模式只在显式 `-Ingest` 且启用入库开关后运行，见 `deploy/README.md`。下述 `.env.docker`、默认迁移和单机基础设施说明不适用于当前分离入口。
 
 新增独立 `knowledge-ingest` 进程。容器启动后先扫描目录，等待文件大小与修改时间稳定，再计算 SHA-256；重复副本只登记来源，不重复解析或付费向量化。每个进程同时处理一份文档，周期扫描与问答 API 相互独立。
 

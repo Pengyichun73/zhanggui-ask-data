@@ -49,19 +49,26 @@ const heartbeatStale = computed(() => {
   return summary.worker_heartbeat_age_seconds === null || summary.worker_heartbeat_age_seconds > 45
 })
 
+const workerStatusLabel = computed(() => {
+  if (ingestionRead.connection.value === 'loading') return '读取中'
+  const summary = ingestionRead.data.value
+  if (!summary) return '未连接'
+  if (!summary.worker_last_heartbeat_at) return '尚未启动'
+  if (heartbeatStale.value) return '已暂停或离线'
+  if (summary.actual_enabled === true) return '已启用'
+  if (summary.actual_enabled === false) return '未启用'
+  return '状态未知'
+})
+
 const runtimeStateText = computed(() => {
   if (ingestionRead.connection.value === 'loading') return '正在读取入库服务状态…'
   if (ingestionRead.connection.value === 'disconnected') return '未连接后端服务，暂无法读取实时入库状态'
   const summary = ingestionRead.data.value
   if (!summary) return '入库状态待读取'
-  if (!summary.enabled) {
-    return summary.worker_last_heartbeat_at && heartbeatStale.value
-      ? '当前配置：自动入库未启用 · 上次入库进程心跳已过期'
-      : '当前配置：自动入库未启用'
-  }
-  if (!summary.worker_last_heartbeat_at) return '当前配置已启用，尚未收到入库进程心跳'
+  if (!summary.worker_last_heartbeat_at) return '尚未收到入库进程心跳；需要处理文档时在本机手动启动'
   if (heartbeatStale.value) return '入库进程心跳已过期（已暂停或离线）'
   if (summary.actual_enabled === false) return '入库进程在线，但进程内自动入库开关为关闭'
+  if (summary.actual_enabled !== true) return '已收到心跳，但入库开关状态未知'
   if (summary.scan_running) return '入库进程在线，正在扫描来源目录'
   return '入库进程在线，按周期巡检来源目录'
 })
@@ -119,8 +126,8 @@ function ask() {
     <div class="ingestion-banner">
       <div class="ingestion-banner-head">
         <h2>自动扫描 · 来源只读</h2>
-        <span :class="['badge', ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.enabled && !heartbeatStale ? 'running' : 'queued') : 'unknown']">
-          {{ ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.enabled ? (heartbeatStale ? '心跳已过期' : '已启用') : '未启用') : (ingestionRead.connection.value === 'loading' ? '读取中' : '未连接') }}
+        <span :class="['badge', ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.actual_enabled && !heartbeatStale ? 'running' : 'queued') : 'unknown']">
+          {{ workerStatusLabel }}
         </span>
       </div>
       <p>自动发现已配置来源中的 PDF，重复副本跳过。移除源文件不删除已发布知识。</p>

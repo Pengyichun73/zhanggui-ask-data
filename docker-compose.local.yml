@@ -1,0 +1,155 @@
+name: zhanggui-offline
+
+x-local-common: &local-common
+  image: zhanggui-backend:local
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  env_file:
+    - path: .env
+      required: true
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  restart: "no"
+  healthcheck:
+    disable: true
+  environment: &local-environment
+    APP_ENV: local
+    PLATFORM_DATABASE_URL: ${LOCAL_PLATFORM_DATABASE_URL:-}
+    ANALYTICS_META_DATABASE_URL: ${LOCAL_ANALYTICS_META_DATABASE_URL:-}
+    ANALYTICS_DW_DATABASE_URL: ${LOCAL_ANALYTICS_DW_DATABASE_URL:-}
+    CUSTOMER_DATABASE_URL: ${LOCAL_CUSTOMER_DATABASE_URL:-}
+    MILVUS_URI: http://tunnel:19530
+    ELASTICSEARCH_URL: http://tunnel:19200
+    LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-${LLM_BASE_URL:-}}
+    APP_DATABASE_POOL_SIZE: "2"
+    APP_DATABASE_MAX_OVERFLOW: "0"
+    APP_ANALYTICS_POOL_SIZE: "2"
+    APP_ANALYTICS_MAX_OVERFLOW: "0"
+    APP_CUSTOMER_POOL_SIZE: "2"
+    APP_CUSTOMER_MAX_OVERFLOW: "0"
+    KNOWLEDGE_INGEST_ENABLED: "false"
+    KNOWLEDGE_SOURCE_DIR: /data/knowledge-source
+    KNOWLEDGE_ARTIFACTS_DIR: /data/knowledge-artifacts
+  networks:
+    - offline
+  depends_on:
+    tunnel:
+      condition: service_healthy
+
+services:
+  frontend:
+    image: zhanggui-frontend:local
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: "no"
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5190}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - offline
+
+  api:
+    <<: *local-common
+    command: ["uvicorn", "zhanggui.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *local-common
+    command: ["python", "-m", "zhanggui.worker"]
+    environment:
+      <<: *local-environment
+      APP_WORKER_CONCURRENCY: ${APP_WORKER_CONCURRENCY:-1}
+    depends_on:
+      tunnel:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  tunnel:
+    image: zhanggui-ssh-tunnel:local
+    build:
+      context: ./deploy/ssh
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=0700
+    environment:
+      SERVER_SSH_HOST: ${SERVER_SSH_HOST:-}
+      SERVER_SSH_PORT: ${SERVER_SSH_PORT:-22}
+      SERVER_SSH_USER: ${SERVER_SSH_USER:-ecs-user}
+      SERVER_MYSQL_PORT: ${SERVER_MYSQL_PORT:-3308}
+      SERVER_MILVUS_PORT: ${SERVER_MILVUS_PORT:-19530}
+      SERVER_ELASTICSEARCH_PORT: ${SERVER_ELASTICSEARCH_PORT:-19200}
+    volumes:
+      - type: bind
+        source: ${SERVER_SSH_KEY_FILE:-./deploy/ssh/id_ed25519}
+        target: /run/ssh/client_key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SERVER_SSH_KNOWN_HOSTS_FILE:-./deploy/ssh/known_hosts}
+        target: /run/ssh/known_hosts
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 13306 && nc -z 127.0.0.1 19530"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    networks:
+      - offline
+
+  knowledge-ingest:
+    <<: *local-common
+    profiles: ["ingest"]
+    environment:
+      <<: *local-environment
+      PLATFORM_DATABASE_URL: ${LOCAL_INGEST_DATABASE_URL:-}
+      KNOWLEDGE_INGEST_ENABLED: ${KNOWLEDGE_INGEST_ENABLED:-false}
+    command: ["python", "-m", "zhanggui.knowledge.ingestion.main"]
+    volumes:
+      - type: bind
+        source: ${KNOWLEDGE_SOURCE_HOST_DIR:-./knowledge-source}
+        target: /data/knowledge-source
+        read_only: true
+        bind:
+          create_host_path: false
+      - knowledge_artifacts:/data/knowledge-artifacts
+
+  analytics-reindex:
+    <<: *local-common
+    profiles: ["ops"]
+    command: ["python", "-m", "zhanggui.analytics.indexing"]
+
+  migrate:
+    <<: *local-common
+    profiles: ["ops"]
+    environment:
+      <<: *local-environment
+      PLATFORM_DATABASE_URL: ${LOCAL_MIGRATION_DATABASE_URL:-}
+    command: ["python", "-m", "zhanggui.migrate"]
+
+  flow-validate:
+    <<: *local-common
+    profiles: ["ops"]
+    command: ["python", "-m", "zhanggui.service.flows.validate"]
+
+volumes:
+  knowledge_artifacts:
+
+networks:
+  offline:

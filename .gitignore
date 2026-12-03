@@ -6,6 +6,7 @@
 # Runtime & logs
 .runid
 *.log
+.deploy/
 
 # Python
 .venv/

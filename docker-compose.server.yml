@@ -1,0 +1,79 @@
+name: zhanggui
+
+services:
+  gateway:
+    profiles: ["shared-gateway"]
+    image: ${GATEWAY_IMAGE:-caddy:2-alpine}
+    container_name: zg-gateway
+    restart: always
+    network_mode: host
+    environment:
+      GATEWAY_DOMAIN: ${GATEWAY_DOMAIN:-}
+      GATEWAY_FRONTEND_ORIGIN: ${GATEWAY_FRONTEND_ORIGIN:-https://ask.takagihub.online}
+      GATEWAY_USERNAME: ${GATEWAY_USERNAME:-zhanggui}
+      GATEWAY_PASSWORD_HASH: ${GATEWAY_PASSWORD_HASH:-}
+      GATEWAY_UPSTREAM_PORT: ${SERVER_API_FORWARD_PORT:-18000}
+    volumes:
+      - ./deploy/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - zg_gateway_data:/data
+      - zg_gateway_config:/config
+
+  mysql:
+    extends:
+      file: docker-compose.yml
+      service: mysql
+    profiles: !override []
+    environment:
+      MYSQL_DATABASE: zg_platform
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the server .env}
+    ports: !override
+      - "127.0.0.1:${MYSQL_PORT:-3308}:3306"
+
+  etcd:
+    extends:
+      file: docker-compose.yml
+      service: etcd
+    profiles: !override []
+
+  minio:
+    extends:
+      file: docker-compose.yml
+      service: minio
+    profiles: !override []
+    environment:
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the server .env}
+    ports: !override
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+
+  milvus:
+    extends:
+      file: docker-compose.yml
+      service: milvus
+    profiles: !override []
+    environment:
+      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the server .env}
+    ports: !override
+      - "127.0.0.1:${MILVUS_PORT:-19530}:19530"
+
+  elasticsearch:
+    extends:
+      file: docker-compose.yml
+      service: elasticsearch
+    profiles: !override []
+    ports: !override
+      - "127.0.0.1:${ELASTICSEARCH_PORT:-19200}:9200"
+
+volumes:
+  zg_gateway_data:
+  zg_gateway_config:
+  zg_mysql_data:
+  zg_etcd_data:
+  zg_minio_data:
+  zg_milvus_data:
+  zg_es_data:
+
+networks:
+  zhanggui-net:
+    name: zhanggui-net

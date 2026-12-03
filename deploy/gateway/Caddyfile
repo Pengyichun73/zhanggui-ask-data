@@ -1,0 +1,44 @@
+{
+    admin off
+    servers {
+        protocols h1 h2
+    }
+}
+
+{$GATEWAY_DOMAIN} {
+    log {
+        output file /data/access.jsonl {
+            roll_size 5MiB
+            roll_keep 2
+        }
+        format filter {
+            wrap json
+            fields {
+                request>headers delete
+                resp_headers delete
+            }
+        }
+    }
+    header Cache-Control "no-store"
+
+    @api_paths path /api/v1/* /api/login /healthz
+    handle @api_paths {
+        route {
+            basic_auth bcrypt zhanggui {
+                {$GATEWAY_USERNAME} {$GATEWAY_PASSWORD_HASH}
+            }
+
+            @login path /api/login
+            redir @login {$GATEWAY_FRONTEND_ORIGIN}/ 303
+
+            reverse_proxy 127.0.0.1:{$GATEWAY_UPSTREAM_PORT} {
+                header_up -Authorization
+                flush_interval -1
+            }
+        }
+    }
+
+    handle {
+        respond "Not found" 404
+    }
+}

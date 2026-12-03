@@ -11,7 +11,17 @@ npm install --prefer-offline --no-audit --no-fund
 npm run dev
 ```
 
-默认本地地址为 `http://127.0.0.1:5190`。使用 URL hash 保留八类页面入口，避免原型依赖额外路由服务。
+默认本地地址为 `http://127.0.0.1:5190`。Vite 将同源 `/api`、`/healthz` 代理到本机 `8000`，源码开发时需先启动 API 与数据隧道。使用 URL hash 保留八类页面入口。
+
+## 本机容器部署
+
+前后端统一通过仓库根目录 `docker-compose.local.yml` 部署，服务器仅提供 MySQL、Milvus、ES 及其依赖。配置步骤见 `../deploy/README.md`。在仓库根目录手动执行：
+
+```powershell
+.\scripts\start-platform.ps1 -Build
+```
+
+该命令启动本机 Nginx 前端、API、业务 Worker 和 SSH 隧道，不启动文档入库或本机数据库。访问 `http://127.0.0.1:5190`，前端以同源相对路径访问 API，Nginx 转发 SSE 时关闭缓冲。无需额外运行 npm/uvicorn 终端；Docker 重启后不会自动启动。以上容器入口与下方 Vite 源码启动方式二选一，避免端口冲突。
 
 ```powershell
 npm run build
@@ -28,9 +38,9 @@ npm run build
 - 任务记录、步骤、取消请求、只读失败重试和业务结果核对提示。
 - 桌面、平板和窄屏布局，以及减少动画的系统偏好。
 
-`src/platform.ts` 是本地原型状态。没有连接模型、数据库、订单服务、OCR 或向量库。上传仅登记文件名和大小，文档处理仅模拟状态，业务确认不修改真实数据。记录随页面刷新重置，避免将临时原型状态误认为后端归档。
+问数、知识问答、只读客服及知识登记通过 `src/services/api.ts` 的 HTTP/SSE 客户端连接统一后端；演示记录仍由 `src/platform.ts` 管理，并有来源标识。上传登记、业务写入等未开放动作不能视为真实办理成功。
 
-`src/services/api.ts` 按合并设计提供后续接入的 HTTP/SSE 适配器，当前界面没有启用它。后端的 `/api/v1` 仍是拟议契约；不将旧项目各自的接口冒充已合并接口。
+本机 Docker 构建固定使用相对 API 地址；浏览器只访问本机 Nginx，不依赖 `ask.takagihub.online` 或 `ask-api.takagihub.online`。源码开发时保留空的 `VITE_API_BASE_URL` 以使用 Vite 代理，不要填写受备案影响的公网源站。
 
 ## 设计来源
 
