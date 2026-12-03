@@ -2,6 +2,8 @@
 
 当前实际安装状态、数据范围和绝对路径启停命令见 `installation-status.md`。下文为可重复使用的部署说明。
 
+服务器前端、API 和 Worker 的可选完整发布入口为 `docker-compose.server-app.yml`，步骤与运行边界见 `server-application.md`。该入口复用现有数据服务，仅监听回环地址，不开放新的公网入口；当前模型网关仍通过私有转发连接本机。
+
 当前只在本机开发和使用：入口为 `http://127.0.0.1:5190`，Nginx 同源转发 API/SSE。服务器仅为本项目提供私有数据连接，不经过未备案的公网 Web 域名、Vercel 或 Cloudflare。原公网配置记录见 `public-routing.md`，不作为当前可用入口。
 
 ## 部署分工
@@ -15,7 +17,7 @@
 | 本机 | 同上，`ops` profile | `analytics-reindex` | 仅明确需要重建问数索引时执行；会消耗模型配额并改写索引 |
 | 本机 | 同上，`ops` profile | `migrate`、`flow-validate` | 分别用于显式平台建表与 Flow 校验，执行后退出 |
 
-服务器没有 Python 或前端容器；本机运行全部应用进程，没有数据库容器。Milvus 使用的 MinIO 在服务器；原始 PDF 和解析缓存保留在本机，已发布的知识文本及索引保存在服务器。两端不区分开发/生产，只按服务职责分工。
+默认分离方案中，服务器基础设施 Compose 不包含 Python 或前端容器；本机运行应用进程，没有数据库容器。选择服务器应用入口时，在同一服务器额外运行三个应用容器。Milvus 使用的 MinIO 在服务器；原始 PDF 和解析缓存保留在本机，已发布的知识文本及索引保存在服务器。两端不区分开发/生产，只按服务职责分工。
 
 共享 `zg-gateway` 设为 `restart: always`，由已启用开机启动的 Docker 自动恢复；其余掌柜容器仍为 `restart: "no"`、手动启动。网关属于 `shared-gateway` profile，正常停止本项目时保留它。未修改发票和听书各业务容器的重启策略，也未新增循环任务。
 

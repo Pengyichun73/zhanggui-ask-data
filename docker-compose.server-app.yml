@@ -1,0 +1,60 @@
+name: zhanggui-app
+
+x-backend: &backend
+  image: zhanggui-backend:${APP_REVISION:?Set APP_REVISION to the deployed commit}
+  network_mode: host
+  restart: "no"
+  env_file:
+    - ${SERVER_APP_ENV_FILE:?Set SERVER_APP_ENV_FILE to the private runtime configuration}
+  environment:
+    KNOWLEDGE_INGEST_ENABLED: "false"
+    AI_TRACING_ENABLED: "false"
+    LOG_FORMAT: json
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+  cpus: 1.0
+
+services:
+  api:
+    <<: *backend
+    container_name: zg-api
+    mem_limit: 512m
+    command: ["uvicorn", "zhanggui.main:app", "--host", "127.0.0.1", "--port", "18010"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18010/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *backend
+    container_name: zg-worker
+    mem_limit: 768m
+    command: ["python", "-m", "zhanggui.worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+
+  frontend:
+    image: zhanggui-frontend:${APP_REVISION:?Set APP_REVISION to the deployed commit}
+    container_name: zg-frontend
+    network_mode: host
+    restart: "no"
+    mem_limit: 96m
+    cpus: 0.25
+    volumes:
+      - ${SERVER_APP_NGINX_FILE:?Set SERVER_APP_NGINX_FILE to the generated Nginx configuration}:/etc/nginx/conf.d/default.conf:ro
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      api:
+        condition: service_healthy
