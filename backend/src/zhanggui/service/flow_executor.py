@@ -21,6 +21,7 @@ from zhanggui.service.flows.compiler import CompileContext, compile_flow
 from zhanggui.service.flows.loader import FlowCatalog, load_catalog
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.service.intents import ServiceIntent, detect_intent, extract_order_id
+from zhanggui.orchestration.harness import invocation_config
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,11 @@ class CustomerFlowExecutor:
                 raise PlatformError("STALE_ACTION", "流程定义已更新，请结束旧流程后重新查询。", 409)
             graph = self._graph(flow_id, repository, checkpointer)
             namespace = ""
-            config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": namespace}}
+            config = {
+                **invocation_config(version=revision[:16]),
+                "configurable": {"thread_id": thread_id, "checkpoint_ns": namespace},
+            }
+            logger.info("service.flow.selected", extra={"step_id": flow_id, "prompt_version": revision[:16]})
             if pending.get("checkpoint_id"):
                 config["configurable"]["checkpoint_id"] = pending["checkpoint_id"]
 

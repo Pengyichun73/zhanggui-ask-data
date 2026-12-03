@@ -1,6 +1,11 @@
 name: zhanggui-offline
 
 x-local-common: &local-common
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
   image: zhanggui-backend:local
   build:
     context: ./backend

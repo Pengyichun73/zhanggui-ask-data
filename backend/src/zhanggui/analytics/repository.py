@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,6 +13,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_readonly_sql
 from zhanggui.core.errors import PlatformError
+
+
+def _json_array(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            raise PlatformError("METADATA_INVALID", "语义层 JSON 数组格式不正确。", 500) from None
+    if not isinstance(value, list):
+        raise PlatformError("METADATA_INVALID", "语义层 JSON 数组格式不正确。", 500)
+    return list(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,8 +96,8 @@ class MetaRepository:
                 role=row["role"],
                 description=row["description"],
                 table_id=row["table_id"],
-                alias=list(row["alias"] or []),
-                examples=list(row["examples"] or []),
+                alias=_json_array(row["alias"]),
+                examples=_json_array(row["examples"]),
             )
             for row in rows.mappings()
         ]
@@ -117,8 +131,8 @@ class MetaRepository:
             role=mapped["role"],
             description=mapped["description"],
             table_id=mapped["table_id"],
-            alias=list(mapped["alias"] or []),
-            examples=list(mapped["examples"] or []),
+            alias=_json_array(mapped["alias"]),
+            examples=_json_array(mapped["examples"]),
         )
 
     async def get_metric(self, metric_id: str) -> MetricMeta | None:
@@ -136,8 +150,8 @@ class MetaRepository:
             id=mapped["id"],
             name=mapped["name"],
             description=mapped["description"],
-            relevant_columns=list(mapped["relevant_columns"] or []),
-            alias=list(mapped["alias"] or []),
+            relevant_columns=_json_array(mapped["relevant_columns"]),
+            alias=_json_array(mapped["alias"]),
         )
 
     async def list_metrics(self) -> list[MetricMeta]:
@@ -152,8 +166,8 @@ class MetaRepository:
                 id=row["id"],
                 name=row["name"],
                 description=row["description"],
-                relevant_columns=list(row["relevant_columns"] or []),
-                alias=list(row["alias"] or []),
+                relevant_columns=_json_array(row["relevant_columns"]),
+                alias=_json_array(row["alias"]),
             )
             for row in rows.mappings()
         ]

@@ -4,12 +4,13 @@ import logging
 import asyncio
 from typing import Any
 
-from zhanggui.analytics.capability import _build_llm
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
+from zhanggui.orchestration.harness import invocation_config, observation_span
+from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +92,12 @@ class KnowledgeExecutor:
             vectors = await self._embed(query)
             candidates: list[KnowledgeChunk] = []
             if has_legacy:
-                candidates.extend(await asyncio.to_thread(store.search, vectors, limit=self._settings.knowledge_candidate_k))
+                with observation_span("knowledge.retrieve", step_id="legacy", item_count=self._settings.knowledge_candidate_k):
+                    candidates.extend(await asyncio.to_thread(store.search, vectors, limit=self._settings.knowledge_candidate_k))
             if has_ingested:
-                candidates.extend(await asyncio.to_thread(ingested.search, vectors,
-                    limit=self._settings.knowledge_candidate_k, revision_ids=revisions))
+                with observation_span("knowledge.retrieve", step_id="published", item_count=self._settings.knowledge_candidate_k):
+                    candidates.extend(await asyncio.to_thread(ingested.search, vectors,
+                        limit=self._settings.knowledge_candidate_k, revision_ids=revisions))
             candidates.sort(key=lambda chunk: chunk.score, reverse=True)
             candidates = candidates[:self._settings.knowledge_candidate_k]
             # 只有标题、正文近乎为空的切片没有回答价值，先剔除再重排，避免占用预算。
@@ -106,15 +109,22 @@ class KnowledgeExecutor:
             ]
             filtered = await self._rerank(query, candidates)
             if not filtered:
+                logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return {"blocks": to_blocks("", [])}
 
             selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)
             llm = _build_llm(self._settings)
             prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
+            logger.info("knowledge.context.selected", extra={
+                "candidate_count": len(candidates), "selected_count": len(selected),
+                "context_chars": len(build_context(selected)),
+            })
             try:
-                message = await llm.ainvoke(prompt)
+                message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
+            except PlatformError:
+                raise
             except Exception as exc:  # noqa: BLE001
-                logger.exception("Knowledge answer generation failed")
+                logger.warning("knowledge.generation_failed", extra={"exception_type": type(exc).__name__})
                 raise PlatformError("KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
             content = getattr(message, "content", message)
             if isinstance(content, list):
@@ -149,7 +159,9 @@ class KnowledgeExecutor:
             scored = await reranker.rerank(
                 query, [chunk.content for chunk in chunks], min(top_k, len(chunks))
             )
-        except PlatformError:
-            logger.warning("Knowledge rerank unavailable, falling back to vector order")
+        except PlatformError as error:
+            logger.warning("knowledge.rerank.fallback", extra={
+                "error_code": error.code, "fallback": "vector_order", "candidate_count": len(chunks),
+            })
             return chunks[:top_k]
         return [chunks[index] for index, _ in scored]

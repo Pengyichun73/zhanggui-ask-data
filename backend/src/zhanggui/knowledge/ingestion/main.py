@@ -6,6 +6,7 @@ from contextlib import suppress
 
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_database_engine, create_session_factory
+from zhanggui.core.logging import configure_logging, log_context
 from zhanggui.knowledge.ingestion.errors import IngestionError, LeaseLost
 from zhanggui.knowledge.ingestion.pipeline import Pipeline
 from zhanggui.knowledge.ingestion.repository import Lease, Repository
@@ -21,6 +22,11 @@ async def _wait(stop: asyncio.Event, seconds: float) -> None:
 
 
 async def _process(repository: Repository, pipeline: Pipeline, lease: Lease) -> None:
+    with log_context(revision_id=lease.revision_id):
+        await _process_revision(repository, pipeline, lease)
+
+
+async def _process_revision(repository: Repository, pipeline: Pipeline, lease: Lease) -> None:
     seconds = pipeline.settings.knowledge_ingest_lease_seconds
 
     async def renew() -> None:
@@ -36,9 +42,9 @@ async def _process(repository: Repository, pipeline: Pipeline, lease: Lease) -> 
             await work
         else:
             await heartbeat
-        logger.info("revision_published revision_id=%s", lease.revision_id)
+        logger.info("ingestion.revision.published", extra={"revision_id": lease.revision_id})
     except LeaseLost:
-        logger.warning("revision_lease_lost revision_id=%s", lease.revision_id)
+        logger.warning("ingestion.revision.lease_lost", extra={"revision_id": lease.revision_id})
     except Exception as exc:
         work.cancel()
         heartbeat.cancel()
@@ -52,8 +58,8 @@ async def _process(repository: Repository, pipeline: Pipeline, lease: Lease) -> 
         except LeaseLost:
             pass
         except Exception:
-            logger.warning("revision_failure_record_unavailable revision_id=%s", lease.revision_id)
-        logger.warning("revision_failed revision_id=%s code=%s", lease.revision_id, code)
+            logger.warning("ingestion.failure_record.unavailable", extra={"revision_id": lease.revision_id})
+        logger.warning("ingestion.revision.failed", extra={"revision_id": lease.revision_id, "error_code": code}, exc_info=True)
     finally:
         work.cancel()
         heartbeat.cancel()
@@ -138,7 +144,7 @@ async def run() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    configure_logging(load_settings(), "knowledge-ingest")
     logging.getLogger("pymilvus").setLevel(logging.CRITICAL + 1)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.CRITICAL + 1)
@@ -147,7 +153,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     except Exception:
-        logger.error("ingestion_startup_failed: check_settings_dependencies_and_migration_0007")
+        logger.exception("ingestion.startup.failed")
         raise SystemExit(1) from None
 
 

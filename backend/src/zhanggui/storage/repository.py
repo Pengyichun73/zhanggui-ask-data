@@ -618,6 +618,17 @@ class PlatformRepository:
             )
             return run == "cancelling"
 
+    async def append_progress(
+        self, run_id: str, worker_id: str, attempt: int, event: dict[str, Any],
+    ) -> None:
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status != "running":
+                return
+            _append_event(session, run, "progress", {
+                "step": event["step"], "status": event["status"],
+            }, step_id=event["step_id"])
+
     async def complete_run(
         self,
         run_id: str,
@@ -866,13 +877,16 @@ class PlatformRepository:
         return run
 
 
-def _append_event(session: Any, run: PlatformRun, event_type: str, payload: dict[str, Any]) -> None:
+def _append_event(
+    session: Any, run: PlatformRun, event_type: str, payload: dict[str, Any], *, step_id: str | None = None,
+) -> None:
     run.last_event_sequence += 1
     session.add(
         PlatformRunEvent(
             run_id=run.id,
             sequence=run.last_event_sequence,
             event_type=event_type,
+            step_id=step_id,
             payload_json=payload,
         )
     )

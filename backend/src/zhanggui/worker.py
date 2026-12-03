@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
@@ -10,12 +11,14 @@ from zhanggui.core.database import (
     create_session_factory,
 )
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.logging import configure_logging
 from zhanggui.storage.repository import PlatformRepository
 from zhanggui.workers.runner import RunWorker
 
 
 async def main() -> None:
     settings = load_settings()
+    configure_logging(settings, "worker")
     engine = create_database_engine(settings)
     sessions = create_session_factory(engine)
     if engine is None or sessions is None:
@@ -36,7 +39,11 @@ async def main() -> None:
             registry,
             settings,
         )
+        logging.getLogger(__name__).info("worker.started")
         await worker.run_forever()
+    except Exception:
+        logging.getLogger(__name__).exception("worker.stopped_unexpectedly")
+        raise
     finally:
         await engine.dispose()
         for analytics_engine in analytics_engines.values():

@@ -73,7 +73,7 @@ export class AnalyticsClient {
         const title = String(payload.step ?? '执行中')
         const state = String(payload.status ?? 'running')
         const existing = steps.find(step => step.title === title)
-        const mapped: Step['status'] = state === 'success' ? 'completed' : state === 'error' ? 'completed' : 'running'
+        const mapped: Step['status'] = state === 'success' ? 'completed' : state === 'error' ? 'failed' : 'running'
         if (existing) existing.status = mapped
         else steps.push({ title, status: mapped })
       }
@@ -105,7 +105,10 @@ export class AnalyticsClient {
       }
     }
 
-    if (!steps.length) steps.push({ title: STEP_LABELS['run.started'] ?? '执行查询', status: 'completed' })
+    if (finalStatus === 'failed') {
+      for (const step of steps) if (step.status === 'running') step.status = 'failed'
+    }
+    if (!steps.length && finalStatus === 'completed') steps.push({ title: STEP_LABELS['run.started'] ?? '执行查询', status: 'completed' })
 
     return { runId: reference.run_id, status: finalStatus, blocks, steps, error }
   }

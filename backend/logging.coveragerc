@@ -1,0 +1,14 @@
+[run]
+branch = True
+parallel = True
+patch = subprocess
+include =
+    */zhanggui/core/logging.py
+    */zhanggui/api/middleware.py
+    */zhanggui/orchestration/harness.py
+    */zhanggui/orchestration/models.py
+    */scripts/summarize-ai-logs.py
+
+[report]
+precision = 2
+show_missing = True

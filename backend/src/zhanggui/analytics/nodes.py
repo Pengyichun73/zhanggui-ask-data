@@ -15,12 +15,17 @@ from zhanggui.core.errors import PlatformError
 
 _JSON_ARRAY = re.compile(r"\[[\s\S]*\]")
 _FENCE = re.compile(r"```(?:sql|json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_STEP_IDS = dict(zip(
+    ("理解问题", "召回字段", "召回指标", "召回取值", "整理候选", "筛选表", "筛选指标", "补充上下文", "生成 SQL", "校验 SQL", "修正 SQL", "执行查询"),
+    ("extract_keywords", "recall_column", "recall_metric", "recall_value", "merge_retrieved_info", "filter_table", "filter_metric", "add_extra_context", "generate_sql", "validate_sql", "correct_sql", "execute_sql"),
+    strict=True,
+))
 
 
 def _progress(runtime: Any, step: str, status: str) -> None:
     writer = getattr(runtime, "stream_writer", None)
     if writer is not None:
-        writer({"type": "progress", "step": step, "status": status})
+        writer({"type": "progress", "step": step, "step_id": _STEP_IDS[step], "status": status})
 
 
 async def _invoke_text(context: DataAgentContext, prompt: str) -> str:
@@ -60,8 +65,10 @@ async def extract_keywords(state: DataAgentState, runtime: Any) -> dict[str, Any
             context, prompts.EXTEND_KEYWORDS.format(query=state["query"])
         )
         keywords = _parse_string_array(raw) or [state["query"]]
-    finally:
-        _progress(runtime, "理解问题", "success")
+    except BaseException:
+        _progress(runtime, "理解问题", "error")
+        raise
+    _progress(runtime, "理解问题", "success")
     return {"keywords": keywords}
 
 
@@ -80,8 +87,10 @@ async def recall_column(state: DataAgentState, runtime: Any) -> dict[str, Any]:
                 business_id = hit.get("business_id")
                 if business_id and business_id not in found:
                     found[business_id] = hit
-    finally:
-        _progress(runtime, "召回字段", "success")
+    except BaseException:
+        _progress(runtime, "召回字段", "error")
+        raise
+    _progress(runtime, "召回字段", "success")
     return {"retrieved_columns": list(found.values())}
 
 
@@ -100,8 +109,10 @@ async def recall_metric(state: DataAgentState, runtime: Any) -> dict[str, Any]:
                 business_id = hit.get("business_id")
                 if business_id and business_id not in found:
                     found[business_id] = hit
-    finally:
-        _progress(runtime, "召回指标", "success")
+    except BaseException:
+        _progress(runtime, "召回指标", "error")
+        raise
+    _progress(runtime, "召回指标", "success")
     return {"retrieved_metrics": list(found.values())}
 
 
@@ -119,8 +130,10 @@ async def recall_value(state: DataAgentState, runtime: Any) -> dict[str, Any]:
                 value_id = hit.get("id")
                 if value_id and value_id not in found:
                     found[value_id] = hit
-    finally:
-        _progress(runtime, "召回取值", "success")
+    except BaseException:
+        _progress(runtime, "召回取值", "error")
+        raise
+    _progress(runtime, "召回取值", "success")
     return {"retrieved_values": list(found.values())}
 
 
@@ -220,8 +233,10 @@ async def filter_table(state: DataAgentState, runtime: Any) -> dict[str, Any]:
         )
         keep = set(_parse_string_array(raw))
         selected = [table for table in tables if table["name"] in keep] or tables
-    finally:
-        _progress(runtime, "筛选表", "success")
+    except BaseException:
+        _progress(runtime, "筛选表", "error")
+        raise
+    _progress(runtime, "筛选表", "success")
     return {"table_infos": selected}
 
 
@@ -240,8 +255,10 @@ async def filter_metric(state: DataAgentState, runtime: Any) -> dict[str, Any]:
         )
         keep = set(_parse_string_array(raw))
         selected = [metric for metric in metrics if metric["name"] in keep] or metrics
-    finally:
-        _progress(runtime, "筛选指标", "success")
+    except BaseException:
+        _progress(runtime, "筛选指标", "error")
+        raise
+    _progress(runtime, "筛选指标", "success")
     return {"metric_infos": selected}
 
 
@@ -276,8 +293,10 @@ async def add_extra_context(state: DataAgentState, runtime: Any) -> dict[str, An
     try:
         date_info = await context.warehouse.today()
         db_info = await context.warehouse.dialect_info()
-    finally:
-        _progress(runtime, "补充上下文", "success")
+    except BaseException:
+        _progress(runtime, "补充上下文", "error")
+        raise
+    _progress(runtime, "补充上下文", "success")
     return {"date_info": date_info, "db_info": db_info}
 
 
@@ -295,8 +314,10 @@ async def generate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
             ),
         )
         sql = _extract_sql(raw)
-    finally:
-        _progress(runtime, "生成 SQL", "success")
+    except BaseException:
+        _progress(runtime, "生成 SQL", "error")
+        raise
+    _progress(runtime, "生成 SQL", "success")
     return {"sql": sql}
 
 
@@ -346,8 +367,10 @@ async def correct_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
             ),
         )
         sql = _extract_sql(raw)
-    finally:
-        _progress(runtime, "修正 SQL", "success")
+    except BaseException:
+        _progress(runtime, "修正 SQL", "error")
+        raise
+    _progress(runtime, "修正 SQL", "success")
     # 修正结果必须重新校验，不能直接进入执行。
     return {"sql": sql, "error": None, "correction_attempts": state.get("correction_attempts", 0) + 1}
 
@@ -357,6 +380,8 @@ async def execute_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     _progress(runtime, "执行查询", "running")
     try:
         rows, truncated = await context.warehouse.execute_readonly(state["sql"])
-    finally:
-        _progress(runtime, "执行查询", "success")
+    except BaseException:
+        _progress(runtime, "执行查询", "error")
+        raise
+    _progress(runtime, "执行查询", "success")
     return {"rows": rows, "truncated": truncated}

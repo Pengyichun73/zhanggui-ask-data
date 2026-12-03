@@ -1,6 +1,11 @@
 name: zhanggui
 
 x-backend-common: &backend-common
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
   image: zhanggui-backend:local
   build:
     context: ./backend

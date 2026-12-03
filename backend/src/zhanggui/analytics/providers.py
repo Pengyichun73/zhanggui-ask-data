@@ -12,6 +12,7 @@ import httpx
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.orchestration.harness import observation_span
 
 _MAX_TEXT_LENGTH = 20_000
 
@@ -48,16 +49,18 @@ class SiliconFlowEmbeddings:
             for start in range(0, len(texts), self._batch_size):
                 batch = list(texts[start : start + self._batch_size])
                 payload = {"model": self._model, "input": batch}
-                try:
-                    response = await client.post(
-                        f"{self._base_url}/embeddings", json=payload, headers=headers
-                    )
-                    response.raise_for_status()
-                except httpx.HTTPError as exc:
-                    raise PlatformError(
-                        "EMBEDDING_UNAVAILABLE", "向量服务暂时不可用。", 503
-                    ) from exc
-                vectors.extend(self._parse(response.json(), len(batch)))
+                with observation_span("ai.embedding", model=self._model, batch_size=len(batch), provider="siliconflow") as metrics:
+                    try:
+                        response = await client.post(
+                            f"{self._base_url}/embeddings", json=payload, headers=headers
+                        )
+                        metrics["status_code"] = response.status_code
+                        response.raise_for_status()
+                    except httpx.HTTPError as exc:
+                        raise PlatformError(
+                            "EMBEDDING_UNAVAILABLE", "向量服务暂时不可用。", 503
+                        ) from exc
+                    vectors.extend(self._parse(response.json(), len(batch)))
         return vectors
 
     def _parse(self, body: Any, expected: int) -> list[list[float]]:
@@ -107,15 +110,17 @@ class SiliconFlowReranker:
             "top_n": len(documents),
             "return_documents": False,
         }
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    f"{self._base_url}/rerank", json=payload, headers=self._headers()
-                )
-                response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise PlatformError("RERANK_UNAVAILABLE", "重排服务暂时不可用。", 503) from exc
-        return self._parse(response.json(), len(documents), limit)
+        with observation_span("ai.rerank", model=self._model, item_count=len(documents), provider="siliconflow") as metrics:
+            try:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    response = await client.post(
+                        f"{self._base_url}/rerank", json=payload, headers=self._headers()
+                    )
+                    metrics["status_code"] = response.status_code
+                    response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise PlatformError("RERANK_UNAVAILABLE", "重排服务暂时不可用。", 503) from exc
+            return self._parse(response.json(), len(documents), limit)
 
     @staticmethod
     def _parse(body: Any, expected: int, limit: int) -> list[tuple[int, float]]:

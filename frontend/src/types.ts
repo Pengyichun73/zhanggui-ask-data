@@ -12,7 +12,7 @@ export type Block =
   | { type: 'citation'; citation: Citation }
   | { type: 'artifact'; name: string; content: string }
   | { type: 'options'; prompt: string; options: Option[]; target: OptionTarget }
-export interface Step { title: string; status: 'pending' | 'running' | 'completed' }
+export interface Step { title: string; status: 'pending' | 'running' | 'completed' | 'failed' }
 export interface Message { id: string; role: 'user' | 'assistant'; blocks: Block[]; runId?: string }
 export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string }
 export interface Session { id: string; title: string; messages: Message[]; draft: string; mode: Mode; attachments: { id: string; name: string; size: number }[] }

@@ -16,6 +16,7 @@ from zhanggui.analytics.repository import MetaRepository
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_analytics_engines, create_session_factory
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.logging import configure_logging
 
 logger = logging.getLogger(__name__)
 
@@ -113,10 +114,11 @@ async def rebuild() -> dict[str, int]:
                 )
         await values.replace(value_rows)
         logger.info(
-            "analytics index rebuilt: columns=%s metrics=%s values=%s",
-            len(column_points),
-            len(metric_points),
-            len(value_rows),
+            "analytics.index.rebuilt",
+            extra={
+                "column_count": len(column_points), "metric_count": len(metric_points),
+                "value_count": len(value_rows),
+            },
         )
         return {
             "columns": len(column_points),
@@ -131,5 +133,5 @@ async def rebuild() -> dict[str, int]:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure_logging(load_settings(), "analytics-reindex")
     print(asyncio.run(rebuild()))

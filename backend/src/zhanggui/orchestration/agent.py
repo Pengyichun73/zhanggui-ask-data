@@ -3,6 +3,7 @@ from typing import Any
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.orchestration.models import build_llm
 
 
 def create_orchestrator(
@@ -20,19 +21,7 @@ def create_orchestrator(
         raise PlatformError("CAPABILITY_UNAVAILABLE", "尚未注册可调度的业务能力。", 503)
 
     from deepagents import create_deep_agent
-    from langchain.chat_models import init_chat_model
-
-    model_kwargs: dict[str, Any] = {
-        "model": settings.llm_model,
-        "model_provider": settings.llm_provider,
-        "timeout": settings.llm_timeout_seconds,
-    }
-    if settings.llm_api_key is not None:
-        model_kwargs["api_key"] = settings.llm_api_key.get_secret_value()
-    if settings.llm_base_url:
-        model_kwargs["base_url"] = settings.llm_base_url
-
-    model = init_chat_model(**model_kwargs)
+    model = build_llm(settings, temperature=None, api_key_fallback=None)
     return create_deep_agent(
         model=model,
         tools=list(tools),

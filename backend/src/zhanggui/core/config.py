@@ -13,6 +13,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, case_sensitive=False, extra="ignore")
 
     environment: Literal["local", "staging", "production"] = Field("production", validation_alias="APP_ENV")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        "INFO", validation_alias="LOG_LEVEL"
+    )
+    log_format: Literal["json", "console"] = Field("json", validation_alias="LOG_FORMAT")
+    ai_max_model_calls: int = Field(12, ge=0, validation_alias="AI_MAX_MODEL_CALLS")
+    ai_max_total_tokens: int = Field(0, ge=0, validation_alias="AI_MAX_TOTAL_TOKENS")
+    ai_run_timeout_seconds: float = Field(0, ge=0, validation_alias="AI_RUN_TIMEOUT_SECONDS")
+    ai_tracing_enabled: bool = Field(False, validation_alias="AI_TRACING_ENABLED")
+    ai_trace_project: str = Field("zhanggui", validation_alias="AI_TRACE_PROJECT")
     cors_allow_origins: str = Field("", validation_alias="CORS_ALLOW_ORIGINS")
     platform_database_url: SecretStr | None = Field(None, validation_alias="PLATFORM_DATABASE_URL")
     database_pool_size: int = Field(10, ge=1, validation_alias="APP_DATABASE_POOL_SIZE")

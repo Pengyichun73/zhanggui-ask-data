@@ -158,7 +158,7 @@ function ask() {
 
     <div class="panel knowledge-ask">
       <div class="section-heading">
-        <h2>知识问答 <span>仅检索已发布文档</span></h2>
+        <h2>知识问答 <span>检索现有知识与已发布文档</span></h2>
         <span class="muted small">回答附带来源引用，资料不足时明确说明</span>
       </div>
       <form class="knowledge-ask-form" @submit.prevent="ask">
@@ -235,6 +235,6 @@ function ask() {
       </div>
     </div>
 
-    <p class="page-footnote">仅已发布文档可用于知识问答。扫描件显示“待 OCR”，不表示 OCR 已启用或正在执行。</p>
+    <p class="page-footnote">知识问答可检索已迁入的知识片段；本页新文档需发布后才能参与检索。扫描件显示“待 OCR”，不表示 OCR 已启用或正在执行。</p>
   </section>
 </template>

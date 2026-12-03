@@ -2,11 +2,10 @@
 
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, suppress
 from typing import Any
 
-from langchain.chat_models import init_chat_model
-
+from zhanggui.analytics import prompts
 from zhanggui.analytics.es_repository import ValueIndex
 from zhanggui.analytics.graph import graph
 from zhanggui.analytics.milvus_repository import MilvusVectorStore
@@ -15,25 +14,10 @@ from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepositor
 from zhanggui.analytics.state import DataAgentContext
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.orchestration.harness import invocation_config, publish_progress
+from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
 logger = logging.getLogger(__name__)
-
-
-def _build_llm(settings: Settings) -> Any:
-    if not settings.llm_model:
-        raise PlatformError("CONFIGURATION_REQUIRED", "缺少 LLM_MODEL 配置。", 503)
-    kwargs: dict[str, Any] = {
-        "model": settings.llm_model,
-        "model_provider": settings.llm_provider,
-        "timeout": settings.llm_timeout_seconds,
-        "temperature": 0,
-    }
-    # 本地 Magpie 网关不校验 key，但 OpenAI SDK 要求非空值。
-    api_key = settings.llm_api_key.get_secret_value().strip() if settings.llm_api_key else ""
-    kwargs["api_key"] = api_key or "local-gateway"
-    if settings.llm_base_url:
-        kwargs["base_url"] = settings.llm_base_url
-    return init_chat_model(**kwargs)
 
 
 def to_blocks(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -114,11 +98,40 @@ class AnalyticsExecutor:
 
         try:
             async with self._dependencies() as agent_context:
-                state = await graph.ainvoke({"query": query}, context=agent_context)
+                version = prompt_version(
+                    value for name, value in vars(prompts).items() if name.isupper() and isinstance(value, str)
+                )
+                state: dict[str, Any] = {}
+                active_steps: dict[str, dict[str, Any]] = {}
+                try:
+                    stream = graph.astream(
+                        {"query": query}, context=agent_context,
+                        config=invocation_config(version=version), stream_mode=["custom", "values"],
+                    )
+                    async with aclosing(stream):
+                        async for mode, value in stream:
+                            if mode == "values":
+                                state = value
+                            elif mode == "custom" and isinstance(value, dict) and value.get("type") == "progress":
+                                step = str(value.get("step") or "执行中")
+                                if value.get("status") == "running":
+                                    active_steps[step] = value
+                                else:
+                                    active_steps.pop(step, None)
+                                await publish_progress(value)
+                except BaseException as error:
+                    if isinstance(error, Exception) and getattr(error, "code", None) != "WORKER_LEASE_LOST":
+                        for event in active_steps.values():
+                            with suppress(Exception):
+                                await publish_progress({**event, "status": "error"})
+                    raise
         except PlatformError:
             raise
         except Exception as exc:  # noqa: BLE001 - 统一转成安全错误
-            logger.exception("Analytics run failed", extra={"run_id": getattr(context, "run_id", None)})
+            logger.warning("analytics.failed", extra={"exception_type": type(exc).__name__})
             raise PlatformError("ANALYTICS_FAILED", "问数执行失败，请稍后重试。", 500) from exc
 
+        logger.info("analytics.query.completed", extra={
+            "result_rows": len(state.get("rows") or []), "truncated": bool(state.get("truncated")),
+        })
         return {"blocks": to_blocks(state)}

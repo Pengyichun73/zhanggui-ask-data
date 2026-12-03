@@ -24,6 +24,9 @@ USER zhanggui
 
 EXPOSE 8000
 
+ARG APP_REVISION=unknown
+LABEL org.opencontainers.image.revision=$APP_REVISION
+
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
 

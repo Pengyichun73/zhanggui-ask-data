@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -9,6 +10,7 @@ from fastapi.responses import JSONResponse
 from zhanggui.api.routes.platform import router as platform_router
 from zhanggui.api.routes.analytics import router as analytics_router
 from zhanggui.api.routes.knowledge import router as knowledge_router
+from zhanggui.api.middleware import RequestLoggingMiddleware
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
 from zhanggui.core.config import Settings, load_settings
@@ -19,7 +21,11 @@ from zhanggui.core.database import (
     create_session_factory,
 )
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.logging import configure_logging
 from zhanggui.storage.repository import PlatformRepository
+
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -29,6 +35,7 @@ def create_app(
     checkpointer_factory: Any | None = None,
 ) -> FastAPI:
     resolved_settings = settings or load_settings()
+    configure_logging(resolved_settings, "api")
     registry = capabilities or CapabilityRegistry()
     engine = create_database_engine(resolved_settings)
     session_factory = create_session_factory(engine)
@@ -50,6 +57,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        logger.info("api.started")
         yield
         if engine is not None:
             await engine.dispose()
@@ -57,8 +65,10 @@ def create_app(
             await analytics_engine.dispose()
         if customer_engine is not None:
             await customer_engine.dispose()
+        logger.info("api.stopped")
 
     app = FastAPI(title="掌柜智元 API", version="1.0.0", lifespan=lifespan)
+    app.add_middleware(RequestLoggingMiddleware)
     if resolved_settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -66,6 +76,7 @@ def create_app(
             allow_credentials=False,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=["X-Request-ID"],
         )
     app.state.settings = resolved_settings
     app.state.capabilities = registry
@@ -80,6 +91,11 @@ def create_app(
 
     @app.exception_handler(PlatformError)
     async def platform_error_handler(_: Request, error: PlatformError) -> JSONResponse:
+        logger.log(
+            logging.WARNING if error.status_code >= 500 else logging.INFO,
+            "http.platform_error",
+            extra={"error_code": error.code, "status_code": error.status_code},
+        )
         return JSONResponse(
             status_code=error.status_code,
             content={"error": {"code": error.code, "message": error.message}},

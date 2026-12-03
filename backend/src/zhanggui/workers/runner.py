@@ -9,6 +9,8 @@ from typing import Any
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.logging import log_context
+from zhanggui.orchestration.harness import execute_capability
 from zhanggui.storage.repository import PlatformRepository
 
 
@@ -54,6 +56,14 @@ class RunWorker:
             await self._execute_run(run)
 
     async def _execute_run(self, run: Any) -> None:
+        with log_context(
+            run_id=run.id, session_id=getattr(run, "session_id", None), attempt=run.attempt,
+            worker_id=self._worker_id, capability_id=run.capability_id,
+            execution_id=str(uuid.uuid4()),
+        ):
+            await self._execute_claimed_run(run)
+
+    async def _execute_claimed_run(self, run: Any) -> None:
         executor = self._capabilities.executor_for(run.capability_id)
         if executor is None:
             await self._fail_if_still_owner(
@@ -69,7 +79,12 @@ class RunWorker:
             attempt=run.attempt,
             worker_id=self._worker_id,
         )
-        execution = asyncio.create_task(executor.execute(dict(run.input_json), context))
+        async def progress_sink(event: dict[str, Any]) -> None:
+            await self._repository.append_progress(run.id, self._worker_id, run.attempt, event)
+
+        execution = asyncio.create_task(
+            execute_capability(executor, dict(run.input_json), context, self._settings, progress_sink)
+        )
         heartbeat = asyncio.create_task(self._heartbeat(run, execution))
         try:
             result = await execution
@@ -77,11 +92,14 @@ class RunWorker:
                 raise PlatformError("INVALID_CAPABILITY_RESULT", "业务能力必须返回标准化对象。", 500)
             if await self._repository.should_cancel_run(run.id, self._worker_id, run.attempt):
                 await self._repository.cancel_claimed_run(run.id, self._worker_id, run.attempt)
+                logger.info("run.cancelled")
                 return
             if result.get("status") == "awaiting_input":
                 await self._await_input(run, result)
+                logger.info("run.waiting_input")
                 return
             await self._repository.complete_run(run.id, self._worker_id, run.attempt, result)
+            logger.info("run.completed")
         except asyncio.CancelledError:
             current = asyncio.current_task()
             if current is not None and current.cancelling():
@@ -92,14 +110,15 @@ class RunWorker:
             except PlatformError as error:
                 if error.code != "WORKER_LEASE_LOST":
                     raise
-            logger.info("Execution cancelled; continuing Worker loop for run %s", run.id)
+            logger.info("run.execution_cancelled")
         except PlatformError as error:
             if error.code == "WORKER_LEASE_LOST":
-                logger.warning("Worker lost the lease for run %s", run.id)
+                logger.warning("run.lease_lost")
                 return
+            logger.warning("run.execution_error", extra={"error_code": error.code}, exc_info=True)
             await self._fail_if_still_owner(run, error)
         except Exception:
-            logger.exception("Capability execution failed for run %s", run.id)
+            logger.exception("run.execution_failed")
             await self._fail_if_still_owner(
                 run,
                 PlatformError("INTERNAL_ERROR", "任务执行失败，请联系系统管理员并提供任务编号。", 500),
@@ -167,6 +186,7 @@ class RunWorker:
         try:
             if await self._repository.should_cancel_run(run.id, self._worker_id, run.attempt):
                 await self._repository.cancel_claimed_run(run.id, self._worker_id, run.attempt)
+                logger.info("run.cancelled")
                 return
             await self._repository.fail_run(
                 run.id,
@@ -175,6 +195,8 @@ class RunWorker:
                 error.code,
                 error.message,
             )
+            logger.warning("run.failed", extra={"error_code": error.code})
         except PlatformError as lease_error:
             if lease_error.code != "WORKER_LEASE_LOST":
                 raise
+            logger.warning("run.lease_lost")

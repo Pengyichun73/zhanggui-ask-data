@@ -93,6 +93,7 @@ async def create_session_run(
         input_value={"query": payload.query, "artifact_ids": payload.artifact_ids},
         idempotency_key=payload.idempotency_key,
     )
+    request.state.run_id = record.id
     return {"run_id": record.id, "status": record.status}
 
 
@@ -144,6 +145,7 @@ async def stream_run_events(
     async def events() -> AsyncIterator[str]:
         nonlocal after_sequence
         while not await request.is_disconnected():
+            record = await repository.get_run(owner_id, run_id)
             rows = await repository.list_run_events(owner_id, run_id, after_sequence)
             if rows:
                 for event in rows:
@@ -157,7 +159,6 @@ async def stream_run_events(
                     }
                     yield f"id: {event.sequence}\nevent: {event.event_type}\ndata: {json.dumps(packet, ensure_ascii=False, separators=(',', ':'))}\n\n"
             else:
-                record = await repository.get_run(owner_id, run_id)
                 if record.status in {"completed", "failed", "cancelled", "interrupted", "waiting_input"}:
                     break
                 yield ": keep-alive\n\n"
@@ -187,6 +188,7 @@ async def submit_service_action(
         service_version=payload.service_version,
         idempotency_key=payload.idempotency_key,
     )
+    request.state.run_id = run.id
     return {"run_id": run.id, "status": run.status}
 
 
@@ -207,6 +209,7 @@ async def submit_interaction_input(
     )
     if request.app.state.capabilities.executor_for(run.capability_id) is None:
         raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
+    request.state.run_id = run.id
     return {"run_id": run.id, "status": run.status}
 
 
