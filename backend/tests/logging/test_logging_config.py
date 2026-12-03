@@ -13,3 +13,10 @@ def test_application_services_inherit_explicit_rotation(filename):
     for service in ("api", "worker", "knowledge-ingest", "analytics-reindex"):
         logging = configuration["services"][service]["logging"]
         assert logging == {"driver": "local", "options": {"max-size": "10m", "max-file": "3"}}
+
+
+def test_frontend_proxy_has_bounded_log_storage():
+    configuration = yaml.safe_load((ROOT / "docker-compose.local.yml").read_text(encoding="utf-8"))
+    assert configuration["services"]["frontend"]["logging"] == {
+        "driver": "local", "options": {"max-size": "10m", "max-file": "3"},
+    }
