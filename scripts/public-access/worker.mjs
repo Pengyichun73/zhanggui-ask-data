@@ -5,6 +5,35 @@ function failure(status, message, diagnostic) {
   return Response.json({ error: { code: 'PUBLIC_GATEWAY_REJECTED', message, ...(diagnostic ? { diagnostic } : {}) } }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+const turnstileAction = (method, path) => {
+  if (method !== 'POST') return null;
+  if (path === '/api/v1/sessions') return 'session';
+  if (/\/sessions\/[A-Za-z0-9_-]+\/runs$/.test(path)) return 'task';
+  if (/\/sessions\/[A-Za-z0-9_-]+\/(actions|inputs)$/.test(path)) return 'action';
+  if (/\/runs\/[A-Za-z0-9_-]+\/cancel$/.test(path)) return 'cancel';
+  return null;
+};
+
+async function verifyTurnstile(request, env, action) {
+  if (!action) return null;
+  const token = request.headers.get('X-Turnstile-Token');
+  if (!env.TURNSTILE_SECRET || !env.TURNSTILE_HOSTNAMES || !token) return 'turnstile_configuration_or_token_missing';
+  const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token });
+  let result;
+  try {
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body,
+    });
+    if (!response.ok) return 'turnstile_provider_http_status';
+    result = await response.json();
+  } catch { return 'turnstile_provider_unavailable'; }
+  if (!result.success) return 'turnstile_provider_rejected';
+  if (result.action !== action) return 'turnstile_action_mismatch';
+  const hostnames = env.TURNSTILE_HOSTNAMES.split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  if (!hostnames.includes(String(result.hostname ?? '').toLowerCase())) return 'turnstile_hostname_mismatch';
+  return null;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -22,6 +51,8 @@ export default {
       || /^\/(backend|api|media|docs|redoc|openapi\.json|healthz|admin|actuator)(\/|$)/.test(url.pathname)
       || /(?:^|\/)\.(?!well-known(?:\/|$))/.test(url.pathname))) return failure(404, 'Not found');
     if (route) {
+      const turnstileFailure = await verifyTurnstile(request, env, turnstileAction(request.method, route.upstreamPath));
+      if (turnstileFailure) return failure(403, 'Human verification required', turnstileFailure);
       if (!env.API_RATE_LIMITER || !env.RUN_RATE_LIMITER) return failure(503, 'Rate protection unavailable');
       try {
         const requestLimit = await env.API_RATE_LIMITER.limit({ key: 'api:' + claims.sub });

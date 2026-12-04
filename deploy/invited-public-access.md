@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-    Browser[受邀浏览器] --> Access[Cloudflare Access 邮箱验证码]
+    Browser[公网浏览器] --> Access[Cloudflare Access 邮箱验证码]
     Access --> Worker[掌柜 Worker 校验 JWT 与同源路由]
     Worker --> Vercel[现有 Vercel 前端]
     Worker --> OriginAccess[专用 Service Token 保护的源站]
@@ -23,7 +23,7 @@ flowchart LR
 
 ## 身份与业务边界
 
-初始白名单仅包含本次查询到的 Cloudflare 账户本人邮箱。邀请他人时必须提供具体邮箱，不使用 Everyone 或邮箱域名通配。
+当前继续采用当前 Cloudflare 登录账号的邮箱白名单 + 一次性验证码，只有白名单邮箱可以进入。Turnstile 只保护创建会话、提交任务、客服交互和取消任务等高风险 POST 请求；普通 GET 与 SSE 继续只校验 Access JWT。完整配置见 `public-turnstile.md`。
 
 当前后端没有独立业务登录、管理员或会员体系。原本本地模式固定使用 `local-user`，不能直接向多名访问者公开。本次公网模式设为 production：受限代理再次验证网页 Access JWT 后，向后端提供可信代理凭据和 subject；后端验证凭据，使用 subject 的散列区分会话与任务所有者。本地模式仍保持原行为，不迁移或重写旧会话。
 
@@ -37,7 +37,7 @@ JSON 总请求体上限为 1 MiB，原有 query、字段类型、数据库只读
 
 Worker 默认 URL 和预览 URL 已关闭。Vercel 项目级防火墙仅允许带专用回源密钥的请求，覆盖默认、部署及分支域名；仅保留域名证书验证路径的 GET/HEAD 例外。该密钥不进入前端构建。
 
-Worker 使用本项目独立的 Rate Limiting 绑定，默认每位已认证访问者每分钟 120 次 API 请求、10 次任务/交互提交，返回 429，不插入网页挑战。命名空间与阈值保存在私有部署清单。它是各 Cloudflare 地点的近似限速，不是严格全局消费预算。没有修改听书现有限速规则、购买套餐或启用全站五秒盾。
+Worker 使用本项目独立的 Rate Limiting 绑定，默认每位已认证访问者每分钟 120 次 API 请求、10 次任务/交互提交，返回 429。命名空间与阈值保存在私有部署清单。它是各 Cloudflare 地点的近似限速，不是严格全局消费预算。没有修改听书现有限速规则或启用全站五秒盾。
 
 ## 配置、发布与恢复执行
 
@@ -51,13 +51,13 @@ Worker 使用本项目独立的 Rate Limiting 绑定，默认每位已认证访�
 
 若连接器尚未复制到本项目私有目录，可用 `-CloudflaredPath` 指定本机已有 cloudflared.exe。脚本校验复制哈希，不自动下载安装。配置目录 ACL 限制为当前用户、SYSTEM 与本机管理员。
 
-调整完整邀请名单：
+配置当前邮箱白名单与 Turnstile：
 
 ```powershell
-.\scripts\Configure-PublicAccess.ps1 -InvitedEmails 'owner@example.com','friend@example.com'
+.\scripts\Configure-PublicAccess.ps1 -InvitedEmails 'pengyichun0703@gmail.com'
 ```
 
-将示例邮箱替换为实际授权邮箱。移除邮箱时还应在 Access 撤销该用户已有会话；仅改名单不能作为会话撤销已经验证的证据。
+配置前必须在被 Git 忽略的 `.deploy/public-access/deployment.json` 保留当前 Cloudflare 登录账号邮箱，并填写 Turnstile public Site Key；对应 Secret 保存到 `.deploy/public-access/turnstile-secret.json`。配置脚本会在发布前要求这些值完整；不会输出 Secret。
 
 配置流程先保存当前 DNS、Zone、Access、Vercel 防火墙及项目快照，再配置限制策略、发布 Worker 和当前前端源码，最后开放本项目路由。保留根域及其他项目记录。Vercel 使用现有项目，前端部署为当前本地源码上传，不是重建旧 Git 提交；配置脚本本身不自动提交或推送 Git。后续经授权提交的发布，以对应 Git 提交与私有发布记录为准。
 

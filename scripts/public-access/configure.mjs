@@ -34,7 +34,12 @@ const zone = await cloud({ method: 'GET', path: zonePath });
 if (zone.name !== manifest.domain || zone.account.id !== manifest.accountId || zone.status !== 'active') throw new Error('Bound project Zone is not active');
 const project = await vercel('get_project', { idOrName: manifest.vercelProject.id });
 if (project.name !== manifest.vercelProject.name || project.accountId !== manifest.vercelProject.teamId) throw new Error('Vercel project binding changed');
+if (manifest.accessMode !== 'invited_email_otp') throw new Error('Set accessMode=invited_email_otp before opening public access');
 if (!manifest.invitedEmails?.length || manifest.invitedEmails.some(email => !/^[^\s@]+@[^\s@]+$/.test(email))) throw new Error('Explicit invited email list required');
+if (!manifest.turnstile?.siteKey || !/^[A-Za-z0-9_-]{10,}$/.test(manifest.turnstile.siteKey)) throw new Error('Turnstile public site key is required');
+let turnstileSecret;
+try { turnstileSecret = await read('turnstile-secret.json'); } catch { throw new Error('Turnstile secret file is required; save it only in the ignored private deployment directory'); }
+if (typeof turnstileSecret.secret !== 'string' || !turnstileSecret.secret.trim()) throw new Error('Turnstile secret is missing');
 await snapshot('project', project);
 await snapshot('zone', zone);
 await snapshot('dns', await cloud({ method: 'GET', path: zonePath + '/dns_records', query: { per_page: 100 } }));
@@ -120,10 +125,12 @@ const metadata = { main_module: 'worker.mjs', compatibility_date: '2026-12-04', 
   { name: 'ORIGIN_CLIENT_ID', type: 'secret_text', text: serviceToken.client_id },
   { name: 'ORIGIN_CLIENT_SECRET', type: 'secret_text', text: serviceToken.client_secret },
   { name: 'VERCEL_ORIGIN_KEY', type: 'secret_text', text: secrets.vercelOriginKey },
+  { name: 'TURNSTILE_SECRET', type: 'secret_text', text: turnstileSecret.secret },
   { name: 'API_RATE_LIMITER', type: 'ratelimit', namespace_id: manifest.rateLimit.apiNamespace, simple: { limit: manifest.rateLimit.requestsPerMinute, period: 60 } },
   { name: 'RUN_RATE_LIMITER', type: 'ratelimit', namespace_id: manifest.rateLimit.runNamespace, simple: { limit: manifest.rateLimit.tasksPerMinute, period: 60 } },
   ...Object.entries({ PUBLIC_HOST: manifest.publicHost, API_ORIGIN: `https://${manifest.originHost}`,
-    VERCEL_ORIGIN: manifest.vercelProject.vercelOrigin, ACCESS_TEAM_DOMAIN: `https://${organization.auth_domain}`, ACCESS_AUDIENCE: website.aud })
+    VERCEL_ORIGIN: manifest.vercelProject.vercelOrigin, ACCESS_TEAM_DOMAIN: `https://${organization.auth_domain}`, ACCESS_AUDIENCE: website.aud,
+    TURNSTILE_HOSTNAMES: manifest.turnstile.hostnames.join(',') })
     .map(([name, text]) => ({ name, type: 'plain_text', text })),
 ] };
 const uploaded = await call(named('cloudflare-api__execute'), { account_id: manifest.accountId,
@@ -162,7 +169,7 @@ async function collect(folder, relative) {
 await collect(path.join(root, 'frontend/src'), 'src');
 await collect(path.join(root, 'frontend/public'), 'public');
 for (const name of ['package.json', 'package-lock.json', 'index.html', 'tsconfig.json', 'vite.config.ts', 'vercel.json']) files.push({ file: 'frontend/' + name, data: await fs.readFile(path.join(root, 'frontend', name), 'utf8'), encoding: 'utf-8' });
-files.push({ file: 'frontend/.env.production', data: 'VITE_API_BASE_URL=/backend\n', encoding: 'utf-8' });
+files.push({ file: 'frontend/.env.production', data: `VITE_API_BASE_URL=/backend\nVITE_TURNSTILE_SITE_KEY=${manifest.turnstile.siteKey}\n`, encoding: 'utf-8' });
 files.sort((left, right) => left.file.localeCompare(right.file));
 const projectSettings = { framework: 'vite', rootDirectory: 'frontend',
   installCommand: 'npm ci', buildCommand: 'npm run build', outputDirectory: 'dist' };

@@ -1,4 +1,5 @@
 import type { Mode } from '../types'
+import { getTurnstileToken } from './turnstile'
 
 export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string }
 export interface RunReference { run_id: string; status: string }
@@ -44,6 +45,11 @@ export class PlatformApi {
   private async request<Result>(path: string, init: RequestInit = {}): Promise<Result> {
     const headers = new Headers(init.headers)
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+    const method = (init.method ?? 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') {
+      const token = await getTurnstileToken(path === '/sessions' ? 'session' : path.includes('/cancel') ? 'cancel' : path.includes('/runs') ? 'task' : 'action')
+      if (token) headers.set('X-Turnstile-Token', token)
+    }
     const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1${path}`, {
       ...init,
       headers,
