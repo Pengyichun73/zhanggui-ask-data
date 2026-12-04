@@ -1,0 +1,8 @@
+services:
+  api:
+    environment:
+      APP_ENV: production
+      TRUSTED_GATEWAY_SECRET: ${ZHANGGUI_GATEWAY_SECRET:?Configure the private public-access runtime first}
+  worker:
+    environment:
+      APP_ENV: production

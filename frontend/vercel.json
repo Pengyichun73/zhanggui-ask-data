@@ -1,0 +1,4 @@
+{
+  "rewrites": [{ "source": "/((?!api/|backend/).*)", "destination": "/index.html" }],
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }] }]
+}

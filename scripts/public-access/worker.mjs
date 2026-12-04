@@ -1,0 +1,93 @@
+import { inspectAccessToken } from './access.mjs';
+import { businessHeaders, classifyRequest, maximumRequestBytes, safePath } from './routes.mjs';
+
+function failure(status, message, diagnostic) {
+  return Response.json({ error: { code: 'PUBLIC_GATEWAY_REJECTED', message, ...(diagnostic ? { diagnostic } : {}) } }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.hostname !== env.PUBLIC_HOST || !safePath(url.pathname)) return failure(404, 'Not found');
+    const certificate = ['GET', 'HEAD'].includes(request.method)
+      && /^\/\.well-known\/(acme-challenge|vercel)\/[A-Za-z0-9._-]+$/.test(url.pathname);
+    const assertion = request.headers.get('Cf-Access-Jwt-Assertion');
+    const inspection = certificate ? { claims: null } : await inspectAccessToken(assertion, env);
+    const claims = inspection.claims;
+    if (!certificate && !claims) return failure(403, 'Access required', inspection.reason);
+    if (!env.ORIGIN_CLIENT_ID || !env.ORIGIN_CLIENT_SECRET || !env.VERCEL_ORIGIN_KEY) return failure(503, 'Gateway unavailable');
+    const route = classifyRequest(request.method, url.pathname, true);
+    if (request.headers.has('upgrade')) return failure(404, 'Not found');
+    if (!route && (!['GET', 'HEAD'].includes(request.method)
+      || /^\/(backend|api|media|docs|redoc|openapi\.json|healthz|admin|actuator)(\/|$)/.test(url.pathname)
+      || /(?:^|\/)\.(?!well-known(?:\/|$))/.test(url.pathname))) return failure(404, 'Not found');
+    if (route) {
+      if (!env.API_RATE_LIMITER || !env.RUN_RATE_LIMITER) return failure(503, 'Rate protection unavailable');
+      try {
+        const requestLimit = await env.API_RATE_LIMITER.limit({ key: 'api:' + claims.sub });
+        if (!requestLimit.success) return failure(429, 'Too many requests');
+        if (request.method === 'POST' && /\/(runs|actions|inputs)$/.test(route.upstreamPath)) {
+          const runLimit = await env.RUN_RATE_LIMITER.limit({ key: 'run:' + claims.sub });
+          if (!runLimit.success) return failure(429, 'Too many task submissions');
+        }
+      } catch { return failure(503, 'Rate protection unavailable'); }
+    }
+    const length = request.headers.get('content-length');
+    if (length && (!/^\d+$/.test(length) || Number(length) > maximumRequestBytes)) return failure(413, 'Request too large');
+    let body;
+    if (!['GET', 'HEAD'].includes(request.method) && request.body) {
+      const reader = request.body.getReader();
+      const chunks = [];
+      let received = 0;
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          received += chunk.value.byteLength;
+          if (received > maximumRequestBytes) { await reader.cancel(); return failure(413, 'Request too large'); }
+          chunks.push(chunk.value);
+        }
+      } catch { return failure(400, 'Invalid request body'); }
+      finally { reader.releaseLock(); }
+      body = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+    }
+    const upstream = new URL(route ? env.API_ORIGIN : env.VERCEL_ORIGIN);
+    if (upstream.protocol !== 'https:' || upstream.username || upstream.password || upstream.pathname !== '/') return failure(503, 'Invalid upstream');
+    upstream.pathname = route ? route.upstreamPath : url.pathname;
+    upstream.search = url.search;
+    const headers = businessHeaders(request.headers);
+    if (route) {
+      headers.set('CF-Access-Client-Id', env.ORIGIN_CLIENT_ID);
+      headers.set('CF-Access-Client-Secret', env.ORIGIN_CLIENT_SECRET);
+      headers.set('X-Zhanggui-Access-Assertion', assertion);
+    } else {
+      headers.delete('authorization');
+      headers.delete('cookie');
+      headers.set('X-Zhanggui-Origin-Key', env.VERCEL_ORIGIN_KEY);
+    }
+    try {
+      const response = await fetch(upstream, { method: request.method, headers, body, redirect: 'manual', cf: { cacheTtl: 0, cacheEverything: false } });
+      const outgoing = new Headers(response.headers);
+      outgoing.set('Cache-Control', 'private, no-store');
+      outgoing.set('X-Content-Type-Options', 'nosniff');
+      outgoing.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      for (const name of ['server', 'set-cookie', 'cf-access-jwt-assertion', 'cf-access-client-id', 'cf-access-client-secret', 'x-zhanggui-origin-key']) outgoing.delete(name);
+      if (route) {
+        const cookies = response.headers.getSetCookie?.() ?? response.headers.getAll?.('Set-Cookie') ?? [];
+        for (const cookie of cookies) if (!/^\s*(CF_Authorization|CF_Session)=/i.test(cookie)) outgoing.append('Set-Cookie', cookie);
+      }
+      const location = response.headers.get('location');
+      if (location) {
+        const redirect = new URL(location, upstream);
+        if (redirect.origin !== upstream.origin) return failure(502, 'Unexpected upstream redirect');
+        redirect.protocol = 'https:';
+        redirect.host = env.PUBLIC_HOST;
+        if (route) redirect.pathname = '/backend' + redirect.pathname;
+        outgoing.set('location', redirect.toString());
+      }
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers: outgoing });
+    } catch { return failure(503, 'Backend unavailable'); }
+  },
+};

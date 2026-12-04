@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, case_sensitive=False, extra="ignore")
 
     environment: Literal["local", "staging", "production"] = Field("production", validation_alias="APP_ENV")
+    trusted_gateway_secret: SecretStr | None = Field(None, validation_alias="TRUSTED_GATEWAY_SECRET")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
         "INFO", validation_alias="LOG_LEVEL"
     )

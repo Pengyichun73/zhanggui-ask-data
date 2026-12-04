@@ -12,6 +12,7 @@ chmod 0600 /tmp/client_key
 exec ssh -N -T -F /dev/null \
   -o BatchMode=yes \
   -o StrictHostKeyChecking=yes \
+  -o "HostKeyAlias=${SERVER_SSH_HOST_KEY_ALIAS:-$SERVER_SSH_HOST}" \
   -o UserKnownHostsFile=/run/ssh/known_hosts \
   -o IdentitiesOnly=yes \
   -o ExitOnForwardFailure=yes \

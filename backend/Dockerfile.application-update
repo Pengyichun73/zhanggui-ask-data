@@ -1,0 +1,12 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+RUN rm -rf /app/backend/src /app/backend/resources /app/backend/migrations
+
+COPY --chown=zhanggui:zhanggui pyproject.toml /app/backend/pyproject.toml
+COPY --chown=zhanggui:zhanggui src /app/backend/src
+COPY --chown=zhanggui:zhanggui resources /app/backend/resources
+COPY --chown=zhanggui:zhanggui migrations /app/backend/migrations
+
+ARG APP_REVISION=unknown
+LABEL org.opencontainers.image.revision=$APP_REVISION

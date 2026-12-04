@@ -1,4 +1,7 @@
 from collections.abc import AsyncIterator
+import hashlib
+import hmac
+import re
 
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +13,12 @@ def get_owner_id(request: Request) -> str:
     settings = request.app.state.settings
     if settings.environment == "local":
         return "local-user"
+    secret = settings.trusted_gateway_secret
+    expected = secret.get_secret_value() if secret else ""
+    supplied = request.headers.get("x-zhanggui-gateway-key", "")
+    subject = request.headers.get("x-zhanggui-subject", "")
+    if len(expected) >= 32 and hmac.compare_digest(supplied.encode(), expected.encode()) and re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", subject):
+        return "access:" + hashlib.sha256(subject.encode("utf-8")).hexdigest()[:48]
     raise PlatformError("AUTHENTICATION_UNAVAILABLE", "当前环境尚未配置身份认证。", 503)
 
 

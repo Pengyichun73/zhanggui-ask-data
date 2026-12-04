@@ -2,9 +2,11 @@
 
 当前实际安装状态、数据范围和绝对路径启停命令见 `installation-status.md`。下文为可重复使用的部署说明。
 
+受邀公网模式使用 Cloudflare Access、Worker、Named Tunnel、本机受限代理和现有 Vercel，完整启动、停止、发布、验收与恢复说明见 `invited-public-access.md`。该模式保持知识入库关闭，当前版本的真实执行状态应查看私有配置报告，不能把历史安装记录当作本次业务验收。
+
 服务器前端、API 和 Worker 的可选完整发布入口为 `docker-compose.server-app.yml`，步骤与运行边界见 `server-application.md`。该入口复用现有数据服务，仅监听回环地址，不开放新的公网入口；当前模型网关仍通过私有转发连接本机。
 
-当前只在本机开发和使用：入口为 `http://127.0.0.1:5190`，Nginx 同源转发 API/SSE。服务器仅为本项目提供私有数据连接，不经过未备案的公网 Web 域名、Vercel 或 Cloudflare。原公网配置记录见 `public-routing.md`，不作为当前可用入口。
+当前受邀公网入口为 `https://ask.takagihub.online`，使用 Vercel 前端与本机后端；启停及验收以 `invited-public-access.md` 为准。下文保留本机模式的部署说明：该模式入口为 `http://127.0.0.1:5190`，Nginx 同源转发 API/SSE。两种模式共用项目容器，应先按项目范围停止再切换；服务器继续只提供私有数据连接。`public-routing.md` 中的旧公网方案不作为当前入口。
 
 ## 部署分工
 
