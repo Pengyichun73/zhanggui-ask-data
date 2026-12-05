@@ -8,7 +8,6 @@ from pathlib import Path
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_database_engine, create_session_factory
 from zhanggui.core.errors import PlatformError
-from zhanggui.analytics.providers import SiliconFlowReranker
 from zhanggui.knowledge.capability import KnowledgeExecutor
 from zhanggui.knowledge.scope import resolve_scope
 
@@ -20,12 +19,7 @@ class ObservedKnowledgeExecutor(KnowledgeExecutor):
 
     async def _rerank(self, query, chunks):
         self.candidate_ids = [chunk.chunk_id for chunk in chunks]
-        if len(chunks) <= 1:
-            return chunks
-        scores = await SiliconFlowReranker(self._settings).rerank(
-            query, [chunk.content for chunk in chunks], min(self._settings.knowledge_top_k, len(chunks)),
-        )
-        return [chunks[index] for index, _ in scores]
+        return await self._rank_chunks(query, chunks)
 
 
 async def check(arguments):

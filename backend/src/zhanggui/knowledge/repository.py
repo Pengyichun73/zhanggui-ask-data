@@ -23,6 +23,7 @@ class KnowledgeChunk:
     page_start: int | None = None
     page_end: int | None = None
     revision_id: str = ""
+    evidence_excerpt: str = ""
 
 
 class KnowledgeVectorStore:

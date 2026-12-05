@@ -5,7 +5,7 @@ import pytest
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
-from zhanggui.knowledge.capability import KnowledgeExecutor
+from zhanggui.knowledge.capability import KnowledgeExecutor, rerank_windows
 from zhanggui.knowledge.repository import KnowledgeChunk
 from zhanggui.knowledge.scope import model_codes, resolve_scope, semantic_query
 from zhanggui.storage.repository import PlatformRepository
@@ -57,6 +57,8 @@ def test_document_selector_is_removed_only_after_resolving_scope():
     assert semantic_query(query, resolve_scope(query, CATALOG)) == "清洁前应做什么？"
     chapter = "B3-243H 的《安全须知》是什么"
     assert semantic_query(chapter, resolve_scope(chapter, CATALOG)) == chapter
+    repeated = "针对《HUAWEI MateBook B3-420 用户指南-(Windows11_01)(1)》：HUAWEI MateBook B3-420应在什么温度范围使用？"
+    assert semantic_query(repeated, resolve_scope(repeated, CATALOG)) == "应在什么温度范围使用？"
 
 
 @pytest.mark.asyncio
@@ -125,3 +127,37 @@ async def test_document_choice_does_not_expose_internal_revision_mapping():
     assert run.result_json["interaction"]["options"] == [{"id": "opaque", "label": "手册"}]
     assert "pending_action" not in run.result_json["interaction"]
     assert "internal-version" not in str(run.result_json)
+
+
+def test_long_evidence_is_windowed_without_losing_tail_or_changing_parent():
+    content = "x" * 922 + "清洁和维护前，请停止使用本设备" + "y" * 400
+    chunk = KnowledgeChunk("chunk", content, "title", "section", "model", .8)
+    windows = rerank_windows([chunk])
+    assert all(parent == 0 and len(text) <= 512 for parent, text in windows)
+    assert any("清洁和维护前，请停止使用本设备" in text for _, text in windows)
+    assert windows[-1][1].endswith("y" * 100)
+
+
+@pytest.mark.asyncio
+async def test_window_scores_merge_to_parent_and_respect_batch_limit(monkeypatch):
+    settings = Settings(KNOWLEDGE_TOP_K=1, RERANK_MAX_DOCUMENTS=2)
+    executor = KnowledgeExecutor(settings)
+    requests = []
+
+    class Ranker:
+        def __init__(self, settings):
+            pass
+
+        async def rerank(self, query, documents, limit):
+            requests.append(documents)
+            return [(index, .99 if "关键措施" in document else .1) for index, document in enumerate(documents)]
+
+    monkeypatch.setattr("zhanggui.knowledge.capability.SiliconFlowReranker", Ranker)
+    long = KnowledgeChunk("long", "x" * 922 + "关键措施" + "y" * 400, "title", "section", "model", .5)
+    short = KnowledgeChunk("short", "无关拆装步骤", "title", "section", "model", .9)
+    ranked = await executor._rank_chunks("查询", [short, long])
+    assert len(ranked) == 1 and ranked[0].chunk_id == long.chunk_id
+    assert ranked[0].content == long.content
+    assert "关键措施" in ranked[0].evidence_excerpt
+    assert ranked[0].evidence_excerpt in long.content
+    assert all(len(documents) <= 2 for documents in requests)

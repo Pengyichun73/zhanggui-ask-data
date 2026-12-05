@@ -52,6 +52,13 @@ def semantic_query(query: str, scope: ScopeResolution) -> str:
             removed = True
     if removed:
         result = re.sub(r"^\s*(?:针对|根据|依据|参照|请参考|请依据)?[\s：:,，]*", "", result)
+    for document in scope.documents:
+        product = re.split(r"用户|使用|安全|配置|说明", document["title"], maxsplit=1)[0].strip()
+        if model_codes(product):
+            pattern = r"^\s*" + re.escape(product).replace(r"\ ", r"\s*")
+            cleaned = re.sub(pattern, "", result, flags=re.IGNORECASE).strip()
+            if cleaned:
+                result = cleaned
     return result.strip() or query
 
 

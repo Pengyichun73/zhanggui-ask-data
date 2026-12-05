@@ -232,7 +232,7 @@ class UnifiedServiceExecutor:
             return result, [{"type": "text", "text": result.warnings[0]["message"]}]
         result.evidence = [{"evidence_id": chunk.chunk_id, "document_id": chunk.document_id,
                             "revision_id": chunk.revision_id, "chunk_id": chunk.chunk_id, "title": chunk.title,
-                            "section": chunk.parent_title, "excerpt": chunk.content, "page_start": chunk.page_start,
+                            "section": chunk.parent_title, "excerpt": chunk.evidence_excerpt or chunk.content, "page_start": chunk.page_start,
                             "page_end": chunk.page_end} for chunk in chunks]
         answer = await self.knowledge.answer("仅依据以下资料回答产品排查问题，不判断订单事实或售后资格。用户问题：" + plan["query"], chunks)
         latest_product = await self.scopes.product(line["sku_id"])

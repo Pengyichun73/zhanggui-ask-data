@@ -3,6 +3,7 @@
 import logging
 import asyncio
 import uuid
+from dataclasses import replace
 from typing import Any
 
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
@@ -38,6 +39,18 @@ def build_context(chunks: list[KnowledgeChunk]) -> str:
     return "\n\n".join(parts) if parts else "无参考资料"
 
 
+def rerank_windows(chunks: list[KnowledgeChunk]) -> list[tuple[int, str]]:
+    windows = []
+    for index, chunk in enumerate(chunks):
+        start = 0
+        while start < len(chunk.content):
+            windows.append((index, chunk.content[start:start + 512]))
+            if start + 512 >= len(chunk.content):
+                break
+            start += 384
+    return windows
+
+
 def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     text = (answer or "").strip()
@@ -51,7 +64,7 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
                     "id": chunk.chunk_id or f"chunk-{index}",
                     "title": chunk.title or chunk.item_name or "知识库片段",
                     "section": chunk.parent_title or chunk.title or "",
-                    "text": chunk.content[:800],
+                    "text": (chunk.evidence_excerpt or chunk.content)[:800],
                     "documentId": chunk.document_id or chunk.item_name or chunk.title or "unknown",
                     **({"revisionId": chunk.revision_id} if chunk.revision_id else {}),
                     **({"pageStart": chunk.page_start, "pageEnd": chunk.page_end} if chunk.page_start else {}),
@@ -98,7 +111,10 @@ class KnowledgeExecutor:
         selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None)
         if not selected:
             return {"blocks": to_blocks("", [])}
-        answer = await self.answer(query, selected)
+        answer_query = query
+        if scope.reason == "user_selected":
+            answer_query = "本轮用户已选择适用资料：" + "；".join(document["title"] for document in scope.documents) + "。仅回答所选资料的范围。\n原始问题：" + query
+        answer = await self.answer(answer_query, selected)
         if scope.status == "specific":
             current = {document["revision_id"] for document in await self.catalog()}
             if any(chunk.revision_id not in current for chunk in selected):
@@ -221,17 +237,32 @@ class KnowledgeExecutor:
         """用交叉编码器精排；重排不可用时退回向量分数，不静默丢弃结果。"""
         if not chunks:
             return []
-        top_k = self._settings.knowledge_top_k
         if len(chunks) == 1:
             return chunks
-        reranker = SiliconFlowReranker(self._settings)
         try:
-            scored = await reranker.rerank(
-                query, [chunk.content for chunk in chunks], min(top_k, len(chunks))
-            )
+            return await self._rank_chunks(query, chunks)
         except PlatformError as error:
             logger.warning("knowledge.rerank.fallback", extra={
                 "error_code": error.code, "fallback": "vector_order", "candidate_count": len(chunks),
             })
-            return chunks[:top_k]
-        return [chunks[index] for index, _ in scored]
+            return chunks[:self._settings.knowledge_top_k]
+
+    async def _rank_chunks(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
+        if len(chunks) <= 1:
+            return chunks
+        windows = rerank_windows(chunks)
+        scores: dict[int, float] = {}
+        excerpts: dict[int, str] = {}
+        reranker = SiliconFlowReranker(self._settings)
+        batch_size = self._settings.rerank_max_documents
+        for offset in range(0, len(windows), batch_size):
+            batch = windows[offset:offset + batch_size]
+            ranked = await reranker.rerank(query, [content for _, content in batch], len(batch))
+            for index, score in ranked:
+                parent = batch[index][0]
+                if score > scores.get(parent, float("-inf")):
+                    scores[parent] = score
+                    excerpts[parent] = batch[index][1]
+        ordered = sorted(scores, key=lambda index: (-scores[index], index))
+        return [replace(chunks[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else chunks[index]
+                for index in ordered[:self._settings.knowledge_top_k]]
