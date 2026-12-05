@@ -134,6 +134,12 @@ services:
     command: ["python", "-m", "zhanggui.knowledge.ingestion.main"]
     volumes:
       - type: bind
+        source: ${KNOWLEDGE_BATCH_HOST_DIR:-./.deploy/ingestion}
+        target: /run/ingestion
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ${KNOWLEDGE_SOURCE_HOST_DIR:-./knowledge-source}
         target: /data/knowledge-source
         read_only: true

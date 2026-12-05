@@ -11,6 +11,7 @@ from zhanggui.knowledge.ingestion.errors import IngestionError, LeaseLost
 from zhanggui.knowledge.ingestion.pipeline import Pipeline
 from zhanggui.knowledge.ingestion.repository import Lease, Repository
 from zhanggui.knowledge.ingestion.scanner import Scanner
+from zhanggui.knowledge.ingestion.batch import Batch
 
 
 logger = logging.getLogger("zhanggui.knowledge.ingestion")
@@ -45,6 +46,7 @@ async def _process_revision(repository: Repository, pipeline: Pipeline, lease: L
         logger.info("ingestion.revision.published", extra={"revision_id": lease.revision_id})
     except LeaseLost:
         logger.warning("ingestion.revision.lease_lost", extra={"revision_id": lease.revision_id})
+        raise
     except Exception as exc:
         work.cancel()
         heartbeat.cancel()
@@ -60,6 +62,7 @@ async def _process_revision(repository: Repository, pipeline: Pipeline, lease: L
         except Exception:
             logger.warning("ingestion.failure_record.unavailable", extra={"revision_id": lease.revision_id})
         logger.warning("ingestion.revision.failed", extra={"revision_id": lease.revision_id, "error_code": code}, exc_info=True)
+        raise IngestionError(code) from None
     finally:
         work.cancel()
         heartbeat.cancel()
@@ -99,40 +102,56 @@ async def run() -> None:
             logger.info("ingestion_disabled")
             await stop.wait()
             return
+        batch = Batch(settings)
         pipeline = Pipeline(repository, settings)
-        scanner = Scanner(repository, settings, pipeline, owner)
+        scanner = Scanner(repository, settings, pipeline, owner, batch)
+        try:
+            await scanner.scan_once()
+        except Exception as exc:
+            batch.pause(getattr(exc, "code", "SOURCE_SCAN_FAILED"))
+            raise
 
         async def scan_loop() -> None:
-            initial = True
+            delay = settings.knowledge_scan_interval_seconds
+            if settings.knowledge_file_stable_seconds > 0:
+                delay = min(delay, settings.knowledge_file_stable_seconds + 1)
             while not stop.is_set():
+                await _wait(stop, delay)
+                if stop.is_set():
+                    return
                 try:
                     await scanner.scan_once()
                 except LeaseLost:
-                    logger.warning("scanner_lease_lost")
-                except Exception:
-                    logger.warning("scanner_unavailable")
+                    batch.pause("LEASE_LOST")
+                    raise
+                except Exception as exc:
+                    batch.pause(getattr(exc, "code", "SOURCE_SCAN_FAILED"))
+                    raise
                 delay = settings.knowledge_scan_interval_seconds
-                if initial and settings.knowledge_file_stable_seconds > 0:
-                    delay = min(delay, settings.knowledge_file_stable_seconds + 1)
-                initial = False
-                await _wait(stop, delay)
 
         async def worker_loop() -> None:
             while not stop.is_set():
+                lease = None
                 try:
                     lease = await repository.claim(
                         owner, pipeline.version, settings.knowledge_ingest_lease_seconds,
                         settings.knowledge_ingest_max_attempts,
+                        document_ids=batch.document_ids,
                     )
                     if lease is not None:
                         await _process(repository, pipeline, lease)
                         continue
-                except Exception:
-                    logger.warning("worker_queue_unavailable")
+                except Exception as exc:
+                    batch.pause(getattr(exc, "code", "INGESTION_FAILED"), lease.revision_id if lease else None)
+                    raise
                 await _wait(stop, min(2, settings.knowledge_scan_interval_seconds))
 
         tasks.extend((asyncio.create_task(scan_loop()), asyncio.create_task(worker_loop())))
-        await stop.wait()
+        stop_task = asyncio.create_task(stop.wait())
+        tasks.append(stop_task)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            await task
     finally:
         for task in tasks:
             task.cancel()

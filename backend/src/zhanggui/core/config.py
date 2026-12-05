@@ -104,6 +104,7 @@ class Settings(BaseSettings):
     knowledge_source_dir: str = Field("/data/knowledge-source", validation_alias="KNOWLEDGE_SOURCE_DIR")
     knowledge_artifacts_dir: str = Field("/data/knowledge-artifacts", validation_alias="KNOWLEDGE_ARTIFACTS_DIR")
     knowledge_ingest_enabled: bool = Field(False, validation_alias="KNOWLEDGE_INGEST_ENABLED")
+    knowledge_ingest_manifest: str = Field("/run/ingestion/manifest.json", validation_alias="KNOWLEDGE_INGEST_MANIFEST")
     knowledge_scan_interval_seconds: int = Field(300, ge=30, validation_alias="KNOWLEDGE_SCAN_INTERVAL_SECONDS")
     knowledge_file_stable_seconds: int = Field(15, ge=0, validation_alias="KNOWLEDGE_FILE_STABLE_SECONDS")
     knowledge_ingest_lease_seconds: int = Field(180, ge=30, validation_alias="KNOWLEDGE_INGEST_LEASE_SECONDS")

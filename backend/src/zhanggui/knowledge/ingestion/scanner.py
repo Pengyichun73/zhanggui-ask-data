@@ -28,11 +28,12 @@ def _pdf_paths(root: Path) -> tuple[list[str], bool]:
 
 
 class Scanner:
-    def __init__(self, repository: Repository, settings: Any, pipeline: Any, owner: str) -> None:
+    def __init__(self, repository: Repository, settings: Any, pipeline: Any, owner: str, batch: Any) -> None:
         self.repository = repository
         self.settings = settings
         self.pipeline = pipeline
         self.owner = owner
+        self.batch = batch
 
     async def scan_once(self) -> None:
         seconds = self.settings.knowledge_ingest_lease_seconds
@@ -51,8 +52,12 @@ class Scanner:
             try:
                 paths, complete = await asyncio.to_thread(_pdf_paths, root)
                 if not complete:
-                    error = "SOURCE_SCAN_FAILED"
+                    raise IngestionError("SOURCE_SCAN_FAILED")
+                if not set(self.batch.approved).issubset(paths):
+                    raise IngestionError("BATCH_SOURCE_MISSING")
                 for relative_path in paths:
+                    if relative_path not in self.batch.approved:
+                        continue
                     source = None
                     try:
                         path = await asyncio.to_thread(source_path, root, relative_path)
@@ -66,6 +71,8 @@ class Scanner:
                         content_hash = await asyncio.to_thread(
                             read_source, root, source, self.pipeline.max_pdf_bytes,
                         )
+                        if content_hash != self.batch.approved[relative_path]:
+                            raise IngestionError("BATCH_SOURCE_CHANGED")
                         revision_id = self.pipeline.revision_id(content_hash)
                         await self.repository.bind_source(
                             self.owner, generation, source, content_hash, title=Path(relative_path).stem,
@@ -91,13 +98,16 @@ class Scanner:
                         await self.repository.source_error(
                             self.owner, generation, source.id if source else "", code,
                         )
+                        raise IngestionError(code) from None
             except LeaseLost:
                 raise
             except IngestionError as exc:
                 error = exc.code
             except Exception:
                 error = "SOURCE_SCAN_FAILED"
-            await self.repository.finish_scan(self.owner, generation, error)
+            await self.repository.finish_scan(self.owner, generation, error, partial=True)
+            if error:
+                raise IngestionError(error)
 
         work = asyncio.create_task(scan())
         heartbeat = asyncio.create_task(renew())

@@ -37,7 +37,11 @@ SQL 只创建这四张表，均使用 InnoDB、utf8mb4 和区分大小写的 `ut
 
 ## 处理与发布
 
-状态：`queued/parsing/chunking/embedding/indexing/published/failed/needs_ocr`。先观察大小与 mtime 稳定，再流式计算哈希。启动首次扫描后按稳定窗口追加一次扫描，再恢复配置间隔。扫描逐文件捕获异常并继续；只有完整遍历才能标记缺失来源。缺失只标记，不删除文档、版本、原件或向量。
+状态：`queued/parsing/chunking/embedding/indexing/published/failed/needs_ocr`。先观察大小与 mtime 稳定，再流式计算哈希。启动首次扫描后按稳定窗口追加一次扫描，再恢复配置间隔。
+
+入库启用时必须读取 `KNOWLEDGE_INGEST_MANIFEST` 指定的本机批准清单，仅接受 `version=1`、`status=ready` 的 PDF 相对路径及 SHA-256。预检记录了分块和大小参数时，必须与当前运行配置一致；历史无参数清单仍校验路径、哈希及实际文件边界。扫描只登记批准路径，Worker 认领也按批准的内容哈希过滤，历史队列不因启动自动放开。批次属于部分扫描，不把未选来源标记为丢失，不删除文档、版本、原件或向量。
+
+批准文件缺失、内容变化、扫描或文档处理失败时，在本机产物卷写入 `ingestion-paused.json` 并退出，取消其他扫描/消费任务。后续启动先检查暂停文件，不自动转入下一份。数据库仍保留失败次数和退避时间，恢复需要人工排障、解除本机暂停并显式启动，不自动清空尝试次数。此机制仅支持单机单入库进程，不能用并行副本或新卷绕过暂停。
 
 版本 ID 为内容哈希与流水线版本的 SHA-256；当前 engine 为 `knowledge-pdf-v3`，parser 为 `pypdf-text-v3`。流水线指纹包含解析器、pypdf 与 fonttools 版本、分块参数、模型、1024 维、集合和 batch size；依赖缺失时版本记录为 unavailable。改变这些配置产生独立版本，不复用旧版本的 parsed/chunks/vector batch 产物；内容哈希对应的原件仍可复用。标题固定为首次创建该内容文档时的文件名，副本复用相同版本和切片 ID。
 

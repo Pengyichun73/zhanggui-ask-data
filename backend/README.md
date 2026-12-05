@@ -12,7 +12,8 @@
 
 - 已建立 FastAPI 应用工厂、唯一根目录 `.env` 配置入口、会话/任务表和独立 Worker。
 - LangChain、LangGraph 与 DeepAgents 已按当前上游版本约束统一到 Python 3.12。
-- 知识库、问数、客服与网络搜索通过显式 capability 接口登记；尚未完成的模块会返回 `CAPABILITY_UNAVAILABLE`。
+- 已注册问数、知识问答、只读客服与统一服务四类 capability，API 和 Worker 共用注册入口；能力登记不代表依赖可达或业务验收通过。
+- 统一服务关联已授权客户、订单、演示 SKU 型号映射与已发布手册；退款、改址及售后提交明确返回 `ACTION_NOT_IMPLEMENTED`，联网搜索不作为独立已上线能力承诺。
 - 平台状态只使用独立平台 MySQL schema；不会自动建表，不会连接或修改旧业务库。
 - PDF 转换不会依赖 Pandoc；Markdown 是当前文档交付格式。
 
@@ -340,7 +341,7 @@ if [ -n "$ids" ]; then docker update --restart=no $ids; fi
 
 当前分离模式只在显式 `-Ingest` 且启用入库开关后运行，见 `deploy/README.md`。下述 `.env.docker`、默认迁移和单机基础设施说明不适用于当前分离入口。
 
-新增独立 `knowledge-ingest` 进程。容器启动后先扫描目录，等待文件大小与修改时间稳定，再计算 SHA-256；重复副本只登记来源，不重复解析或付费向量化。每个进程同时处理一份文档，周期扫描与问答 API 相互独立。
+新增独立 `knowledge-ingest` 进程。启用后先加载本机批准清单，只扫描 `ready` 路径，等待文件大小与修改时间稳定，再校验 SHA-256；Worker 同时按清单内容哈希限制认领，历史队列不自动消费。每个进程同时处理一份文档，周期扫描与问答 API 相互独立。先按 [PDF 批次入库](../deploy/knowledge-batches.md) 离线预检，首次失败会持久化暂停并退出，排障后显式恢复。
 
 流水线：只读来源 → 校验并缓存原件 → 本地 PDF 文本解析 → 标题/段落切片 → BGE-M3 dense 向量 → 新 Milvus 集合 → MySQL 发布指针。仅当前已发布版本参与新集合检索，原有 `kb_chunks` 保留兼容检索；未完成的向量不用于回答。
 
@@ -348,6 +349,8 @@ if [ -n "$ids" ]; then docker update --restart=no $ids; fi
 
 ```dotenv
 KNOWLEDGE_INGEST_ENABLED=true
+KNOWLEDGE_BATCH_HOST_DIR=./.deploy/ingestion
+KNOWLEDGE_INGEST_MANIFEST=/run/ingestion/manifest.json
 KNOWLEDGE_SOURCE_HOST_DIR=F:/knowledge-pdfs
 KNOWLEDGE_INGEST_COLLECTION=zg_knowledge_chunks_v2
 KNOWLEDGE_SCAN_INTERVAL_SECONDS=300
@@ -369,7 +372,7 @@ KNOWLEDGE_MAX_PDF_MB=200
 
 默认启动包含 `migrate`：只对已配置的平台 schema 幂等创建 `0001/0006/0007` 的平台表，再启动 API、Worker 和入库进程。不会创建业务库、导入旧订单或自动重建原有向量集合；管理员仍需先准备平台 schema 和数据库权限。`infra` profile 只用于另外创建基础设施，不自动迁移宿主机已有数据。
 
-文档状态：`queued/parsing/chunking/embedding/indexing/published/failed/needs_ocr`。失败有限退避，错误码和进度保存在 MySQL；租约接管递增 fencing token，旧 Worker 无法发布。内容变化后保留旧发布内容直至新版完成；来源删除只标记缺失，不删除已发布知识。
+文档状态：`queued/parsing/chunking/embedding/indexing/published/failed/needs_ocr`。错误码、退避时间和次数保存在 MySQL，但批次首次失败即暂停，解除本机暂停标记并显式恢复后仍受次数和退避约束；租约接管递增 fencing token，旧 Worker 无法发布。内容变化后保留旧发布内容直至新版完成；批次扫描不把未选择的来源标记缺失，不删除已发布知识。
 
 当前解析器为本地 `pypdf` 文本提取，不调用云端 MinerU，不上传 PDF 原件，不包含图片摘要、OCR 或精确版面重建。扫描页缺乏可用正文会将整份文档标记 `needs_ocr`，不会发布残缺正文；空白页保留页码。向量化仍使用根 `.env` 已配置的硅基流动 API，会向该供应商提交切片文本并消耗配额。该版本是 **dense-only**，不声称生成了 sparse 向量。
 

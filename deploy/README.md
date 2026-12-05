@@ -117,7 +117,7 @@ docker compose --env-file .env -f docker-compose.local.yml logs --tail=100 api w
 
 打开 `http://127.0.0.1:5190`。前端构建使用相对 API 地址，Nginx 将 `/api/` 和 `/healthz` 代理给 `api:8000`，SSE 禁用代理缓冲并延长读超时；不需要跨域设置，也不依赖 Vercel。直接诊断 API 可用 `http://127.0.0.1:8000/healthz`，但健康响应不代表业务数据库和模型都已可用。
 
-7. **仅在明确准备开始导入时**，将本机 `KNOWLEDGE_INGEST_ENABLED=true`、`KNOWLEDGE_SOURCE_HOST_DIR` 设为实际 PDF 目录（Windows 路径可写 `F:/...`），再执行：
+7. **仅在明确准备开始导入时**，先配置 `KNOWLEDGE_SOURCE_HOST_DIR`（Windows 路径可写 `F:/...`），构建后端镜像并按 [PDF 批次入库](knowledge-batches.md) 离线预检、生成批准清单。清单挂载目录默认 `.deploy/ingestion`，未生成清单时不要启动入库容器。确认范围后才设置 `KNOWLEDGE_INGEST_ENABLED=true`，再执行：
 
 ```powershell
 .\scripts\start-platform.ps1 -Ingest -Build
@@ -130,7 +130,7 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ingest up -
 docker compose --env-file .env -f docker-compose.local.yml --profile ingest logs --tail=100 knowledge-ingest
 ```
 
-默认启动 tunnel、api、worker、frontend；没有 ingest profile 不创建入库容器，开关 false 即使显式选择入库容器也不扫描/解析/嵌入。本次仅调整部署配置，不启动或导入文档。默认单文档并发、失败有界重试；断线后不会切回本机数据库。
+默认启动 tunnel、api、worker、frontend；没有 ingest profile 不创建入库容器，开关 false 即使显式选择入库容器也不扫描/解析/嵌入。默认单文档并发，首次失败持久化本机暂停标记并退出；排障后才能显式恢复，断线后不会切回本机数据库。
 
 现有 meta/dw/ecs、知识登记、旧知识切片与问数索引已迁移，范围见 `data-migration-20261203.md`。不重复导入，不重新生成向量；文档登记不代表 PDF 均已成功发布。新部署到空服务器时仍需单独准备数据。
 
