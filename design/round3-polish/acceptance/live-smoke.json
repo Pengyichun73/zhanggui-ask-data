@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-05",
+  "status": "passed_with_explicit_uncovered_states",
+  "scope": ["real backend SSE", "analytics cancellation", "knowledge citations", "read-only customer service", "tasks view source labels"],
+  "environment": {
+    "api": "http://127.0.0.1:8000",
+    "frontend": "http://127.0.0.1:5190/",
+    "smokeProxy": "http://127.0.0.1:8191",
+    "apiMode": "production",
+    "authInjection": "existing trusted-gateway headers injected by the temporary loopback proxy; no authentication configuration was changed",
+    "credentialsPrinted": false
+  },
+  "passed": {
+    "capabilities": "4 capabilities available",
+    "knowledge": {
+      "publishedDocuments": 34,
+      "listAndDetailHttpStatus": 200,
+      "unarchivedAndPaginationStates": "rendered without overflow"
+    },
+    "analytics": {
+      "events": ["run.queued", "run.started", "progress", "run.completed"],
+      "result": "SQL and a 50-row table returned",
+      "steps": 12,
+      "duration": "about 4.5 minutes"
+    },
+    "cancellation": {
+      "backendSequence": ["running", "cancelling", "cancelled"],
+      "frontendSequence": ["cancelling", "cancelled"],
+      "cancelHttpStatus": 200,
+      "snapshotReadHttpStatus": 200,
+      "undefinedRunRequests": 0,
+      "verificationRuns": 2
+    },
+    "service": {
+      "orderDetail": "8 options, S1 to S3 to S4, 8-row table",
+      "logistics": "completed, 7-row table",
+      "postsaleEligibility": "completed, 7-row table",
+      "layoutAt1280": "300px context column without overflow",
+      "writeActions": "all disabled"
+    },
+    "knowledgeAnswer": {
+      "citations": 5,
+      "scrollFollow": "upward scrolling stopped auto-follow; the bottom affordance restored following"
+    },
+    "tasks": {
+      "sourceLabel": "后端执行",
+      "linkedSession": true,
+      "cancelledStatus": true
+    }
+  },
+  "uncovered": [
+    "Real S5 expired-option state was not triggered.",
+    "Real S6 uncertain-result state was not triggered.",
+    "Real run.interrupted was not triggered.",
+    "Real read-only resubmission from the tasks view was not executed."
+  ],
+  "fixesDiscovered": [
+    "Analytics and knowledge runs now record backendRunId and progress from SSE events.",
+    "Cancellation now skips requests without a backend run id and reads the run snapshot back with bounded polling.",
+    "Demo runs are marked cancelled locally without issuing a server request."
+  ],
+  "verification": {
+    "vueTscNoEmit": "passed",
+    "viteBuild": "passed",
+    "realBusinessWritesPerformed": false,
+    "deploymentPerformed": false
+  }
+}

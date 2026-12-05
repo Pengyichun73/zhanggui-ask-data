@@ -2,8 +2,12 @@ import { computed, reactive } from 'vue'
 import type { Block, KnowledgeDocument, Mode, PendingInput, Run, RunStatus, ServiceBusiness, Session } from './types'
 import { analyticsClient, AnalyticsClient } from './services/analytics'
 import { unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
+import type { StreamEvent } from './services/api'
+import { PlatformApi } from './services/api'
+import { resolveBaseUrl } from './services/analytics'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
+const platformApi = new PlatformApi(resolveBaseUrl())
 const pause = (milliseconds: number) => new Promise<void>(resolve => window.setTimeout(resolve, milliseconds))
 const cancellationRequested = (run: Run) => run.status === 'cancelling'
 export const modeLabels: Record<Mode, string> = { auto: '统一服务', knowledge: '知识问答', analytics: '智能问数', service: '客服办理' }
@@ -84,6 +88,18 @@ export async function askService(question: string) {
 export function prepare(mode: Mode, question: string) { session.value.mode = mode; session.value.draft = question }
 function append(target: Session, role: MessageRole, blocks: Block[], runId?: string) { target.messages.push({ id: uid('message'), role, blocks, runId }) }
 type MessageRole = 'user' | 'assistant'
+function recordReadEvent(run: Run, event: StreamEvent) {
+  run.backendRunId = event.run_id
+  if (event.type === 'run.queued') run.status = 'queued'
+  if (event.type === 'run.started') run.status = 'running'
+  if (event.type === 'run.cancellation_requested') run.status = 'cancelling'
+  if (event.type !== 'progress') return
+  const title = String(event.payload.step ?? '执行中')
+  const status = event.payload.status === 'success' ? 'completed' : event.payload.status === 'error' ? 'failed' : 'running'
+  const existing = run.steps.find(step => step.title === title)
+  if (existing) existing.status = status
+  else run.steps.push({ title, status })
+}
 export async function send(text?: string, forcedMode?: Mode) {
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
   const target = session.value
@@ -223,7 +239,7 @@ async function sendAnalytics(target: Session, question: string) {
   navigate(window.location.hash.includes('/analytics') ? '/analytics' : `/sessions/${target.id}`)
   try {
     tracked.status = 'running'
-    const result = await analyticsClient.run(question, () => undefined, controller.signal)
+    const result = await analyticsClient.run(question, event => recordReadEvent(tracked, event), controller.signal)
     // 保留本地 run id 作为消息关联键，真实 run_id 单独记录，避免消息断链。
     tracked.backendRunId = result.runId
     tracked.steps = result.steps
@@ -259,8 +275,8 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     let client = knowledgeClients.get(target.id)
     if (!client) { client = new AnalyticsClient(); knowledgeClients.set(target.id, client) }
     const result = input
-      ? await client.resume(input.id, input.version, question, event => { tracked.backendRunId = event.run_id }, controller.signal)
-      : await client.run(question, event => { tracked.backendRunId = event.run_id }, controller.signal, 'knowledge')
+      ? await client.resume(input.id, input.version, question, event => recordReadEvent(tracked, event), controller.signal)
+      : await client.run(question, event => recordReadEvent(tracked, event), controller.signal, 'knowledge')
     tracked.backendRunId = result.runId
     tracked.steps = result.steps
     tracked.status = result.status
@@ -282,17 +298,30 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
   }
 }
 
-export function cancelRun(run: Run) {
-  const controller = analyticsControllers.get(run.id)
-  if (controller) {
-    run.status = 'cancelling'
-    const backendRunId = run.backendRunId
-    if (backendRunId) void analyticsClient.cancel(backendRunId).catch(() => undefined)
-    controller.abort()
+export async function cancelRun(run: Run) {
+  if (!['queued', 'running'].includes(run.status)) {
+    notify(`任务当前为“${statusLabels[run.status]}”，不能将其改写为已取消。`)
     return
   }
-  if (['queued', 'running'].includes(run.status)) run.status = 'cancelling'
-  else notify(`任务当前为“${statusLabels[run.status]}”，不能将其改写为已取消。`)
+  if (run.source === 'demo') { run.status = 'cancelled'; notify('演示任务已取消，未请求服务端。'); return }
+  const backendRunId = run.backendRunId
+  if (!backendRunId) { notify('尚未取得服务端任务编号，请稍后再请求取消。'); return }
+  run.status = 'cancelling'
+  try {
+    await analyticsClient.cancel(backendRunId)
+    let snapshot = await platformApi.getRun(backendRunId)
+    // SSE 可能先于 Worker 落库结束；有界补读，避免界面停在“取消处理中”。
+    for (let attempt = 0; attempt < 8 && snapshot.status === 'cancelling'; attempt += 1) {
+      await pause(700)
+      snapshot = await platformApi.getRun(backendRunId)
+    }
+    if (['queued', 'running', 'cancelling', 'cancelled', 'completed', 'failed', 'interrupted'].includes(snapshot.status)) {
+      run.status = snapshot.status as RunStatus
+    }
+  } catch {
+    if (run.status === 'cancelling') run.status = 'running'
+    notify('取消请求未确认，请核对服务端任务状态。')
+  }
 }
 export const demoOrders = [{ order_id: 'DEMO-1001', sku_name: '设备配件套装', order_status: '待发货' }, { order_id: 'DEMO-1002', sku_name: '维护耗材套装', order_status: '已发货' }]
 export function startBusiness(flow: ServiceBusiness['flow']) {

@@ -193,12 +193,14 @@
       "Added scroll-padding to preserve keyboard focus outlines at scroll container edges"
     ],
     "pendingBusinessAcceptance": [
-      "Real SSE transport and backend service S1-S6 transitions were not exercised by this visual task",
-      "No model calls, business writes, document ingestion or deployment performed"
+      "Real S5, S6 and run.interrupted remain untriggered; see liveSmoke for completed real-backend checks",
+      "No business writes, document ingestion or deployment performed by the frontend acceptance task"
     ],
     "dependenciesAdded": false,
     "backendModifiedByThisTask": false,
-    "gitCommitOrPushPerformed": false,
+    "gitCommitOrPushPerformed": true,
+    "sourceCommit": "6becbb5",
+    "pushPerformed": false,
     "deploymentPerformed": false,
     "pixelPerfectClaim": false
   },
@@ -245,9 +247,24 @@
     },
     "dependenciesAdded": false,
     "backendModifiedByThisTask": false,
-    "gitCommitOrPushPerformed": false,
+    "gitCommitOrPushPerformed": true,
+    "sourceCommit": "6becbb5",
+    "pushPerformed": false,
     "deploymentPerformed": false,
     "pixelPerfectClaim": false
   },
-  "nextPhase": "Round 2 and round 3 scoped synthetic browser layout acceptance are complete. Source remains uncommitted as requested. Live SSE/backend smoke checks require a separate authorized step; no deployment performed."
+  "liveSmoke": {
+    "completedOn": "2026-12-05",
+    "status": "passed_with_explicit_uncovered_states",
+    "report": "round3-polish/acceptance/live-smoke.json",
+    "scope": ["real backend SSE", "analytics cancellation", "knowledge citations", "read-only customer service", "tasks view source labels"],
+    "analytics": "SQL and a 50-row table returned through run.completed",
+    "cancellation": "cancel POST 200; snapshot read 200; UI reached cancelled; no undefined run requests",
+    "service": "order detail, logistics and postsale eligibility completed read-only; write actions remained disabled",
+    "knowledge": "5 citations returned; auto-follow stopped after upward scrolling and resumed from the bottom affordance",
+    "uncovered": ["real S5 expired options", "real S6 uncertain result", "real run.interrupted", "read-only resubmission from tasks"],
+    "businessWritesPerformed": false,
+    "deploymentPerformed": false
+  },
+  "nextPhase": "Round 2 and round 3 frontend changes are committed separately from backend work. Real-backend smoke passed for the covered paths; real S5, S6, run.interrupted and task resubmission remain unverified. No push or deployment performed."
 }
