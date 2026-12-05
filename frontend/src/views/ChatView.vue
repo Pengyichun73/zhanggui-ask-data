@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Citation, Message, Mode } from '../types'
 import { activeRun, askService, askSideQuestion, business, caseLabels, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, serviceCases, session, state, updateCase } from '../platform'
 import Icon from '../components/Icon.vue'
@@ -7,9 +7,39 @@ import Composer from '../components/Composer.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 
-const props = defineProps<{ analytics?: boolean }>()
+const props = defineProps<{ analytics?: boolean; selectedCitationId?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
-const bottom = ref<HTMLElement>()
+const scrollRegion = ref<HTMLElement>()
+const scrollContent = ref<HTMLElement>()
+const following = ref(true)
+let resizeObserver: ResizeObserver | undefined
+let scrollFrame = 0
+let lastScrollTop = 0
+function trackScroll() {
+  const region = scrollRegion.value
+  if (!region) return
+  if (region.scrollHeight - region.clientHeight - region.scrollTop <= 48) following.value = true
+  else if (region.scrollTop < lastScrollTop - 1) following.value = false
+  lastScrollTop = region.scrollTop
+}
+function scrollToBottom(smooth = false) {
+  const region = scrollRegion.value
+  if (!region) return
+  following.value = true
+  region.scrollTo({ top: region.scrollHeight, behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' })
+  lastScrollTop = region.scrollTop
+}
+function followContent() {
+  cancelAnimationFrame(scrollFrame)
+  if (following.value) scrollFrame = requestAnimationFrame(() => { if (following.value) scrollToBottom() })
+}
+onMounted(() => {
+  resizeObserver = new ResizeObserver(followContent)
+  if (scrollContent.value) resizeObserver.observe(scrollContent.value)
+  if (scrollRegion.value) resizeObserver.observe(scrollRegion.value)
+  scrollToBottom()
+})
+onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(scrollFrame) })
 const landing = computed(() => !session.value.messages.length && !props.analytics)
 const features: { mode: Mode; title: string; description: string; question: string; icon: string; number: string }[] = [
   { mode: 'knowledge', title: '知识问答', description: '检索产品手册与企业文档，提供可追溯引用。', question: '根据设备操作手册，说明启动前的检查事项', icon: 'book-open', number: '01' },
@@ -24,13 +54,14 @@ function messageSource(message: Message): string {
   if (!run) return ''
   return run.source === 'backend' ? '后端返回' : '演示内容'
 }
-watch(() => session.value.messages.length, async () => { await nextTick(); bottom.value?.scrollIntoView({ behavior: 'smooth', block: 'end' }) })
+watch(() => session.value.id, async () => { following.value = true; await nextTick(); scrollToBottom() })
 watch(() => props.analytics, value => { if (value && !activeRun.value && !pendingInput.value) session.value.mode = 'analytics' }, { immediate: true })
 </script>
 
 <template>
   <section :class="['chat-page', { 'is-landing': landing }]">
-    <div class="chat-scroll-region">
+    <div ref="scrollRegion" class="chat-scroll-region" @scroll.passive="trackScroll">
+    <div ref="scrollContent" class="chat-scroll-content">
     <div v-if="serviceCases[session.id]" class="pending-business"><span>{{ caseLabels[serviceCases[session.id]!.status] }}<small v-if="serviceCases[session.id]!.demo"> · 演示业务数据</small></span><div class="inline-actions"><button v-if="serviceCases[session.id]!.status === 'answered'" class="text-button" :disabled="!!activeRun" @click="updateCase('confirm-resolution')">确认问题已解决</button><button v-if="serviceCases[session.id]!.status !== 'closed'" class="text-button" :disabled="!!activeRun" @click="updateCase('close')">{{ serviceCases[session.id]!.status === 'resolved' ? '归档问题' : '结束跟进（不代表已解决）' }}</button></div></div>
     <template v-if="landing">
       <div class="welcome"><span class="eyebrow plain">工作台</span><h1>让知识与业务，<br class="title-break" />在同一处开始。</h1><p>从知识检索、数据问答和只读客服查询开始，结果来自实际服务返回。</p></div>
@@ -42,10 +73,11 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
       <div class="page-heading compact"><div><span class="eyebrow plain">{{ analytics ? '数据智能' : '同一问题 · 统一服务' }}</span><h1>{{ analytics ? '用自然语言，查询业务数据' : session.title }}</h1><p>{{ analytics ? '结果、SQL 与口径各有位置，数值始终可追溯。' : '统一服务按授权范围组合订单、资料和资格检查；执行完成不等于问题已解决。' }}</p></div><span class="badge subtle">{{ analytics ? '已接入后端' : '工作台会话' }}</span></div>
       <div v-if="analytics && !session.messages.length" class="question-suggestions"><p class="muted small">从一个具体问题开始</p><button class="button secondary" @click="prepare('analytics', '统计去年各地区的销售总额')">统计去年各地区的销售总额 <Icon name="arrow-up" :size="16" /></button></div>
       <div v-if="business && business.step !== 'done'" class="pending-business"><span><Icon name="headset" :size="18" />{{ business.suspended ? '原办理已挂起' : '有待继续的办理' }}</span><button class="text-button" @click="navigate('/service')">继续办理 <Icon name="chevron-right" :size="15" /></button></div>
-      <div class="messages"><article v-for="message in session.messages" :key="message.id" :class="['message', message.role]"><div class="message-avatar"><template v-if="message.role === 'user'">你</template><img v-else src="/zhanggui-icon.png" width="32" height="32" alt="" /></div><div class="message-content"><div class="message-author">{{ message.role === 'user' ? '你' : '掌柜智元' }}<span v-if="message.role === 'assistant'" class="muted small">{{ messageSource(message) }}</span></div><RunSteps v-if="message.runId && state.runs.find(run => run.id === message.runId)" :run="state.runs.find(run => run.id === message.runId)!" /><ResultBlocks :blocks="message.blocks" @citation="emit('citation', $event)" /><p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(state.runs.find(run => run.id === message.runId)?.status ?? '')" class="typing-indicator"><i></i><i></i><i></i><span>正在执行问数查询</span></p></div></article><div ref="bottom"></div></div>
+      <div class="messages"><article v-for="message in session.messages" :key="message.id" :class="['message', message.role]"><div class="message-avatar"><template v-if="message.role === 'user'">你</template><img v-else src="/zhanggui-icon.png" width="32" height="32" alt="" /></div><div class="message-content"><div class="message-author">{{ message.role === 'user' ? '你' : '掌柜智元' }}<span v-if="message.role === 'assistant'" class="muted small">{{ messageSource(message) }}</span></div><RunSteps v-if="message.runId && state.runs.find(run => run.id === message.runId)" :run="state.runs.find(run => run.id === message.runId)!" /><ResultBlocks :blocks="message.blocks" :selected-citation-id="selectedCitationId" @citation="emit('citation', $event)" /><p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(state.runs.find(run => run.id === message.runId)?.status ?? '')" class="typing-indicator"><i></i><i></i><i></i><span>正在执行查询</span></p></div></article></div>
       <button v-if="business && business.step !== 'done' && !pendingInput" class="text-button inline-side-question" @click="askSideQuestion()">临时查询售后说明，保留原办理</button>
     </template>
     </div>
-    <Composer />
+    </div>
+    <div class="chat-composer-area"><Transition name="slide-fade"><button v-if="!following" class="button secondary scroll-to-bottom" @click="scrollToBottom(true)">回到底部 <Icon name="arrow-up" :size="16" /></button></Transition><Composer /></div>
   </section>
 </template>

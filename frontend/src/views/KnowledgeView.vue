@@ -14,6 +14,7 @@ import { useKnowledgeDocuments, useKnowledgeIngestion } from '../composables/use
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
+defineProps<{ selectedCitationId?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 
 const pageSize = 20
@@ -165,7 +166,7 @@ function ask() {
         <input v-model="question" type="text" placeholder="输入知识库问题，例如：设备启动前需要检查哪些事项？" :disabled="busy" aria-label="知识库问题" />
         <button class="button primary" type="submit" :disabled="busy || !question.trim()">{{ busy ? '处理中' : '提问' }} <Icon name="arrow-up" :size="16" /></button>
       </form>
-      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" @citation="emit('citation', $event)" /></div>
+      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" :selected-citation-id="selectedCitationId" @citation="emit('citation', $event)" /></div>
     </div>
 
     <div class="queue-header">
@@ -186,7 +187,14 @@ function ask() {
       </div>
     </div>
 
-    <div class="panel table-scroll">
+    <div class="panel management-table-panel">
+      <div v-if="documentsRead.connection.value === 'loading'" class="queue-empty" role="status">正在读取文档处理队列…</div>
+      <div v-else-if="documentsRead.connection.value === 'disconnected'" class="queue-empty">
+        <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
+        <button class="text-button" type="button" @click="refreshAll">重新读取</button>
+      </div>
+      <div v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length" class="queue-empty">{{ statusFilter ? '当前筛选状态下暂无文档。' : '尚未发现文档。' }}</div>
+      <div v-else class="table-scroll management-table-scroll" tabindex="0" role="region" aria-label="文档处理队列表格，可横向滚动">
       <table class="document-table">
         <thead>
           <tr>
@@ -197,19 +205,7 @@ function ask() {
           </tr>
         </thead>
         <tbody>
-          <tr v-if="documentsRead.connection.value === 'loading'">
-            <td colspan="4" class="empty-cell">正在读取文档处理队列…</td>
-          </tr>
-          <tr v-else-if="documentsRead.connection.value === 'disconnected'">
-            <td colspan="4" class="empty-cell">
-              <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
-              <button class="text-button" type="button" @click="refreshAll">重新读取</button>
-            </td>
-          </tr>
-          <tr v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length">
-            <td colspan="4" class="empty-cell">{{ statusFilter ? '当前筛选状态下暂无文档。' : '尚未发现文档。' }}</td>
-          </tr>
-          <tr v-for="doc in documentsRead.data.value?.items ?? []" v-else :key="doc.id">
+          <tr v-for="doc in documentsRead.data.value.items" :key="doc.id">
             <td class="document-cell">
               <button class="document-title-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">
                 <strong>{{ doc.title || doc.name }}</strong>
@@ -226,6 +222,7 @@ function ask() {
           </tr>
         </tbody>
       </table>
+      </div>
       <div v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value && documentsRead.data.value.total > pageSize" class="pagination-bar">
         <span>第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ documentsRead.data.value.total }} 份</span>
         <div class="inline-actions">

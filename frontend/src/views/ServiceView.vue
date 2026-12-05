@@ -8,6 +8,7 @@ import { ServiceClient, ServiceClientError, type ServiceOption, type ServiceRunR
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
+defineProps<{ selectedCitationId?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
 type Screen = 'welcome' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'failed' | 'cancelled' | 'running'
 const api = new PlatformApi(resolveBaseUrl())
@@ -228,19 +229,19 @@ onBeforeUnmount(() => { ++generation; controller.abort() })
           <p class="flow-footnote">选择只用于当前查询；选项与当前交互版本绑定。</p>
         </template>
         <form v-else-if="screen === 'S2'" class="flow-slot-form" @submit.prevent="submitAnswer">
-          <h2>{{ result?.interaction?.question ?? '请补充本次查询的信息。' }}</h2><label for="service-slot">{{ String(result?.interaction?.pending_action?.slot ?? '当前所需信息') }}<input id="service-slot" v-model="answer" autocomplete="off" :disabled="locked || !!demo" placeholder="仅填写当前问题要求的信息" /></label><p class="muted small">仅在实际需要补充信息时显示；不从其他办理自动继承槽位。</p><div class="inline-actions"><button class="button primary" :disabled="locked || !answer.trim() || !!demo">继续</button><button type="button" class="button secondary" :disabled="busy || !!demo" @click="cancel">结束当前查询</button></div>
+          <h2>{{ result?.interaction?.question ?? '请补充本次查询的信息。' }}</h2><label for="service-slot">当前所需信息<input id="service-slot" v-model="answer" autocomplete="off" :disabled="locked || !!demo" placeholder="仅填写当前问题要求的信息" /></label><p class="muted small">仅在实际需要补充信息时显示；不从其他办理自动继承槽位。</p><div class="inline-actions"><button class="button primary" :disabled="locked || !answer.trim() || !!demo">继续</button><button type="button" class="button secondary" :disabled="busy || !!demo" @click="cancel">结束当前查询</button></div>
         </form>
         <template v-else-if="screen === 'S3'">
           <h2>核对本次只读查询</h2><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ orderId }}</dd></div><div><dt>查询内容</dt><dd>{{ flowName }}</dd></div><div><dt>操作影响</dt><dd>只读取业务信息，不修改订单</dd></div></dl><div class="flow-notice"><strong>写入操作未开放</strong><p>修改收货信息、取消订单、售后提交不可用。</p></div><div class="inline-actions wrap"><button class="button primary" :disabled="locked || !!demo" @click="confirm">确认查询</button><button class="button secondary" :disabled="busy" @click="selected = null; demo = demo ? 'S1' : null">返回选择</button></div>
         </template>
         <template v-else-if="screen === 'S4'">
-          <span class="done-icon"><Icon name="check" :size="25" /></span><h2>查询完成 · 只读</h2><p>本次查询已结束，未修改订单，也未创建售后申请。</p><div v-if="demo" class="flow-message">合成结果展示位置 · DEMO-ORDER-001 · 不编造真实物流轨迹。</div><ResultBlocks v-else :blocks="result?.blocks ?? []" @citation="$emit('citation', $event)" /><button class="button secondary" @click="navigate(`/sessions/${session.id}`)">返回会话 <Icon name="chevron-right" :size="16" /></button>
+          <span class="done-icon"><Icon name="check" :size="25" /></span><h2>查询完成 · 只读</h2><p>本次查询已结束，未修改订单，也未创建售后申请。</p><div v-if="demo" class="flow-message">合成结果展示位置 · DEMO-ORDER-001 · 不编造真实物流轨迹。</div><ResultBlocks v-else :blocks="result?.blocks ?? []" :selected-citation-id="selectedCitationId" @citation="$emit('citation', $event)" /><button class="button secondary" @click="navigate(`/sessions/${session.id}`)">返回会话 <Icon name="chevron-right" :size="16" /></button>
         </template>
         <template v-else-if="screen === 'S5' || screen === 'S6'">
           <h2>{{ titles[screen] }}</h2><p>{{ screen === 'S5' ? '旧选项不可继续提交。请先读取当前会话，再使用最新问题与选项。' : '尚未取得足以确认结果的信息，不能判断成功或失败。请勿重复提交。' }}</p><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ demo ? 'DEMO-ORDER-001 · 合成示例' : orderId }}</dd></div><div><dt>结果</dt><dd>{{ screen === 'S5' ? '旧选项已失效' : '待核对' }}</dd></div></dl><div class="flow-notice"><strong>不自动重试</strong><p>保留草稿与上下文。查看当前状态只读取会话，不创建运行、不重放动作。</p></div><button class="button primary" :disabled="busy || !!demo || !client.sessionId" @click="refresh">查看当前状态</button>
         </template>
         <template v-else-if="screen === 'failed' || screen === 'cancelled'">
-          <h2>{{ titles[screen] }}</h2><p>{{ result?.error ?? '结束的是本次平台查询任务，不是取消业务订单。' }}</p><ResultBlocks :blocks="result?.blocks ?? []" @citation="$emit('citation', $event)" /><p class="flow-footnote">不会自动重试；可在确认当前结果后主动发起其他只读查询。</p>
+          <h2>{{ titles[screen] }}</h2><p>{{ result?.error ?? '结束的是本次平台查询任务，不是取消业务订单。' }}</p><ResultBlocks :blocks="result?.blocks ?? []" :selected-citation-id="selectedCitationId" @citation="$emit('citation', $event)" /><p class="flow-footnote">不会自动重试；可在确认当前结果后主动发起其他只读查询。</p>
         </template>
         <template v-else-if="screen === 'running'">
           <span class="badge running">{{ busy ? '正在处理' : '服务端执行中' }}</span><h2>正在读取服务端状态</h2><p>请勿重复提交。不显示推测的耗时或完成百分比。</p><button v-if="!busy" class="button secondary" @click="refresh">查看当前状态</button>
@@ -258,14 +259,17 @@ onBeforeUnmount(() => { ++generation; controller.abort() })
 </template>
 
 <style scoped>
-.flow-page { padding: var(--space-32) var(--space-40); gap: var(--space-24); max-width: 1208px; }
+.flow-page { padding: var(--layout-content-inset); gap: var(--space-24); max-width: calc(var(--layout-service-query) + var(--layout-service-gap) + var(--layout-service-context) + var(--layout-content-inset) * 2); min-width: 0; }
 .flow-banner { display: flex; align-items: center; gap: var(--space-10); border-radius: var(--radius-panel); padding: var(--space-18) var(--space-24); background: var(--color-selected); color: var(--color-primary); font-size: var(--font-table); line-height: var(--line-table); }
 .flow-demo-banner { background: var(--color-warning-bg); color: var(--color-warning); }
 .flow-page .page-heading h1 { font-size: var(--font-heading); line-height: var(--line-heading); margin-top: var(--space-6); }
-.flow-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-24); align-items: start; }
+.flow-layout { display: grid; grid-template-columns: minmax(0, var(--layout-service-query)) var(--layout-service-context); gap: var(--layout-service-gap); align-items: start; min-width: 0; }
 .flow-card, .flow-context { padding: var(--space-24); display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
 .flow-card > p, .flow-context > p { font-size: var(--font-body); line-height: var(--line-body); }
-.flow-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); }
+.flow-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+.flow-card, .flow-context, .flow-slot-form { overflow-wrap: anywhere; }
+.business-entry { display: flex; gap: var(--space-8); flex-wrap: wrap; }
+.business-entry .button { white-space: normal; }
 .flow-order-option { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-12); text-align: left; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: var(--space-20); background: var(--surface); min-width: 0; overflow-wrap: anywhere; font-size: var(--font-table); line-height: var(--line-table); }
 .flow-order-option:hover:not(:disabled) { border-color: var(--primary); background: var(--color-selected); }
 .flow-order-option > p { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--muted); }
@@ -286,12 +290,12 @@ onBeforeUnmount(() => { ++generation; controller.abort() })
 .flow-slot-form input { padding: var(--space-10) var(--space-12); min-height: 42px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-size: var(--font-body); }
 .flow-error { padding: var(--space-14) var(--space-18); border: 1px solid var(--color-danger-border); background: var(--color-danger-bg); border-radius: var(--radius-control); color: var(--danger); font-size: var(--font-table); overflow-wrap: anywhere; }
 .flow-composer { padding: var(--space-20); display: flex; flex-direction: column; gap: var(--space-16); }
-.flow-composer textarea { resize: vertical; min-height: 56px; border: 0; background: transparent; color: var(--text); font-size: var(--font-body); line-height: var(--line-body); width: 100%; }
+.flow-composer textarea { resize: vertical; min-height: 56px; max-height: var(--layout-composer-max); overflow-y: auto; border: 0; background: transparent; color: var(--text); font-size: var(--font-body); line-height: var(--line-body); width: 100%; }
 .flow-composer-toolbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); }
 .flow-footnote { font-size: var(--font-auxiliary); color: var(--muted); line-height: var(--line-auxiliary); }
 .flow-draft { display: flex; flex-direction: column; gap: var(--space-10); overflow-wrap: anywhere; }
 .flow-offline { display: flex; flex-direction: column; gap: var(--space-16); }
-@media(max-width:1200px){.flow-layout{grid-template-columns:minmax(0,1fr) 280px}.flow-options{grid-template-columns:1fr}}
-@media(max-width:1000px){.flow-layout{grid-template-columns:1fr}.flow-context{order:1}.flow-context-ids{grid-template-columns:72px minmax(0,1fr)}.flow-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){.flow-page{padding:24px 18px}.flow-page .page-heading{flex-direction:column}.flow-options{grid-template-columns:1fr}.flow-details>div{grid-template-columns:1fr;gap:8px}.flow-composer-toolbar{align-items:flex-start;flex-direction:column}.flow-banner{padding:16px}.flow-card,.flow-context{padding:20px}}
+@media(max-width:1280px){.flow-page{padding:var(--layout-content-inset)}.flow-layout{grid-template-columns:minmax(0,1fr) var(--layout-service-context)}}
+@media(max-width:1000px){.flow-layout{grid-template-columns:minmax(0,1fr)}.flow-context{order:1}.flow-context-ids{grid-template-columns:72px minmax(0,1fr)}}
+@media(max-width:760px){.flow-page{padding:var(--space-24) var(--layout-content-inset-mobile)}.flow-page .page-heading{flex-direction:column}.flow-details>div{grid-template-columns:1fr;gap:var(--space-8)}.flow-composer-toolbar{align-items:flex-start;flex-direction:column}.flow-banner{padding:var(--space-16)}.flow-card,.flow-context{padding:var(--space-20)}}
 </style>

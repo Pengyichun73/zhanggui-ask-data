@@ -1,0 +1,61 @@
+{
+  "reviewedOn": "2026-12-05",
+  "sourceCommit": "c883af2",
+  "scope": "Stitch proposals plus independent editable Figma frames; no Vue implementation",
+  "connection": "Magpie google-stitch get_project succeeded before writes; existing credential path retained",
+  "designSystem": "assets/17658321430592225279",
+  "primaryColorReadback": "#2563EB",
+  "reviewMethod": ["official MCP HTML and screenshot download", "visual inspection of all initial and refined screenshots", "generated HTML inspection"],
+  "refinementPerformed": true,
+  "rawScreensPreservedIn": "first-proposals.json",
+  "refinedScreens": {
+    "A": "21764517d11845c3bf3e8c1dcd0c4eaa",
+    "B1": "e53794d02f41438c9ed2bcab8cace584",
+    "B2": "ab4b32e84e5f4ca1be7b8adb1ce7463e"
+  },
+  "corrected": [
+    "Old teal and purple action themes replaced by the new blue design-system revision; old assets retained",
+    "Invented device operating instructions replaced by explicitly synthetic quotation placeholders",
+    "Unimplemented transfer-to-human and serial-number actions removed from the expired option example",
+    "Entire historical option group disabled instead of mixing current and expired options",
+    "BI and unified-service components identified as independent contract examples, not a single actual execution",
+    "B1 document-detail action changed to secondary styling",
+    "B2 preserves only S1 as current state and leaves writing actions disabled",
+    "B2 internal service.version and runId labels replaced by readable interaction-version and task-number labels"
+  ],
+  "figmaCompleted": true,
+  "figmaPage": "37:24",
+  "figmaCorrectionsApplied": [
+    "Replaced all three logo placeholders with the original PNG; its Figma hash matches the local SHA-1",
+    "Created native editable frames at A 1440x900, B1 760x900 and B2 1280x800 on an independent page without changing old pages",
+    "Bound frames and components to the new Round 2 CSS-token variables; all 63 semantic variables have scopes and WEB var() code syntax",
+    "Normalized B1 visible table rows and values to 14px/22px; numeric cells use Roboto Mono because the Figma text-style TNUM setter was unavailable",
+    "Removed engineering text from visible frames; final scan found none of service.version, runId, run_id, revisionId, undefined, null or lorem in frame text",
+    "Implemented the proposed conditional scroll-to-bottom affordance and docked/open reference state; closed and 420px compact overlay states are defined by their trigger behavior in Vue implementation",
+    "Preserved disabled and current-interaction constraints in option groups, B2 write actions and empty-input send/query actions",
+    "Added and visually reviewed the compact Layout Geometry annotation card on the Round 2 page"
+  ],
+  "figmaVerification": {
+    "frames": {
+      "A": { "id": "42:250", "width": 1440, "height": 900, "columns": [232, 828, 380], "editableText": 58, "instances": 41, "imageNodes": 1 },
+      "B1": { "id": "45:187", "width": 760, "height": 900, "header": 58, "contentInsets": 18, "tableMinWidth": 620, "overlay": [420, 842], "editableText": 38, "instances": 14, "imageNodes": 1 },
+      "B2": { "id": "47:475", "width": 1280, "height": 800, "columns": [208, 1072], "innerColumns": [700, 24, 300], "queryContentContained": true, "editableText": 47, "instances": 32, "imageNodes": 1 }
+    },
+    "finalScreenshotsReviewed": true,
+    "fullScreenRasterImported": false,
+    "originalLogoHashMatchesSource": true,
+    "tokenVariableCount": 63,
+    "tokenScopesAndCodeSyntaxComplete": true
+  },
+  "remainingBeforeVue": [
+    "Keep conditional reference metadata hidden when absent instead of rendering design-only examples",
+    "Confirm closed reference state, 960px reading-width centering, sticky Composer height and 420px phone overflow behavior in the Vue implementation plan"
+  ],
+  "businessCallsPerformed": false,
+  "testsGeneratedOrRun": false,
+  "frontendModified": false,
+  "figmaSynchronized": true,
+  "vueImplementationApproved": false,
+  "pixelPerfectClaim": false,
+  "status": "figma_editable_frames_reviewed"
+}

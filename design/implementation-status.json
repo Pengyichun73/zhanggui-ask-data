@@ -1,5 +1,5 @@
 {
-  "updatedOn": "2026-12-02",
+  "updatedOn": "2026-12-05",
   "product": "掌柜智元",
   "workflow": ["Stitch", "Figma", "Vue 3 frontend"],
   "stitch": {
@@ -117,5 +117,137 @@
     "backendModifiedByDesignTask": false,
     "testsGeneratedOrRunByDesignTask": false
   },
-  "nextPhase": "Read-only customer service flow engine and six-state UI complete. Write flows remain disabled until field/authorization/idempotency rules are finalized."
+  "round2LayoutDesignTask": {
+    "completedOn": "2026-12-05",
+    "sourceCommit": "c883af2",
+    "status": "figma_editable_frames_reviewed",
+    "manifest": "round2-layout/manifest.json",
+    "review": "round2-layout/review.json",
+    "designSystem": "assets/17658321430592225279",
+    "screens": { "A": "21764517d11845c3bf3e8c1dcd0c4eaa", "B1": "e53794d02f41438c9ed2bcab8cace584", "B2": "ab4b32e84e5f4ca1be7b8adb1ce7463e" },
+    "targetLogicalFrames": { "A": [1440, 900], "B1": [760, 900], "B2": [1280, 800] },
+    "stitchRasterExport": [2560, 2048],
+    "figma": {
+      "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+      "pageId": "37:24",
+      "pageName": "Round 2 · Layout & Cards",
+      "frames": { "A": "42:250", "B1": "45:187", "B2": "47:475" },
+      "layoutGeometryCard": "57:328",
+      "variableCollections": { "primitives": "VariableCollectionId:37:25", "semantic": "VariableCollectionId:37:64", "semanticVariableCount": 63 },
+      "originalLogoHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+      "tableNumericImplementation": "Roboto Mono 14px/22px values; Figma TNUM style setter unavailable",
+      "engineeringTextFoundInFrames": 0
+    },
+    "figmaSynchronized": true,
+    "frontendModified": false,
+    "rawStitchHtmlIsApplicationCode": false,
+    "logoReplacementRequiredInFigma": false,
+    "pixelPerfectClaim": false
+  },
+  "round2VueImplementation": {
+    "implementedOn": "2026-12-05",
+    "status": "browser_layout_acceptance_passed_synthetic_scope",
+    "designAuthority": "round2-layout/manifest.json and round2-layout/review.json plus user-locked implementation rules",
+    "figmaReadback": {
+      "method": "official Figma Plugin API property inspection and rendered screenshots",
+      "frames": ["42:250", "45:187", "47:475"],
+      "geometryCard": "57:328",
+      "figmaModified": false,
+      "originalLogoSha1": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+      "localLogoHashMatches": true
+    },
+    "files": [
+      "frontend/src/design-tokens.css",
+      "frontend/src/styles.css",
+      "frontend/src/App.vue",
+      "frontend/src/views/ChatView.vue",
+      "frontend/src/components/Composer.vue",
+      "frontend/src/components/ResultBlocks.vue",
+      "frontend/src/views/ServiceView.vue",
+      "frontend/src/views/KnowledgeView.vue",
+      "frontend/src/views/TasksView.vue"
+    ],
+    "lockedRules": {
+      "desktopReference": "Above 1280px, selected source docks at 380px; clearing source releases the column; no empty drawer trigger",
+      "compactReference": "At or below 1280px, 420px overlay below the topbar with the existing 0.2 scrim; at or below 760px, full width per user implementation rule",
+      "readingWidth": "Message content and Composer use a centered maximum of 960px and shrink with the docked reference",
+      "composer": "Textarea max-height 160px with internal overflow; phone toolbar wraps with 44px controls; bottom affordance sits 12px above Composer",
+      "serviceLayout": "At 1280px: sidebar 208px, page insets 24px, flexible query column up to 700px, gap 24px, context 300px; single-column fallback at 1000px",
+      "tables": "14px/22px, left-aligned tabular numbers, 620px minimum, keyboard-focusable result scroller and visible 10px scrollbar styling",
+      "fontPolicy": "Existing system and monospace stacks; no external font or Roboto Mono added",
+      "breakpoints": "CSS media queries and matchMedia keep literal thresholds; layout-breakpoint tokens document matching geometry because CSS variables cannot be used in media conditions"
+    },
+    "preserved": ["platform state and hash routes", "API and SSE contracts", "native details/summary semantics", "service S1-S6 state logic", "disabled business writes and expired option groups", "unarchived document-detail entry"],
+    "verification": {
+      "vueTscNoEmit": "passed",
+      "viteBuild": "passed without warnings",
+      "gitDiffCheck": "passed",
+      "browserAcceptance": "passed for scoped layout, offline S1-S6, synthetic reactive content, keyboard and reduced-motion scenarios; see browser report",
+      "testsGeneratedOrRun": true,
+      "businessCallsPerformed": false
+    },
+    "browserAcceptanceReport": "round2-layout/acceptance/browser-review.json",
+    "browserFixes": [
+      "Centered reading area and Composer with balanced scrollbar gutters",
+      "Prevented delayed scroll events after content growth from disabling bottom-follow",
+      "Added scroll-padding to preserve keyboard focus outlines at scroll container edges"
+    ],
+    "pendingBusinessAcceptance": [
+      "Real SSE transport and backend service S1-S6 transitions were not exercised by this visual task",
+      "No model calls, business writes, document ingestion or deployment performed"
+    ],
+    "dependenciesAdded": false,
+    "backendModifiedByThisTask": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false,
+    "pixelPerfectClaim": false
+  },
+  "round3PolishImplementation": {
+    "completedOn": "2026-12-05",
+    "status": "browser_layout_acceptance_passed_synthetic_scope",
+    "grade": "A",
+    "designBoardsCreated": false,
+    "files": [
+      "frontend/src/design-tokens.css",
+      "frontend/src/styles.css",
+      "frontend/src/views/KnowledgeView.vue",
+      "frontend/src/views/DocumentView.vue",
+      "frontend/src/views/TasksView.vue"
+    ],
+    "styleScope": [
+      "Management pages keep the 1208px maximum and existing sections; metadata keeps four/two/one columns",
+      "Spacing tokens, long-text wrapping, 10px table scrolling, keyboard regions and focus insets",
+      "Knowledge pagination and empty/error messages separated from the wide table scroller",
+      "Only approved dead CSS selectors and overridden declarations removed"
+    ],
+    "semanticScope": [
+      "Task labels use existing backend/demo source; missing source gets neutral wording",
+      "Document labels map only confirmed values and retain raw diagnostic codes and unknown-value fallback"
+    ],
+    "preserved": [
+      "Knowledge pagination is disabled only at page boundaries",
+      "Existing task cancellation, read-only resubmission and linked-session actions",
+      "Actual document counters and unarchived/not-found/disconnected/source-missing states",
+      "API/SSE contracts, permission rules and shared platform state"
+    ],
+    "acceptanceReport": "round3-polish/acceptance/browser-review.json",
+    "verification": {
+      "viewports": [[1440, 900], [1280, 800], [760, 900], [390, 844]],
+      "middleMetadataBreakpointAt1024": "two columns",
+      "browserAcceptance": "passed in isolated synthetic contexts for all three pages",
+      "keyboardFocusObservations": 32,
+      "reducedMotion": "passed",
+      "vueTscNoEmit": "passed",
+      "viteBuild": "passed without warnings",
+      "gitDiffCheck": "passed",
+      "testsGeneratedOrRun": true,
+      "businessCallsPerformed": false
+    },
+    "dependenciesAdded": false,
+    "backendModifiedByThisTask": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false,
+    "pixelPerfectClaim": false
+  },
+  "nextPhase": "Round 2 and round 3 scoped synthetic browser layout acceptance are complete. Source remains uncommitted as requested. Live SSE/backend smoke checks require a separate authorized step; no deployment performed."
 }

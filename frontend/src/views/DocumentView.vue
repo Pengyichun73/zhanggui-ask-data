@@ -25,6 +25,25 @@ function shortHash(value: string | null): string {
   if (!value) return '无'
   return value.length > 16 ? `${value.slice(0, 12)}…` : value
 }
+
+const errorLabels: Record<string, string> = {
+  PDF_NEEDS_OCR: '需要文字识别',
+  PDF_PARSE_FAILED: '文档解析失败',
+  PDF_TOO_LARGE: '文件超过大小限制',
+  SOURCE_CHANGED: '来源文件已变化',
+  SOURCE_UNAVAILABLE: '来源暂不可读取',
+  EMBEDDING_FAILED: '文档向量化失败',
+  INDEXING_FAILED: '知识索引写入失败',
+  COLLECTION_INCOMPATIBLE: '知识索引结构不兼容',
+  ATTEMPTS_EXHAUSTED: '处理次数已达上限',
+  INGESTION_FAILED: '文档处理失败',
+}
+function errorLabel(code: string): string {
+  return errorLabels[code] ? `${errorLabels[code]}（${code}）` : code
+}
+function vectorModeLabel(mode: string): string {
+  return mode === 'dense-only' ? '稠密向量（dense-only）' : mode
+}
 </script>
 
 <template>
@@ -74,7 +93,7 @@ function shortHash(value: string | null): string {
       <div v-if="doc.error" class="panel error-panel">
         <h2>处理异常说明</h2>
         <p>{{ doc.error.message }}</p>
-        <p class="small">错误代码：{{ doc.error.code }}</p>
+        <p class="small">异常类型：{{ errorLabel(doc.error.code) }}</p>
       </div>
 
       <div v-if="doc.source_missing" class="panel warning-panel">
@@ -104,13 +123,13 @@ function shortHash(value: string | null): string {
       <div class="panel">
         <div class="section-heading">
           <h2>处理版本记录 <span>{{ doc.revisions.length }} 条</span></h2>
-          <span class="muted small">向量模式：{{ doc.vector_mode }} · 模型：{{ doc.embedding_model }}</span>
+          <span class="muted small">检索向量：{{ vectorModeLabel(doc.vector_mode) }} · 嵌入模型：{{ doc.embedding_model }}</span>
         </div>
-        <div class="table-scroll" style="margin-top: 16px;">
+        <div class="table-scroll management-table-scroll management-table-section" tabindex="0" role="region" aria-label="文档处理版本表格，可横向滚动">
           <table>
             <thead>
               <tr>
-                <th>版本 ID</th>
+                <th>处理版本</th>
                 <th>最近处理阶段</th>
                 <th>切片 / 索引</th>
                 <th>尝试次数</th>
@@ -137,7 +156,7 @@ function shortHash(value: string | null): string {
           <h2>来源引用摘要 <span>{{ doc.sources.length }} 条</span></h2>
           <span class="muted small">为避免暴露宿主机目录结构，不展示服务器文件路径</span>
         </div>
-        <div class="table-scroll" style="margin-top: 16px;">
+        <div class="table-scroll management-table-scroll management-table-section" tabindex="0" role="region" aria-label="文档来源摘要表格，可横向滚动">
           <table>
             <thead>
               <tr>

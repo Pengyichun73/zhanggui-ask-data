@@ -19,10 +19,10 @@ function onFiles(event: Event) { attach((event.target as HTMLInputElement).files
         </span>
       </div>
       <label class="sr-only" for="task-input">任务描述</label>
-      <textarea id="task-input" v-model="session.draft" rows="2" :placeholder="pendingInput?.question ?? '描述你要完成的任务，或上传一份资料…'" @keydown.enter.exact.prevent="send()"></textarea>
+      <textarea id="task-input" v-model="session.draft" rows="2" :placeholder="pendingInput?.question ?? '描述你要完成的任务，或登记附件…'" @keydown.enter.exact.prevent="send()"></textarea>
       <div class="composer-toolbar">
         <div class="inline-actions">
-          <button class="quiet" type="button" @click="picker?.click()"><Icon name="paperclip" :size="18" /><span>附件</span></button>
+          <button class="quiet" type="button" @click="picker?.click()"><Icon name="paperclip" :size="18" /><span>登记附件</span></button>
           <select v-model="session.mode" aria-label="本次任务模式" :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id]"><option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option></select>
         </div>
         <button v-if="activeRun" class="button secondary" type="button" :disabled="activeRun.status === 'cancelling'" @click="cancelRun(activeRun)">{{ activeRun.status === 'cancelling' ? '取消处理中' : '请求取消' }}</button>

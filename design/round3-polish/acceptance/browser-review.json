@@ -1,0 +1,96 @@
+{
+  "date": "2026-12-05",
+  "status": "passed_with_explicit_synthetic_scope",
+  "scope": ["KnowledgeView", "DocumentView", "TasksView", "shared styles and tokens"],
+  "grade": "A: existing page sections and 1208px maximum management container retained",
+  "browser": "Chromium 157.0.8103.79 through the existing Magpie Playwright connection",
+  "url": "http://127.0.0.1:5190/",
+  "isolation": {
+    "context": "Separate browser context created and closed for each scenario",
+    "data": "Synthetic API responses with the actual frontend field contract; task source fixtures injected only into browser memory",
+    "network": "All API requests intercepted; non-local requests blocked; no backend requests forwarded",
+    "nonGetRequestsObserved": 0,
+    "pageErrorsObserved": []
+  },
+  "viewports": [[1440, 900], [1280, 800], [760, 900], [390, 844]],
+  "knowledge": {
+    "pageHorizontalOverflow": [false, false, false, false],
+    "containerMaximum": 1208,
+    "paginationOutsideTableScroller": true,
+    "paginationStationaryDuringTableScroll": true,
+    "paginationWithinViewport": true,
+    "firstPageButtons": { "previousDisabled": true, "nextDisabled": false },
+    "lastPageButtons": { "previousDisabled": false, "nextDisabled": true },
+    "manualRefreshInFlight": { "refreshDisabled": true, "nextEnabled": true },
+    "emptyAndDisconnectedStatesOutsideTableScroller": true,
+    "emptyAndDisconnectedStatesOverflow": false,
+    "longScanErrorWraps": true,
+    "scrollbarSize": "10px"
+  },
+  "document": {
+    "pageHorizontalOverflow": [false, false, false, false],
+    "metadataColumns": [4, 4, 1, 1],
+    "metadataColumnsAt1024": 2,
+    "longUnbrokenFileNameModelAndErrorContained": true,
+    "counterTextPreserved": "98765 / 123456 片（已嵌入 112233）",
+    "numericStyle": "tabular-nums",
+    "versionHeader": "处理版本",
+    "knownVectorLabel": "稠密向量（dense-only）",
+    "knownErrorLabel": "文档向量化失败（EMBEDDING_FAILED）",
+    "unknownVectorFallback": "future-vector-mode",
+    "unknownErrorFallback": "FUTURE_UNKNOWN_CODE",
+    "originalErrorMessagePreserved": true,
+    "inlineTableMarginRemoved": true,
+    "graphicProgressBarsAdded": false,
+    "statesPreserved": ["unarchived", "not found", "disconnected", "source missing"]
+  },
+  "tasks": {
+    "pageHorizontalOverflow": [false, false, false, false],
+    "listSourceLabels": ["后端任务", "演示记录", "本地会话记录"],
+    "detailSourceLabels": ["后端执行", "演示内容", "本地会话记录"],
+    "missingSourceNotInferred": true,
+    "typeStatusDateAndActionCells": "nowrap with local table scrolling",
+    "longTitleAndErrorContained": true,
+    "runStepsInitiallyExpanded": true,
+    "linkedSessionNavigation": true,
+    "existingActionVisibilityRetained": true,
+    "businessCancelOrResubmitNotInvoked": true,
+    "fullServerAuditClaim": false
+  },
+  "accessibility": {
+    "focusObservations": 32,
+    "scope": "All four viewports: each management table scroll region plus first and last row buttons where present",
+    "tabReachability": true,
+    "focusVisible": true,
+    "outline": "2px rgb(37, 99, 235), offset 3px",
+    "clippedFocusOutlines": 0,
+    "reducedMotion": { "matches": true, "transitionDurations": "0s", "activeAnimations": 0 }
+  },
+  "browserDiscoveredFixes": [
+    "Prevent long document headings from shrinking the refresh action group until its button overflows the desktop viewport",
+    "Keep management table panel padding at zero under the mobile .panel rule while retaining inner focus padding"
+  ],
+  "styleChanges": [
+    "Use existing spacing tokens and named management/table geometry tokens",
+    "Keep the management container and four/two/one metadata grid",
+    "Use locally scrollable named keyboard regions with 10px scrollbars and focus inset",
+    "Keep knowledge pagination and empty/error messages outside the horizontal table scroller",
+    "Remove only the approved dead selectors and redundant compact-heading declarations"
+  ],
+  "semanticChanges": [
+    "Derive task source labels only from the existing source field; identify browser record scope",
+    "Use readable document labels and known value mappings while retaining raw codes and unknown values"
+  ],
+  "verification": { "vueTscNoEmit": "passed", "viteBuild": "passed without warnings", "gitDiffCheck": "passed" },
+  "screenshots": ["knowledge-390.png", "document-1280.png", "document-390.png", "task-detail-390.png"],
+  "limitations": [
+    "Synthetic browser acceptance does not verify live backend data, authentication, SSE transport or model responses",
+    "No real document ingestion, platform cancellation, query resubmission or business writes",
+    "Separate physical Edge and touch-device testing not performed",
+    "Existing round-two and unrelated backend changes remain uncommitted"
+  ],
+  "newDependencies": false,
+  "newDesignBoards": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

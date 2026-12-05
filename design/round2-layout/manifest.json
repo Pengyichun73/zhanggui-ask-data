@@ -1,0 +1,148 @@
+{
+  "projectId": "820785472956709728",
+  "sourceCommit": "c883af26476aded25a934dfe8b968da3103d5979",
+  "tokenSha256": "6cf16419794de3230ad4e3e6d66bc588800963aedacba17f84c60da8fd7be85e",
+  "connection": {
+    "transport": "magpie_hub",
+    "upstream": "https://stitch.googleapis.com/mcp",
+    "readOnlyProjectSucceeded": true
+  },
+  "screens": {
+    "A": {
+      "submissionIntent": true,
+      "promptSha256": "d7ac06e1ebd298076485a7cde68494ee52608854810cc65ef26d8859289ed181",
+      "expectedDimensions": [
+        1440,
+        900
+      ],
+      "status": "visually_reviewed_pending_figma_cleanup",
+      "screenId": "21764517d11845c3bf3e8c1dcd0c4eaa",
+      "name": "projects/820785472956709728/screens/21764517d11845c3bf3e8c1dcd0c4eaa",
+      "title": "可停靠三栏工作台 - 掌柜智元",
+      "width": "2560",
+      "height": "2048",
+      "htmlCode": "A-21764517d11845c3bf3e8c1dcd0c4eaa.html",
+      "htmlCodeSha256": "44f3910cd827b3d8f3083aa14fcc1f5f9e951808de0317c501ebba542e51bab8",
+      "screenshot": "A-21764517d11845c3bf3e8c1dcd0c4eaa.png",
+      "screenshotSha256": "562d5f539488f93bfe872987bf2cd802b7312f389e7b79569df72a9303072752",
+      "targetLogicalDimensions": [
+        1440,
+        900
+      ],
+      "rasterExportDimensions": [
+        2560,
+        2048
+      ]
+    },
+    "B1": {
+      "submissionIntent": true,
+      "promptSha256": "a76fb920732b369d5895abebd43c4275face29e2d142d136b03a6bd9cbf4a856",
+      "expectedDimensions": [
+        760,
+        900
+      ],
+      "status": "visually_reviewed_pending_figma_cleanup",
+      "screenId": "e53794d02f41438c9ed2bcab8cace584",
+      "name": "projects/820785472956709728/screens/e53794d02f41438c9ed2bcab8cace584",
+      "title": "紧凑工作台 B-1 (760×900 窄屏与引用覆层) - 掌柜智元",
+      "width": "2560",
+      "height": "2048",
+      "htmlCode": "B1-e53794d02f41438c9ed2bcab8cace584.html",
+      "htmlCodeSha256": "1b0481a5a95cf95c2c6a86e3c91613ad06f37cacd1cb5aa814a78be6fdcf4101",
+      "screenshot": "B1-e53794d02f41438c9ed2bcab8cace584.png",
+      "screenshotSha256": "5c7aa6863b567a702e03abd3daa29b0f3edef2f24dc71e25700d2e255e00fc84",
+      "targetLogicalDimensions": [
+        760,
+        900
+      ],
+      "rasterExportDimensions": [
+        2560,
+        2048
+      ]
+    },
+    "B2": {
+      "submissionIntent": true,
+      "promptSha256": "56b73d4d313c6c9fe5812668e8cae92ba7c2cc95ffcb1b7eede1b5b5e370a10d",
+      "expectedDimensions": [
+        1280,
+        800
+      ],
+      "status": "visually_reviewed_pending_figma_cleanup",
+      "screenId": "ab4b32e84e5f4ca1be7b8adb1ce7463e",
+      "name": "projects/820785472956709728/screens/ab4b32e84e5f4ca1be7b8adb1ce7463e",
+      "title": "画板 B-2：1280×800 客服办理页防拥挤目标态 - 掌柜智元",
+      "width": "2560",
+      "height": "2048",
+      "htmlCode": "B2-ab4b32e84e5f4ca1be7b8adb1ce7463e.html",
+      "htmlCodeSha256": "130d7b733e55a98620f8e8c6803a22ba0a358b803d425f8cee4ad7a6cd2bee51",
+      "screenshot": "B2-ab4b32e84e5f4ca1be7b8adb1ce7463e.png",
+      "screenshotSha256": "272c24ec88eec80958459b4edb299b04c77f8ba061c77045321ed3307a5d3e05",
+      "targetLogicalDimensions": [
+        1280,
+        800
+      ],
+      "rasterExportDimensions": [
+        2560,
+        2048
+      ]
+    }
+  },
+  "status": "figma_editable_frames_reviewed",
+  "figmaSynchronized": true,
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=37-24",
+    "pageId": "37:24",
+    "pageName": "Round 2 · Layout & Cards",
+    "variableCollections": {
+      "primitives": "VariableCollectionId:37:25",
+      "semantic": "VariableCollectionId:37:64",
+      "semanticVariableCount": 63
+    },
+    "frames": {
+      "A": { "nodeId": "42:250", "geometry": [1440, 900], "columns": [232, 828, 380], "editableText": 58, "instances": 41, "vectors": 17, "imageNodes": 1 },
+      "B1": { "nodeId": "45:187", "geometry": [760, 900], "overlay": { "nodeId": "45:238", "geometry": [420, 842], "x": 340, "y": 58 }, "editableText": 38, "instances": 14, "vectors": 0, "imageNodes": 1 },
+      "B2": { "nodeId": "47:475", "geometry": [1280, 800], "columns": [208, 1072], "innerColumns": [700, 24, 300], "editableText": 47, "instances": 32, "vectors": 17, "imageNodes": 1 }
+    },
+    "components": {
+      "logo": "38:36",
+      "buttons": ["38:24", "38:26", "38:28"],
+      "nav": ["38:30", "38:33"],
+      "badges": ["38:38", "38:40", "38:42"],
+      "executionStep": "38:44",
+      "runSummary": "40:108",
+      "citation": "39:32",
+      "referencePanel": "39:35",
+      "composerSet": "39:49",
+      "sidebarWide": "40:43",
+      "sidebarCustomerActive": "47:413",
+      "sql": "40:102",
+      "tableHeader": "42:100",
+      "tableRow": "38:48",
+      "table": "42:104",
+      "orderOption": "38:52",
+      "contextRow": "38:55"
+    },
+    "originalLogo": { "file": "frontend/public/zhanggui-icon.png", "sha1": "be74ca0e109e3372cb5b3e5328b88633f3ca6092", "imageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092", "componentId": "38:36", "recoloredOrRedrawn": false },
+    "tableNumericImplementation": "Roboto Mono 14px/22px values; Figma TNUM style setter unavailable",
+    "engineeringTextFoundInFrames": 0,
+    "fullScreenRasterUsedAsDesign": false,
+    "captureNode": "33:24",
+    "captureUsedOnlyForOriginalLogoHash": true,
+    "oldPagesAndComponentsPreserved": true,
+    "layoutGeometryCard": { "nodeId": "57:328", "pageId": "37:24", "geometry": [640, 210], "position": [1480, 0] }
+  },
+  "vueModified": false,
+  "designSystemIntent": true,
+  "designSystem": "assets/17658321430592225279",
+  "fontSubstitution": "Stitch enum NOTO_SANS, requested Noto Sans SC for Chinese; final font fidelity pending visual review",
+  "logo": {
+    "source": "frontend/public/zhanggui-icon.png",
+    "stitchUse": "explicit_placeholder",
+    "figma": "original PNG hash verified and inserted",
+    "figmaReplacementRequired": false
+  },
+  "refinementIntent": true,
+  "review": "review.json",
+  "originalPdfOrBusinessDataUploaded": false
+}
