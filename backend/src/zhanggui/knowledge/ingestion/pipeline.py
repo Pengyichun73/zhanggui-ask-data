@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -20,9 +21,14 @@ ENGINE_VERSION = "knowledge-pdf-v3"
 
 
 class Pipeline:
-    def __init__(self, repository: Repository, settings: Settings | None = None) -> None:
+    def __init__(
+        self, repository: Repository, settings: Settings | None = None, *,
+        parser: Callable[[Path], dict[str, Any]] = parse_pdf, parser_version: str = PARSER_VERSION,
+    ) -> None:
         self.settings = settings if settings is not None else load_settings()
         self.repository = repository
+        self.parser = parser
+        self.parser_version = parser_version
         self.chars = min(self.settings.knowledge_chunk_chars, 1400)
         self.overlap = self.settings.knowledge_chunk_overlap
         self.batch_size = self.settings.embedding_batch_size
@@ -53,7 +59,7 @@ class Pipeline:
             except PackageNotFoundError:
                 parser_versions[package] = "unavailable"
         contract = {
-            "engine": ENGINE_VERSION, "parser": PARSER_VERSION, **parser_versions,
+            "engine": ENGINE_VERSION, "parser": self.parser_version, **parser_versions,
             "chunker": "hierarchical-paragraph-v1", "chars": self.chars, "overlap": self.overlap,
             "model": self.settings.knowledge_embedding_model, "dimensions": 1024,
             "vector_mode": "dense-only", "collection": collection, "batch_size": self.batch_size,
@@ -103,7 +109,7 @@ class Pipeline:
         original = self.artifacts.original(lease.document_id)
         parsed = await self._read(lease, "parsed.json")
         if not self._valid_parsed(parsed, lease):
-            parsed = await asyncio.to_thread(parse_pdf, original)
+            parsed = await asyncio.to_thread(self.parser, original)
             parsed.update(document_id=lease.document_id, revision_id=lease.revision_id)
             if await asyncio.to_thread(file_hash, original) != lease.document_id:
                 raise IngestionError("CACHE_INVALID")
@@ -157,10 +163,9 @@ class Pipeline:
 
         await self.repository.publish(lease, source, len(chunks), confirm_content)
 
-    @staticmethod
-    def _valid_parsed(value: Any, lease: Lease) -> bool:
+    def _valid_parsed(self, value: Any, lease: Lease) -> bool:
         if (not isinstance(value, dict) or value.get("document_id") != lease.document_id
-                or value.get("revision_id") != lease.revision_id or value.get("parser") != PARSER_VERSION
+                or value.get("revision_id") != lease.revision_id or value.get("parser") != self.parser_version
                 or not isinstance(value.get("pages"), list) or not value["pages"]
                 or value.get("page_count") != len(value["pages"])):
             return False

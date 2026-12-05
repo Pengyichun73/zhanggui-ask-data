@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -49,6 +50,29 @@ def query_goals(query: str) -> list[str]:
     if not goals and "订单" in query:
         goals.append("order")
     return goals
+
+
+def technical_question(query: str, model_code: str = "") -> str:
+    separated = re.sub(r"(?:同时|并且|另外|然后|以及|并)(?=(?:检查|查询|查看|核查))", "；", query)
+    clauses = []
+    for clause in re.split(r"[，,。；;？！?!\n]+", separated):
+        clause = clause.strip()
+        if not clause or re.search(r"订单|物流|售后|资格|签收|快递|退款|退货|保修", clause):
+            continue
+        clause = re.sub(
+            r"^(?:请)?(?:根据|依据|参照).*?(?:手册|指南|说明书|资料)[》\s]*"
+            r"(?:(?:提供|给出|说明))?(?:排查[：:])?[：:\s]*", "", clause,
+        )
+        if model_code:
+            clause = re.sub(r"^" + re.escape(model_code) + r"\s*[：:]?\s*", "", clause, flags=re.IGNORECASE)
+        if clause:
+            clauses.append(clause)
+    return "；".join(clauses)
+
+
+def explicit_order_id(query: str) -> str | None:
+    match = re.search(r"订单号\s*(?:为|是|[:：])?\s*([A-Za-z0-9_-]{1,50})(?![A-Za-z0-9_-])", query)
+    return match.group(1) if match else None
 
 
 def evaluate_eligibility(

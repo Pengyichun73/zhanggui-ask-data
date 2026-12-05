@@ -9,9 +9,10 @@ from langgraph.runtime import Runtime
 
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
+from zhanggui.knowledge.scope import resolve_scope
 from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.service.repository import CustomerRepository
-from zhanggui.unified.contracts import CapabilityResult, evaluate_eligibility, query_goals
+from zhanggui.unified.contracts import CapabilityResult, evaluate_eligibility, explicit_order_id, query_goals, technical_question
 from zhanggui.unified.repository import CaseRepository, ScopeRepository
 
 
@@ -110,6 +111,10 @@ class UnifiedServiceExecutor:
             for field, source in (("customer_id", "customer_ref"), ("order_id", "order_ref"), ("line_id", "order_line_ref")):
                 if case.get(source):
                     plan[field] = case[source]["source_id"]
+            if not plan.get("order_id"):
+                selected_order = explicit_order_id(query)
+                if selected_order:
+                    plan["order_id"] = selected_order
         if not plan["goals"]:
             return {"result": self.waiting(plan, "collect_detail", "请说明需要查询订单、物流、设备资料还是售后资格。", [], "query")}
         grants = await self.scopes.grants(context.owner_id)
@@ -223,7 +228,19 @@ class UnifiedServiceExecutor:
             result.status = "insufficient_evidence"
             result.warnings = [{"code": "PRODUCT_SCOPE_REQUIRED", "message": "该商品尚未确认型号或适用的已发布资料，未进行全库猜测检索。"}]
             return result, [{"type": "text", "text": result.warnings[0]["message"]}]
-        chunks = await self.knowledge.retrieve(plan["query"], revision_ids=revisions)
+        requested_scope = resolve_scope(plan["query"], await self.knowledge.catalog())
+        if requested_scope.status == "missing" or (
+            requested_scope.status in {"specific", "ambiguous"} and not set(requested_scope.revision_ids).intersection(revisions)
+        ):
+            result.status = "insufficient_evidence"
+            result.warnings = [{"code": "KNOWLEDGE_SCOPE_CONFLICT", "message": "问题指定的资料不属于当前商品适用范围，请核对型号或手册。"}]
+            return result, [{"type": "text", "text": result.warnings[0]["message"]}]
+        question = technical_question(plan["query"], product.get("model_code", ""))
+        if not question:
+            result.status = "insufficient_evidence"
+            result.warnings = [{"code": "TECHNICAL_QUESTION_REQUIRED", "message": "请单独说明设备问题，订单、物流与售后资格由业务查询提供。"}]
+            return result, [{"type": "text", "text": result.warnings[0]["message"]}]
+        chunks = await self.knowledge.retrieve(question, revision_ids=revisions)
         current = await self.scopes.revisions(product["product_id"], self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model)
         chunks = [chunk for chunk in chunks if chunk.revision_id in current]
         if not chunks:
@@ -234,12 +251,16 @@ class UnifiedServiceExecutor:
                             "revision_id": chunk.revision_id, "chunk_id": chunk.chunk_id, "title": chunk.title,
                             "section": chunk.parent_title, "excerpt": chunk.evidence_excerpt or chunk.content, "page_start": chunk.page_start,
                             "page_end": chunk.page_end} for chunk in chunks]
-        answer = await self.knowledge.answer("仅依据以下资料回答产品排查问题，不判断订单事实或售后资格。用户问题：" + plan["query"], chunks)
+        answer = await self.knowledge.answer(
+            "仅依据以下资料回答当前技术问题，不讨论订单、物流或售后资格。"
+            "手册中的示例网络名称、密码、地址和参数只用于演示，不要当作用户必须设置的值；应说明由用户自行设置。"
+            "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question, chunks,
+        )
         latest_product = await self.scopes.product(line["sku_id"])
         latest_revisions = await self.scopes.revisions(product["product_id"], self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model)
         if latest_product is None or latest_product["product_id"] != product["product_id"] or any(chunk.revision_id not in latest_revisions for chunk in chunks):
             raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。", 409)
-        result.data = {"product": product}
+        result.data = {"product": product, "technical_query": question}
         return result, to_blocks(answer, chunks)
 
     def unavailable(self, plan: dict[str, Any], code: str, message: str) -> dict[str, Any]:

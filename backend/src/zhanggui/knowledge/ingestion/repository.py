@@ -179,11 +179,11 @@ class Repository:
             record.ready = True
             record.error_code = None
 
-    async def finish_scan(self, owner: str, generation: int, error_code: str | None = None) -> None:
+    async def finish_scan(self, owner: str, generation: int, error_code: str | None = None, *, partial: bool = False) -> None:
         async with self._sessions() as session, session.begin():
             scan = await self._scan(session, owner, generation)
             now = await _now(session)
-            if error_code is None:
+            if error_code is None and not partial:
                 await session.execute(update(KnowledgeSource).where(
                     KnowledgeSource.seen != generation, KnowledgeSource.missing_since.is_(None),
                 ).values(missing_since=now, ready=False))
@@ -223,10 +223,11 @@ class Repository:
             ).order_by(KnowledgeSource.relative_path))
             return [Source(row.id, row.relative_path, row.size_bytes, row.mtime_ns, True) for row in rows]
 
-    async def claim(self, owner: str, pipeline_version: str, lease_seconds: int, max_attempts: int) -> Lease | None:
+    async def claim(self, owner: str, pipeline_version: str, lease_seconds: int, max_attempts: int, *, document_ids: list[str] | None = None) -> Lease | None:
         async with self._sessions() as session, session.begin():
             now = await _now(session)
             await session.execute(update(KnowledgeRevision).where(
+                KnowledgeRevision.document_id.in_(document_ids) if document_ids is not None else True,
                 KnowledgeRevision.pipeline_version == pipeline_version,
                 KnowledgeRevision.status.in_(ACTIVE_STATUSES),
                 KnowledgeRevision.lease_expires_at <= now, KnowledgeRevision.attempts >= max_attempts,
@@ -237,6 +238,7 @@ class Repository:
             )
             latest = exists().where(KnowledgeDocument.latest_revision_id == KnowledgeRevision.id)
             revision = await session.scalar(select(KnowledgeRevision).where(
+                KnowledgeRevision.document_id.in_(document_ids) if document_ids is not None else True,
                 KnowledgeRevision.pipeline_version == pipeline_version,
                 KnowledgeRevision.attempts < max_attempts, available_source, latest,
                 or_(

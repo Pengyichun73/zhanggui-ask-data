@@ -8,7 +8,37 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.repository import KnowledgeChunk
 from zhanggui.unified.capability import UnifiedServiceExecutor
-from zhanggui.unified.contracts import check_idempotency, evaluate_eligibility, query_goals, request_hash
+from zhanggui.unified.contracts import check_idempotency, evaluate_eligibility, explicit_order_id, query_goals, request_hash, technical_question
+
+
+@pytest.mark.parametrize("query,model,expected", [
+    ("请查询订单与物流，根据FA507NU对应手册排查：笔记本如何连接外部显示器？同时检查售后资格并给出依据。", "FA507NU", "笔记本如何连接外部显示器"),
+    ("请查询订单与物流，根据AC10 V4.0对应手册说明如何修改Wi-Fi名称和密码，并检查售后资格及判断依据。", "AC10 V4.0", "如何修改Wi-Fi名称和密码"),
+    ("查询订单物流。设备连接笔记本后没有画面，请根据对应型号的使用手册提供排查步骤。如果仍无法解决，请检查该订单是否满足售后申请条件。", "", "设备连接笔记本后没有画面；排查步骤；如果仍无法解决"),
+    ("联网排查", "", "联网排查"),
+    ("查询订单并检查售后资格", "", ""),
+    ("根据FA507NU手册排查：B3-999H如何安装？", "FA507NU", "B3-999H如何安装"),
+])
+def test_technical_question_excludes_business_goals(query, model, expected):
+    assert technical_question(query, model) == expected
+
+
+@pytest.mark.parametrize("query,expected", [
+    ("订单号：ord123456，查询物流", "ord123456"),
+    ("订单号为 old-order_01", "old-order_01"),
+    ("帮我查订单物流", None),
+    ("订单号：" + "a" * 51, None),
+])
+def test_explicit_order_requires_label_and_bounded_identifier(query, expected):
+    assert explicit_order_id(query) == expected
+
+
+@pytest.mark.asyncio
+async def test_explicit_order_never_bypasses_customer_grant():
+    service = executor()
+    result = await service.execute({"query": "订单号：ord123456，查询物流", "case_id": "case"},
+        SimpleNamespace(owner_id="owner", session_id="session"))
+    assert result["warnings"][0]["code"] == "CUSTOMER_SCOPE_REQUIRED"
 
 
 def test_goals_and_write_boundary():
@@ -109,4 +139,23 @@ async def test_withdrawn_revision_cannot_become_an_answer():
     service.knowledge.answer = AsyncMock()
     result, _ = await service.read_goal("troubleshooting", {"query": "联网排查"}, SimpleNamespace(order_id="order", order_status="已签收"), {"sku_id": "sku"}, "now")
     assert result.status == "insufficient_evidence"
+    service.knowledge.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_technical_extraction_cannot_discard_wrong_manual_scope():
+    service = executor()
+    service.scopes.product = AsyncMock(return_value={"product_id": "product", "model_code": "FA507NU"})
+    service.scopes.revisions = AsyncMock(return_value=["approved"])
+    service.knowledge.catalog = AsyncMock(return_value=[
+        {"title": "ASUS FA507NU 用户手册", "revision_id": "approved"},
+        {"title": "华为 B3-243H 用户指南", "revision_id": "another"},
+    ])
+    service.knowledge.retrieve = AsyncMock()
+    service.knowledge.answer = AsyncMock()
+    result, _ = await service.read_goal("troubleshooting", {"query": "根据B3-243H手册排查：如何连接外部显示器？"},
+        SimpleNamespace(order_id="order", order_status="已签收"), {"sku_id": "sku"}, "now")
+    assert result.status == "insufficient_evidence"
+    assert result.warnings[0]["code"] == "KNOWLEDGE_SCOPE_CONFLICT"
+    service.knowledge.retrieve.assert_not_awaited()
     service.knowledge.answer.assert_not_awaited()
