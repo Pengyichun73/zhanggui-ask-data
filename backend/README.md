@@ -374,7 +374,7 @@ KNOWLEDGE_MAX_PDF_MB=200
 
 文档状态：`queued/parsing/chunking/embedding/indexing/published/failed/needs_ocr`。错误码、退避时间和次数保存在 MySQL，但批次首次失败即暂停，解除本机暂停标记并显式恢复后仍受次数和退避约束；租约接管递增 fencing token，旧 Worker 无法发布。内容变化后保留旧发布内容直至新版完成；批次扫描不把未选择的来源标记缺失，不删除已发布知识。
 
-当前解析器为本地 `pypdf` 文本提取，不调用云端 MinerU，不上传 PDF 原件，不包含图片摘要、OCR 或精确版面重建。扫描页缺乏可用正文会将整份文档标记 `needs_ocr`，不会发布残缺正文；空白页保留页码。向量化仍使用根 `.env` 已配置的硅基流动 API，会向该供应商提交切片文本并消耗配额。该版本是 **dense-only**，不声称生成了 sparse 向量。
+默认文本解析器为本地 `pypdf`，不调用云端 MinerU、不上传 PDF 原件，不包含图片摘要或精确版面重建。启用 `KNOWLEDGE_OCR_ENABLED=true` 后，低文字图片页通过本机 PaddleX 服务识别，仍保留原页码；关闭时标记 `needs_ocr`。OCR 超时、结构异常或低分文字会暂停批次，不发布残缺正文。详见 [本机前置 OCR](../deploy/knowledge-ocr.md)，原件和缓存仍留本机。向量化仍使用根 `.env` 已配置的硅基流动 API，会向该供应商提交切片文本并消耗配额。该版本是 **dense-only**，不声称生成了 sparse 向量。
 
 只读管理接口：`GET /api/v1/knowledge/documents?limit=20&offset=0&status=published`、`GET /api/v1/knowledge/documents/{id}`、`GET /api/v1/knowledge/ingestion`。文档 ID 为内容哈希，列表来自真实数据库；扫描与心跳统计不会冒充模型生成质量指标。新表定义见 `migrations/0007_knowledge_ingestion.sql`，内部契约见 `src/zhanggui/knowledge/ingestion/CONTRACT.md`。
 

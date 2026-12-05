@@ -1,0 +1,21 @@
+pipeline_name: OCR
+text_type: general
+use_doc_preprocessor: false
+use_textline_orientation: false
+SubModules:
+  TextDetection:
+    module_name: text_detection
+    model_name: PP-OCRv6_small_det
+    model_dir: /models/PP-OCRv6_small_det
+    limit_side_len: 640
+    limit_type: max
+    max_side_limit: 640
+    thresh: 0.3
+    box_thresh: 0.6
+    unclip_ratio: 1.5
+  TextRecognition:
+    module_name: text_recognition
+    model_name: PP-OCRv6_small_rec
+    model_dir: /models/PP-OCRv6_small_rec
+    batch_size: 1
+    score_thresh: 0.0

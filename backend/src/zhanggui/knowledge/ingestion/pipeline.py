@@ -12,6 +12,7 @@ from zhanggui.core.config import Settings, load_settings
 from zhanggui.knowledge.ingestion.artifacts import Artifacts, file_hash, read_source
 from zhanggui.knowledge.ingestion.chunking import chunk_pages
 from zhanggui.knowledge.ingestion.errors import IngestionError
+from zhanggui.knowledge.ingestion.ocr import LocalOcrParser
 from zhanggui.knowledge.ingestion.parser import PARSER_VERSION, parse_pdf
 from zhanggui.knowledge.ingestion.repository import Lease, Repository, Source
 from zhanggui.knowledge.ingestion.vector_writer import VectorWriter, valid_vectors
@@ -23,11 +24,14 @@ ENGINE_VERSION = "knowledge-pdf-v3"
 class Pipeline:
     def __init__(
         self, repository: Repository, settings: Settings | None = None, *,
-        parser: Callable[[Path], dict[str, Any]] = parse_pdf, parser_version: str = PARSER_VERSION,
+        parser: Callable[[Path], dict[str, Any]] | None = None, parser_version: str = PARSER_VERSION,
     ) -> None:
         self.settings = settings if settings is not None else load_settings()
         self.repository = repository
-        self.parser = parser
+        if parser is None and self.settings.knowledge_ocr_enabled:
+            parser = LocalOcrParser(self.settings)
+            parser_version = parser.version
+        self.parser = parser if parser is not None else parse_pdf
         self.parser_version = parser_version
         self.chars = min(self.settings.knowledge_chunk_chars, 1400)
         self.overlap = self.settings.knowledge_chunk_overlap
@@ -109,7 +113,8 @@ class Pipeline:
         original = self.artifacts.original(lease.document_id)
         parsed = await self._read(lease, "parsed.json")
         if not self._valid_parsed(parsed, lease):
-            parsed = await asyncio.to_thread(self.parser, original)
+            parsed = (await self.parser.parse_async(original) if isinstance(self.parser, LocalOcrParser)
+                      else await asyncio.to_thread(self.parser, original))
             parsed.update(document_id=lease.document_id, revision_id=lease.revision_id)
             if await asyncio.to_thread(file_hash, original) != lease.document_id:
                 raise IngestionError("CACHE_INVALID")

@@ -40,6 +40,8 @@
 
 API 与业务 Worker 固定关闭文档扫描。只有显式选择入库容器且 `.env` 中 `KNOWLEDGE_INGEST_ENABLED=true` 才处理文档。页面按同一平台库中入库 Worker 报告的 `actual_enabled` 和心跳年龄显示运行状态。
 
+本机 [前置 OCR](knowledge-ocr.md) 已纳入本机 Compose，默认 `KNOWLEDGE_OCR_DEVICE=auto`，GPU 优先、启动失败回退 CPU；现有模型缓存只读共享。`start-platform.ps1 -Ingest` 内部完成 OCR 设备选择和健康等待，再启动 `knowledge-ingest`；普通平台启动不会启动 OCR。服务通过私有 Docker 网络访问 `http://ocr:8080`，不占用宿主端口，均为 `restart: "no"`，停止本机项目即可一并停止。GPU 首次构建需要 Linux 运行库；启用 OCR 不等于启用入库。
+
 ## 配置原则
 
 - 两台机器分别维护自己仓库根目录的 `.env`：服务器参考 `deploy/server.env.example`，本机参考 `deploy/local.env.example`。不要互相复制真实配置，不覆盖已有 `.env`，只合并所需键。Python 仍通过环境变量/根 `.env` 读取配置。
@@ -49,7 +51,7 @@ API 与业务 Worker 固定关闭文档扫描。只有显式选择入库容器�
 - `KNOWLEDGE_INGEST_COLLECTION`、`KNOWLEDGE_EMBEDDING_MODEL` 等由同一份本机 `.env` 管理，查询与入库保持一致。已有知识集合与元数据不会随 Git 自动搬迁；别把同维度但不同模型的向量混用。
 - 平台运行账号需要任务、会话、事件与 checkpoint 的相应读写权限；`zg_dw` 和 `ecs` 使用只读账号，`zg_meta` 查询/重建索引只需 SELECT。本机 `LOCAL_INGEST_DATABASE_URL` 使用独立入库账号，只授予平台入库四表 SELECT/INSERT/UPDATE 权限；`LOCAL_MIGRATION_DATABASE_URL` 使用具备平台建表权限的单独账号，仅显式迁移时使用。本机不需要 root 密码或订单业务库写权限。
 - 本机宿主模型网关通过 `LOCAL_LLM_BASE_URL` 指向 `http://host.docker.internal:3425/v1`；容器内 `127.0.0.1` 不代表宿主机。网关须允许 Docker 网络访问；若使用云模型，填写其实际可达地址。不要为了本机调用将网关未鉴权端口暴露公网。
-- 知识向量仍调用已有硅基流动 API（外发切片文本并消耗配额）；解析/分块在本机容器完成，不部署本地大模型/GPU。不启用 GraphRAG/Qdrant/MongoDB。
+- 知识向量仍调用已有硅基流动 API（外发切片文本并消耗配额）；解析/分块在本机容器完成，OCR 优先使用本机 GPU，CPU 兜底，不部署本地生成式大模型。不启用 GraphRAG/Qdrant/MongoDB。
 
 ## 服务器准备与手动启动
 
@@ -163,7 +165,7 @@ docker compose --env-file .env -f docker-compose.server.yml stop mysql etcd mini
 
 ## 资源与运行限制
 
-本机业务 Worker 默认 1 并发，示例缩小数据库连接池；服务器不再承担 Python 进程与前端。4 核 8GB 运行 MySQL、ES、Milvus 及其依赖仍需观察实际峰值，远程查询额外受本机到服务器网络延迟影响。40GiB 系统盘要检查镜像、索引与缓存余量，不能以拆走原始 PDF 代替容量检查。不部署本地模型/GPU。Vercel 不参与本机访问链路，也不会自动部署这两套 Compose。
+本机业务 Worker 默认 1 并发，示例缩小数据库连接池；服务器不再承担 Python 进程与前端。4 核 8GB 运行 MySQL、ES、Milvus 及其依赖仍需观察实际峰值，远程查询额外受本机到服务器网络延迟影响。40GiB 系统盘要检查镜像、索引与缓存余量，不能以拆走原始 PDF 代替容量检查。OCR 使用本机 GPU/CPU 容器，不在服务器部署模型或 GPU 推理。Vercel 不参与本机访问链路，也不会自动部署这两套 Compose。
 
 普通启动不更改线上安全组、服务器 SSH 设置或 root 密码。仅在显式运行相应 Compose 命令时创建或更新本项目容器；不会自动执行数据迁移、索引重建或文档入库。
 

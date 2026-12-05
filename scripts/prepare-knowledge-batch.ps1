@@ -11,7 +11,7 @@ try {
     $running = & docker compose --env-file .env -f docker-compose.local.yml --profile ingest ps --status running -q knowledge-ingest
     if ($LASTEXITCODE -ne 0) { throw '无法检查入库容器状态。' }
     if ($running) { throw '请先停止入库容器，再更新批准清单。' }
-    $configuration = & $pythonPath -c "import json,os; from zhanggui.core.config import load_settings; settings=load_settings(); print(json.dumps({'source':os.getenv('KNOWLEDGE_SOURCE_HOST_DIR',''),'batch':os.getenv('KNOWLEDGE_BATCH_HOST_DIR','./.deploy/ingestion'),'manifest':settings.knowledge_ingest_manifest,'max_pdf_mb':settings.knowledge_max_pdf_mb,'chars':settings.knowledge_chunk_chars,'overlap':settings.knowledge_chunk_overlap}))"
+    $configuration = & $pythonPath -c "import json,os; from zhanggui.core.config import load_settings; settings=load_settings(); print(json.dumps({'source':os.getenv('KNOWLEDGE_SOURCE_HOST_DIR',''),'batch':os.getenv('KNOWLEDGE_BATCH_HOST_DIR','./.deploy/ingestion'),'manifest':settings.knowledge_ingest_manifest,'max_pdf_mb':settings.knowledge_max_pdf_mb,'chars':settings.knowledge_chunk_chars,'overlap':settings.knowledge_chunk_overlap,'ocr_enabled':settings.knowledge_ocr_enabled}))"
     if ($LASTEXITCODE -ne 0) { throw '无法读取入库预检配置。' }
     $configuration = $configuration | ConvertFrom-Json
     $sourceDir = $configuration.source
@@ -21,7 +21,9 @@ try {
     $destination = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, [string]$configuration.batch))
     $target = [IO.Path]::GetFullPath((Join-Path $destination $configuration.manifest.Substring('/run/ingestion/'.Length)))
     if (!$target.StartsWith($destination.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw '清单路径越过批次目录。' }
-    $manifest = & docker run --rm --network none --read-only --tmpfs /tmp:size=128m --mount "type=bind,source=$sourceDir,target=/source,readonly" --entrypoint python zhanggui-backend:local -m zhanggui.knowledge.ingestion.preflight --limit $Limit --max-pdf-mb $configuration.max_pdf_mb --chunk-chars $configuration.chars --chunk-overlap $configuration.overlap
+    $ocrArgs = @()
+    if ($configuration.ocr_enabled) { $ocrArgs += '--allow-ocr' }
+    $manifest = & docker run --rm --network none --read-only --tmpfs /tmp:size=128m --mount "type=bind,source=$sourceDir,target=/source,readonly" --entrypoint python zhanggui-backend:local -m zhanggui.knowledge.ingestion.preflight --limit $Limit --max-pdf-mb $configuration.max_pdf_mb --chunk-chars $configuration.chars --chunk-overlap $configuration.overlap @ocrArgs
     if ($LASTEXITCODE -ne 0) { throw '本机离线预检失败，未更新批次清单。' }
     $parsed = $manifest | ConvertFrom-Json
     if (@($parsed.files | Where-Object status -eq 'ready').Count -eq 0) { throw '没有预检通过的 PDF，未更新批次清单。' }

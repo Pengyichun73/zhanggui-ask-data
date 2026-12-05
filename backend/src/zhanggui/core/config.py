@@ -113,6 +113,13 @@ class Settings(BaseSettings):
     knowledge_chunk_chars: int = Field(1400, ge=200, le=6000, validation_alias="KNOWLEDGE_CHUNK_CHARS")
     knowledge_chunk_overlap: int = Field(120, ge=0, le=500, validation_alias="KNOWLEDGE_CHUNK_OVERLAP")
     knowledge_max_pdf_mb: int = Field(200, ge=1, le=1000, validation_alias="KNOWLEDGE_MAX_PDF_MB")
+    knowledge_ocr_enabled: bool = Field(False, validation_alias="KNOWLEDGE_OCR_ENABLED")
+    knowledge_ocr_device: Literal["auto", "gpu", "cpu"] = Field("auto", validation_alias="KNOWLEDGE_OCR_DEVICE")
+    knowledge_ocr_base_url: str = Field("http://ocr:8080", validation_alias="KNOWLEDGE_OCR_BASE_URL")
+    knowledge_ocr_model_version: str = Field("PP-OCRv6_small_det+PP-OCRv6_small_rec", min_length=1, validation_alias="KNOWLEDGE_OCR_MODEL_VERSION")
+    knowledge_ocr_timeout_seconds: float = Field(60, gt=0, le=300, validation_alias="KNOWLEDGE_OCR_TIMEOUT_SECONDS")
+    knowledge_ocr_max_pages: int = Field(100, ge=1, le=1000, validation_alias="KNOWLEDGE_OCR_MAX_PAGES")
+    knowledge_ocr_min_score: float = Field(0.5, ge=0, le=1, validation_alias="KNOWLEDGE_OCR_MIN_SCORE")
     knowledge_item_collection: str = Field(
         "kb_item_names", validation_alias="KNOWLEDGE_ITEM_COLLECTION"
     )

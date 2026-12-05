@@ -124,6 +124,41 @@ services:
     networks:
       - offline
 
+  ocr:
+    image: zhanggui-ocr:gpu
+    build:
+      context: ./deploy/ocr
+      dockerfile: Dockerfile.gpu
+    gpus: all
+    profiles: ["ingest", "ocr"]
+    restart: "no"
+    read_only: true
+    cpus: 2
+    mem_limit: 3g
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    volumes:
+      - type: bind
+        source: ${KNOWLEDGE_OCR_MODEL_HOST_DIR:-G:/work/ai/.data/paddlex-cache/official_models}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; response=urllib.request.urlopen('http://127.0.0.1:8080/openapi.json',timeout=3); contract=json.load(response); raise SystemExit(0 if 'post' in contract.get('paths',{}).get('/ocr',{}) else 1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 6
+    networks:
+      - ocr-private
+
   knowledge-ingest:
     <<: *local-common
     profiles: ["ingest"]
@@ -131,6 +166,15 @@ services:
       <<: *local-environment
       PLATFORM_DATABASE_URL: ${LOCAL_INGEST_DATABASE_URL:-}
       KNOWLEDGE_INGEST_ENABLED: ${KNOWLEDGE_INGEST_ENABLED:-false}
+      KNOWLEDGE_OCR_BASE_URL: ${KNOWLEDGE_OCR_BASE_URL:-http://ocr:8080}
+    depends_on:
+      tunnel:
+        condition: service_healthy
+      ocr:
+        condition: service_healthy
+    networks:
+      - offline
+      - ocr-private
     command: ["python", "-m", "zhanggui.knowledge.ingestion.main"]
     volumes:
       - type: bind
@@ -170,3 +214,5 @@ volumes:
 
 networks:
   offline:
+  ocr-private:
+    internal: true

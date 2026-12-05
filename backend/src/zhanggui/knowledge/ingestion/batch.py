@@ -18,11 +18,17 @@ class Batch:
                     or self.manifest["version"] != 1 or not isinstance(self.manifest["files"], list)):
                 raise ValueError()
             preflight = self.manifest.get("preflight")
-            if preflight is not None and preflight != {
+            expected = {
                 "max_pdf_bytes": settings.knowledge_max_pdf_mb * 1024 * 1024,
                 "chunk_chars": min(settings.knowledge_chunk_chars, 1400),
                 "chunk_overlap": settings.knowledge_chunk_overlap,
-            }:
+            }
+            if preflight is not None and (
+                not isinstance(preflight, dict) or {key: preflight.get(key) for key in expected} != expected
+                or set(preflight) - (set(expected) | {"ocr_enabled"})
+                or ("ocr_enabled" in preflight and (type(preflight["ocr_enabled"]) is not bool
+                    or preflight["ocr_enabled"] != settings.knowledge_ocr_enabled))
+            ):
                 raise ValueError()
             self.approved = {}
             for entry in self.manifest["files"]:
@@ -30,6 +36,9 @@ class Batch:
                     raise ValueError()
                 if entry["status"] != "ready":
                     continue
+                if (type(entry.get("requires_ocr", False)) is not bool
+                        or (entry.get("requires_ocr") and not settings.knowledge_ocr_enabled)):
+                    raise ValueError()
                 if not isinstance(entry["path"], str) or not isinstance(entry["sha256"], str):
                     raise ValueError()
                 relative = PurePosixPath(entry["path"])

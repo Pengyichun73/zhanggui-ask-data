@@ -1,0 +1,8 @@
+services:
+  ocr:
+    image: zhanggui-ocr:local
+    build:
+      context: ./deploy/ocr
+      dockerfile: Dockerfile
+    gpus: !reset []
+    mem_limit: 2g

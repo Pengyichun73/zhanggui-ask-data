@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,9 @@ def _has_images(resources: Any, pdf: Any, visited: set[int] | None = None) -> bo
     return False
 
 
-def parse_pdf(path: Path) -> dict[str, Any]:
+def parse_pdf(
+    path: Path, *, ocr_page: Callable[[Any, int], str] | None = None, parser_version: str = PARSER_VERSION,
+) -> dict[str, Any]:
     try:
         from pypdf import PdfReader
     except ImportError:
@@ -44,8 +47,16 @@ def parse_pdf(path: Path) -> dict[str, Any]:
         pages = []
         body_characters = 0
         for page_number, page in enumerate(reader.pages, start=1):
-            text = (page.extract_text() or "").replace("\x00", "").strip()
+            extraction_failed = False
+            try:
+                text = (page.extract_text() or "").replace("\x00", "").strip()
+            except Exception:
+                if ocr_page is None:
+                    raise
+                extraction_failed = True
+                text = ""
             meaningful = sum(character.isalnum() for character in text)
+            requires_ocr = extraction_failed
             if meaningful < 30:
                 has_images = _has_images(page.get("/Resources"), reader)
                 if not has_images:
@@ -54,14 +65,21 @@ def parse_pdf(path: Path) -> dict[str, Any]:
                         operator == b"INLINE IMAGE" for _, operator in contents.operations
                     )
                 if has_images:
+                    requires_ocr = True
+            if requires_ocr:
+                if ocr_page is None:
                     raise NeedsOCR()
+                text = ocr_page(page, page_number).replace("\x00", "").strip()
+                meaningful = sum(character.isalnum() for character in text)
+                if not meaningful:
+                    raise IngestionError("OCR_TEXT_UNRELIABLE")
             body_characters += meaningful
             pages.append({"page_number": page_number, "text": text})
         if not pages:
             raise IngestionError("PDF_PARSE_FAILED")
         if not body_characters:
             raise NeedsOCR()
-        return {"parser": PARSER_VERSION, "page_count": len(pages), "pages": pages}
+        return {"parser": parser_version, "page_count": len(pages), "pages": pages}
     except IngestionError:
         raise
     except Exception:

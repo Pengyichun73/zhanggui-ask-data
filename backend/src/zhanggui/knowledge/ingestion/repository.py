@@ -22,6 +22,12 @@ from zhanggui.knowledge.ingestion.models import (
 
 ERROR_MESSAGES = {
     "PDF_NEEDS_OCR": "文档包含无法可靠提取文本的页面，需要 OCR 后重新入库。",
+    "OCR_UNAVAILABLE": "本机 OCR 服务不可用，批次已暂停，请检查服务后恢复。",
+    "OCR_TIMEOUT": "本机 OCR 处理超时，批次已暂停。",
+    "OCR_RESPONSE_INVALID": "本机 OCR 返回结构无效，未发布文档。",
+    "OCR_TEXT_UNRELIABLE": "OCR 文字为空或存在低置信度行，请核对后重新入库。",
+    "OCR_PAGE_LIMIT": "文档需要 OCR 的页数超出本批处理上限。",
+    "OCR_PAGE_TOO_LARGE": "OCR 页面尺寸或单页文件大小超出处理上限。",
     "PDF_PARSE_FAILED": "PDF 解析失败。",
     "PDF_TOO_LARGE": "PDF 大小超过配置上限。",
     "SOURCE_CHANGED": "来源文件在处理期间发生变化。",

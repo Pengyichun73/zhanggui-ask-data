@@ -47,6 +47,10 @@ SQL 只创建这四张表，均使用 InnoDB、utf8mb4 和区分大小写的 `ut
 
 默认 pypdf 本地文本解析，不上传原 PDF。无图空白页保留空文本和原页码；图片页缺少正文、低文字有图或全篇无正文时标记整份 `needs_ocr`，该版本不自动重试。图片检测覆盖页面内容流、Image XObject、Form XObject 的内容流内联图片及嵌套资源，visited 集合防止 Form 引用环。正文按标题层级、段落、句子边界切片，保留原页码区间。切片硬上限 1400 字符，实际值取 `min(knowledge_chunk_chars, 1400)`，重叠必须小于实际长度。PDF 大小限制来自 `knowledge_max_pdf_mb`。
 
+上述 `needs_ocr` 行为对应未启用 OCR 的模式。显式启用 `knowledge_ocr_enabled` 后，Pipeline 默认改用 `LocalOcrParser`：文本页保持 pypdf，需 OCR 页逐个封装为单页 PDF，经本机 PaddleX `/ocr` 返回文本。只接受有效坐标、有限分数和一页结果，不接受空识别或低分行；默认每份最多 100 个 OCR 页，单页有超时、输入/返回大小与像素预算，不自动重试。调用发生在独立入库 Worker 的线程，事件循环仍负责租约续期；取消后不开始后续 OCR 页。模型、阈值与协议进入解析器版本，不复用旧文本解析的版本产物。显式传入的 `ReviewedParser` 保持其原有批准与哈希契约，不被 OCR 配置替换。
+
+启用 OCR 时的断网预检只记录 `requires_ocr=true`，不识别文档、不提供虚构字数或切片数。此标记是处理许可，不是发布或质量认证；实际解析必须完整通过才进入切片、向量和发布。
+
 嵌入复用 `SiliconFlowEmbeddings(settings.model_copy(update={"embedding_model": settings.knowledge_embedding_model}))`。只提交切片文本，校验向量条数、1024 维和有限数值；不生成 sparse 向量。
 
 worker 用 `FOR UPDATE SKIP LOCKED` 领取任务，租约恢复会递增 token；续租、阶段写入、错误记录、发布均校验 owner/token/未到期状态。失败指数退避不超过一天，尝试数受配置上限约束。过期且已用尽尝试数的任务落为 failed。

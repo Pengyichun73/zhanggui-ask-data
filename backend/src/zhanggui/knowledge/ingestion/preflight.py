@@ -4,7 +4,7 @@ from pathlib import Path
 
 from zhanggui.knowledge.ingestion.artifacts import read_source, source_path
 from zhanggui.knowledge.ingestion.chunking import chunk_pages
-from zhanggui.knowledge.ingestion.errors import IngestionError
+from zhanggui.knowledge.ingestion.errors import IngestionError, NeedsOCR
 from zhanggui.knowledge.ingestion.parser import parse_pdf
 from zhanggui.knowledge.ingestion.repository import Source
 from zhanggui.knowledge.ingestion.scanner import _pdf_paths
@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--max-pdf-mb", type=int, default=200)
     parser.add_argument("--chunk-chars", type=int, default=1400)
     parser.add_argument("--chunk-overlap", type=int, default=120)
+    parser.add_argument("--allow-ocr", action="store_true")
     arguments = parser.parse_args()
     root = Path(arguments.source)
     chars = min(arguments.chunk_chars, 1400)
@@ -41,17 +42,28 @@ def main():
                 entry.update(status="duplicate", duplicate_of=seen[digest])
             else:
                 seen[digest] = entry["path"]
-                parsed = parse_pdf(path)
-                chunks = chunk_pages(parsed, "0" * 64, digest, path.stem,
-                                     chars=chars, overlap=arguments.chunk_overlap)
+                try:
+                    parsed = parse_pdf(path)
+                except NeedsOCR:
+                    if not arguments.allow_ocr:
+                        raise
+                    from pypdf import PdfReader
+
+                    entry.update(status="ready", requires_ocr=True, pages=len(PdfReader(path).pages),
+                                 chunks=None, characters=None)
+                else:
+                    chunks = chunk_pages(parsed, "0" * 64, digest, path.stem,
+                                         chars=chars, overlap=arguments.chunk_overlap)
+                    entry.update(status="ready", requires_ocr=False, pages=parsed["page_count"], chunks=len(chunks),
+                                 characters=sum(len(chunk["content"]) for chunk in chunks))
                 if read_source(root, source, arguments.max_pdf_mb * 1024 * 1024) != digest:
                     raise IngestionError("SOURCE_CHANGED")
-                entry.update(status="ready", pages=parsed["page_count"], chunks=len(chunks),
-                             characters=sum(len(chunk["content"]) for chunk in chunks))
         except Exception as exc:
             entry.update(status="blocked", code=getattr(exc, "code", "PREFLIGHT_FAILED"))
         entries.append(entry)
-    ready = sorted((entry for entry in entries if entry["status"] == "ready"), key=lambda entry: (entry["chunks"], entry["path"]))
+    ready = sorted((entry for entry in entries if entry["status"] == "ready"),
+                   key=lambda entry: (entry["pages"], entry["chunks"] if entry["chunks"] is not None else float("inf"), entry["path"])
+                   if arguments.allow_ocr else (entry["chunks"], entry["path"]))
     if arguments.limit:
         approved = {entry["sha256"] for entry in ready[:arguments.limit]}
         for entry in ready:
@@ -60,6 +72,7 @@ def main():
     print(json.dumps({"version": 1, "preflight": {
         "max_pdf_bytes": arguments.max_pdf_mb * 1024 * 1024,
         "chunk_chars": chars, "chunk_overlap": arguments.chunk_overlap,
+        "ocr_enabled": arguments.allow_ocr,
     }, "files": entries}, ensure_ascii=False))
 
 

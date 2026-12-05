@@ -76,6 +76,7 @@ services:
     command: ["python", "-m", "zhanggui.knowledge.ingestion.main"]
     environment:
       KNOWLEDGE_INGEST_ENABLED: ${KNOWLEDGE_INGEST_ENABLED:-false}
+      KNOWLEDGE_OCR_ENABLED: "false"
       KNOWLEDGE_SOURCE_DIR: /data/knowledge-source
       KNOWLEDGE_ARTIFACTS_DIR: /data/knowledge-artifacts
     volumes:

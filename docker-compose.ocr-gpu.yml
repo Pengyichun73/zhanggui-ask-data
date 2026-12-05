@@ -1,0 +1,8 @@
+services:
+  ocr:
+    image: zhanggui-ocr:gpu
+    build:
+      context: ./deploy/ocr
+      dockerfile: Dockerfile.gpu
+    gpus: all
+    mem_limit: 3g

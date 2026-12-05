@@ -17,6 +17,8 @@ docker compose --env-file .env -f docker-compose.local.yml build api
 
 扫描器只登记清单中 ready 的路径，并校验实际内容哈希。Worker 同时按文档哈希限制认领，历史队列不能绕过清单。部分扫描不将未选文档标记丢失。新增文件或内容变动需要重新预检。
 
+启用 [本机前置 OCR](knowledge-ocr.md) 后，预检仍断网、不调用 OCR。可识别的扫描 PDF 可以按 `requires_ocr=true` 进入批准范围，但尚无真实切片或字数，相关计数为 null，按页数、已知切片数和路径选择小批次。识别在实际入库的解析阶段执行，任何质量或服务失败立即暂停。新清单记录 OCR 开关，修改开关后须重新预检；此前标为 blocked 的文件不会被静默放开。
+
 ## 失败暂停
 
 第一次扫描、队列或文档处理失败会在本机产物卷写入 `ingestion-paused.json`，进程退出，取消其他扫描/消费任务。不自动换下一份，不持续重试；Docker 重启也不能绕过暂停标记。失败记录仍保存在平台库，不删除旧版本或缓存。
@@ -53,3 +55,10 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ingest stop
 - 本次只新增发布 1 个版本；原历史状态 failed 26、needs_ocr 17、parsing 1、queued 34 保留，没有放开消费历史队列。
 - 核验后已主动停止入库容器，退出码 0；根 `.env` 的 `KNOWLEDGE_INGEST_ENABLED=false` 保持不变。API、Worker、前端与数据隧道运行。
 - 已完成 Python/PowerShell 静态语法检查、Compose 解析与真实单份发布核验；未运行自动测试或注入故障，不声称已实测失败暂停分支。代码未提交或 push。
+
+## 2026-12-05 单份增量发布
+
+- 显式批准《华为擎云 W525 用户指南》一份，内容 SHA-256 为 `032a1bb1c759d2b752a6f304ec7ddd4a5a9b178ffdea964b0523ef37aea299f9`。
+- 发布版本 `243664fafa9765009e72a873471f4c6656fcdd3bbecd31c52f58558befa7ed6a`，attempts=1，20 页，88 切片，embedded/indexed 均为 88，error_code 为空。Milvus Strong 计数读回 88，MySQL 发布指针与该版本一致。
+- 封面已单独通过真实 GPU OCR；正文使用已有文本层。原 PDF 不上传服务器，入库结束后停止 Worker，默认开关仍关闭。
+- 更早的 B3-271Q 尝试因接口图示低分识别而暂停，失败版本保留且未发布；只对已诊断的该次失败归档本机暂停记录，再切换为 W525 单份清单。未重置历史失败次数、未放开其他文档队列。详见 [OCR 验收记录](knowledge-ocr.md)。
