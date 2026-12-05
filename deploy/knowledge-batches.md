@@ -17,7 +17,7 @@ docker compose --env-file .env -f docker-compose.local.yml build api
 
 扫描器只登记清单中 ready 的路径，并校验实际内容哈希。Worker 同时按文档哈希限制认领，历史队列不能绕过清单。部分扫描不将未选文档标记丢失。新增文件或内容变动需要重新预检。
 
-启用 [本机前置 OCR](knowledge-ocr.md) 后，预检仍断网、不调用 OCR。可识别的扫描 PDF 可以按 `requires_ocr=true` 进入批准范围，但尚无真实切片或字数，相关计数为 null，按页数、已知切片数和路径选择小批次。识别在实际入库的解析阶段执行，任何质量或服务失败立即暂停。新清单记录 OCR 开关，修改开关后须重新预检；此前标为 blocked 的文件不会被静默放开。
+启用 [本机前置 OCR](knowledge-ocr.md) 后，预检仍断网、不调用 OCR。整份无文本层的 PDF 可按 `requires_ocr=true` 进入批准范围，有正文且存在补充候选页时记录 `optional_ocr=true`；两者的最终切片或字数未知，相关计数为 null，按页数、已知切片数和路径选择小批次。识别在实际解析阶段执行，低分行丢弃，有效 OCR 仅去重追加；OCR 失败不阻断可用正文，整份无可用文字仍暂停。新清单记录 OCR 开关，修改开关后须重新预检；此前标为 blocked 的文件不会被静默放开。
 
 ## 失败暂停
 
@@ -62,3 +62,10 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ingest stop
 - 发布版本 `243664fafa9765009e72a873471f4c6656fcdd3bbecd31c52f58558befa7ed6a`，attempts=1，20 页，88 切片，embedded/indexed 均为 88，error_code 为空。Milvus Strong 计数读回 88，MySQL 发布指针与该版本一致。
 - 封面已单独通过真实 GPU OCR；正文使用已有文本层。原 PDF 不上传服务器，入库结束后停止 Worker，默认开关仍关闭。
 - 更早的 B3-271Q 尝试因接口图示低分识别而暂停，失败版本保留且未发布；只对已诊断的该次失败归档本机暂停记录，再切换为 W525 单份清单。未重置历史失败次数、未放开其他文档队列。详见 [OCR 验收记录](knowledge-ocr.md)。
+
+## 2026-12-05 B3 辅助 OCR 新版本发布
+
+- 仅批准内容 SHA-256 为 `38425bb54e6056265c9046fc3df9cb88ee59e0618d181d7a2125c8c7d729de0b` 的 B3-271Q 手册，未放开其他来源。
+- 新辅助合并版本 `62bc64135d7425f8c730d5f0e459d7eaeae35eb5a5c914f37eeab6c5245b9690`，status=published、attempts=1、19 页、28 切片，embedded/indexed 均为 28，错误为空。旧失败版本保留，未修改其 attempts。
+- 第 4 页保留原文，并仅合并通过阈值且去重后的 OCR；16 行通过、1 行丢弃。Milvus 全量 ID 读回与本机清单一致，API 文档详情返回 200 和新发布版本。
+- 任务完成后停止入库容器，默认开关仍关闭；历史批准清单已在本机归档。测试与验收范围见 [辅助策略验收记录](knowledge-ocr.md)。

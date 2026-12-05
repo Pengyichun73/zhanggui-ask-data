@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -5,7 +6,28 @@ from typing import Any
 from zhanggui.knowledge.ingestion.errors import IngestionError, NeedsOCR
 
 
-PARSER_VERSION = "pypdf-text-v3"
+PARSER_VERSION = "pypdf-text-v4-auxiliary-ocr"
+
+
+def _merge_text(primary: str, auxiliary: str) -> tuple[str, list[str]]:
+    def normalize(value: str) -> str:
+        return "".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+    known = normalize(primary)
+    seen = set()
+    additions = []
+    for line in auxiliary.splitlines():
+        line = line.strip()
+        normalized = normalize(line)
+        if normalized and normalized not in known and normalized not in seen:
+            additions.append(line)
+            seen.add(normalized)
+    sources = ["pdf_text"] if primary else []
+    if not additions:
+        return primary, sources
+    sources.append("ocr")
+    supplement = "【OCR 辅助文字】\n" + "\n".join(additions)
+    return (primary + "\n\n" + supplement if primary else supplement), sources
 
 
 def _has_images(resources: Any, pdf: Any, visited: set[int] | None = None) -> bool:
@@ -51,12 +73,10 @@ def parse_pdf(
             try:
                 text = (page.extract_text() or "").replace("\x00", "").strip()
             except Exception:
-                if ocr_page is None:
-                    raise
                 extraction_failed = True
                 text = ""
             meaningful = sum(character.isalnum() for character in text)
-            requires_ocr = extraction_failed
+            ocr_candidate = extraction_failed
             if meaningful < 30:
                 has_images = _has_images(page.get("/Resources"), reader)
                 if not has_images:
@@ -65,16 +85,26 @@ def parse_pdf(
                         operator == b"INLINE IMAGE" for _, operator in contents.operations
                     )
                 if has_images:
-                    requires_ocr = True
-            if requires_ocr:
-                if ocr_page is None:
-                    raise NeedsOCR()
-                text = ocr_page(page, page_number).replace("\x00", "").strip()
-                meaningful = sum(character.isalnum() for character in text)
-                if not meaningful:
-                    raise IngestionError("OCR_TEXT_UNRELIABLE")
+                    ocr_candidate = True
+            record = {"page_number": page_number, "text": text,
+                      "text_sources": ["pdf_text"] if text else [], "ocr_status": "not_needed"}
+            if extraction_failed:
+                record["text_layer_error"] = "TEXT_EXTRACTION_FAILED"
+            if ocr_candidate:
+                record["ocr_status"] = "not_requested"
+                if ocr_page is not None:
+                    try:
+                        auxiliary = ocr_page(page, page_number).replace("\x00", "").strip()
+                    except IngestionError as exc:
+                        if not exc.code.startswith("OCR_"):
+                            raise
+                        record.update(ocr_status="skipped", ocr_error_code=exc.code)
+                    else:
+                        record["text"], record["text_sources"] = _merge_text(text, auxiliary)
+                        record["ocr_status"] = "accepted" if auxiliary else "no_usable_text"
+                        meaningful += sum(character.isalnum() for character in auxiliary)
             body_characters += meaningful
-            pages.append({"page_number": page_number, "text": text})
+            pages.append(record)
         if not pages:
             raise IngestionError("PDF_PARSE_FAILED")
         if not body_characters:

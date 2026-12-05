@@ -34,13 +34,13 @@ class LocalOcrParser:
         self.max_pages = settings.knowledge_ocr_max_pages
         self.min_score = settings.knowledge_ocr_min_score
         contract = {
-            "protocol": "paddlex-single-page-pdf-v1", "text_parser": PARSER_VERSION,
+            "protocol": "paddlex-single-page-pdf-v2-auxiliary", "text_parser": PARSER_VERSION,
             "model": settings.knowledge_ocr_model_version, "min_score": self.min_score,
             "max_pages": self.max_pages, "max_input_bytes": MAX_INPUT_BYTES,
             "max_response_bytes": MAX_RESPONSE_BYTES, "max_render_pixels": MAX_RENDER_PIXELS,
         }
         fingerprint = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
-        self.version = "pypdf-local-ocr-v1:" + fingerprint
+        self.version = "pypdf-local-ocr-v2:" + fingerprint
 
     def __call__(self, path: Path) -> dict:
         return self._parse(path, Event())
@@ -57,12 +57,16 @@ class LocalOcrParser:
         from pypdf import PdfWriter
 
         processed = 0
+        unavailable_code = None
+        diagnostics = {}
         with httpx.Client(timeout=httpx.Timeout(self.timeout, connect=5), trust_env=False,
                           follow_redirects=False) as client:
             def recognize(page, page_number):
-                nonlocal processed
+                nonlocal processed, unavailable_code
                 if stop.is_set():
                     raise asyncio.CancelledError()
+                if unavailable_code is not None:
+                    raise IngestionError(unavailable_code)
                 processed += 1
                 if processed > self.max_pages:
                     raise IngestionError("OCR_PAGE_LIMIT")
@@ -96,18 +100,38 @@ class LocalOcrParser:
                             body.extend(block)
                             if len(body) > MAX_RESPONSE_BYTES:
                                 raise IngestionError("OCR_RESPONSE_INVALID")
-                    return self._text(json.loads(body))
+                    result = json.loads(body)
+                    text = self._text(result)
+                    data = result["result"]["ocrResults"][0]["prunedResult"]
+                    diagnostics[page_number] = {
+                        "accepted_lines": sum(bool(line.strip()) and score >= self.min_score
+                                              for line, score in zip(data["rec_texts"], data["rec_scores"], strict=True)),
+                        "discarded_lines": sum(bool(line.strip()) and score < self.min_score
+                                               for line, score in zip(data["rec_texts"], data["rec_scores"], strict=True)),
+                    }
+                    return text
+                except IngestionError as exc:
+                    if exc.code in {"OCR_UNAVAILABLE", "OCR_TIMEOUT", "OCR_RESPONSE_INVALID"}:
+                        unavailable_code = exc.code
+                    raise
                 except httpx.TimeoutException:
+                    unavailable_code = "OCR_TIMEOUT"
                     raise IngestionError("OCR_TIMEOUT") from None
                 except httpx.HTTPError:
+                    unavailable_code = "OCR_UNAVAILABLE"
                     raise IngestionError("OCR_UNAVAILABLE") from None
                 except (ValueError, TypeError, KeyError):
+                    unavailable_code = "OCR_RESPONSE_INVALID"
                     raise IngestionError("OCR_RESPONSE_INVALID") from None
                 finally:
                     encoded = ""
                     payload.clear()
 
-            return parse_pdf(path, ocr_page=recognize, parser_version=self.version)
+            parsed = parse_pdf(path, ocr_page=recognize, parser_version=self.version)
+            for page in parsed["pages"]:
+                if page["page_number"] in diagnostics:
+                    page["ocr_quality"] = diagnostics[page["page_number"]]
+            return parsed
 
     def _text(self, response: dict) -> str:
         if (not isinstance(response, dict) or type(response.get("errorCode")) is not int
@@ -131,10 +155,6 @@ class LocalOcrParser:
                     or any(type(value) not in {int, float} or not math.isfinite(value) for value in box)
                     or box[0] < 0 or box[1] < 0 or box[2] < box[0] or box[3] < box[1]):
                 raise IngestionError("OCR_RESPONSE_INVALID")
-            if text.strip():
-                if score < self.min_score:
-                    raise IngestionError("OCR_TEXT_UNRELIABLE")
+            if text.strip() and score >= self.min_score:
                 lines.append(text.strip())
-        if not lines:
-            raise IngestionError("OCR_TEXT_UNRELIABLE")
         return "\n".join(lines)

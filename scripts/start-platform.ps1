@@ -25,13 +25,21 @@ try {
         $baseArgs = @('compose', '--env-file', '.env', '-f', 'docker-compose.local.yml')
         if ($OcrGpu -and $OcrCpu) { throw '-OcrGpu 和 -OcrCpu 不能同时使用。' }
         if ($Ingest) {
-            $device = & $pythonPath -c "from zhanggui.core.config import load_settings; print(load_settings().knowledge_ocr_device)"
-            if ($LASTEXITCODE -ne 0) { throw '无法读取 OCR 设备配置。' }
-            if ($OcrGpu) { $device = 'gpu' }
-            if ($OcrCpu) { $device = 'cpu' }
-            $resolvedDevice = & (Join-Path $PSScriptRoot 'ensure-knowledge-ocr.ps1') -Device $device -Build:$Build
-            if (!$?) { throw 'OCR 前置服务未准备完成。' }
-            if ($resolvedDevice -eq 'cpu') { $baseArgs += @('-f', 'docker-compose.ocr-cpu.yml') }
+            $ocrConfiguration = & $pythonPath -c "import json; from zhanggui.core.config import load_settings; settings=load_settings(); print(json.dumps({'device':settings.knowledge_ocr_device,'enabled':settings.knowledge_ocr_enabled}))"
+            if ($LASTEXITCODE -ne 0) { throw '无法读取 OCR 配置。' }
+            $ocrConfiguration = $ocrConfiguration | ConvertFrom-Json
+            if ($ocrConfiguration.enabled) {
+                $device = $ocrConfiguration.device
+                if ($OcrGpu) { $device = 'gpu' }
+                if ($OcrCpu) { $device = 'cpu' }
+                try {
+                    $resolvedDevice = & (Join-Path $PSScriptRoot 'ensure-knowledge-ocr.ps1') -Device $device -Build:$Build
+                    if (!$?) { throw 'OCR 辅助服务未准备完成。' }
+                    if ($resolvedDevice -eq 'cpu') { $baseArgs += @('-f', 'docker-compose.ocr-cpu.yml') }
+                } catch {
+                    Write-Warning 'OCR 辅助服务未就绪，入库将保留可用文本层；整份没有可用文字的文档仍会暂停批次。'
+                }
+            }
         }
         if ($Ingest) { $baseArgs += @('--profile', 'ingest') }
         Write-Output '本机模式：启动前端、API、业务 Worker 与 SSH 数据隧道；不建立公网 API 反向转发。显式 -Ingest 才选择入库容器。'

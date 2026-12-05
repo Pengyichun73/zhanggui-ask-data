@@ -43,13 +43,17 @@ SQL 只创建这四张表，均使用 InnoDB、utf8mb4 和区分大小写的 `ut
 
 批准文件缺失、内容变化、扫描或文档处理失败时，在本机产物卷写入 `ingestion-paused.json` 并退出，取消其他扫描/消费任务。后续启动先检查暂停文件，不自动转入下一份。数据库仍保留失败次数和退避时间，恢复需要人工排障、解除本机暂停并显式启动，不自动清空尝试次数。此机制仅支持单机单入库进程，不能用并行副本或新卷绕过暂停。
 
-版本 ID 为内容哈希与流水线版本的 SHA-256；当前 engine 为 `knowledge-pdf-v3`，parser 为 `pypdf-text-v3`。流水线指纹包含解析器、pypdf 与 fonttools 版本、分块参数、模型、1024 维、集合和 batch size；依赖缺失时版本记录为 unavailable。改变这些配置产生独立版本，不复用旧版本的 parsed/chunks/vector batch 产物；内容哈希对应的原件仍可复用。标题固定为首次创建该内容文档时的文件名，副本复用相同版本和切片 ID。
+版本 ID 为内容哈希与流水线版本的 SHA-256；当前 engine 为 `knowledge-pdf-v3`，默认 parser 为 `pypdf-text-v4-auxiliary-ocr`，启用 OCR 后使用 `pypdf-local-ocr-v2` 指纹。流水线指纹包含解析器、pypdf 与 fonttools 版本、分块参数、模型、1024 维、集合和 batch size；依赖缺失时版本记录为 unavailable。改变这些配置产生独立版本，不复用旧版本的 parsed/chunks/vector batch 产物；内容哈希对应的原件仍可复用。标题固定为首次创建该内容文档时的文件名，副本复用相同版本和切片 ID。
 
-默认 pypdf 本地文本解析，不上传原 PDF。无图空白页保留空文本和原页码；图片页缺少正文、低文字有图或全篇无正文时标记整份 `needs_ocr`，该版本不自动重试。图片检测覆盖页面内容流、Image XObject、Form XObject 的内容流内联图片及嵌套资源，visited 集合防止 Form 引用环。正文按标题层级、段落、句子边界切片，保留原页码区间。切片硬上限 1400 字符，实际值取 `min(knowledge_chunk_chars, 1400)`，重叠必须小于实际长度。PDF 大小限制来自 `knowledge_max_pdf_mb`。
+默认 pypdf 本地文本解析，不上传原 PDF。空白页保留空文本和原页码；单页缺少文字不再阻断其他页面，整份没有可用文字才标记 `needs_ocr`，该版本不自动重试。图片检测覆盖页面内容流、Image XObject、Form XObject 的内容流内联图片及嵌套资源，visited 集合防止 Form 引用环。正文按标题层级、段落、句子边界切片，保留原页码区间。切片硬上限 1400 字符，实际值取 `min(knowledge_chunk_chars, 1400)`，重叠必须小于实际长度。PDF 大小限制来自 `knowledge_max_pdf_mb`。
 
-上述 `needs_ocr` 行为对应未启用 OCR 的模式。显式启用 `knowledge_ocr_enabled` 后，Pipeline 默认改用 `LocalOcrParser`：文本页保持 pypdf，需 OCR 页逐个封装为单页 PDF，经本机 PaddleX `/ocr` 返回文本。只接受有效坐标、有限分数和一页结果，不接受空识别或低分行；默认每份最多 100 个 OCR 页，单页有超时、输入/返回大小与像素预算，不自动重试。调用发生在独立入库 Worker 的线程，事件循环仍负责租约续期；取消后不开始后续 OCR 页。模型、阈值与协议进入解析器版本，不复用旧文本解析的版本产物。显式传入的 `ReviewedParser` 保持其原有批准与哈希契约，不被 OCR 配置替换。
+显式启用 `knowledge_ocr_enabled` 后，Pipeline 默认改用 `LocalOcrParser`：保留 pypdf 文本，低文字图片页及文字提取失败页逐个封装为单页 PDF，经本机 PaddleX `/ocr` 获取辅助文字。先验证一页结果、数组长度、有效坐标与有限分数，再逐行丢弃低于阈值的识别；全低分或空识别返回空补充，不使已有文本失败。通过阈值的文字按 Unicode、大小写和空白归一化去重，以“【OCR 辅助文字】”追加，既不覆盖原文，也不解决来源间的语义冲突。
 
-启用 OCR 时的断网预检只记录 `requires_ocr=true`，不识别文档、不提供虚构字数或切片数。此标记是处理许可，不是发布或质量认证；实际解析必须完整通过才进入切片、向量和发布。
+OCR 的超时、服务异常、响应异常、页数或页面大小限制只跳过辅助来源。服务、超时或响应异常后，同文档余下候选页不再发起请求；下一份文档重新尝试。原 PDF 不可读取、内容变化、租约丢失、向量化或索引失败等仍暂停批次。默认每份最多 100 个 OCR 页，单页有超时、输入/返回大小与像素预算，不自动重试。调用发生在独立入库 Worker 的线程，事件循环仍负责租约续期；取消后不开始后续 OCR 页。模型、阈值与协议进入解析器版本，不复用旧文本解析的版本产物。显式传入的 `ReviewedParser` 保持其原有批准与哈希契约，不被 OCR 配置替换。
+
+本机 `parsed.json` 的每页保留 `text_sources`、`ocr_status`，有异常时记录 `ocr_error_code` 或 `text_layer_error`，有响应时记录 `ocr_quality.accepted_lines/discarded_lines`。本机产物 `manifest.json` 保留 `ocr_summary`，包含接受页数、跳过页码和丢弃行数。这些诊断不增加数据库实体字段或公共 API 字段，也不代表全部图示已识别；不包含可供引用的低分文字。
+
+启用 OCR 时的断网预检不识别文档。整份无可用文本时记录 `requires_ocr=true`；已有文字但有补充候选页时记录 `optional_ocr=true`，对应 `chunks/characters` 为 null，避免把补充前计数冒充最终计数。这些标记是处理许可，不是质量认证；实际需得到非空文字并完成正常发布校验。
 
 嵌入复用 `SiliconFlowEmbeddings(settings.model_copy(update={"embedding_model": settings.knowledge_embedding_model}))`。只提交切片文本，校验向量条数、1024 维和有限数值；不生成 sparse 向量。
 

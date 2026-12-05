@@ -158,6 +158,13 @@ class Pipeline:
             "embedding_model": self.settings.knowledge_embedding_model, "vector_mode": "dense-only",
             "page_count": parsed["page_count"], "chunk_count": len(chunks),
             "chunk_ids": [chunk["chunk_id"] for chunk in chunks],
+            "ocr_summary": {
+                "accepted_pages": sum(page.get("ocr_status") == "accepted" for page in parsed["pages"]),
+                "skipped_pages": [page["page_number"] for page in parsed["pages"]
+                                  if page.get("ocr_status") in {"skipped", "no_usable_text", "not_requested"}],
+                "discarded_lines": sum(page.get("ocr_quality", {}).get("discarded_lines", 0)
+                                       for page in parsed["pages"]),
+            },
         }
         await self._write(lease, "manifest.json", manifest)
 

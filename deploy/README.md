@@ -40,7 +40,7 @@
 
 API 与业务 Worker 固定关闭文档扫描。只有显式选择入库容器且 `.env` 中 `KNOWLEDGE_INGEST_ENABLED=true` 才处理文档。页面按同一平台库中入库 Worker 报告的 `actual_enabled` 和心跳年龄显示运行状态。
 
-本机 [前置 OCR](knowledge-ocr.md) 已纳入本机 Compose，默认 `KNOWLEDGE_OCR_DEVICE=auto`，GPU 优先、启动失败回退 CPU；现有模型缓存只读共享。`start-platform.ps1 -Ingest` 内部完成 OCR 设备选择和健康等待，再启动 `knowledge-ingest`；普通平台启动不会启动 OCR。服务通过私有 Docker 网络访问 `http://ocr:8080`，不占用宿主端口，均为 `restart: "no"`，停止本机项目即可一并停止。GPU 首次构建需要 Linux 运行库；启用 OCR 不等于启用入库。
+本机 [前置 OCR](knowledge-ocr.md) 已纳入本机 Compose，默认 `KNOWLEDGE_OCR_DEVICE=auto`，GPU 优先、启动失败回退 CPU；现有模型缓存只读共享。`start-platform.ps1 -Ingest` 在 OCR 开启时准备辅助服务；准备失败给出警告，仍允许读取 PDF 文本层，入库不依赖 OCR 健康。通过阈值的 OCR 去重补充正文，低分行丢弃；整份无可用文字仍暂停。普通平台启动不会启动 OCR。服务通过私有 Docker 网络访问 `http://ocr:8080`，不占用宿主端口，均为 `restart: "no"`，停止本机项目即可一并停止。GPU 首次构建需要 Linux 运行库；启用 OCR 不等于启用入库。
 
 ## 配置原则
 

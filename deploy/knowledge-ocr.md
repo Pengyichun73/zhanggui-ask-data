@@ -6,11 +6,13 @@ OCR 属于离线文档解析，不在聊天请求、API 启动或服务器数据
 
 `本机 PDF → 断网预检与批准清单 → 本机解析/按需 OCR → 带原页码文本 → 切片 → embedding → 服务器知识和索引 → 发布`
 
-正常文本页仍用 pypdf。低文字且有图像的页面，以及已获准进入解析但文字提取失败的页面，逐页用 pypdf 封装为单页 PDF，通过 PaddleX `POST /ocr` 的 `fileType=0` 发送给本机服务。原始整份 PDF 不上传到服务器。识别结果仅使用返回的文字、分数及坐标；禁用识别可视化和预处理模型，不生成图片摘要。
+文本层是基础来源，OCR 是可选辅助来源。低文字且有图像的页面，以及文字提取失败的页面，逐页用 pypdf 封装为单页 PDF，通过 PaddleX `POST /ocr` 的 `fileType=0` 发送给本机服务。原始整份 PDF 不上传到服务器。识别结果仅使用返回的文字、分数及坐标；禁用识别可视化和预处理模型，不生成图片摘要，也不强制全页 OCR。
 
-默认顺序识别，每份最多 100 个 OCR 页面；每页最长 60 秒，不自动重试。单页 PDF 上限 25MiB、返回体上限 4MiB，按 2 倍渲染尺度控制页面至 1600 万像素。每页返回必须恰好一组文字，数组长度、坐标及分数均需有效；任一非空行分数低于 0.5 或整页识别为空则拒绝该文档。分数不是准确率，也不能替代人工核对型号、参数和表格顺序。
+默认顺序识别，每份最多 100 个 OCR 页面；每页最长 60 秒，不自动重试。单页 PDF 上限 25MiB、返回体上限 4MiB，按 2 倍渲染尺度控制页面至 1600 万像素。每页返回必须恰好一组文字，数组长度、坐标及分数均需有效。低于 `KNOWLEDGE_OCR_MIN_SCORE`（默认 0.5）的行直接丢弃，不进入切片、向量或回答上下文；通过阈值的文字归一化去重后以“【OCR 辅助文字】”追加，保留原始文本层与页码。分数不是准确率，也不能替代人工核对型号、参数和表格顺序。
 
-任何 OCR 失败都会沿现有批次失败路径写入本机暂停标记，阻止嵌入与发布。取消解析后不再开始下一页识别；正在等待的单页网络请求最多等待本页超时结束。OCR 版本、配置和质量阈值进入解析版本指纹，既有文本版本和已发布知识不覆盖。完整解析成功后复用现有带哈希的 `parsed.json` 缓存；不为失败页面自动反复调用。
+OCR 低分、空识别、服务或响应异常以及页面预算超限只跳过辅助来源，不阻断已有正文；服务或响应异常、超时后，同一文档余下候选页不再请求。缺失文字的页面保留页码和诊断，不宣称已理解图示。整份文档仍无任何可用文字时继续标记 `needs_ocr` 并暂停，不发布空内容；原件变化、向量化或索引失败仍沿用失败暂停机制。取消解析后不再开始下一页识别；正在等待的单页请求最多等待本页超时结束。
+
+解析器已升级为辅助合并版本，版本指纹隔离旧缓存，原已发布内容保留至显式发布新版本。本机 `parsed.json` 记录来源、逐页 OCR 状态、错误原因及接受/丢弃行数，产物 `manifest.json` 保存汇总。低分文字不写入这些产物。补充后的切片数以实际处理为准；已有缓存不自动重新识别，仅在显式批准新版本时处理。
 
 ## 配置
 
@@ -40,9 +42,9 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ingest ps
 docker compose --env-file .env -f docker-compose.local.yml --profile ingest stop knowledge-ingest ocr
 ```
 
-`start-platform.ps1 -Ingest` 内部调用 `ensure-knowledge-ocr.ps1` 选择设备、准备缺失镜像并等待健康，再启动入库服务。`KNOWLEDGE_OCR_DEVICE=auto` 先检查 Docker GPU，GPU 不可用则使用 CPU；GPU 构建或启动未就绪也只回退一次 CPU，日志保存在忽略目录 `.deploy/knowledge-ocr/`。CPU 也失败则停止，不继续入库。依赖安装保留 Docker 构建缓存，只有显式 `-Build` 或镜像缺失时构建。健康检查只读取 `/openapi.json`，不发送识别请求，不在 Windows 另起服务进程。
+OCR 开启时，`start-platform.ps1 -Ingest` 调用 `ensure-knowledge-ocr.ps1` 选择设备、准备缺失镜像并等待健康。`KNOWLEDGE_OCR_DEVICE=auto` 先检查 Docker GPU，GPU 不可用则使用 CPU；GPU 构建或启动未就绪也只回退一次 CPU，日志保存在忽略目录 `.deploy/knowledge-ocr/`。CPU 也失败时启动脚本给出警告，仍允许入库读取文本层；入库 Compose 只依赖数据隧道健康，不再强制依赖 OCR 健康。关闭 OCR 时不准备 OCR 容器。依赖安装保留构建缓存，只有显式 `-Build` 或镜像缺失时构建。健康检查只读取 `/openapi.json`，不发送识别请求，不在 Windows 另起服务进程。
 
-可配置 `KNOWLEDGE_OCR_DEVICE=gpu` 强制 GPU、不回退，或 `cpu` 强制 CPU；命令行 `-OcrGpu` / `-OcrCpu` 优先于环境配置。每次启动只选择一个后端，不常驻 GPU/CPU 两份服务，也不在后台反复探测或切换。文件处理期间的 OCR 失败仍暂停整个批次，不静默改用 CPU 重跑原件；排障后可显式用 CPU 启动恢复。
+可配置 `KNOWLEDGE_OCR_DEVICE=gpu` 强制 GPU、不回退，或 `cpu` 强制 CPU；命令行 `-OcrGpu` / `-OcrCpu` 优先于环境配置。每次启动只选择一个后端，不常驻 GPU/CPU 两份服务，也不在后台反复探测或切换。处理期间 OCR 异常跳过该辅助来源，不静默改用 CPU 重跑原件；整份无可用文字仍暂停。
 
 `start-platform.ps1 -Ingest` 统一管理 OCR 和入库容器；普通平台启动不拉起 OCR。两者均为 `restart: "no"`，Docker/系统重启不会自动拉起，需主动执行 Compose。停止整个本机项目时使用 `docker compose --env-file .env -f docker-compose.local.yml --profile ingest --profile ops stop`，包含 OCR，不删除卷。旧版单机 Compose 不启动 OCR，其入库服务显式关闭 OCR；当前 OCR 入口仅为本机分离 Compose。
 
@@ -55,7 +57,7 @@ docker compose --env-file .env -f docker-compose.local.yml build api
 ./scripts/prepare-knowledge-batch.ps1 -Limit 1
 ```
 
-OCR 启用时预检会给需要识别的文档记录 `requires_ocr=true`，`chunks/characters` 为 null，不能将其理解为识别或质量检查成功。选择按页数、已知切片数和路径排序，不推算 OCR 字数或耗时。预检容器仍为断网模式，不触发 OCR 或 embedding。
+OCR 启用时预检给整份没有可用文字的文档记录 `requires_ocr=true`，已有文字但存在补充候选页时记录 `optional_ocr=true`；两者的 `chunks/characters` 为 null，不能理解为识别或质量检查成功。选择按页数、已知切片数和路径排序，不推算 OCR 字数或耗时。预检容器仍为断网模式，不触发 OCR 或 embedding。
 
 确认批准范围并明确要入库后，才启用 `KNOWLEDGE_INGEST_ENABLED=true` 并执行 `start-platform.ps1 -Ingest`。修改 OCR 开关后重新生成清单；新清单的开关必须与运行配置一致。历史 `needs_ocr` 记录不会被全表重置，新解析器会为批准文档建立新版本。
 
@@ -80,7 +82,7 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ocr build o
 ./scripts/start-platform.ps1 -Ingest
 ```
 
-强制使用 CPU 时执行 `./scripts/start-platform.ps1 -Ingest -OcrCpu`。GPU 版保持私有网络、无宿主端口、`restart: "no"` 和健康依赖，使用 `gpu:0`；显存与其他 GPU 应用共享。CPU/GPU 的取舍只改变 OCR 执行设备，不改变批准清单、切片和发布逻辑。
+强制使用 CPU 时执行 `./scripts/start-platform.ps1 -Ingest -OcrCpu`。GPU 版保持私有网络、无宿主端口、`restart: "no"` 和独立健康检查，使用 `gpu:0`；显存与其他 GPU 应用共享。CPU/GPU 的取舍只改变 OCR 执行设备，不改变批准清单、切片和发布逻辑。
 
 ## 2026-12-05 初次 CPU 安装记录（历史）
 
@@ -110,3 +112,13 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ocr build o
 - B3 失败版本保留，需后续人工核对图示；暂停标记与批准清单已在本机归档，随后单独批准 W525，不会自动重试 B3 或其他历史文档。
 - 入库完成后主动停止 Worker，根 `.env` 的入库开关保持 false。PDF 原件和阶段缓存留在本机卷，服务器只接收知识元数据、切片与向量。
 - 上述证据仅覆盖单页 PDF OCR、单份文本型文档发布及实际质量失败暂停，不代表复杂图示、全扫描手册、多文档吞吐或 GPU 故障回退均已验收。
+
+## 2026-12-05 辅助合并策略重跑验收
+
+- 新增辅助 OCR 单元测试，并运行知识结果块、检索范围与向量供应商相关回归，共 62 项通过。覆盖阈值边界、低分不进入切片、原文保留和去重、无效分数/坐标、超时与异常响应降级、同文档停止重复请求、无正文拦截、页数预算和预检计数。pytest-asyncio 提示未配置默认 fixture loop scope，不影响本次通过结果。
+- 使用已有后端依赖镜像更新源码并重建 API、业务 Worker 和入库容器；复用现有 GPU OCR 服务、模型缓存与 CUDA 依赖，没有重新安装 GPU 包。重建前确认没有排队或执行中的平台任务。
+- 批准清单只包含《华为显示器 B3-271Q 用户指南》一份。新版本 `62bc64135d7425f8c730d5f0e459d7eaeae35eb5a5c914f37eeab6c5245b9690` 首次尝试即发布：19 页、28 切片，embedded/indexed 均为 28，error_code 为空。旧版本仍为 failed / OCR_TEXT_UNRELIABLE / attempts=1，未重置历史记录。
+- 本次实际接受 1 页 OCR，即第 4 页。响应中 16 行达到阈值、1 行低分被丢弃；原文本层完整保留，合并文本带辅助来源标签，原低分字符未进入最终文字。这个计数是过滤前后的 OCR 行数，不是新增切片数或识别准确率。
+- Milvus Strong 读回 28 条，全部切片 ID 与本机发布清单一致。复用已缓存向量做限定新版本的检索，返回 3 个同文档命中；未额外调用问答大模型，也不将向量自匹配当成自然语言问答准确率。
+- 新 API 的 `/healthz` 与该文档详情接口均返回 200，详情显示 published、28 切片和正确发布版本。核验后停止入库容器，并将入库心跳置为关闭；根 `.env` 仍为 KNOWLEDGE_INGEST_ENABLED=false。
+- 原 PDF 与阶段缓存仍保留在本机，未上传服务器。本次仅验收单份真实增量发布；尚未做整批扫描文档、图示语义完整性或 GPU 硬件故障回退验收。

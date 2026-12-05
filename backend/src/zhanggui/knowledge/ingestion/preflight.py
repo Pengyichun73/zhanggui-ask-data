@@ -54,8 +54,13 @@ def main():
                 else:
                     chunks = chunk_pages(parsed, "0" * 64, digest, path.stem,
                                          chars=chars, overlap=arguments.chunk_overlap)
+                    optional_ocr = arguments.allow_ocr and any(
+                        page.get("ocr_status") == "not_requested" for page in parsed["pages"]
+                    )
                     entry.update(status="ready", requires_ocr=False, pages=parsed["page_count"], chunks=len(chunks),
                                  characters=sum(len(chunk["content"]) for chunk in chunks))
+                    if optional_ocr:
+                        entry.update(optional_ocr=True, chunks=None, characters=None)
                 if read_source(root, source, arguments.max_pdf_mb * 1024 * 1024) != digest:
                     raise IngestionError("SOURCE_CHANGED")
         except Exception as exc:

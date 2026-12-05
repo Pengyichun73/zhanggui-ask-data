@@ -170,8 +170,6 @@ services:
     depends_on:
       tunnel:
         condition: service_healthy
-      ocr:
-        condition: service_healthy
     networks:
       - offline
       - ocr-private
