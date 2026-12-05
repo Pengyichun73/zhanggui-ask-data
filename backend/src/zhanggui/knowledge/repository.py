@@ -22,6 +22,7 @@ class KnowledgeChunk:
     document_id: str = ""
     page_start: int | None = None
     page_end: int | None = None
+    revision_id: str = ""
 
 
 class KnowledgeVectorStore:
@@ -102,6 +103,7 @@ class KnowledgeVectorStore:
                     document_id=str(entity.get("document_id") or ""),
                     page_start=entity.get("page_start"),
                     page_end=entity.get("page_end"),
+                    revision_id=str(entity.get("revision_id") or ""),
                 )
             )
         return chunks
@@ -115,7 +117,7 @@ class KnowledgeVectorStore:
     ) -> Any:
         output_fields = ["chunk_id", "content", "title", "parent_title", "item_name"]
         if self._ingestion:
-            output_fields.extend(["document_id", "page_start", "page_end"])
+            output_fields.extend(["document_id", "revision_id", "page_start", "page_end"])
         # 集合同时具备 dense/sparse 索引时走混合检索；否则退回纯 dense。
         if sparse_vector:
             from pymilvus import AnnSearchRequest, WeightedRanker

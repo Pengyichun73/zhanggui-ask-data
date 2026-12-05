@@ -1,11 +1,14 @@
 import { computed, reactive } from 'vue'
 import type { Block, KnowledgeDocument, Mode, PendingInput, Run, RunStatus, ServiceBusiness, Session } from './types'
 import { analyticsClient } from './services/analytics'
+import { unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
 const pause = (milliseconds: number) => new Promise<void>(resolve => window.setTimeout(resolve, milliseconds))
 const cancellationRequested = (run: Run) => run.status === 'cancelling'
-export const modeLabels: Record<Mode, string> = { auto: '自动协作', knowledge: '知识问答', analytics: '智能问数', service: '客服办理' }
+export const modeLabels: Record<Mode, string> = { auto: '统一服务', knowledge: '知识问答', analytics: '智能问数', service: '客服办理' }
+export const serviceCases = reactive<Record<string, ServiceCase>>({})
+export const caseLabels: Record<ServiceCase['status'], string> = { open: '处理中', waiting_input: '待补充', answered: '已答复，待确认', needs_review: '待核查', resolved: '已确认解决', closed: '已关闭' }
 export const statusLabels: Record<RunStatus, string> = { queued: '排队中', running: '执行中', waiting_input: '等待输入', completed: '已完成', failed: '失败', cancelling: '取消处理中', cancelled: '已取消', interrupted: '需核对结果' }
 export const documentLabels = { uploaded: '等待加入', processing: '处理中', ready: '可用', failed: '失败', cancelled: '已取消' }
 export const salesTable: Block = {
@@ -58,6 +61,7 @@ export function createSession() {
   navigate('/workspace')
 }
 export async function askKnowledge(question: string) {
+  if (serviceCases[session.value.id]) { notify('当前会话已绑定服务问题，请新建会话使用独立知识问答。'); return }
   const text = question.trim()
   if (!text) return
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
@@ -69,6 +73,7 @@ export async function askKnowledge(question: string) {
   await sendKnowledge(target, text)
 }
 export async function askService(question: string) {
+  if (serviceCases[session.value.id]) { notify('当前会话已绑定服务问题，请通过统一服务继续，或新建会话使用独立客服。'); return }
   const text = question.trim()
   if (!text) return
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
@@ -79,11 +84,6 @@ export async function askService(question: string) {
 export function prepare(mode: Mode, question: string) { session.value.mode = mode; session.value.draft = question }
 function append(target: Session, role: MessageRole, blocks: Block[], runId?: string) { target.messages.push({ id: uid('message'), role, blocks, runId }) }
 type MessageRole = 'user' | 'assistant'
-function results(mode: Mode): Block[] {
-  if (mode === 'analytics') return [{ type: 'text', text: '以下展示地区销售查询的结果结构，数值仅用于前端演示。正式口径、SQL 和数据由问数后端提供。' }, salesTable, { type: 'sql', sql: '-- 演示 SQL，仅说明关联结构，不执行\nSELECT r.region_name, SUM(o.order_amount) AS sales_total\nFROM fact_order o\nJOIN dim_region r ON o.region_id = r.region_id\nJOIN dim_date d ON o.date_id = d.date_id\nWHERE d.year = YEAR(CURDATE()) - 1\nGROUP BY r.region_name;' }]
-  if (mode === 'knowledge') return [{ type: 'text', text: '以下为知识问答的演示排版。\n\n1. 回答会整理为清晰的步骤或段落。\n2. 关键结论关联编号引用。\n3. 正式内容以入库文档原文为准，不推测设备参数。' }, { type: 'citation', citation }]
-  return [{ type: 'text', text: '这是自动协作的演示结果：组合数据查询、知识来源与说明文档。真实接入后，后端会根据任务选择能力；本原型不调用模型。' }, salesTable, { type: 'citation', citation }, { type: 'artifact', name: '分析说明.md', content: '# 分析说明\n\n前端原型演示。\n\n- 查询结果：演示数据\n- 知识来源：演示引用\n- 未连接实际模型、数据库或订单系统。' }]
-}
 export async function send(text?: string, forcedMode?: Mode) {
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
   const target = session.value
@@ -92,6 +92,7 @@ export async function send(text?: string, forcedMode?: Mode) {
   if (state.inputs[target.id]) { await answerInput(question); return }
   if ((forcedMode ?? target.mode) === 'service') { await askService(question); return }
   const mode = forcedMode ?? target.mode
+  if (serviceCases[target.id] && mode !== 'auto') { notify('当前服务问题只能在统一服务模式下继续。'); return }
   target.draft = ''
   if (target.title === '新的会话') target.title = question.slice(0, 24)
   append(target, 'user', [{ type: 'text', text: question }])
@@ -103,35 +104,109 @@ export async function send(text?: string, forcedMode?: Mode) {
     await sendKnowledge(target, question)
     return
   }
-  const run: Run = { id: uid('run'), sessionId: target.id, title: question, mode, status: 'queued', createdAt: now(), source: 'demo', steps: ['分析任务', '查询业务数据', '检索产品资料', '整理说明'].map(title => ({ title, status: 'pending' })), blocks: [] }
-  state.runs.unshift(run)
-  const tracked = state.runs[0]!
-  const heldBusiness = state.businesses[target.id]
-  if (heldBusiness && heldBusiness.step !== 'done') heldBusiness.suspended = true
-  append(target, 'assistant', [], tracked.id)
-  navigate(window.location.hash.includes('/analytics') ? '/analytics' : `/sessions/${target.id}`)
-  try {
-    await pause(200)
-    if (cancellationRequested(tracked)) { tracked.status = 'cancelled'; return }
-    tracked.status = 'running'
-    for (const step of tracked.steps) {
-      if (cancellationRequested(tracked)) { tracked.status = 'cancelled'; return }
-      step.status = 'running'
-      await pause(350)
-      if (cancellationRequested(tracked)) { tracked.status = 'cancelled'; return }
-      step.status = 'completed'
-    }
-    tracked.blocks = results(mode)
-    tracked.status = 'completed'
-    const reply = target.messages.find(item => item.runId === tracked.id)
-    if (reply) reply.blocks = tracked.blocks
-    target.attachments = []
-  } finally {
-    if (heldBusiness && !state.inputs[target.id]) heldBusiness.suspended = false
+  if (mode === 'auto') {
+    await sendUnified(target, question)
+    return
   }
 }
 
 const analyticsControllers = new Map<string, AbortController>()
+
+function applyUnified(target: Session, tracked: Run, result: UnifiedResult & { runId: string; status: RunStatus }) {
+  serviceCases[target.id] = result.service_case
+  tracked.status = result.status
+  tracked.backendRunId = result.runId
+  tracked.blocks = result.blocks
+  const reply = target.messages.find(message => message.runId === tracked.id)
+  if (reply) reply.blocks = result.blocks
+  if (result.interaction && result.status === 'waiting_input') {
+    state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version, question: result.interaction.question, source: 'auto' }
+  } else delete state.inputs[target.id]
+}
+
+async function sendUnified(target: Session, question: string, input?: PendingInput) {
+  const run: Run = { id: uid('run'), sessionId: target.id, title: question, mode: 'auto', status: 'queued', createdAt: now(), source: 'backend', steps: [], blocks: [] }
+  state.runs.unshift(run)
+  const tracked = state.runs[0]!
+  append(target, 'assistant', [], tracked.id)
+  navigate(`/sessions/${target.id}`)
+  const onEvent = (event: import('./services/api').StreamEvent) => {
+    tracked.backendRunId = event.run_id
+    if (event.type === 'run.started') tracked.status = 'running'
+    if (event.type === 'progress') {
+      const title = String(event.payload.step ?? '处理服务请求')
+      const step = tracked.steps.find(item => item.title === title)
+      const status = event.payload.status === 'success' ? 'completed' : event.payload.status === 'error' ? 'failed' : 'running'
+      if (step) step.status = status
+      else tracked.steps.push({ title, status })
+    }
+  }
+  try {
+    const current = serviceCases[target.id]
+    const result = input && current
+      ? await unifiedClient.input(current, input.id, input.version, question, onEvent)
+      : await unifiedClient.run(target.id, question, onEvent)
+    applyUnified(target, tracked, result)
+  } catch (error) {
+    tracked.status = 'interrupted'
+    tracked.error = error instanceof Error ? error.message : '统一服务请求失败，请刷新核对。'
+    notify(tracked.error)
+  }
+}
+
+export async function updateCase(operation: 'confirm-resolution' | 'close') {
+  const current = serviceCases[session.value.id]
+  if (!current || activeRun.value) return
+  try {
+    serviceCases[session.value.id] = await unifiedClient.command(current, operation)
+    if (operation === 'close') delete state.inputs[session.value.id]
+  } catch (error) { notify(error instanceof Error ? error.message : '服务状态更新失败。') }
+}
+
+export async function restoreUnifiedCase() {
+  if (activeRun.value) return
+  const caseId = unifiedClient.lastCaseId()
+  if (!caseId) { notify('当前浏览器没有可恢复的服务问题。'); return }
+  try {
+    const restored = await unifiedClient.restore(caseId)
+    const target: Session = { id: restored.localId, title: '已恢复的服务问题', draft: '', mode: 'auto', attachments: [],
+      messages: restored.session.messages.filter(message => message.role === 'user' || message.role === 'assistant').map(message => ({
+        id: message.id, role: message.role as 'user' | 'assistant', blocks: message.blocks as Block[], runId: message.run_id ?? undefined,
+      })) }
+    state.sessions = [target, ...state.sessions.filter(item => item.id !== target.id)]
+    state.sessionId = target.id
+    serviceCases[target.id] = restored.current
+    delete state.inputs[target.id]
+    if (restored.snapshot) {
+      const snapshot = restored.snapshot
+      state.runs = state.runs.filter(run => run.backendRunId !== snapshot.run_id)
+      state.runs.unshift({ id: snapshot.run_id, backendRunId: snapshot.run_id, sessionId: target.id, mode: 'auto',
+        title: target.title, status: snapshot.status as RunStatus, source: 'backend', createdAt: now(), steps: [],
+        blocks: ((snapshot.result ?? {}) as { blocks?: Block[] }).blocks ?? [] })
+      const result = (snapshot.result ?? {}) as { interaction?: { interaction_id: string; interaction_version: number; question: string } }
+      if (snapshot.status === 'waiting_input' && result.interaction) state.inputs[target.id] = {
+        id: result.interaction.interaction_id, version: result.interaction.interaction_version,
+        question: result.interaction.question, source: 'auto',
+      }
+      if (['queued', 'running', 'cancelling'].includes(snapshot.status)) {
+        const tracked = state.runs[0]!
+        if (!target.messages.some(message => message.runId === tracked.id && message.role === 'assistant')) append(target, 'assistant', [], tracked.id)
+        navigate(`/sessions/${target.id}`)
+        try {
+          const resumed = await unifiedClient.resume(snapshot, restored.current.case_id, event => {
+            tracked.backendRunId = event.run_id
+            if (event.type === 'run.started') tracked.status = 'running'
+          })
+          applyUnified(target, tracked, resumed)
+        } catch (error) {
+          tracked.status = 'interrupted'
+          throw error
+        }
+      }
+    }
+    navigate(`/sessions/${target.id}`)
+  } catch (error) { notify(error instanceof Error ? error.message : '无法恢复此服务问题。') }
+}
 
 async function sendAnalytics(target: Session, question: string) {
   const controller = new AbortController()
@@ -263,6 +338,12 @@ export async function answerInput(answer: string, interactionId?: string, versio
   if (!pending || (interactionId && pending.id !== interactionId) || (version !== undefined && pending.version !== version)) { notify('查询选项已过期，请查看当前问题。'); return }
   if (activeRun.value) return
   const target = session.value
+  if (pending.source === 'auto') {
+    target.draft = ''
+    append(target, 'user', [{ type: 'text', text: '已提交补充信息或选择。' }])
+    await sendUnified(target, answer, pending)
+    return
+  }
   const capturedId = pending.id
   append(target, 'user', [{ type: 'text', text: answer }])
   const run: Run = { id: uid('run'), sessionId: target.id, title: '续接售后说明查询', mode: 'knowledge', status: 'running', createdAt: now(), steps: [{ title: '依据补充信息继续查询', status: 'running' }], blocks: [] }
@@ -277,8 +358,16 @@ export async function answerInput(answer: string, interactionId?: string, versio
   if (state.businesses[target.id]) state.businesses[target.id]!.suspended = false
   target.draft = ''
 }
-export function abandonInput() {
+export async function abandonInput() {
   if (activeRun.value) { notify('请先等待查询结束或请求取消。'); return }
+  const pending = pendingInput.value
+  const current = serviceCases[session.value.id]
+  if (pending?.source === 'auto' && current) {
+    try {
+      await unifiedClient.api.abandonCaseInput(current.session_id, pending.id, pending.version)
+      serviceCases[session.value.id] = await unifiedClient.api.getCase(current.case_id) as ServiceCase
+    } catch (error) { notify(error instanceof Error ? error.message : '放弃选择失败，请核对当前状态。'); return }
+  }
   delete state.inputs[state.sessionId]
   if (business.value) business.value.suspended = false
   notify('已放弃本次查询，原办理保持不变。')

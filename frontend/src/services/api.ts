@@ -1,7 +1,7 @@
 import type { Mode } from '../types'
 import { getTurnstileToken } from './turnstile'
 
-export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string }
+export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number }
 export interface RunReference { run_id: string; status: string }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
 export interface RunSnapshot extends RunReference { session_id?: string; result?: unknown; error?: unknown }
@@ -68,6 +68,11 @@ export class PlatformApi {
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }
   cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal }) }
   getRun(runId: string, signal?: AbortSignal) { return this.request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { signal }) }
+  createCase(sessionId: string, key: string) { return this.request<unknown>('/service-cases', { method: 'POST', body: JSON.stringify({ session_id: sessionId, idempotency_key: key }) }) }
+  getCase(caseId: string) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}`) }
+  caseCommand(caseId: string, operation: 'confirm-resolution' | 'close', payload: Record<string, unknown>) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}/${operation}`, { method: 'POST', body: JSON.stringify(payload) }) }
+  submitCaseInput(sessionId: string, payload: Record<string, unknown>) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify(payload) }) }
+  abandonCaseInput(sessionId: string, interactionId: string, version: number) { return this.request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(interactionId)}/abandon`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version }) }) }
   submitAction(sessionId: string, actionId: string, version: number, idempotencyKey: string, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/actions`, { method: 'POST', body: JSON.stringify({ action_id: actionId, service_version: version, idempotency_key: idempotencyKey }), signal }) }
   submitInput(sessionId: string, interactionId: string, version: number, text: string, idempotencyKey: string, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version, text, idempotency_key: idempotencyKey }), signal }) }
 

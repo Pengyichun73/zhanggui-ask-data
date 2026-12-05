@@ -3,6 +3,8 @@ const identifier = '[A-Za-z0-9_-]{1,128}';
 const routes = [
   ['GET', '/capabilities'],
   ['GET', '/sessions'], ['POST', '/sessions'],
+  ['POST', '/service-cases'], ['GET', `/service-cases/${identifier}`],
+  ['POST', `/service-cases/${identifier}/(confirm-resolution|close)`],
   ['GET', `/sessions/${identifier}`], ['GET', `/sessions/${identifier}/messages`],
   ['POST', `/sessions/${identifier}/(runs|actions|inputs)`],
   ['POST', `/sessions/${identifier}/inputs/${identifier}/abandon`],

@@ -12,7 +12,7 @@ async def main() -> None:
     engine = create_database_engine(load_settings())
     if engine is None:
         raise PlatformError("DEPENDENCY_UNAVAILABLE", "平台迁移需要 PLATFORM_DATABASE_URL。", 503)
-    names = ("0001_platform_core.sql", "0006_service_checkpoints.sql", "0007_knowledge_ingestion.sql")
+    names = ("0001_platform_core.sql", "0006_service_checkpoints.sql", "0007_knowledge_ingestion.sql", "0008_unified_service.sql")
     try:
         async with engine.connect() as connection:
             acquired = await connection.scalar(text("SELECT GET_LOCK('zhanggui_platform_migration', 60)"))

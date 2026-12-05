@@ -136,7 +136,7 @@ class CustomerRepository:
         item_rows = await self._session.execute(
             text(
                 """
-                SELECT sku_name, sku_count, final_amount
+                SELECT order_detail_id, sku_id, sku_name, sku_count, final_amount
                 FROM order_detail WHERE order_id = :order_id ORDER BY sku_name
                 """
             ),
@@ -153,6 +153,8 @@ class CustomerRepository:
             address=row["address"],
             items=[
                 {
+                    "order_detail_id": item["order_detail_id"],
+                    "sku_id": item["sku_id"],
                     "sku_name": item["sku_name"],
                     "sku_count": item["sku_count"],
                     "final_amount": str(item["final_amount"]),

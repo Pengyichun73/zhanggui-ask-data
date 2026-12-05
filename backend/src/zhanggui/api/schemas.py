@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from zhanggui.capabilities.registry import RunMode
 
@@ -23,6 +23,33 @@ class CreateRunRequest(ApiModel):
     mode: RunMode = RunMode.AUTO
     artifact_ids: list[str] = Field(default_factory=list, max_length=20)
     idempotency_key: str = Field(min_length=1, max_length=128)
+    case_id: str | None = Field(None, min_length=1, max_length=36)
+    expected_case_version: int | None = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def check_case_version(self):
+        if (self.case_id is None) != (self.expected_case_version is None):
+            raise ValueError("case_id 与 expected_case_version 必须同时提供")
+        if self.case_id is not None and self.mode != RunMode.AUTO:
+            raise ValueError("case_id 仅用于统一服务模式")
+        return self
+
+
+class CreateCaseRequest(ApiModel):
+    session_id: str = Field(min_length=1, max_length=36)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+
+class ConfirmCaseRequest(ApiModel):
+    expected_case_version: int = Field(ge=1)
+    answer_run_id: str = Field(min_length=1, max_length=36)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+
+class CloseCaseRequest(ApiModel):
+    expected_case_version: int = Field(ge=1)
+    reason: str = Field(pattern="^(archived_resolved|user_ended)$")
+    idempotency_key: str = Field(min_length=1, max_length=128)
 
 
 class SubmitActionRequest(ApiModel):
@@ -36,6 +63,14 @@ class SubmitInputRequest(ApiModel):
     interaction_version: int = Field(ge=1)
     text: str = Field(min_length=1, max_length=32000)
     idempotency_key: str = Field(min_length=1, max_length=128)
+    case_id: str | None = Field(None, min_length=1, max_length=36)
+    expected_case_version: int | None = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def check_case_version(self):
+        if (self.case_id is None) != (self.expected_case_version is None):
+            raise ValueError("case_id 与 expected_case_version 必须同时提供")
+        return self
 
 
 class AbandonInputRequest(ApiModel):

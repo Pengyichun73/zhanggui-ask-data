@@ -179,6 +179,42 @@ KNOWLEDGE_MAX_CONTEXT_CHARS=12000
 
 `POST /api/v1/sessions/{id}/runs` 在 `mode=knowledge` 时返回 `text` + `citation` 块。前端知识库页提供真实问答入口。
 
+## 统一服务（Case + 只读组合）
+
+`orchestration.auto` 现通过 LangGraph 的范围解析与只读执行节点组合订单、物流、限定资料检索和售后规则检查。只有配置平台与客服连接时才登记此能力；运行前显式执行 `python -m zhanggui.migrate`，新增 `0008_unified_service.sql` 的七张平台表。业务库原表不改。
+
+调用顺序：创建 `mode=auto` 的会话 → `POST /api/v1/service-cases` 绑定新会话 → 提交带 `case_id`、`expected_case_version` 的 Run → 按 `run.waiting_input` 返回的公开选项 ID 调 `/inputs` 继续。选择不返回服务端实体映射或 checkpoint。
+
+Case 与 Session 一对一；Case 使用 open、waiting_input、answered、needs_review、resolved、closed。Run 完成只表示执行结束；仅当前 answered 答复可通过 `/service-cases/{id}/confirm-resolution` 显式确认解决，再通过 `/close` 归档。主动结束未解决问题使用关闭原因 `user_ended`。
+
+### 配置业务范围与资料
+
+客户授权和 SKU—型号—文档映射只通过受控管理命令配置，不开放普通用户自行授权接口：
+
+```powershell
+python -m zhanggui.unified.configure --help
+python -m zhanggui.unified.configure grant --help
+python -m zhanggui.unified.configure product --help
+python -m zhanggui.unified.configure sku --help
+python -m zhanggui.unified.configure document --help
+```
+
+- `grant`：提供平台 owner_id 与实际 customer_id，演示数据显式带 `--demo`。本机认证 owner 为 `local-user`；公网 owner 由现有认证产生，不能用邮箱字符串替代。
+- `product`：登记实际确认的产品型号；`sku`：提供实际 SKU、产品 ID 和关联依据。
+- `document`：指定已发布 revision_id、产品 ID 和适用依据；校验当前集合、向量模型和文档发布指针。
+- 重复的相同配置幂等；冲突配置拒绝覆盖。命令不修改 ecs，不下载或上传原始文档。
+- 未授权时不回退 `CUSTOMER_DEFAULT_USER_ID`；未建立适用映射时不进行全库检索。现有独立客服接口仍保留原兼容逻辑，应与统一服务入口区别使用。
+- 新资格适配器要求真实签收时间，缺失时返回 undetermined，不回退订单创建时间。窗口保持旧实现按完整已过天数比较的语义，并以 window_basis 标明；不静默改为精确小时截止。规则不代表正式保修承诺。
+- `SERVICE_BUSINESS_TIMEZONE=Asia/Shanghai` 显式解释现有无时区业务日期；观察时间使用 UTC。
+
+前端原“自动协作”已改为真实“统一服务”，复用原消息与结果块布局，支持选择、继续输入、确认解决、关闭和恢复本浏览器上次服务问题。原演示历史保留标识，不用于新的统一请求。
+
+### 小范围验证
+
+`scripts/verify-unified-service.py` 使用隔离的临时验证操作者，只读查询真实客服数据，在平台库创建并清理其专属验证记录。它验证 API、Worker、SSE、授权边界、过期选择、幂等、解决确认与写入拒绝。运行需要先迁移；数据库与模型配置继续读取根 `.env`。未配置真实 SKU 映射时仅验证正确拒答，不调用模型或全库检索。
+
+测试中的适用文档正向分支使用合成片段与 mock；不能把它描述为真实设备订单与手册已匹配。真实业务映射需有实际证据后再配置。
+
 ## 客服办理（只读能力已接入）
 
 本期只开放只读查询，写入能力明确未实现。

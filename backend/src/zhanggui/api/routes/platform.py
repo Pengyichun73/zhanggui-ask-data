@@ -14,13 +14,42 @@ from zhanggui.api.schemas import (
     SubmitActionRequest,
     SubmitInputRequest,
     encode_run,
+    CreateCaseRequest,
+    ConfirmCaseRequest,
+    CloseCaseRequest,
 )
 from zhanggui.capabilities.registry import RunMode
 from zhanggui.core.errors import PlatformError
 from zhanggui.storage.repository import PlatformRepository
+from zhanggui.unified.repository import CaseRepository
 
 
 router = APIRouter()
+
+
+def _cases(request: Request) -> CaseRepository:
+    _repository(request)
+    return CaseRepository(request.app.state.session_factory)
+
+
+@router.post("/service-cases")
+async def create_case(payload: CreateCaseRequest, request: Request, owner_id: str = Depends(get_owner_id)) -> dict:
+    return await _cases(request).create(owner_id, payload.session_id, payload.idempotency_key)
+
+
+@router.get("/service-cases/{case_id}")
+async def get_case(case_id: str, request: Request, owner_id: str = Depends(get_owner_id)) -> dict:
+    return await _cases(request).get(owner_id, case_id)
+
+
+@router.post("/service-cases/{case_id}/confirm-resolution")
+async def confirm_case(case_id: str, payload: ConfirmCaseRequest, request: Request, owner_id: str = Depends(get_owner_id)) -> dict:
+    return await _cases(request).command(owner_id, case_id, "confirm", payload.model_dump())
+
+
+@router.post("/service-cases/{case_id}/close")
+async def close_case(case_id: str, payload: CloseCaseRequest, request: Request, owner_id: str = Depends(get_owner_id)) -> dict:
+    return await _cases(request).command(owner_id, case_id, "close", payload.model_dump())
 
 
 def _repository(request: Request) -> PlatformRepository:
@@ -90,7 +119,8 @@ async def create_session_run(
         session_id=session_id,
         mode=payload.mode,
         capability_id=capability.id,
-        input_value={"query": payload.query, "artifact_ids": payload.artifact_ids},
+        input_value={"query": payload.query, "artifact_ids": payload.artifact_ids,
+                     **({"case_id": payload.case_id, "expected_case_version": payload.expected_case_version} if payload.case_id else {})},
         idempotency_key=payload.idempotency_key,
     )
     request.state.run_id = record.id
@@ -206,6 +236,8 @@ async def submit_interaction_input(
         interaction_version=payload.interaction_version,
         text=payload.text,
         idempotency_key=payload.idempotency_key,
+        case_id=payload.case_id,
+        expected_case_version=payload.expected_case_version,
     )
     if request.app.state.capabilities.executor_for(run.capability_id) is None:
         raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)

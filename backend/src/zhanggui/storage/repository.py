@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from zhanggui.capabilities.registry import RunMode
 from zhanggui.core.errors import PlatformError
 from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive
+from zhanggui.unified.contracts import check_idempotency, request_hash
+from zhanggui.unified.repository import case_for_session, finish_case, prepare_case_run, transition
 
 
 ACTIVE_RUN_STATUSES = ("queued", "running", "cancelling")
@@ -139,6 +141,8 @@ class PlatformRepository:
     ) -> tuple[PlatformRun, bool]:
         run_id = str(uuid.uuid4())
         created_at = datetime.utcnow()
+        digest = request_hash("run.create", {"session_id": session_id, "mode": mode.value, **input_value})
+        input_value = {**input_value, "request_hash": digest}
         try:
             async with self._sessions() as session, session.begin():
                 session_record = await session.scalar(
@@ -158,7 +162,14 @@ class PlatformRepository:
                 if prior is not None:
                     if prior.session_id != session_id:
                         raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
+                    if capability_id == "orchestration.auto" or prior.capability_id == "orchestration.auto":
+                        check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
+
+                if capability_id == "orchestration.auto":
+                    await prepare_case_run(session, session_record, input_value)
+                elif session_record.state_json.get("case_id"):
+                    raise PlatformError("CASE_MODE_CONFLICT", "服务问题会话请使用统一服务模式。", 409)
 
                 active_run = await session.scalar(
                     select(PlatformRun.id)
@@ -211,6 +222,8 @@ class PlatformRepository:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
             if prior.session_id != session_id:
                 raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
+            if capability_id == "orchestration.auto" or prior.capability_id == "orchestration.auto":
+                check_idempotency(prior.input_json.get("request_hash", ""), digest)
             return prior, False
         return run, True
 
@@ -271,6 +284,7 @@ class PlatformRepository:
                         session_record.version += 1
                         session_record.state_json = {**session_record.state_json, "pending_input": None}
                 _append_event(session, run, "run.cancelled", {})
+                await finish_case(session, run, "open")
             elif run.status == "running":
                 run.status = "cancelling"
                 _append_event(session, run, "run.cancellation_requested", {})
@@ -383,8 +397,13 @@ class PlatformRepository:
         interaction_version: int,
         text: str,
         idempotency_key: str,
+        case_id: str | None = None,
+        expected_case_version: int | None = None,
     ) -> tuple[PlatformRun, bool]:
         run_id = str(uuid.uuid4())
+        digest = request_hash("input.submit", {"session_id": session_id, "interaction_id": interaction_id,
+                              "interaction_version": interaction_version, "text": text,
+                              "case_id": case_id, "expected_case_version": expected_case_version})
         try:
             async with self._sessions() as session, session.begin():
                 session_record = await session.scalar(
@@ -403,7 +422,15 @@ class PlatformRepository:
                 if prior is not None:
                     if prior.session_id != session_id:
                         raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
+                    if case_id or prior.capability_id == "orchestration.auto":
+                        check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
+                case_record = await case_for_session(session, session_record)
+                if case_record is not None:
+                    if case_record.id != case_id or case_record.version != expected_case_version:
+                        raise PlatformError("STALE_CASE", "服务问题已更新，请刷新后继续。", 409)
+                    if case_record.status != "waiting_input":
+                        raise PlatformError("STALE_INPUT", "服务问题当前没有可继续的选择。", 409)
                 latest = await session.scalar(
                     select(PlatformRun)
                     .where(PlatformRun.session_id == session_id)
@@ -417,9 +444,9 @@ class PlatformRepository:
                     raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
                 if latest.input_json.get("interaction_version") != interaction_version:
                     raise PlatformError("STALE_INPUT", "澄清状态已更新，请刷新后重试。", 409)
-                if latest.capability_id not in {"knowledge.query", "analytics.query", "customer_service.turn"}:
+                if latest.capability_id not in {"knowledge.query", "analytics.query", "customer_service.turn", "orchestration.auto"}:
                     raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
-                if latest.mode == "service":
+                if latest.mode in {"service", "auto"}:
                     options = (latest.input_json.get("pending_action") or {}).get("options") or []
                     if options and text not in [option.get("value") for option in options]:
                         raise PlatformError("INVALID_INPUT", "请选择当前有效订单选项。", 400)
@@ -445,13 +472,17 @@ class PlatformRepository:
                         "interaction_id": interaction_id,
                         "interaction_version": interaction_version,
                         "answer": text,
-                        **({"pending_action": latest.input_json.get("pending_action")} if latest.mode == "service" else {}),
+                        "request_hash": digest,
+                        **({"pending_action": latest.input_json.get("pending_action")} if latest.mode in {"service", "auto"} else {}),
+                        **({"case_id": case_id} if case_record is not None else {}),
                     },
                     idempotency_key=idempotency_key,
                     attempt=0,
                     last_event_sequence=0,
                 )
                 session_record.version += 1
+                if case_record is not None:
+                    transition(session, case_record, "open", "input_consumed", run_id)
                 latest.status = "completed"
                 _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
@@ -462,6 +493,8 @@ class PlatformRepository:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
             if prior.session_id != session_id:
                 raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
+            if case_id or prior.capability_id == "orchestration.auto":
+                check_idempotency(prior.input_json.get("request_hash", ""), digest)
             return prior, False
         return run, True
 
@@ -640,7 +673,24 @@ class PlatformRepository:
             run = await self._owned_run(session, run_id, worker_id, attempt)
             if run.status not in ("running", "cancelling"):
                 return
+            if run.status == "cancelling" and run.capability_id == "orchestration.auto":
+                run.status = "cancelled"
+                run.lease_owner = None
+                run.lease_expires_at = None
+                await finish_case(session, run, "open")
+                _append_event(session, run, "run.cancelled", {})
+                return
             run.status = "completed"
+            requested_status = result_value.get("case_status", "answered")
+            if run.capability_id == "orchestration.auto":
+                outcomes = result_value.get("outcomes")
+                if not isinstance(outcomes, list) or not outcomes or not result_value.get("blocks"):
+                    raise PlatformError("INVALID_CAPABILITY_RESULT", "统一服务必须返回目标处理结果和答复内容。", 500)
+                expected_status = "answered" if all(isinstance(item, dict) and item.get("status") == "succeeded" for item in outcomes) else "needs_review"
+                if requested_status != expected_status:
+                    raise PlatformError("INVALID_CAPABILITY_RESULT", "服务状态与目标处理结果不一致。", 500)
+            result_value = await finish_case(session, run, requested_status, result_value)
+            result_value.pop("case_status", None)
             run.result_json = result_value
             if run.mode == "service":
                 session_record = await session.scalar(
@@ -683,6 +733,7 @@ class PlatformRepository:
             run = await self._owned_run(session, run_id, worker_id, attempt)
             run.status = "failed"
             run.error_json = {"code": error_code, "message": message}
+            await finish_case(session, run, "needs_review")
             run.lease_owner = None
             run.lease_expires_at = None
             _append_event(session, run, "run.failed", {"error": run.error_json})
@@ -702,6 +753,7 @@ class PlatformRepository:
             if run.status != "cancelling":
                 return
             run.status = "cancelled"
+            await finish_case(session, run, "open")
             run.lease_owner = None
             run.lease_expires_at = None
             _append_event(session, run, "run.cancelled", {})
@@ -719,6 +771,7 @@ class PlatformRepository:
         interaction_details: dict[str, Any] | None = None,
         blocks: list[dict[str, Any]] | None = None,
         service_state: dict[str, Any] | None = None,
+        case_context: dict[str, Any] | None = None,
     ) -> None:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
@@ -761,7 +814,14 @@ class PlatformRepository:
                 "pending_action": pending_action,
                 "service_version": session_record.version,
             }
+            if run.mode == "auto":
+                case_result = await finish_case(session, run, "waiting_input", {"_case_context": case_context or {}})
+                interaction["service_case"] = case_result["service_case"]
+                interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in (pending_action or {}).get("options", [])]
+                interaction.pop("pending_action", None)
             run.result_json = {"blocks": blocks or [], "interaction": interaction}
+            if run.mode == "auto":
+                run.result_json = {**run.result_json, "service_case": case_result["service_case"]}
             session.add(
                 PlatformMessage(
                     id=str(uuid.uuid4()),
@@ -774,7 +834,7 @@ class PlatformRepository:
             _append_event(
                 session,
                 run,
-                "run.waiting_input" if run.mode == "service" else "input.required",
+                "run.waiting_input" if run.mode in {"service", "auto"} else "input.required",
                 interaction,
             )
 
@@ -825,9 +885,10 @@ class PlatformRepository:
             )
             if run is None:
                 raise PlatformError("STALE_INPUT", "该澄清任务已变化，请刷新后重试。", 409)
-            if run.capability_id not in {"knowledge.query", "analytics.query"}:
+            if run.capability_id not in {"knowledge.query", "analytics.query", "orchestration.auto"}:
                 raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
             run.status = "cancelled"
+            await finish_case(session, run, "open")
             run.error_json = {"code": "INPUT_ABANDONED", "message": "用户已放弃本次澄清。"}
             session_record.version += 1
             session_record.state_json = {**session_record.state_json, "pending_input": None}
@@ -857,7 +918,9 @@ class PlatformRepository:
     async def _lock_session_for_run(self, session: Any, run_id: str) -> None:
         session_id = await session.scalar(select(PlatformRun.session_id).where(PlatformRun.id == run_id))
         if session_id is not None:
-            await session.scalar(select(PlatformSession).where(PlatformSession.id == session_id).with_for_update())
+            session_record = await session.scalar(select(PlatformSession).where(PlatformSession.id == session_id).with_for_update())
+            if session_record is not None:
+                await case_for_session(session, session_record)
 
     async def _owned_run(self, session: Any, run_id: str, worker_id: str, attempt: int) -> PlatformRun:
         await self._lock_session_for_run(session, run_id)

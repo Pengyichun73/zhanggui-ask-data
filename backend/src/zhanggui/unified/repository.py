@@ -1,0 +1,239 @@
+import uuid
+from typing import Any
+
+from sqlalchemy import exists, select
+from sqlalchemy.exc import IntegrityError
+
+from zhanggui.core.errors import PlatformError
+from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
+from zhanggui.storage.models import PlatformRun, PlatformSession, utc_now_naive
+from zhanggui.unified.contracts import check_idempotency, request_hash
+from zhanggui.unified.models import (
+    CaseCommand, CaseEvent, CustomerGrant, KnowledgeApplicability, ProductModel, ServiceCase, SkuModelMapping,
+)
+
+
+def public_case(record: ServiceCase) -> dict[str, Any]:
+    scope = record.context_json
+    return {
+        "case_id": record.id, "session_id": record.session_id, "version": record.version,
+        "status": record.status, "answer_run_id": record.answer_run_id,
+        "customer_ref": {"source_system": "ecs", "source_id": scope["customer_id"]} if scope.get("customer_id") else None,
+        "order_ref": {"source_system": "ecs", "source_id": scope["order_id"]} if scope.get("order_id") else None,
+        "order_line_ref": {"source_system": "ecs", "source_id": scope["line_id"]} if scope.get("line_id") else None,
+        "product_id": scope.get("product_id"), "demo": bool(scope.get("demo")),
+    }
+
+
+def transition(session: Any, record: ServiceCase, status: str, reason: str, run_id: str | None = None) -> None:
+    record.status = status
+    record.version += 1
+    record.updated_at = utc_now_naive()
+    if status == "open":
+        record.answer_run_id = None
+    session.add(CaseEvent(
+        case_id=record.id, version=record.version, status=status, reason=reason, run_id=run_id,
+    ))
+
+
+async def case_for_session(session: Any, session_record: PlatformSession) -> ServiceCase | None:
+    case_id = getattr(session_record, "state_json", {}).get("case_id")
+    if not case_id:
+        return None
+    record = await session.scalar(select(ServiceCase).where(
+        ServiceCase.id == case_id, ServiceCase.session_id == session_record.id,
+        ServiceCase.owner_id == session_record.owner_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if record is None:
+        raise PlatformError("CASE_NOT_FOUND", "服务问题记录不存在。", 404)
+    return record
+
+
+async def prepare_case_run(session: Any, session_record: PlatformSession, payload: dict[str, Any]) -> None:
+    record = await case_for_session(session, session_record)
+    if record is None or record.id != payload.get("case_id"):
+        raise PlatformError("CASE_REQUIRED", "请先为此会话创建服务问题。", 409)
+    if record.version != payload.get("expected_case_version"):
+        raise PlatformError("STALE_CASE", "服务问题已更新，请刷新后继续。", 409)
+    if record.status in {"closed", "resolved"}:
+        raise PlatformError("CASE_CLOSED", "该问题已结束，请新建服务问题。", 409)
+    if session_record.state_json.get("pending_input"):
+        raise PlatformError("PENDING_SERVICE_INPUT", "请先完成或放弃当前选择。", 409)
+    transition(session, record, "open", "query_submitted")
+
+
+async def finish_case(
+    session: Any, run: PlatformRun, status: str, result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    value = dict(result or {})
+    if getattr(run, "capability_id", None) != "orchestration.auto":
+        return value
+    record = await session.scalar(select(ServiceCase).where(
+        ServiceCase.id == run.input_json.get("case_id"),
+        ServiceCase.session_id == run.session_id, ServiceCase.owner_id == run.owner_id,
+    ).with_for_update())
+    if record is None:
+        raise PlatformError("CASE_NOT_FOUND", "服务问题记录不存在。", 404)
+    internal_context = value.pop("_case_context", None)
+    if isinstance(internal_context, dict):
+        record.context_json = internal_context
+    transition(session, record, status, "run_" + status, run.id)
+    if status == "answered":
+        record.answer_run_id = run.id
+    value["service_case"] = public_case(record)
+    return value
+
+
+class CaseRepository:
+    def __init__(self, sessions: Any) -> None:
+        self.sessions = sessions
+
+    async def create(self, owner_id: str, session_id: str, idempotency_key: str) -> dict[str, Any]:
+        digest = request_hash("case.create", {"session_id": session_id})
+        try:
+            async with self.sessions() as session, session.begin():
+                session_record = await session.scalar(select(PlatformSession).where(
+                    PlatformSession.id == session_id, PlatformSession.owner_id == owner_id,
+                ).with_for_update())
+                if session_record is None:
+                    raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+                prior = await session.get(CaseCommand, (owner_id, idempotency_key))
+                if prior:
+                    check_idempotency(prior.request_hash, digest)
+                    return prior.result_json
+                if session_record.state_json.get("case_id"):
+                    raise PlatformError("CASE_ALREADY_EXISTS", "该会话已绑定服务问题。", 409)
+                any_run = await session.scalar(select(PlatformRun.id).where(PlatformRun.session_id == session_id).limit(1))
+                if any_run:
+                    raise PlatformError("CASE_SESSION_REQUIRED", "请使用新会话创建服务问题，原会话记录保持不变。", 409)
+                record = ServiceCase(
+                    id=str(uuid.uuid4()), session_id=session_id, owner_id=owner_id,
+                    status="open", version=1, context_json={},
+                )
+                session.add(record)
+                await session.flush()
+                session.add(CaseEvent(case_id=record.id, version=1, status="open", reason="created"))
+                session_record.state_json = {**session_record.state_json, "case_id": record.id}
+                result = public_case(record)
+                session.add(CaseCommand(owner_id=owner_id, idempotency_key=idempotency_key, request_hash=digest, result_json=result))
+                return result
+        except IntegrityError:
+            async with self.sessions() as session:
+                prior = await session.get(CaseCommand, (owner_id, idempotency_key))
+                if prior:
+                    check_idempotency(prior.request_hash, digest)
+                    return prior.result_json
+            raise PlatformError("CASE_CONFLICT", "服务问题创建冲突，请刷新会话。", 409) from None
+
+    async def get(self, owner_id: str, case_id: str) -> dict[str, Any]:
+        async with self.sessions() as session, session.begin():
+            record = await session.scalar(select(ServiceCase).where(ServiceCase.id == case_id, ServiceCase.owner_id == owner_id))
+            if record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
+            session_record = await session.scalar(select(PlatformSession).where(
+                PlatformSession.id == record.session_id,
+            ).with_for_update())
+            record = await case_for_session(session, session_record)
+            pending = session_record.state_json.get("pending_input")
+            result = public_case(record)
+            result["pending_input"] = pending
+            return result
+
+    async def command(
+        self, owner_id: str, case_id: str, operation: str, payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        try:
+            return await self._command(owner_id, case_id, operation, payload)
+        except IntegrityError:
+            digest = request_hash(operation, {"case_id": case_id, **payload})
+            async with self.sessions() as session:
+                prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]))
+                if prior:
+                    check_idempotency(prior.request_hash, digest)
+                    return prior.result_json
+            raise PlatformError("CASE_CONFLICT", "服务问题更新冲突，请刷新当前状态。", 409) from None
+
+    async def _command(
+        self, owner_id: str, case_id: str, operation: str, payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        digest = request_hash(operation, {"case_id": case_id, **payload})
+        async with self.sessions() as session, session.begin():
+            record = await session.scalar(select(ServiceCase).where(ServiceCase.id == case_id, ServiceCase.owner_id == owner_id))
+            if record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
+            session_record = await session.scalar(select(PlatformSession).where(
+                PlatformSession.id == record.session_id,
+            ).with_for_update())
+            record = await case_for_session(session, session_record)
+            prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]))
+            if prior:
+                check_idempotency(prior.request_hash, digest)
+                return prior.result_json
+            if record.version != payload["expected_case_version"]:
+                raise PlatformError("STALE_CASE", "服务问题已更新，请刷新后继续。", 409)
+            active = await session.scalar(select(PlatformRun.id).where(
+                PlatformRun.session_id == record.session_id, PlatformRun.status.in_(("queued", "running", "cancelling")),
+            ).limit(1))
+            if active:
+                raise PlatformError("CASE_BUSY", "请先停止正在执行的任务并等待结束。", 409)
+            if operation == "confirm":
+                if record.status != "answered" or record.answer_run_id != payload["answer_run_id"]:
+                    raise PlatformError("STALE_ANSWER", "只能确认当前待确认的答复。", 409)
+                transition(session, record, "resolved", "user_confirmed", record.answer_run_id)
+            else:
+                reason = payload["reason"]
+                if record.status == "closed" or (reason == "archived_resolved") != (record.status == "resolved"):
+                    raise PlatformError("INVALID_CASE_TRANSITION", "关闭原因与当前服务状态不匹配。", 409)
+                pending = session_record.state_json.get("pending_input") or {}
+                waiting = await session.scalar(select(PlatformRun).where(
+                    PlatformRun.id == pending.get("target_run_id"), PlatformRun.session_id == record.session_id,
+                    PlatformRun.status == "waiting_input",
+                ).with_for_update())
+                if waiting:
+                    from zhanggui.storage.repository import _append_event
+
+                    waiting.status = "cancelled"
+                    _append_event(session, waiting, "input.abandoned", {"reason": "case_closed"})
+                session_record.state_json = {**session_record.state_json, "pending_input": None}
+                session_record.version += 1
+                transition(session, record, "closed", reason)
+            result = public_case(record)
+            session.add(CaseCommand(owner_id=owner_id, idempotency_key=payload["idempotency_key"], request_hash=digest, result_json=result))
+            return result
+
+
+class ScopeRepository:
+    def __init__(self, sessions: Any) -> None:
+        self.sessions = sessions
+
+    async def grants(self, owner_id: str) -> list[dict[str, Any]]:
+        async with self.sessions() as session:
+            rows = await session.scalars(select(CustomerGrant).where(
+                CustomerGrant.owner_id == owner_id, CustomerGrant.source_system == "ecs", CustomerGrant.active.is_(True),
+            ).order_by(CustomerGrant.customer_id).limit(101))
+            return [{"customer_id": row.customer_id, "demo": row.demo} for row in rows]
+
+    async def product(self, sku_id: str) -> dict[str, Any] | None:
+        async with self.sessions() as session:
+            row = (await session.execute(select(ProductModel, SkuModelMapping).join(
+                SkuModelMapping, SkuModelMapping.product_id == ProductModel.id,
+            ).where(SkuModelMapping.source_system == "ecs", SkuModelMapping.sku_id == sku_id,
+                    SkuModelMapping.confirmed.is_(True)))).first()
+            if row is None:
+                return None
+            product, mapping = row
+            return {"product_id": product.id, "model_code": product.model_code, "name": product.display_name, "basis": mapping.basis}
+
+    async def revisions(self, product_id: str, collection: str, embedding_model: str) -> list[str]:
+        async with self.sessions() as session:
+            rows = await session.scalars(select(KnowledgeApplicability.revision_id).join(
+                KnowledgeDocument, KnowledgeDocument.id == KnowledgeApplicability.document_id,
+            ).join(KnowledgeRevision, KnowledgeRevision.id == KnowledgeApplicability.revision_id).where(
+                KnowledgeApplicability.product_id == product_id, KnowledgeApplicability.confirmed.is_(True),
+                KnowledgeRevision.document_id == KnowledgeDocument.id,
+                KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+                KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection,
+                KnowledgeRevision.embedding_model == embedding_model,
+                exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
+            ))
+            return list(rows)

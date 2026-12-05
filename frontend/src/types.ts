@@ -2,7 +2,7 @@ export type Mode = 'auto' | 'knowledge' | 'analytics' | 'service'
 export type RunStatus = 'queued' | 'running' | 'waiting_input' | 'completed' | 'failed' | 'cancelling' | 'cancelled' | 'interrupted'
 export type DocumentStatus = 'uploaded' | 'processing' | 'ready' | 'failed' | 'cancelled'
 export interface Column { key: string; label: string }
-export interface Citation { id: string; title: string; section: string; text: string; documentId: string }
+export interface Citation { id: string; title: string; section: string; text: string; documentId: string; revisionId?: string; pageStart?: number; pageEnd?: number }
 export interface Option { id: string; label: string }
 export type OptionTarget = { kind: 'service'; actionId: string; serviceVersion: number } | { kind: 'input'; interactionId: string; interactionVersion: number }
 export type Block =
@@ -20,4 +20,4 @@ export interface Revision { id: string; status: DocumentStatus; stage: string; o
 export interface KnowledgeDocument { id: string; name: string; size: number; activeRevision?: string; revisions: Revision[] }
 export interface ServiceDraft { receiver_name: string; receiver_phone: string; receive_province: string; receive_city: string; receive_district: string; receive_street_address: string; postsale_type: string; postsale_reason: string }
 export interface ServiceBusiness { flow: 'modify' | 'logistics' | 'order' | 'cancel' | 'postsale'; version: number; step: 'order' | 'edit' | 'confirm' | 'done'; orderId?: string; draft: ServiceDraft; suspended: boolean }
-export interface PendingInput { id: string; version: number; question: string; source: 'knowledge' | 'analytics' }
+export interface PendingInput { id: string; version: number; question: string; source: 'knowledge' | 'analytics' | 'auto' }

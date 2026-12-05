@@ -8,8 +8,8 @@ defineEmits<{ citation: [citation: Citation] }>()
 function isStale(block: Extract<Block, { type: 'options' }>) {
   return block.target.kind === 'input' ? block.target.interactionId !== pendingInput.value?.id || block.target.interactionVersion !== pendingInput.value?.version : true
 }
-function select(block: Extract<Block, { type: 'options' }>, label: string) {
-  if (block.target.kind === 'input') void answerInput(label, block.target.interactionId, block.target.interactionVersion)
+function select(block: Extract<Block, { type: 'options' }>, id: string, label: string) {
+  if (block.target.kind === 'input') void answerInput(pendingInput.value?.source === 'auto' ? id : label, block.target.interactionId, block.target.interactionVersion)
 }
 function copyAnswer(blocks: Block[]) {
   const content = blocks.map(block => {
@@ -34,7 +34,7 @@ function copyAnswer(blocks: Block[]) {
       <details v-else-if="block.type === 'sql'" class="sql-block"><summary>查看本次 SQL <Icon name="chevron-right" :size="16" /></summary><pre>{{ block.sql }}</pre><button class="text-button" @click="copy(block.sql)">复制 SQL</button></details>
       <button v-else-if="block.type === 'citation'" class="citation-card" @click="$emit('citation', block.citation)"><span class="citation-number">{{ index }}</span><span><strong>{{ block.citation.title }}</strong><small>{{ block.citation.section }} · 查看来源</small></span><Icon name="chevron-right" :size="18" /></button>
       <div v-else-if="block.type === 'artifact'" class="artifact-card"><span class="file-icon"><Icon name="file-text" :size="24" /></span><span><strong>{{ block.name }}</strong><small>当前原型生成的演示文档</small></span><button class="button secondary" @click="download(block.name, block.content)"><Icon name="download" :size="16" />下载</button></div>
-      <div v-else-if="block.type === 'options'" class="options-card"><p>{{ block.prompt }}</p><div class="inline-actions wrap"><button v-for="option in block.options" :key="option.id" class="button secondary" :disabled="isStale(block)" @click="select(block, option.label)">{{ option.label }}</button><small v-if="isStale(block)" class="muted">本组选项已结束或过期</small></div></div>
+      <div v-else-if="block.type === 'options'" class="options-card"><p>{{ block.prompt }}</p><div class="inline-actions wrap"><button v-for="option in block.options" :key="option.id" class="button secondary" :disabled="isStale(block)" @click="select(block, option.id, option.label)">{{ option.label }}</button><small v-if="isStale(block)" class="muted">本组选项已结束或过期</small></div></div>
     </template>
     <button v-if="blocks.length && !blocks.every(block => block.type === 'options')" class="text-button copy-answer" @click="copyAnswer(blocks)"><Icon name="file-text" :size="15" />复制完整回答</button>
     <span v-if="state.notice" class="sr-only" aria-live="polite">{{ state.notice }}</span>

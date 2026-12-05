@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     customer_postsale_window_days: int = Field(
         7, ge=0, le=365, validation_alias="CUSTOMER_POSTSALE_WINDOW_DAYS"
     )
+    service_business_timezone: str = Field("Asia/Shanghai", validation_alias="SERVICE_BUSINESS_TIMEZONE")
     service_flows_dir: str = Field(
         str(PROJECT_ROOT / "backend/resources/service/flows"), validation_alias="SERVICE_FLOWS_DIR"
     )

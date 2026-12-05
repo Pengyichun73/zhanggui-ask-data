@@ -169,7 +169,8 @@ class RunWorker:
                 "slot": interaction.get("slot"),
                 "options": interaction.get("options") or [],
                 "blocks": result.get("blocks") or [],
-            },
+            } if run.mode == "service" else None,
+            case_context=result.get("_case_context"),
         )
 
     async def _heartbeat(self, run: Any, execution: asyncio.Task[Any]) -> None:

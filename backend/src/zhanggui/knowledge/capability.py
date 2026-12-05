@@ -51,6 +51,7 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
                     "section": chunk.parent_title or chunk.title or "",
                     "text": chunk.content[:800],
                     "documentId": chunk.document_id or chunk.item_name or chunk.title or "unknown",
+                    **({"revisionId": chunk.revision_id} if chunk.revision_id else {}),
                     **({"pageStart": chunk.page_start, "pageEnd": chunk.page_end} if chunk.page_start else {}),
                 },
             }
@@ -67,8 +68,31 @@ class KnowledgeExecutor:
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
+        selected = await self.retrieve(query)
+        if not selected:
+            return {"blocks": to_blocks("", [])}
+        answer = await self.answer(query, selected)
+        return {"blocks": to_blocks(answer, selected)}
+
+    async def answer(self, query: str, selected: list[KnowledgeChunk]) -> str:
+        llm = _build_llm(self._settings)
+        prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
+        try:
+            message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
+        except PlatformError:
+            raise
+        except Exception as exc:
+            raise PlatformError("KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
+        content = getattr(message, "content", message)
+        if isinstance(content, list):
+            content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
+        return str(content)
+
+    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None) -> list[KnowledgeChunk]:
         if not query:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
+        if revision_ids == []:
+            return []
         if not self._settings.siliconflow_key:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
 
@@ -83,7 +107,11 @@ class KnowledgeExecutor:
                     collection_name=self._settings.knowledge_ingest_collection,
                     embedding_model=self._settings.knowledge_embedding_model,
                 )
-            has_legacy = await asyncio.to_thread(store.has_collection)
+            if revision_ids is not None:
+                revisions = [revision for revision in revisions if revision in revision_ids]
+                if not revisions:
+                    return []
+            has_legacy = revision_ids is None and await asyncio.to_thread(store.has_collection)
             has_ingested = bool(revisions) and await asyncio.to_thread(ingested.has_collection)
             if not has_legacy and not has_ingested:
                 raise PlatformError(
@@ -110,28 +138,14 @@ class KnowledgeExecutor:
             filtered = await self._rerank(query, candidates)
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
-                return {"blocks": to_blocks("", [])}
+                return []
 
             selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)
-            llm = _build_llm(self._settings)
-            prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
             logger.info("knowledge.context.selected", extra={
                 "candidate_count": len(candidates), "selected_count": len(selected),
                 "context_chars": len(build_context(selected)),
             })
-            try:
-                message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
-            except PlatformError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("knowledge.generation_failed", extra={"exception_type": type(exc).__name__})
-                raise PlatformError("KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
-            content = getattr(message, "content", message)
-            if isinstance(content, list):
-                content = "".join(
-                    part.get("text", "") if isinstance(part, dict) else str(part) for part in content
-                )
-            return {"blocks": to_blocks(str(content), selected)}
+            return selected
         finally:
             await asyncio.to_thread(store.close)
             await asyncio.to_thread(ingested.close)
