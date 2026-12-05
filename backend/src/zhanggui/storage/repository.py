@@ -446,7 +446,7 @@ class PlatformRepository:
                     raise PlatformError("STALE_INPUT", "澄清状态已更新，请刷新后重试。", 409)
                 if latest.capability_id not in {"knowledge.query", "analytics.query", "customer_service.turn", "orchestration.auto"}:
                     raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
-                if latest.mode in {"service", "auto"}:
+                if latest.mode in {"service", "auto", "knowledge"}:
                     options = (latest.input_json.get("pending_action") or {}).get("options") or []
                     if options and text not in [option.get("value") for option in options]:
                         raise PlatformError("INVALID_INPUT", "请选择当前有效订单选项。", 400)
@@ -473,7 +473,7 @@ class PlatformRepository:
                         "interaction_version": interaction_version,
                         "answer": text,
                         "request_hash": digest,
-                        **({"pending_action": latest.input_json.get("pending_action")} if latest.mode in {"service", "auto"} else {}),
+                        **({"pending_action": latest.input_json.get("pending_action")} if latest.mode in {"service", "auto", "knowledge"} else {}),
                         **({"case_id": case_id} if case_record is not None else {}),
                     },
                     idempotency_key=idempotency_key,
@@ -818,6 +818,9 @@ class PlatformRepository:
                 case_result = await finish_case(session, run, "waiting_input", {"_case_context": case_context or {}})
                 interaction["service_case"] = case_result["service_case"]
                 interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in (pending_action or {}).get("options", [])]
+                interaction.pop("pending_action", None)
+            if run.mode == "knowledge" and (pending_action or {}).get("kind") == "knowledge_scope":
+                interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in pending_action.get("options", [])]
                 interaction.pop("pending_action", None)
             run.result_json = {"blocks": blocks or [], "interaction": interaction}
             if run.mode == "auto":

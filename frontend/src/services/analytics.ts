@@ -1,5 +1,5 @@
 import type { Block, Mode, RunStatus, Step } from '../types'
-import { PlatformApi, type StreamEvent } from './api'
+import { PlatformApi, type RunReference, type StreamEvent } from './api'
 
 export interface AnalyticsRunResult {
   runId: string
@@ -7,6 +7,7 @@ export interface AnalyticsRunResult {
   blocks: Block[]
   steps: Step[]
   error?: string
+  interaction?: { interaction_id: string; interaction_version: number; question: string }
 }
 
 const STEP_LABELS: Record<string, string> = {
@@ -57,6 +58,21 @@ export class AnalyticsClient {
       artifact_ids: [],
       idempotency_key: crypto.randomUUID(),
     })
+    return this.follow(reference, onEvent, signal)
+  }
+
+  async resume(interactionId: string, version: number, text: string, onEvent: (event: StreamEvent) => void, signal: AbortSignal) {
+    if (!this.sessionId) throw new Error('当前知识会话尚未建立。')
+    const reference = await this.api.submitInput(this.sessionId, interactionId, version, text, crypto.randomUUID(), signal)
+    return this.follow(reference, onEvent, signal)
+  }
+
+  async abandon(interactionId: string, version: number) {
+    if (!this.sessionId) throw new Error('当前知识会话尚未建立。')
+    await this.api.abandonCaseInput(this.sessionId, interactionId, version)
+  }
+
+  private async follow(reference: RunReference, onEvent: (event: StreamEvent) => void, signal: AbortSignal): Promise<AnalyticsRunResult> {
 
     const steps: Step[] = []
     let blocks: Block[] = []
@@ -89,17 +105,20 @@ export class AnalyticsClient {
       }
       if (event.type === 'run.cancelled') finalStatus = 'cancelled'
       if (event.type === 'run.cancellation_requested') finalStatus = 'cancelling'
+      if (event.type === 'input.required' || event.type === 'run.waiting_input') finalStatus = 'waiting_input'
     }
 
     await this.api.readEvents(reference.run_id, 0, applyEvent, signal)
 
-    if (['queued', 'running'].includes(finalStatus)) {
+    let interaction: AnalyticsRunResult['interaction']
+    if (['queued', 'running', 'waiting_input'].includes(finalStatus)) {
       // SSE 可能错过终止事件（断线/重连），必须用快照回填状态，
       // 否则前端会一直显示“执行中”并锁住后续操作。
       const snapshot = await this.api.getRun(reference.run_id)
-      const typed = snapshot as { status?: RunStatus; result?: { blocks?: Block[] }; error?: { message?: string } }
+      const typed = snapshot as { status?: RunStatus; result?: { blocks?: Block[]; interaction?: AnalyticsRunResult['interaction'] }; error?: { message?: string } }
       if (typed.status) finalStatus = asStatus(typed.status)
       if (!blocks.length && typed.result?.blocks) blocks = typed.result.blocks
+      interaction = typed.result?.interaction
       if (typed.status === 'failed' && !error) {
         error = typed.error?.message ?? '问数执行失败。'
       }
@@ -110,7 +129,7 @@ export class AnalyticsClient {
     }
     if (!steps.length && finalStatus === 'completed') steps.push({ title: STEP_LABELS['run.started'] ?? '执行查询', status: 'completed' })
 
-    return { runId: reference.run_id, status: finalStatus, blocks, steps, error }
+    return { runId: reference.run_id, status: finalStatus, blocks, steps, error, interaction }
   }
 
   async cancel(runId: string): Promise<void> {

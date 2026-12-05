@@ -329,6 +329,18 @@ class Repository:
             document.updated_at = revision.published_at
             record.published_sha256 = document.id
 
+    async def published_catalog(self, *, collection_name: str, embedding_model: str) -> list[dict[str, str]]:
+        statement = select(
+            KnowledgeDocument.id.label("document_id"), KnowledgeDocument.title,
+            KnowledgeRevision.id.label("revision_id"),
+        ).join(KnowledgeRevision, KnowledgeDocument.published_revision_id == KnowledgeRevision.id).where(
+            KnowledgeRevision.status == "published", KnowledgeRevision.document_id == KnowledgeDocument.id,
+            KnowledgeRevision.collection_name == collection_name, KnowledgeRevision.embedding_model == embedding_model,
+            exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
+        ).order_by(KnowledgeDocument.id)
+        async with self._sessions() as session:
+            return [dict(row) for row in (await session.execute(statement)).mappings()]
+
     async def published_revision_ids(
         self, *, collection_name: str | None = None, embedding_model: str | None = None,
     ) -> list[str]:

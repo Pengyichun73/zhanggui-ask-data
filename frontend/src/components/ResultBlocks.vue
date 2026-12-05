@@ -9,7 +9,7 @@ function isStale(block: Extract<Block, { type: 'options' }>) {
   return block.target.kind === 'input' ? block.target.interactionId !== pendingInput.value?.id || block.target.interactionVersion !== pendingInput.value?.version : true
 }
 function select(block: Extract<Block, { type: 'options' }>, id: string, label: string) {
-  if (block.target.kind === 'input') void answerInput(pendingInput.value?.source === 'auto' ? id : label, block.target.interactionId, block.target.interactionVersion)
+  if (block.target.kind === 'input') void answerInput(pendingInput.value?.source === 'auto' || pendingInput.value?.backend ? id : label, block.target.interactionId, block.target.interactionVersion)
 }
 function copyAnswer(blocks: Block[]) {
   const content = blocks.map(block => {

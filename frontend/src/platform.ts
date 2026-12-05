@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue'
 import type { Block, KnowledgeDocument, Mode, PendingInput, Run, RunStatus, ServiceBusiness, Session } from './types'
-import { analyticsClient } from './services/analytics'
+import { analyticsClient, AnalyticsClient } from './services/analytics'
 import { unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
@@ -111,6 +111,7 @@ export async function send(text?: string, forcedMode?: Mode) {
 }
 
 const analyticsControllers = new Map<string, AbortController>()
+const knowledgeClients = new Map<string, AnalyticsClient>()
 
 function applyUnified(target: Session, tracked: Run, result: UnifiedResult & { runId: string; status: RunStatus }) {
   serviceCases[target.id] = result.service_case
@@ -241,7 +242,7 @@ async function sendAnalytics(target: Session, question: string) {
   }
 }
 
-async function sendKnowledge(target: Session, question: string) {
+async function sendKnowledge(target: Session, question: string, input?: PendingInput) {
   const controller = new AbortController()
   const localRunId = uid('run')
   const run: Run = {
@@ -255,7 +256,11 @@ async function sendKnowledge(target: Session, question: string) {
   navigate(window.location.hash.includes('/knowledge') ? '/knowledge' : `/sessions/${target.id}`)
   try {
     tracked.status = 'running'
-    const result = await analyticsClient.run(question, () => undefined, controller.signal, 'knowledge')
+    let client = knowledgeClients.get(target.id)
+    if (!client) { client = new AnalyticsClient(); knowledgeClients.set(target.id, client) }
+    const result = input
+      ? await client.resume(input.id, input.version, question, event => { tracked.backendRunId = event.run_id }, controller.signal)
+      : await client.run(question, event => { tracked.backendRunId = event.run_id }, controller.signal, 'knowledge')
     tracked.backendRunId = result.runId
     tracked.steps = result.steps
     tracked.status = result.status
@@ -263,10 +268,14 @@ async function sendKnowledge(target: Session, question: string) {
     if (result.error) tracked.error = result.error
     const reply = target.messages.find(item => item.runId === localRunId)
     if (reply) reply.blocks = tracked.blocks
+    if (result.interaction && result.status === 'waiting_input') {
+      state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version,
+        question: result.interaction.question, source: 'knowledge', backend: true }
+    } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
     target.attachments = []
   } catch (error) {
     tracked.status = 'failed'
-    tracked.error = controller.signal.aborted ? '已请求取消。' : '无法连接知识库服务，请确认后端已启动。'
+    tracked.error = controller.signal.aborted ? '已请求取消。' : error instanceof Error ? error.message : '无法连接知识库服务，请确认后端已启动。'
     notify(tracked.error)
   } finally {
     analyticsControllers.delete(localRunId)
@@ -344,6 +353,12 @@ export async function answerInput(answer: string, interactionId?: string, versio
     await sendUnified(target, answer, pending)
     return
   }
+  if (pending.source === 'knowledge' && pending.backend) {
+    target.draft = ''
+    append(target, 'user', [{ type: 'text', text: '已选择本次使用的资料。' }])
+    await sendKnowledge(target, answer, pending)
+    return
+  }
   const capturedId = pending.id
   append(target, 'user', [{ type: 'text', text: answer }])
   const run: Run = { id: uid('run'), sessionId: target.id, title: '续接售后说明查询', mode: 'knowledge', status: 'running', createdAt: now(), steps: [{ title: '依据补充信息继续查询', status: 'running' }], blocks: [] }
@@ -362,6 +377,12 @@ export async function abandonInput() {
   if (activeRun.value) { notify('请先等待查询结束或请求取消。'); return }
   const pending = pendingInput.value
   const current = serviceCases[session.value.id]
+  if (pending?.source === 'knowledge' && pending.backend) {
+    const client = knowledgeClients.get(session.value.id)
+    if (!client) { notify('当前知识会话已失效，请重新打开会话核对状态。'); return }
+    try { await client.abandon(pending.id, pending.version) }
+    catch (error) { notify(error instanceof Error ? error.message : '放弃资料选择失败。'); return }
+  }
   if (pending?.source === 'auto' && current) {
     try {
       await unifiedClient.api.abandonCaseInput(current.session_id, pending.id, pending.version)

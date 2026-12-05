@@ -20,4 +20,4 @@ export interface Revision { id: string; status: DocumentStatus; stage: string; o
 export interface KnowledgeDocument { id: string; name: string; size: number; activeRevision?: string; revisions: Revision[] }
 export interface ServiceDraft { receiver_name: string; receiver_phone: string; receive_province: string; receive_city: string; receive_district: string; receive_street_address: string; postsale_type: string; postsale_reason: string }
 export interface ServiceBusiness { flow: 'modify' | 'logistics' | 'order' | 'cancel' | 'postsale'; version: number; step: 'order' | 'edit' | 'confirm' | 'done'; orderId?: string; draft: ServiceDraft; suspended: boolean }
-export interface PendingInput { id: string; version: number; question: string; source: 'knowledge' | 'analytics' | 'auto' }
+export interface PendingInput { id: string; version: number; question: string; source: 'knowledge' | 'analytics' | 'auto'; backend?: boolean }

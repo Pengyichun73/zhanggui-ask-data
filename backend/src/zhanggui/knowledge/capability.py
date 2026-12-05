@@ -2,6 +2,7 @@
 
 import logging
 import asyncio
+import uuid
 from typing import Any
 
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
@@ -9,6 +10,7 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
+from zhanggui.knowledge.scope import ScopeResolution, resolve_scope, semantic_query
 from zhanggui.orchestration.harness import invocation_config, observation_span
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
@@ -68,11 +70,51 @@ class KnowledgeExecutor:
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
-        selected = await self.retrieve(query)
+        pending = payload.get("pending_action") or {}
+        if pending.get("kind") == "knowledge_scope":
+            query = str(pending.get("query") or query)
+            selected_option = next((option for option in pending.get("options", []) if option["value"] == payload.get("answer")), None)
+            if selected_option is None:
+                raise PlatformError("STALE_INPUT", "资料选择已失效，请重新指定手册。", 409)
+            catalog = await self.catalog()
+            revisions = selected_option["revision_ids"]
+            documents = tuple(document for document in catalog if document["revision_id"] in revisions)
+            if {document["revision_id"] for document in documents} != set(revisions):
+                raise PlatformError("STALE_INPUT", "所选资料发布状态已变化，请重新选择。", 409)
+            scope = ScopeResolution("specific", documents, "user_selected")
+        else:
+            scope = resolve_scope(query, await self.catalog())
+        if scope.status == "missing":
+            return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"}}
+        if scope.status == "ambiguous":
+            identifier = str(uuid.uuid4())
+            options = [{"value": str(uuid.uuid4()), "label": document["title"], "revision_ids": [document["revision_id"]]} for document in scope.documents]
+            question = "该型号对应多份已发布资料，请选择本次使用的手册。"
+            return {"status": "awaiting_input", "blocks": [{"type": "options", "prompt": question,
+                    "options": [{"id": option["value"], "label": option["label"]} for option in options],
+                    "target": {"kind": "input", "interactionId": identifier, "interactionVersion": 1}}],
+                    "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "select_document"},
+                    "pending_action": {"kind": "knowledge_scope", "query": query, "options": options}}
+        selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None)
         if not selected:
             return {"blocks": to_blocks("", [])}
         answer = await self.answer(query, selected)
-        return {"blocks": to_blocks(answer, selected)}
+        if scope.status == "specific":
+            current = {document["revision_id"] for document in await self.catalog()}
+            if any(chunk.revision_id not in current for chunk in selected):
+                raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料已撤回，本次答复未发布。", 409)
+        return {"blocks": to_blocks(answer, selected), "knowledge_scope": {
+            "status": scope.status, "revision_ids": scope.revision_ids,
+        }}
+
+    async def catalog(self) -> list[dict[str, str]]:
+        if self._platform_sessions is None:
+            return []
+        from zhanggui.knowledge.ingestion.repository import IngestionRepository
+
+        return await IngestionRepository(self._platform_sessions).published_catalog(
+            collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model,
+        )
 
     async def answer(self, query: str, selected: list[KnowledgeChunk]) -> str:
         llm = _build_llm(self._settings)
@@ -93,6 +135,20 @@ class KnowledgeExecutor:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
         if revision_ids == []:
             return []
+        scope = resolve_scope(query, await self.catalog())
+        if scope.status == "missing":
+            return []
+        if scope.status == "ambiguous":
+            if revision_ids is None:
+                return []
+            scope = ScopeResolution("specific", tuple(document for document in scope.documents if document["revision_id"] in revision_ids), "approved_scope")
+            if not scope.documents:
+                return []
+        if scope.status == "specific":
+            revision_ids = scope.revision_ids if revision_ids is None else [revision for revision in revision_ids if revision in scope.revision_ids]
+            if not revision_ids:
+                return []
+        search_query = semantic_query(query, scope)
         if not self._settings.siliconflow_key:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
 
@@ -117,7 +173,7 @@ class KnowledgeExecutor:
                 raise PlatformError(
                     "KNOWLEDGE_UNAVAILABLE", "知识库集合尚未建立，请先完成文档导入。", 503
                 )
-            vectors = await self._embed(query)
+            vectors = await self._embed(search_query)
             candidates: list[KnowledgeChunk] = []
             if has_legacy:
                 with observation_span("knowledge.retrieve", step_id="legacy", item_count=self._settings.knowledge_candidate_k):
@@ -135,7 +191,7 @@ class KnowledgeExecutor:
                 if len(chunk.content) >= self._settings.knowledge_min_chunk_chars
                 and chunk.score >= self._settings.knowledge_min_score
             ]
-            filtered = await self._rerank(query, candidates)
+            filtered = await self._rerank(search_query, candidates)
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return []
