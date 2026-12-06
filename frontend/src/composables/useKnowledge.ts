@@ -1,12 +1,24 @@
 import { onMounted, onScopeDispose, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import {
   knowledgeClient, knowledgeReadError, type KnowledgeClientError, type KnowledgeDocumentQuery,
+  type KnowledgeIngestion,
 } from '../services/knowledge'
 
 export type KnowledgeReadState = 'idle' | 'loading' | 'connected' | 'disconnected' | 'not_found' | 'unarchived'
 export const knowledgePollInterval = 10_000
+const idlePollInterval = 60_000
+const errorPollInterval = 30_000
+const processingStatuses = new Set(['parsing', 'chunking', 'embedding', 'indexing'])
 
-function useKnowledgeRead<Result>(load: (signal: AbortSignal) => Promise<Result>, key: () => unknown) {
+function ingestionActive(value: KnowledgeIngestion | null): boolean {
+  return value !== null && value.worker_heartbeat_age_seconds !== null
+    && value.worker_heartbeat_age_seconds <= 60 && (value.actual_enabled === true || value.scan_running)
+}
+
+function useKnowledgeRead<Result>(
+  load: (signal: AbortSignal) => Promise<Result>, key: () => unknown,
+  interval: (value: Result | null) => number,
+) {
   const data = shallowRef<Result | null>(null)
   const error = shallowRef<KnowledgeClientError | null>(null)
   const connection = ref<KnowledgeReadState>('idle')
@@ -53,7 +65,7 @@ function useKnowledgeRead<Result>(load: (signal: AbortSignal) => Promise<Result>
         controller = undefined
         loading.value = false
         if (!disposed && !document.hidden && connection.value !== 'unarchived') {
-          timer = setTimeout(() => { void refresh() }, knowledgePollInterval)
+          timer = setTimeout(() => { void refresh() }, error.value ? errorPollInterval : interval(data.value))
         }
       }
     }
@@ -91,17 +103,23 @@ function useKnowledgeRead<Result>(load: (signal: AbortSignal) => Promise<Result>
   return { data: readonly(data), error: readonly(error), connection: readonly(connection), loading: readonly(loading), updatedAt: readonly(updatedAt), refresh }
 }
 
-export function useKnowledgeDocuments(query: MaybeRefOrGetter<KnowledgeDocumentQuery> = {}) {
+export function useKnowledgeDocuments(
+  query: MaybeRefOrGetter<KnowledgeDocumentQuery> = {},
+  ingestion?: () => KnowledgeIngestion | null,
+) {
   return useKnowledgeRead(signal => knowledgeClient.listDocuments(toValue(query), signal), () => {
     const value = toValue(query)
     return JSON.stringify([value.limit ?? 20, value.offset ?? 0, value.status ?? null])
-  })
+  }, value => ingestionActive(ingestion?.() ?? null)
+    || value?.items.some(item => processingStatuses.has(item.status)) ? knowledgePollInterval : idlePollInterval)
 }
 
 export function useKnowledgeIngestion() {
-  return useKnowledgeRead(signal => knowledgeClient.getIngestion(signal), () => 'ingestion')
+  return useKnowledgeRead(signal => knowledgeClient.getIngestion(signal), () => 'ingestion',
+    value => ingestionActive(value) ? knowledgePollInterval : idlePollInterval)
 }
 
 export function useKnowledgeDocument(documentId: MaybeRefOrGetter<string>) {
-  return useKnowledgeRead(signal => knowledgeClient.getDocument(toValue(documentId), signal), () => toValue(documentId))
+  return useKnowledgeRead(signal => knowledgeClient.getDocument(toValue(documentId), signal), () => toValue(documentId),
+    value => value && processingStatuses.has(value.status) ? knowledgePollInterval : idlePollInterval)
 }

@@ -1,16 +1,58 @@
 <script setup lang="ts">
-import { answerInput, copy, download, pendingInput, state } from '../platform'
+import { computed } from 'vue'
+import { copy, state } from '../platform'
 import type { Block, Citation } from '../types'
+import { citationKey } from '../services/citations'
+import { normalizeResultBlocks } from '../services/result-contract'
 import Icon from './Icon.vue'
+import TextBlock from './blocks/TextBlock.vue'
+import TableBlock from './blocks/TableBlock.vue'
+import SqlBlock from './blocks/SqlBlock.vue'
+import CitationBlock from './blocks/CitationBlock.vue'
+import ArtifactBlock from './blocks/ArtifactBlock.vue'
+import OptionsBlock from './blocks/OptionsBlock.vue'
+import AnalyticsResult from './AnalyticsResult.vue'
 
-defineProps<{ blocks: Block[]; selectedCitationId?: string }>()
-defineEmits<{ citation: [citation: Citation] }>()
-function isStale(block: Extract<Block, { type: 'options' }>) {
-  return block.target.kind === 'input' ? block.target.interactionId !== pendingInput.value?.id || block.target.interactionVersion !== pendingInput.value?.version : true
-}
-function select(block: Extract<Block, { type: 'options' }>, id: string, label: string) {
-  if (block.target.kind === 'input') void answerInput(pendingInput.value?.source === 'auto' || pendingInput.value?.backend ? id : label, block.target.interactionId, block.target.interactionVersion)
-}
+const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null }>()
+const emit = defineEmits<{ citation: [citation: Citation] }>()
+function showCitation(citation: Citation) { emit('citation', { ...citation, originRunId: props.originRunId ?? undefined }) }
+const displayBlocks = computed(() => normalizeResultBlocks(props.blocks))
+const renderedBlocks = computed(() => displayBlocks.value.filter(block => block.type !== 'chart' && block.type !== 'metric'))
+const extensionIndex = computed(() => renderedBlocks.value.findIndex(block => block.type === 'unsupported'))
+const presentations = computed(() => {
+  const grouped = new Map<string, { metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
+  for (const block of displayBlocks.value) {
+    if (block.type !== 'metric' && block.type !== 'chart') continue
+    const group = grouped.get(block.tableId) ?? { metrics: [], charts: [] }
+    if (block.type === 'metric' && !group.metrics.some(item => item.columnKey === block.columnKey)) group.metrics.push(block)
+    if (block.type === 'chart' && !group.charts.some(item => item.series[0]?.columnKey === block.series[0]?.columnKey)) group.charts.push(block)
+    grouped.set(block.tableId, group)
+  }
+  return grouped
+})
+const citations = computed(() => displayBlocks.value.flatMap(block => block.type === 'citation' ? [block.citation] : []))
+const keyedBlocks = computed(() => {
+  const identities = renderedBlocks.value.map(block => {
+    if (block.type === 'table' && block.id) return `table:${block.id}`
+    if (block.type === 'citation' && block.citation.id) return `citation:${citationKey(block.citation)}`
+    if (block.type === 'options') return block.target.kind === 'input'
+      ? `input:${block.target.interactionId}:${block.target.interactionVersion}`
+      : `action:${block.target.actionId}:${block.target.serviceVersion}`
+    return undefined
+  })
+  const counts = new Map<string, number>()
+  for (const id of identities) if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  let citationIndex = 0
+  return renderedBlocks.value.map((block, index) => {
+    let sourceNumber = index
+    if (block.type === 'citation') {
+      citationIndex++
+      sourceNumber = Number.isSafeInteger(block.citation.sourceNumber) && block.citation.sourceNumber! > 0 ? block.citation.sourceNumber! : citationIndex
+    }
+    return { block, index: sourceNumber,
+      key: identities[index] && counts.get(identities[index]!) === 1 ? identities[index]! : `position:${block.type}:${index}` }
+  })
+})
 function copyAnswer(blocks: Block[]) {
   const content = blocks.map(block => {
     if (block.type === 'text') return block.text
@@ -24,19 +66,17 @@ function copyAnswer(blocks: Block[]) {
 
 <template>
   <div class="result-blocks">
-    <template v-for="(block, index) in blocks" :key="index">
-      <div v-if="block.type === 'text'" class="answer-text">{{ block.text }}</div>
-      <div v-else-if="block.type === 'table'" class="table-result">
-        <div class="result-label"><span>查询结果</span><span class="badge subtle">{{ block.rowCount === undefined ? '演示数据' : '后端数据' }}</span></div>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="查询结果表格，可横向滚动"><table><thead><tr><th v-for="column in block.columns" :key="column.key">{{ column.label }}</th></tr></thead><tbody><tr v-for="(row, rowIndex) in block.rows" :key="rowIndex"><td v-for="column in block.columns" :key="column.key">{{ row[column.key] ?? '—' }}</td></tr><tr v-if="!block.rows.length"><td :colspan="block.columns.length" class="empty-cell">查询完成，没有符合条件的记录。</td></tr></tbody></table></div>
-        <p v-if="block.truncated" class="muted small">结果已截断，请收窄问题后重新查询。</p>
-      </div>
-      <details v-else-if="block.type === 'sql'" class="sql-block"><summary>查看本次 SQL <Icon name="chevron-right" :size="16" /></summary><pre>{{ block.sql }}</pre><button class="text-button" @click="copy(block.sql)">复制 SQL</button></details>
-      <button v-else-if="block.type === 'citation'" :class="['citation-card', { selected: selectedCitationId === block.citation.id }]" :aria-pressed="selectedCitationId === block.citation.id" @click="$emit('citation', block.citation)"><span class="citation-number">{{ index }}</span><span><strong>{{ block.citation.title }}</strong><small>{{ block.citation.section }} · 查看来源</small></span><Icon name="chevron-right" :size="18" /></button>
-      <div v-else-if="block.type === 'artifact'" class="artifact-card"><span class="file-icon"><Icon name="file-text" :size="24" /></span><span><strong>{{ block.name }}</strong><small>当前原型生成的演示文档</small></span><button class="button secondary" @click="download(block.name, block.content)"><Icon name="download" :size="16" />下载</button></div>
-      <div v-else-if="block.type === 'options'" :class="['options-card', { 'is-stale': isStale(block) }]" :aria-disabled="isStale(block)"><p>{{ block.prompt }}</p><div class="inline-actions wrap"><button v-for="option in block.options" :key="option.id" class="button secondary" :disabled="isStale(block)" @click="select(block, option.id, option.label)">{{ option.label }}</button><small v-if="isStale(block)" class="muted">本组选项已结束或过期</small></div></div>
+    <template v-for="{ block, index, key } in keyedBlocks" :key="key">
+      <TextBlock v-if="block.type === 'text'" :block="block" :citations="citations" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" />
+      <AnalyticsResult v-else-if="block.type === 'table' && block.dataset && presentations.has(block.id ?? '')" :table="block" :metrics="presentations.get(block.id ?? '')?.metrics ?? []" :charts="presentations.get(block.id ?? '')?.charts ?? []" />
+      <TableBlock v-else-if="block.type === 'table'" :block="block" />
+      <SqlBlock v-else-if="block.type === 'sql'" :block="block" />
+      <CitationBlock v-else-if="block.type === 'citation'" :block="block" :index="index" :origin-run-id="originRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" />
+      <ArtifactBlock v-else-if="block.type === 'artifact'" :block="block" />
+      <OptionsBlock v-else-if="block.type === 'options'" :block="block" />
+      <p v-else-if="index === extensionIndex" class="muted small">扩展展示暂不可用，请查看本次查询保留的 SQL、表格或其他结果。</p>
     </template>
-    <button v-if="blocks.length && !blocks.every(block => block.type === 'options')" class="text-button copy-answer" @click="copyAnswer(blocks)"><Icon name="file-text" :size="15" />复制完整回答</button>
+    <button v-if="displayBlocks.some(block => !['options', 'metric', 'chart', 'unsupported'].includes(block.type))" class="text-button copy-answer" @click="copyAnswer(displayBlocks)"><Icon name="file-text" :size="15" />复制完整回答</button>
     <span v-if="state.notice" class="sr-only" aria-live="polite">{{ state.notice }}</span>
   </div>
 </template>

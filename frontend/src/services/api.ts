@@ -1,15 +1,18 @@
 import type { Mode } from '../types'
 import { getTurnstileToken } from './turnstile'
+import { RunEventDecoder, RunEventError } from './run-events'
 
 export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number }
 export interface RunReference { run_id: string; status: string }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
-export interface RunSnapshot extends RunReference { session_id?: string; result?: unknown; error?: unknown }
+export interface RunSnapshot extends RunReference { session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
 export interface CapabilityInfo { id: string; mode: Mode; label: string; available: boolean }
 export interface SessionDetail {
   session_id: string
+  title?: string
   version: number
   mode: Mode
+  case_id?: string
   latest_run?: RunReference | null
   service?: Record<string, unknown> | null
   pending_input?: { id: string; version: number; question: string; target_run_id?: string } | null
@@ -54,6 +57,7 @@ export class PlatformApi {
       ...init,
       headers,
       credentials: 'same-origin',
+      cache: 'no-store',
     })
     if (!response.ok) throw await responseError(response)
     return response.json() as Promise<Result>
@@ -69,41 +73,33 @@ export class PlatformApi {
   cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal }) }
   getRun(runId: string, signal?: AbortSignal) { return this.request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { signal }) }
   createCase(sessionId: string, key: string) { return this.request<unknown>('/service-cases', { method: 'POST', body: JSON.stringify({ session_id: sessionId, idempotency_key: key }) }) }
-  getCase(caseId: string) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}`) }
-  caseCommand(caseId: string, operation: 'confirm-resolution' | 'close', payload: Record<string, unknown>) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}/${operation}`, { method: 'POST', body: JSON.stringify(payload) }) }
+  getCase(caseId: string, signal?: AbortSignal) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}`, { signal }) }
+  caseCommand(caseId: string, operation: 'confirm-resolution' | 'close', payload: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}/${operation}`, { method: 'POST', body: JSON.stringify(payload), signal }) }
   submitCaseInput(sessionId: string, payload: Record<string, unknown>) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify(payload) }) }
-  abandonCaseInput(sessionId: string, interactionId: string, version: number) { return this.request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(interactionId)}/abandon`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version }) }) }
+  abandonCaseInput(sessionId: string, interactionId: string, version: number, signal?: AbortSignal) { return this.request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(interactionId)}/abandon`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version }), signal }) }
   submitAction(sessionId: string, actionId: string, version: number, idempotencyKey: string, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/actions`, { method: 'POST', body: JSON.stringify({ action_id: actionId, service_version: version, idempotency_key: idempotencyKey }), signal }) }
   submitInput(sessionId: string, interactionId: string, version: number, text: string, idempotencyKey: string, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version, text, idempotency_key: idempotencyKey }), signal }) }
 
   async readEvents(runId: string, lastSequence: number, receive: (event: StreamEvent) => void, signal?: AbortSignal) {
-    const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1/runs/${encodeURIComponent(runId)}/events`, { headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(lastSequence) }, credentials: 'same-origin', signal })
+    const decoder = new RunEventDecoder(runId, lastSequence, receive)
+    const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1/runs/${encodeURIComponent(runId)}/events`, { headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(lastSequence) }, credentials: 'same-origin', cache: 'no-store', signal })
     if (!response.ok) throw await responseError(response)
     if (!response.body) throw new PlatformApiError('事件响应没有可读取的内容。', 'EMPTY_EVENT_STREAM', response.status)
+    if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+      await response.body.cancel()
+      throw new RunEventError('响应不是 SSE 事件流。', 'INVALID_EVENT_STREAM')
+    }
     const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let sequence = lastSequence
     try {
       while (true) {
         const chunk = await reader.read()
+        decoder.push(chunk.value, chunk.done)
         if (chunk.done) break
-        buffer = (buffer + decoder.decode(chunk.value, { stream: true })).replace(/\r\n/g, '\n')
-        const packets = buffer.split('\n\n')
-        buffer = packets.pop() ?? ''
-        for (const packet of packets) {
-          const data = packet.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
-          if (!data) continue
-          const event = JSON.parse(data) as StreamEvent
-          if (event.run_id !== runId || event.sequence <= sequence) continue
-          sequence = event.sequence
-          receive(event)
-        }
       }
     } finally {
       try { await reader.cancel() } catch {}
       reader.releaseLock()
     }
-    return sequence
+    return decoder.lastSequence
   }
 }

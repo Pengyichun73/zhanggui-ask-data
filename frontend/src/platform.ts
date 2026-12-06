@@ -1,10 +1,14 @@
-import { computed, reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import type { Block, KnowledgeDocument, Mode, PendingInput, Run, RunStatus, ServiceBusiness, Session } from './types'
-import { analyticsClient, AnalyticsClient } from './services/analytics'
-import { unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
+import { AnalyticsClient } from './services/analytics'
+import { normalizeResultBlocks } from './services/result-contract'
+import { readCaseInteraction, readServiceCase, unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
+import { readServiceContext, type ServiceContext } from './services/service-context'
 import type { StreamEvent } from './services/api'
-import { PlatformApi } from './services/api'
+import { PlatformApi, PlatformApiError } from './services/api'
+import { createProgressRenderer, eventRecord, isSettledRun, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
+import { listSessionReferences, removeSessionReference, saveSessionReference, type SessionReference } from './services/session-references'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
 const platformApi = new PlatformApi(resolveBaseUrl())
@@ -12,6 +16,9 @@ const pause = (milliseconds: number) => new Promise<void>(resolve => window.setT
 const cancellationRequested = (run: Run) => run.status === 'cancelling'
 export const modeLabels: Record<Mode, string> = { auto: '统一服务', knowledge: '知识问答', analytics: '智能问数', service: '客服办理' }
 export const serviceCases = reactive<Record<string, ServiceCase>>({})
+export const caseCommandPending = reactive<Record<string, 'confirm-resolution' | 'close' | undefined>>({})
+const sessionReadBusy = reactive<Record<string, boolean>>({})
+const serviceContexts = reactive<Record<string, ServiceContext | undefined>>({})
 export const caseLabels: Record<ServiceCase['status'], string> = { open: '处理中', waiting_input: '待补充', answered: '已答复，待确认', needs_review: '待核查', resolved: '已确认解决', closed: '已关闭' }
 export const statusLabels: Record<RunStatus, string> = { queued: '排队中', running: '执行中', waiting_input: '等待输入', completed: '已完成', failed: '失败', cancelling: '取消处理中', cancelled: '已取消', interrupted: '需核对结果' }
 export const documentLabels = { uploaded: '等待加入', processing: '处理中', ready: '可用', failed: '失败', cancelled: '已取消' }
@@ -40,6 +47,13 @@ export const state = reactive({
   inputs: {} as Record<string, PendingInput>,
   notice: '',
 })
+export const sessionRecovery = reactive<Record<string, { status: 'loading' | 'ready' | 'error'; message?: string }>>({})
+for (const reference of listSessionReferences()) {
+  if (!state.sessions.some(item => item.id === reference.localId)) {
+    state.sessions.push({ id: reference.localId, title: `已保存的${modeLabels[reference.mode]}会话`,
+      mode: reference.mode, messages: [], draft: '', attachments: [] })
+  }
+}
 const reportRun = state.runs.find(run => run.id === 'run-report')!
 reportRun.sessionId = 'session-report'
 state.sessions.push({ id: 'session-report', title: '产品销售与资料分析说明', draft: '', mode: 'auto', attachments: [], messages: [{ id: 'message-report-user', role: 'user', blocks: [{ type: 'text', text: '结合销售数据与产品资料，整理分析说明。' }] }, { id: 'message-report-answer', role: 'assistant', runId: reportRun.id, blocks: reportRun.blocks }] })
@@ -47,6 +61,19 @@ export const session = computed(() => state.sessions.find(item => item.id === st
 export const business = computed(() => state.businesses[state.sessionId])
 export const pendingInput = computed(() => state.inputs[state.sessionId])
 export const activeRun = computed(() => state.runs.find(item => item.sessionId === state.sessionId && ['queued', 'running', 'cancelling'].includes(item.status)))
+export const caseSessionReadOnly = computed(() => ['resolved', 'closed'].includes(serviceCases[state.sessionId]?.status ?? ''))
+export const caseActionsLocked = computed(() => !!activeRun.value || !!sessionReadBusy[state.sessionId]
+  || !!caseCommandPending[state.sessionId] || ['loading', 'error'].includes(sessionRecovery[state.sessionId]?.status ?? ''))
+export const currentServiceContext = computed(() => {
+  const current = serviceCases[state.sessionId]
+  const snapshot = serviceContexts[state.sessionId]
+  const latest = state.runs.find(item => item.sessionId === state.sessionId && item.mode === 'auto' && item.source === 'backend')
+  if (!current || !snapshot || activeRun.value || (sessionRecovery[state.sessionId] && sessionRecovery[state.sessionId]?.status !== 'ready')
+    || latest?.status !== 'completed' || (latest.backendRunId ?? latest.id) !== snapshot.run_id
+    || current.case_id !== snapshot.case_id || current.session_id !== snapshot.session_id
+    || current.version !== snapshot.case_version || !['answered', 'needs_review'].includes(current.status)) return
+  return snapshot
+})
 export const knowledgeRuns = computed(() => state.runs.filter(run => run.sessionId === state.sessionId && run.mode === 'knowledge' && run.source === 'backend'))
 export const knowledgeReply = computed(() => session.value.messages.filter(message => message.role === 'assistant'
   && message.blocks.length && knowledgeRuns.value.some(run => run.id === message.runId)).at(-1))
@@ -65,6 +92,7 @@ export function createSession() {
   navigate('/workspace')
 }
 export async function askKnowledge(question: string) {
+  if (!requireRecovered(state.sessionId)) return
   if (serviceCases[session.value.id]) { notify('当前会话已绑定服务问题，请新建会话使用独立知识问答。'); return }
   const text = question.trim()
   if (!text) return
@@ -77,6 +105,7 @@ export async function askKnowledge(question: string) {
   await sendKnowledge(target, text)
 }
 export async function askService(question: string) {
+  if (!requireRecovered(state.sessionId)) return
   if (serviceCases[session.value.id]) { notify('当前会话已绑定服务问题，请通过统一服务继续，或新建会话使用独立客服。'); return }
   const text = question.trim()
   if (!text) return
@@ -89,18 +118,37 @@ export function prepare(mode: Mode, question: string) { session.value.mode = mod
 function append(target: Session, role: MessageRole, blocks: Block[], runId?: string) { target.messages.push({ id: uid('message'), role, blocks, runId }) }
 type MessageRole = 'user' | 'assistant'
 function recordReadEvent(run: Run, event: StreamEvent) {
-  run.backendRunId = event.run_id
-  if (event.type === 'run.queued') run.status = 'queued'
-  if (event.type === 'run.started') run.status = 'running'
-  if (event.type === 'run.cancellation_requested') run.status = 'cancelling'
-  if (event.type !== 'progress') return
-  const title = String(event.payload.step ?? '执行中')
-  const status = event.payload.status === 'success' ? 'completed' : event.payload.status === 'error' ? 'failed' : 'running'
-  const existing = run.steps.find(step => step.title === title)
-  if (existing) existing.status = status
-  else run.steps.push({ title, status })
+  if (!run.sessionId) return
+  const controller = sessionReads.get(run.sessionId)
+  if (!controller || !ownsRead(run.sessionId, controller)) return
+  let view = runRenderers.get(run.id)
+  if (view && (view.controller !== controller || view.run !== run)) {
+    view.renderer.dispose()
+    runRenderers.delete(run.id)
+    view = undefined
+  }
+  if (!view) {
+    const renderer = createProgressRenderer<Run>(next => {
+      if (run.sessionId && ownsRead(run.sessionId, controller)) {
+        if (isSettledRun(run.status) && !isSettledRun(next.status)) {
+          run.lastEventSequence = Math.max(run.lastEventSequence ?? 0, next.lastEventSequence ?? 0)
+          return
+        }
+        Object.assign(run, { ...next, status: run.status === 'cancelling' && next.status === 'running' ? 'cancelling' : next.status })
+      }
+    }, controller.signal)
+    view = { run, controller, current: { ...run, backendRunId: run.backendRunId ?? event.run_id }, renderer }
+    runRenderers.set(run.id, view)
+  }
+  if (run.status === 'cancelling' && !isSettledRun(view.current.status)) view.current = { ...view.current, status: 'cancelling' }
+  view.current = reduceRunEvent(view.current, event)
+  view.renderer.push(view.current, event.type !== 'progress')
 }
+
+function flushRunRendering(run: Run): void { runRenderers.get(run.id)?.renderer.flush() }
 export async function send(text?: string, forcedMode?: Mode) {
+  if (!requireRecovered(state.sessionId)) return
+  if (caseSessionReadOnly.value) { notify('当前服务问题已结束，请新建会话提出新问题。'); return }
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
   const target = session.value
   const question = (text ?? target.draft).trim()
@@ -126,107 +174,339 @@ export async function send(text?: string, forcedMode?: Mode) {
   }
 }
 
-const analyticsControllers = new Map<string, AbortController>()
 const knowledgeClients = new Map<string, AnalyticsClient>()
+const analyticsClients = new Map<string, AnalyticsClient>()
+const sessionReads = new Map<string, AbortController>()
+const runRenderers = new Map<string, { run: Run; controller: AbortController; current: Run;
+  renderer: ReturnType<typeof createProgressRenderer<Run>> }>()
+const readSettlements = new Map<string, { controller: AbortController; done: Promise<void>; finish: () => void }>()
+const needsRecovery = new Set(listSessionReferences().map(item => item.localId))
+const requestedSessionId = window.location.hash.match(/^#\/sessions\/([^/]+)$/)?.[1]
+const initialReference = listSessionReferences().at(-1)
+if (requestedSessionId && state.sessions.some(item => item.id === requestedSessionId)) state.sessionId = requestedSessionId
+else if (initialReference) state.sessionId = initialReference.localId
+
+function rememberReference(localId: string, mode: Mode, sessionId: string, runId?: string, caseId?: string) {
+  const prior = listSessionReferences(localId).find(item => item.mode === mode && item.sessionId === sessionId)
+  saveSessionReference({ ...prior, localId, mode, sessionId,
+    ...(runId ? { runId } : {}), ...(caseId ? { caseId } : {}) })
+}
+
+function readClient(localId: string, mode: 'analytics' | 'knowledge'): AnalyticsClient {
+  const clients = mode === 'knowledge' ? knowledgeClients : analyticsClients
+  let client = clients.get(localId)
+  if (!client) {
+    const saved = listSessionReferences(localId).find(item => item.mode === mode)
+    client = new AnalyticsClient(resolveBaseUrl(), saved?.sessionId, {
+      onReference: (sessionId, runId) => rememberReference(localId, mode, sessionId, runId),
+    })
+    clients.set(localId, client)
+  }
+  return client
+}
+
+function beginRead(localId: string): AbortController {
+  sessionReads.get(localId)?.abort()
+  const controller = new AbortController()
+  sessionReads.set(localId, controller)
+  sessionReadBusy[localId] = true
+  let finish!: () => void
+  const done = new Promise<void>(resolve => { finish = resolve })
+  readSettlements.set(localId, { controller, done, finish })
+  return controller
+}
+
+function ownsRead(localId: string, controller: AbortController): boolean {
+  return !controller.signal.aborted && sessionReads.get(localId) === controller && state.sessionId === localId
+}
+
+function finishRead(localId: string, controller: AbortController): void {
+  for (const [runId, view] of runRenderers) {
+    if (view.controller !== controller) continue
+    view.renderer.flush()
+    view.renderer.dispose()
+    runRenderers.delete(runId)
+  }
+  if (sessionReads.get(localId) === controller) {
+    sessionReads.delete(localId)
+    delete sessionReadBusy[localId]
+  }
+  const settlement = readSettlements.get(localId)
+  if (settlement?.controller === controller) {
+    settlement.finish()
+    readSettlements.delete(localId)
+  }
+}
+
+function requireRecovered(localId: string): boolean {
+  if (!needsRecovery.has(localId) && !sessionReads.has(localId) && sessionRecovery[localId]?.status !== 'error') return true
+  notify('请先读取服务端会话状态，避免重复提交尚未确认的任务。')
+  return false
+}
+
+export function stopSessionRead(localId: string = state.sessionId): void {
+  const controller = sessionReads.get(localId)
+  if (!controller) return
+  controller.abort()
+  for (const [runId, view] of runRenderers) {
+    if (view.controller !== controller) continue
+    view.renderer.dispose()
+    runRenderers.delete(runId)
+  }
+  sessionReads.delete(localId)
+  delete sessionReadBusy[localId]
+  needsRecovery.add(localId)
+}
+
+watch(() => state.sessionId, (_current, previous) => {
+  if (!sessionReads.has(previous)) return
+  stopSessionRead(previous)
+  sessionRecovery[previous] = { status: 'error', message: '读取已停止，切回后将核对服务端状态。' }
+}, { flush: 'sync' })
 
 function applyUnified(target: Session, tracked: Run, result: UnifiedResult & { runId: string; status: RunStatus }) {
+  flushRunRendering(tracked)
   serviceCases[target.id] = result.service_case
+  serviceContexts[target.id] = result.service_context
   tracked.status = result.status
   tracked.backendRunId = result.runId
   tracked.blocks = result.blocks
   const reply = target.messages.find(message => message.runId === tracked.id)
   if (reply) reply.blocks = result.blocks
   if (result.interaction && result.status === 'waiting_input') {
-    state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version, question: result.interaction.question, source: 'auto' }
+    state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version, question: result.interaction.question, source: 'auto', backend: true }
   } else delete state.inputs[target.id]
 }
 
 async function sendUnified(target: Session, question: string, input?: PendingInput) {
+  delete serviceContexts[target.id]
+  const controller = beginRead(target.id)
   const run: Run = { id: uid('run'), sessionId: target.id, title: question, mode: 'auto', status: 'queued', createdAt: now(), source: 'backend', steps: [], blocks: [] }
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], tracked.id)
   navigate(`/sessions/${target.id}`)
   const onEvent = (event: import('./services/api').StreamEvent) => {
-    tracked.backendRunId = event.run_id
-    if (event.type === 'run.started') tracked.status = 'running'
-    if (event.type === 'progress') {
-      const title = String(event.payload.step ?? '处理服务请求')
-      const step = tracked.steps.find(item => item.title === title)
-      const status = event.payload.status === 'success' ? 'completed' : event.payload.status === 'error' ? 'failed' : 'running'
-      if (step) step.status = status
-      else tracked.steps.push({ title, status })
-    }
+    if (ownsRead(target.id, controller)) recordReadEvent(tracked, event)
   }
   try {
     const current = serviceCases[target.id]
+    const options = { signal: controller.signal,
+      onReference: (sessionId: string, runId?: string, caseId?: string) => rememberReference(target.id, 'auto', sessionId, runId, caseId) }
     const result = input && current
-      ? await unifiedClient.input(current, input.id, input.version, question, onEvent)
-      : await unifiedClient.run(target.id, question, onEvent)
+      ? await unifiedClient.input(current, input.id, input.version, question, onEvent, options)
+      : await unifiedClient.run(target.id, question, onEvent, options)
+    if (!ownsRead(target.id, controller)) return
     applyUnified(target, tracked, result)
   } catch (error) {
-    tracked.status = 'interrupted'
+    if (!ownsRead(target.id, controller)) return
+    flushRunRendering(tracked)
+    if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = error instanceof Error ? error.message : '统一服务请求失败，请刷新核对。'
     notify(tracked.error)
+    needsRecovery.add(target.id)
+    sessionRecovery[target.id] = { status: 'error', message: tracked.error }
+  } finally {
+    finishRead(target.id, controller)
   }
 }
 
-export async function updateCase(operation: 'confirm-resolution' | 'close') {
-  const current = serviceCases[session.value.id]
-  if (!current || activeRun.value) return
+export async function updateCase(operation: 'confirm-resolution' | 'close', expected?: ServiceCase) {
+  const localId = session.value.id
+  if (!requireRecovered(localId)) return
+  const current = serviceCases[localId]
+  if (!current || caseActionsLocked.value) return
+  if (expected && (expected.case_id !== current.case_id || expected.session_id !== current.session_id
+    || expected.version !== current.version || expected.answer_run_id !== current.answer_run_id || expected.status !== current.status)) {
+    notify('问题状态已更新，请重新核对后操作。'); return
+  }
+  caseCommandPending[localId] = operation
+  const controller = beginRead(localId)
   try {
-    serviceCases[session.value.id] = await unifiedClient.command(current, operation)
-    if (operation === 'close') delete state.inputs[session.value.id]
-  } catch (error) { notify(error instanceof Error ? error.message : '服务状态更新失败。') }
+    const result = await unifiedClient.command(current, operation, controller.signal)
+    const waiting = operation === 'close' ? state.runs.find(run => run.sessionId === localId
+      && run.mode === 'auto' && run.source === 'backend' && run.status === 'waiting_input'
+      && (run.backendRunId ?? run.id) === current.pending_input?.target_run_id) : undefined
+    const snapshot = waiting ? await platformApi.getRun(waiting.backendRunId ?? waiting.id, controller.signal) : null
+    if (!ownsRead(localId, controller)) return
+    if (waiting && snapshot) {
+      if (snapshot.session_id !== current.session_id) throw new Error('关闭后的任务响应与当前会话不匹配，请重新读取状态。')
+      Object.assign(waiting, reduceRunSnapshot(waiting, snapshot))
+    }
+    serviceCases[localId] = result
+    delete serviceContexts[localId]
+    if (operation === 'close') delete state.inputs[localId]
+  } catch (error) {
+    if (!ownsRead(localId, controller)) return
+    needsRecovery.add(localId)
+    sessionRecovery[localId] = { status: 'error', message: error instanceof Error ? error.message : '服务状态更新结果待核对。' }
+    notify(sessionRecovery[localId]!.message!)
+  } finally { delete caseCommandPending[localId]; finishRead(localId, controller) }
 }
 
 export async function restoreUnifiedCase() {
-  if (activeRun.value) return
   const caseId = unifiedClient.lastCaseId()
   if (!caseId) { notify('当前浏览器没有可恢复的服务问题。'); return }
+  const saved = listSessionReferences().find(item => item.caseId === caseId)
+  if (saved) {
+    selectSession(saved.localId)
+    await restoreSession(saved.localId, true)
+    return
+  }
+  const localId = 'case-' + caseId
+  if (!state.sessions.some(item => item.id === localId)) state.sessions.unshift({ id: localId, title: '待恢复的服务问题', mode: 'auto', draft: '', attachments: [], messages: [] })
+  state.sessionId = localId
+  navigate(`/sessions/${localId}`)
+  const controller = beginRead(localId)
+  sessionRecovery[localId] = { status: 'loading' }
   try {
-    const restored = await unifiedClient.restore(caseId)
-    const target: Session = { id: restored.localId, title: '已恢复的服务问题', draft: '', mode: 'auto', attachments: [],
-      messages: restored.session.messages.filter(message => message.role === 'user' || message.role === 'assistant').map(message => ({
-        id: message.id, role: message.role as 'user' | 'assistant', blocks: message.blocks as Block[], runId: message.run_id ?? undefined,
-      })) }
-    state.sessions = [target, ...state.sessions.filter(item => item.id !== target.id)]
-    state.sessionId = target.id
-    serviceCases[target.id] = restored.current
-    delete state.inputs[target.id]
-    if (restored.snapshot) {
-      const snapshot = restored.snapshot
-      state.runs = state.runs.filter(run => run.backendRunId !== snapshot.run_id)
-      state.runs.unshift({ id: snapshot.run_id, backendRunId: snapshot.run_id, sessionId: target.id, mode: 'auto',
-        title: target.title, status: snapshot.status as RunStatus, source: 'backend', createdAt: now(), steps: [],
-        blocks: ((snapshot.result ?? {}) as { blocks?: Block[] }).blocks ?? [] })
-      const result = (snapshot.result ?? {}) as { interaction?: { interaction_id: string; interaction_version: number; question: string } }
-      if (snapshot.status === 'waiting_input' && result.interaction) state.inputs[target.id] = {
-        id: result.interaction.interaction_id, version: result.interaction.interaction_version,
-        question: result.interaction.question, source: 'auto',
+    await unifiedClient.restore(caseId, { signal: controller.signal,
+      onReference: (sessionId, runId, restoredCaseId) => rememberReference(localId, 'auto', sessionId, runId, restoredCaseId) }, localId)
+    if (!ownsRead(localId, controller)) return
+    try { localStorage.removeItem('zhanggui-last-service-case') } catch {}
+    needsRecovery.add(localId)
+  } catch (error) {
+    if (!ownsRead(localId, controller)) return
+    if (error instanceof PlatformApiError && error.status === 404) {
+      try { localStorage.removeItem('zhanggui-last-service-case') } catch {}
+    }
+    sessionRecovery[localId] = { status: 'error', message: recoveryMessage(error) }
+    return
+  } finally { finishRead(localId, controller) }
+  await restoreSession(localId, true)
+}
+
+function recoveryMessage(error: unknown): string {
+  if (error instanceof PlatformApiError && error.status === 403) return '无权读取此会话，请核对当前访问身份；未重新提交任务。'
+  if (error instanceof PlatformApiError && error.status === 404) return '服务端记录不存在或当前身份不可见，该恢复引用已移除。'
+  return error instanceof Error ? error.message : '无法读取服务端状态，请检查连接后重试恢复。'
+}
+
+export async function restoreSession(localId: string = state.sessionId, force = false): Promise<void> {
+  if (state.sessionId !== localId || sessionReads.has(localId)) return
+  if (!force && !needsRecovery.has(localId)) return
+  const pendingRead = readSettlements.get(localId)
+  if (pendingRead) {
+    sessionRecovery[localId] = { status: 'loading' }
+    await pendingRead.done
+    if (state.sessionId !== localId || sessionReads.has(localId)) return
+  }
+  const target = state.sessions.find(item => item.id === localId)
+  const references = listSessionReferences(localId)
+  if (!target) return
+  if (!references.length) {
+    if (force) {
+      sessionRecovery[localId] = { status: 'error', message: '当前没有可读取的服务端引用，无法确认旧请求结果；请新建独立会话。' }
+    }
+    return
+  }
+  const controller = beginRead(localId)
+  sessionRecovery[localId] = { status: 'loading' }
+  target.messages = []
+  delete state.inputs[localId]
+  delete serviceCases[localId]
+  delete serviceContexts[localId]
+  state.runs = state.runs.filter(item => item.sessionId !== localId || item.source === 'demo')
+  const messageTimes = new Map<string, string>()
+  let reading: SessionReference | undefined
+  try {
+    for (const reference of references) {
+      reading = reference
+      const detail = await platformApi.getSession(reference.sessionId, controller.signal)
+      if (detail.session_id !== reference.sessionId) throw new Error('会话响应与恢复引用不匹配。')
+      const runId = detail.latest_run?.run_id ?? detail.pending_input?.target_run_id
+      const snapshot = runId ? await platformApi.getRun(runId, controller.signal) : null
+      if (snapshot?.session_id && snapshot.session_id !== detail.session_id) throw new Error('任务不属于待恢复的会话。')
+      if (snapshot?.mode && snapshot.mode !== reference.mode) throw new Error('任务模式与恢复引用不匹配。')
+      const caseId = reference.mode === 'auto' ? detail.case_id ?? reference.caseId : undefined
+      const current = caseId ? readServiceCase(await platformApi.getCase(caseId, controller.signal), caseId, detail.session_id) : null
+      if (current && current.session_id !== detail.session_id) throw new Error('服务问题与会话不匹配。')
+      if (!ownsRead(localId, controller)) return
+      saveSessionReference({ localId, mode: reference.mode, sessionId: detail.session_id,
+        ...(runId ? { runId } : {}), ...(caseId ? { caseId } : {}) })
+      const knownMessages = new Set(target.messages.map(item => item.id))
+      for (const item of detail.messages) messageTimes.set(item.id, item.created_at)
+      target.messages.push(...detail.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && !knownMessages.has(item.id))
+        .map(item => ({ id: item.id, role: item.role as MessageRole, blocks: normalizeResultBlocks(item.blocks), runId: item.run_id ?? undefined })))
+      target.messages.sort((first, second) => (messageTimes.get(first.id) ?? '').localeCompare(messageTimes.get(second.id) ?? ''))
+      target.mode = reference.mode
+      target.title = detail.title === '新会话' ? `已恢复的${modeLabels[reference.mode]}会话` : detail.title ?? `已恢复的${modeLabels[reference.mode]}会话`
+      if (current) { serviceCases[localId] = current; unifiedClient.bind(localId, detail.session_id, current.case_id) }
+      else if (reference.mode === 'auto') unifiedClient.bind(localId, detail.session_id)
+      if (reference.mode === 'analytics' || reference.mode === 'knowledge') {
+        const clients = reference.mode === 'knowledge' ? knowledgeClients : analyticsClients
+        clients.delete(localId)
+        readClient(localId, reference.mode)
       }
-      if (['queued', 'running', 'cancelling'].includes(snapshot.status)) {
-        const tracked = state.runs[0]!
-        if (!target.messages.some(message => message.runId === tracked.id && message.role === 'assistant')) append(target, 'assistant', [], tracked.id)
-        navigate(`/sessions/${target.id}`)
-        try {
-          const resumed = await unifiedClient.resume(snapshot, restored.current.case_id, event => {
-            tracked.backendRunId = event.run_id
-            if (event.type === 'run.started') tracked.status = 'running'
-          })
-          applyUnified(target, tracked, resumed)
-        } catch (error) {
-          tracked.status = 'interrupted'
-          throw error
+      if (!snapshot) {
+        if (current?.status === 'waiting_input') throw new Error('当前澄清问题缺少可核对的任务记录，请重新读取状态。')
+        continue
+      }
+      if (current && snapshot.status === 'completed') serviceContexts[localId] = readServiceContext(snapshot.result, current, snapshot.run_id)
+      const tracked = reactive(reduceRunSnapshot({ ...createEventRun(snapshot, reference.mode), sessionId: localId,
+        title: target.title, createdAt: snapshot.created_at ?? '已恢复记录' }, snapshot))
+      state.runs.unshift(tracked)
+      const interaction = eventRecord(eventRecord(snapshot.result)?.interaction)
+      const caseInteraction = current && snapshot.status === 'waiting_input' ? readCaseInteraction(snapshot.result, current, snapshot.run_id) : undefined
+      if (current?.status === 'waiting_input' && !caseInteraction) {
+        throw new Error('当前服务问题与澄清记录不同步，请重新读取状态。')
+      }
+      if (caseInteraction) state.inputs[localId] = { id: caseInteraction.interaction_id, version: caseInteraction.interaction_version,
+        question: caseInteraction.question, source: 'auto', backend: true }
+      if (snapshot.status === 'waiting_input' && interaction && typeof interaction.interaction_id === 'string'
+        && typeof interaction.interaction_version === 'number' && typeof interaction.question === 'string'
+        && reference.mode !== 'service' && reference.mode !== 'auto') {
+        state.inputs[localId] = { id: interaction.interaction_id, version: interaction.interaction_version,
+          question: interaction.question, source: reference.mode, backend: true }
+      }
+      if (!isSettledRun(tracked.status) && reference.mode !== 'service') {
+        const assistant = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
+        if (!assistant) append(target, 'assistant', [], tracked.id)
+        const receive = (event: StreamEvent) => { if (ownsRead(localId, controller)) recordReadEvent(tracked, event) }
+        sessionRecovery[localId] = { status: 'ready' }
+        if (reference.mode === 'auto') {
+          if (!caseId) throw new Error('服务问题尚未登记完整，请先核对服务端记录。')
+          const result = await unifiedClient.resume(snapshot, caseId, receive, controller.signal)
+          if (!ownsRead(localId, controller)) return
+          applyUnified(target, tracked, result)
+        } else {
+          const result = await readClient(localId, reference.mode).resumeRun(snapshot, receive, controller.signal)
+          if (!ownsRead(localId, controller)) return
+          flushRunRendering(tracked)
+          Object.assign(tracked, { status: result.status, blocks: result.blocks, steps: result.steps, error: result.error })
+          const reply = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
+          if (reply) reply.blocks = result.blocks
+          if (result.status === 'waiting_input' && result.interaction) state.inputs[localId] = {
+            id: result.interaction.interaction_id, version: result.interaction.interaction_version,
+            question: result.interaction.question, source: reference.mode, backend: true,
+          }
         }
       }
     }
-    navigate(`/sessions/${target.id}`)
-  } catch (error) { notify(error instanceof Error ? error.message : '无法恢复此服务问题。') }
+    if (ownsRead(localId, controller)) {
+      needsRecovery.delete(localId)
+      sessionRecovery[localId] = { status: 'ready' }
+    }
+  } catch (error) {
+    if (!ownsRead(localId, controller)) return
+    if (error instanceof PlatformApiError && error.status === 404 && reading) {
+      removeSessionReference(localId, reading.mode)
+      if (reading.mode === 'knowledge') knowledgeClients.delete(localId)
+      if (reading.mode === 'analytics') analyticsClients.delete(localId)
+      if (reading.mode === 'auto') unifiedClient.unbind(localId)
+    }
+    needsRecovery.add(localId)
+    target.messages = []
+    delete state.inputs[localId]
+    delete serviceCases[localId]
+    delete serviceContexts[localId]
+    state.runs = state.runs.filter(item => item.sessionId !== localId || item.source === 'demo')
+    sessionRecovery[localId] = { status: 'error', message: recoveryMessage(error) }
+  } finally { finishRead(localId, controller) }
 }
 
 async function sendAnalytics(target: Session, question: string) {
-  const controller = new AbortController()
+  const controller = beginRead(target.id)
   const localRunId = uid('run')
   const run: Run = {
     id: localRunId, sessionId: target.id, title: question, mode: 'analytics',
@@ -235,11 +515,14 @@ async function sendAnalytics(target: Session, question: string) {
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], localRunId)
-  analyticsControllers.set(localRunId, controller)
   navigate(window.location.hash.includes('/analytics') ? '/analytics' : `/sessions/${target.id}`)
   try {
     tracked.status = 'running'
-    const result = await analyticsClient.run(question, event => recordReadEvent(tracked, event), controller.signal)
+    const result = await readClient(target.id, 'analytics').run(question, event => {
+      if (ownsRead(target.id, controller)) recordReadEvent(tracked, event)
+    }, controller.signal)
+    if (!ownsRead(target.id, controller)) return
+    flushRunRendering(tracked)
     // 保留本地 run id 作为消息关联键，真实 run_id 单独记录，避免消息断链。
     tracked.backendRunId = result.runId
     tracked.steps = result.steps
@@ -250,16 +533,20 @@ async function sendAnalytics(target: Session, question: string) {
     if (reply) reply.blocks = tracked.blocks
     target.attachments = []
   } catch (error) {
-    tracked.status = 'failed'
-    tracked.error = controller.signal.aborted ? '已请求取消。' : '无法连接问数服务，请确认后端已启动。'
+    if (!ownsRead(target.id, controller)) return
+    flushRunRendering(tracked)
+    if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
+    tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取问数任务，请核对服务端状态。'
     notify(tracked.error)
+    needsRecovery.add(target.id)
+    sessionRecovery[target.id] = { status: 'error', message: tracked.error }
   } finally {
-    analyticsControllers.delete(localRunId)
+    finishRead(target.id, controller)
   }
 }
 
 async function sendKnowledge(target: Session, question: string, input?: PendingInput) {
-  const controller = new AbortController()
+  const controller = beginRead(target.id)
   const localRunId = uid('run')
   const run: Run = {
     id: localRunId, sessionId: target.id, title: question, mode: 'knowledge',
@@ -268,15 +555,16 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], localRunId)
-  analyticsControllers.set(localRunId, controller)
   navigate(window.location.hash.includes('/knowledge') ? '/knowledge' : `/sessions/${target.id}`)
   try {
     tracked.status = 'running'
-    let client = knowledgeClients.get(target.id)
-    if (!client) { client = new AnalyticsClient(); knowledgeClients.set(target.id, client) }
+    const client = readClient(target.id, 'knowledge')
+    const receive = (event: StreamEvent) => { if (ownsRead(target.id, controller)) recordReadEvent(tracked, event) }
     const result = input
-      ? await client.resume(input.id, input.version, question, event => recordReadEvent(tracked, event), controller.signal)
-      : await client.run(question, event => recordReadEvent(tracked, event), controller.signal, 'knowledge')
+      ? await client.resume(input.id, input.version, question, receive, controller.signal)
+      : await client.run(question, receive, controller.signal, 'knowledge')
+    if (!ownsRead(target.id, controller)) return
+    flushRunRendering(tracked)
     tracked.backendRunId = result.runId
     tracked.steps = result.steps
     tracked.status = result.status
@@ -290,11 +578,15 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
     target.attachments = []
   } catch (error) {
-    tracked.status = 'failed'
-    tracked.error = controller.signal.aborted ? '已请求取消。' : error instanceof Error ? error.message : '无法连接知识库服务，请确认后端已启动。'
+    if (!ownsRead(target.id, controller)) return
+    flushRunRendering(tracked)
+    if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
+    tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取知识任务，请核对服务端状态。'
     notify(tracked.error)
+    needsRecovery.add(target.id)
+    sessionRecovery[target.id] = { status: 'error', message: tracked.error }
   } finally {
-    analyticsControllers.delete(localRunId)
+    finishRead(target.id, controller)
   }
 }
 
@@ -308,7 +600,7 @@ export async function cancelRun(run: Run) {
   if (!backendRunId) { notify('尚未取得服务端任务编号，请稍后再请求取消。'); return }
   run.status = 'cancelling'
   try {
-    await analyticsClient.cancel(backendRunId)
+    await platformApi.cancelRun(backendRunId)
     let snapshot = await platformApi.getRun(backendRunId)
     // SSE 可能先于 Worker 落库结束；有界补读，避免界面停在“取消处理中”。
     for (let attempt = 0; attempt < 8 && snapshot.status === 'cancelling'; attempt += 1) {
@@ -316,11 +608,12 @@ export async function cancelRun(run: Run) {
       snapshot = await platformApi.getRun(backendRunId)
     }
     if (['queued', 'running', 'cancelling', 'cancelled', 'completed', 'failed', 'interrupted'].includes(snapshot.status)) {
+      flushRunRendering(run)
       run.status = snapshot.status as RunStatus
     }
   } catch {
     if (run.status === 'cancelling') run.status = 'running'
-    notify('取消请求未确认，请核对服务端任务状态。')
+    if (state.sessionId === run.sessionId) notify('取消请求未确认，请核对服务端任务状态。')
   }
 }
 export const demoOrders = [{ order_id: 'DEMO-1001', sku_name: '设备配件套装', order_status: '待发货' }, { order_id: 'DEMO-1002', sku_name: '维护耗材套装', order_status: '已发货' }]
@@ -372,6 +665,8 @@ export function askSideQuestion() {
   append(session.value, 'assistant', [{ type: 'options', prompt: '请选择查询类型；原办理保持挂起。', options: [{ id: 'return', label: '退货说明' }, { id: 'exchange', label: '换货说明' }], target: { kind: 'input', interactionId: interaction.id, interactionVersion: 1 } }])
 }
 export async function answerInput(answer: string, interactionId?: string, version?: number) {
+  if (!requireRecovered(state.sessionId)) return
+  if (caseSessionReadOnly.value) { notify('该问题已结束，不能继续旧选择。'); return }
   const pending = pendingInput.value
   if (!pending || (interactionId && pending.id !== interactionId) || (version !== undefined && pending.version !== version)) { notify('查询选项已过期，请查看当前问题。'); return }
   if (activeRun.value) return
@@ -403,24 +698,34 @@ export async function answerInput(answer: string, interactionId?: string, versio
   target.draft = ''
 }
 export async function abandonInput() {
+  const target = session.value
+  if (!requireRecovered(target.id)) return
   if (activeRun.value) { notify('请先等待查询结束或请求取消。'); return }
-  const pending = pendingInput.value
-  const current = serviceCases[session.value.id]
-  if (pending?.source === 'knowledge' && pending.backend) {
-    const client = knowledgeClients.get(session.value.id)
-    if (!client) { notify('当前知识会话已失效，请重新打开会话核对状态。'); return }
-    try { await client.abandon(pending.id, pending.version) }
-    catch (error) { notify(error instanceof Error ? error.message : '放弃资料选择失败。'); return }
-  }
-  if (pending?.source === 'auto' && current) {
-    try {
+  const pending = state.inputs[target.id]
+  const current = serviceCases[target.id]
+  const controller = beginRead(target.id)
+  try {
+    if (pending?.source === 'knowledge' && pending.backend) {
+      const client = readClient(target.id, 'knowledge')
+      await client.abandon(pending.id, pending.version)
+    }
+    if (pending?.source === 'auto' && current) {
       await unifiedClient.api.abandonCaseInput(current.session_id, pending.id, pending.version)
-      serviceCases[session.value.id] = await unifiedClient.api.getCase(current.case_id) as ServiceCase
-    } catch (error) { notify(error instanceof Error ? error.message : '放弃选择失败，请核对当前状态。'); return }
-  }
-  delete state.inputs[state.sessionId]
-  if (business.value) business.value.suspended = false
-  notify('已放弃本次查询，原办理保持不变。')
+      const value = readServiceCase(await unifiedClient.api.getCase(current.case_id, controller.signal), current.case_id, current.session_id)
+      if (!ownsRead(target.id, controller)) return
+      serviceCases[target.id] = value
+      delete serviceContexts[target.id]
+    }
+    if (!ownsRead(target.id, controller)) return
+    delete state.inputs[target.id]
+    if (state.businesses[target.id]) state.businesses[target.id]!.suspended = false
+    notify('已放弃本次查询，原办理保持不变。')
+  } catch (error) {
+    if (!ownsRead(target.id, controller)) return
+    needsRecovery.add(target.id)
+    sessionRecovery[target.id] = { status: 'error', message: error instanceof Error ? error.message : '放弃选择结果待核对，请重新读取状态。' }
+    notify(sessionRecovery[target.id]!.message!)
+  } finally { finishRead(target.id, controller) }
 }
 export function attach(files: FileList | null) {
   if (!files) return

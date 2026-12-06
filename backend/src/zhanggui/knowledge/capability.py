@@ -2,6 +2,7 @@
 
 import logging
 import asyncio
+import re
 import uuid
 from dataclasses import replace
 from typing import Any
@@ -11,7 +12,7 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.scope import ScopeResolution, resolve_scope, semantic_query
+from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, resolve_scope, scoped_catalog, semantic_query
 from zhanggui.orchestration.harness import invocation_config, observation_span
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
@@ -56,12 +57,14 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
     text = (answer or "").strip()
     if text:
         blocks.append({"type": "text", "text": text})
+    references: list[dict[str, Any]] = []
     for index, chunk in enumerate(chunks, start=1):
         blocks.append(
             {
                 "type": "citation",
                 "citation": {
                     "id": chunk.chunk_id or f"chunk-{index}",
+                    "sourceNumber": index,
                     "title": chunk.title or chunk.item_name or "知识库片段",
                     "section": chunk.parent_title or chunk.title or "",
                     "text": (chunk.evidence_excerpt or chunk.content)[:800],
@@ -71,6 +74,13 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
                 },
             }
         )
+        citation = blocks[-1]["citation"]
+        references.append({"number": index, **{
+            key: citation[key] for key in ("id", "documentId", "revisionId", "pageStart", "pageEnd")
+            if key in citation
+        }})
+    if text and references and re.search(r"\[[1-9]\d*\]", text):
+        blocks[0]["citations"] = references
     if not blocks:
         blocks.append({"type": "text", "text": "未检索到可回答该问题的资料。"})
     return blocks
@@ -83,25 +93,31 @@ class KnowledgeExecutor:
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
+        catalog = await self.catalog()
         pending = payload.get("pending_action") or {}
         if pending.get("kind") == "knowledge_scope":
             query = str(pending.get("query") or query)
             selected_option = next((option for option in pending.get("options", []) if option["value"] == payload.get("answer")), None)
             if selected_option is None:
                 raise PlatformError("STALE_INPUT", "资料选择已失效，请重新指定手册。", 409)
-            catalog = await self.catalog()
             revisions = selected_option["revision_ids"]
             documents = tuple(document for document in catalog if document["revision_id"] in revisions)
             if {document["revision_id"] for document in documents} != set(revisions):
                 raise PlatformError("STALE_INPUT", "所选资料发布状态已变化，请重新选择。", 409)
+            expected = selected_option.get("documents")
+            if expected is not None and {(document["document_id"], document["revision_id"]) for document in documents} != {
+                (document["document_id"], document["revision_id"]) for document in expected
+            }:
+                raise PlatformError("STALE_INPUT", "所选文档与处理版本关联已变化，请重新选择。", 409)
             scope = ScopeResolution("specific", documents, "user_selected")
         else:
-            scope = resolve_scope(query, await self.catalog())
+            scope = resolve_scope(query, catalog)
         if scope.status == "missing":
             return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"}}
         if scope.status == "ambiguous":
             identifier = str(uuid.uuid4())
-            options = [{"value": str(uuid.uuid4()), "label": document["title"], "revision_ids": [document["revision_id"]]} for document in scope.documents]
+            options = [{"value": str(uuid.uuid4()), "label": document["title"], "revision_ids": [document["revision_id"]],
+                        "documents": [{"document_id": document["document_id"], "revision_id": document["revision_id"]}]} for document in scope.documents]
             question = "该型号对应多份已发布资料，请选择本次使用的手册。"
             return {"status": "awaiting_input", "blocks": [{"type": "options", "prompt": question,
                     "options": [{"id": option["value"], "label": option["label"]} for option in options],
@@ -111,14 +127,21 @@ class KnowledgeExecutor:
         selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None)
         if not selected:
             return {"blocks": to_blocks("", [])}
+        versioned = [chunk for chunk in selected if chunk.revision_id]
+        if (scope.status == "specific" and not evidence_in_scope(selected, scope.documents)) or (
+            versioned and not evidence_in_scope(versioned, catalog)
+        ):
+            raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "检索片段未对应本次文档和处理版本，未生成答复。", 409)
         answer_query = query
         if scope.reason == "user_selected":
             answer_query = "本轮用户已选择适用资料：" + "；".join(document["title"] for document in scope.documents) + "。仅回答所选资料的范围。\n原始问题：" + query
+        elif scope.status == "specific":
+            answer_query = "本轮检索限定的已发布资料：" + "；".join(document["title"] for document in scope.documents) + "。文档标题仅说明本轮检索范围，不扩大原文支持的参数、接口或功能。\n原始问题：" + query
         answer = await self.answer(answer_query, selected)
-        if scope.status == "specific":
-            current = {document["revision_id"] for document in await self.catalog()}
-            if any(chunk.revision_id not in current for chunk in selected):
-                raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料已撤回，本次答复未发布。", 409)
+        if versioned or scope.status == "specific":
+            current = await self.catalog()
+            if (versioned and not evidence_in_scope(versioned, current)) or any(document not in current for document in scope.documents):
+                raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料或处理版本关联已变化，本次答复未发布。", 409)
         return {"blocks": to_blocks(answer, selected), "knowledge_scope": {
             "status": scope.status, "revision_ids": scope.revision_ids,
         }}
@@ -146,12 +169,15 @@ class KnowledgeExecutor:
             content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
         return str(content)
 
-    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None) -> list[KnowledgeChunk]:
+    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "") -> list[KnowledgeChunk]:
         if not query:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
         if revision_ids == []:
             return []
-        scope = resolve_scope(query, await self.catalog())
+        catalog = await self.catalog()
+        if model_code and revision_ids is not None:
+            catalog = scoped_catalog(catalog, [document for document in catalog if document["revision_id"] in revision_ids], model_code)
+        scope = resolve_scope(query, catalog)
         if scope.status == "missing":
             return []
         if scope.status == "ambiguous":
@@ -171,14 +197,7 @@ class KnowledgeExecutor:
         store = KnowledgeVectorStore(self._settings)
         ingested = KnowledgeVectorStore(self._settings, ingestion=True)
         try:
-            revisions: list[str] = []
-            if self._platform_sessions is not None:
-                from zhanggui.knowledge.ingestion.repository import IngestionRepository
-
-                revisions = await IngestionRepository(self._platform_sessions).published_revision_ids(
-                    collection_name=self._settings.knowledge_ingest_collection,
-                    embedding_model=self._settings.knowledge_embedding_model,
-                )
+            revisions = sorted({document["revision_id"] for document in catalog})
             if revision_ids is not None:
                 revisions = [revision for revision in revisions if revision in revision_ids]
                 if not revisions:
@@ -196,8 +215,13 @@ class KnowledgeExecutor:
                     candidates.extend(await asyncio.to_thread(store.search, vectors, limit=self._settings.knowledge_candidate_k))
             if has_ingested:
                 with observation_span("knowledge.retrieve", step_id="published", item_count=self._settings.knowledge_candidate_k):
-                    candidates.extend(await asyncio.to_thread(ingested.search, vectors,
-                        limit=self._settings.knowledge_candidate_k, revision_ids=revisions))
+                    hits = await asyncio.to_thread(ingested.search, vectors,
+                        limit=self._settings.knowledge_candidate_k, revision_ids=revisions)
+                    documents = [document for document in catalog if document["revision_id"] in revisions]
+                    accepted = [chunk for chunk in hits if evidence_in_scope([chunk], documents)]
+                    if len(accepted) != len(hits):
+                        logger.warning("knowledge.scope.discarded", extra={"discarded_count": len(hits) - len(accepted)})
+                    candidates.extend(accepted)
             candidates.sort(key=lambda chunk: chunk.score, reverse=True)
             candidates = candidates[:self._settings.knowledge_candidate_k]
             # 只有标题、正文近乎为空的切片没有回答价值，先剔除再重排，避免占用预算。

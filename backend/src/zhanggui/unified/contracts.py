@@ -26,6 +26,80 @@ class CapabilityResult(StrictModel):
     error: dict[str, Any] | None = None
 
 
+class ContextItem(StrictModel):
+    line_id: str
+    sku_id: str
+    name: str
+    quantity: int | None
+
+
+class ContextProduct(StrictModel):
+    name: str
+    model_code: str
+    basis: str
+    demo_mapping: bool
+
+
+class ContextManual(StrictModel):
+    document_id: str
+    revision_id: str
+    title: str
+    basis: str
+
+
+class ContextEvidence(StrictModel):
+    evidence_id: str
+    document_id: str
+    revision_id: str
+    title: str
+    section: str
+    excerpt: str
+    page_start: int | None = None
+    page_end: int | None = None
+
+
+class ContextLogistics(StrictModel):
+    tracking: str | None
+    category: str | None
+
+
+class ContextEligibility(StrictModel):
+    eligibility: Literal["eligible", "ineligible", "undetermined"]
+    reasons: list[str]
+    missing_inputs: list[str]
+    evaluated_at: str
+    time_zone: str
+    submitted: Literal[False]
+
+
+class ServiceContext(StrictModel):
+    schema_version: Literal["service-context.v1"] = "service-context.v1"
+    case_id: str
+    session_id: str
+    run_id: str
+    case_version: int
+    observed_at: str
+    query: str
+    customer_id: str
+    demo: bool
+    order_id: str
+    order_status: str
+    items: list[ContextItem]
+    selected_line_id: str | None
+    product: ContextProduct | None = None
+    manuals: list[ContextManual] = Field(default_factory=list)
+    evidence: list[ContextEvidence] = Field(default_factory=list)
+    logistics: list[ContextLogistics] | None = None
+    eligibility: ContextEligibility | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+def demo_mapping(scope: dict[str, Any]) -> bool:
+    product = scope.get("product") or {}
+    bases = [product.get("basis", ""), *(document["basis"] for document in scope.get("documents", []))]
+    return any("演示映射" in basis for basis in bases)
+
+
 def request_hash(operation: str, payload: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(
         {"operation": operation, "payload": payload}, ensure_ascii=False, sort_keys=True, separators=(",", ":"),

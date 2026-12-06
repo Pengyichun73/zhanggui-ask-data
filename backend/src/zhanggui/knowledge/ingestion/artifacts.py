@@ -25,7 +25,8 @@ def source_path(root: Path, relative_path: str) -> Path:
 
 
 def _signature(stat: os.stat_result) -> tuple[int, ...]:
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    changed = getattr(stat, "st_birthtime_ns", stat.st_ctime_ns) if os.name == "nt" else stat.st_ctime_ns
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, changed
 
 
 def read_source(root: Path, source: Source, max_bytes: int, destination: Path | None = None) -> str:

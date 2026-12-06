@@ -6,7 +6,7 @@ import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 
-const props = defineProps<{ runId?: string; selectedCitationId?: string }>()
+const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
 const category = ref('all')
 const runs = computed(() => state.runs.filter(run => category.value === 'all' || (category.value === 'documents' ? run.mode === 'document' : run.mode !== 'document')))
@@ -33,7 +33,7 @@ function sourceLabel(source: string | undefined, detail = false): string {
       <div v-if="run.error" class="panel error-panel"><h2>未取得结果</h2><p>{{ run.error }}</p></div>
       <div v-if="run.status === 'interrupted'" class="panel warning-panel"><h2>需核对业务结果</h2><p>{{ run.note }}</p><p class="muted small">请按业务标识核对当前结果，不自动重试或回滚。</p></div>
       <div v-if="run.status === 'cancelled'" class="panel"><h2>{{ run.source === 'demo' ? '演示任务已取消' : '任务已取消' }}</h2><p class="muted">{{ run.source === 'demo' ? '取消发生在模拟步骤边界；没有真实外部操作被执行或回滚。' : '取消的是平台任务，不代表业务操作已撤销或回滚；业务结果以实际返回为准。' }}</p></div>
-      <div v-if="run.blocks.length" class="panel"><ResultBlocks :blocks="run.blocks" :selected-citation-id="selectedCitationId" @citation="$emit('citation', $event)" /></div>
+      <div v-if="run.blocks.length" class="panel"><ResultBlocks :blocks="run.blocks" :origin-run-id="run.source === 'backend' ? run.backendRunId : undefined" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="$emit('citation', $event)" /></div>
     </template>
     <div v-else class="empty-state"><h1>没有找到这个任务</h1><p>请从任务记录重新选择。</p><button class="button secondary" @click="navigate('/tasks')">返回任务记录</button></div>
   </section>

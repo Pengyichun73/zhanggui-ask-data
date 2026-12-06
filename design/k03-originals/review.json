@@ -1,0 +1,34 @@
+{
+  "reviewedOn": "2026-12-06",
+  "design": {
+    "stitchHtmlAndImageInspected": true,
+    "figmaNativeLayersAndExportInspected": true,
+    "corrections": ["Original logo component reused instead of the Stitch placeholder", "Invented revision date removed", "Old blanket no-PDF note replaced by independent original-access authorization wording", "Default state has no success link; loading, success and failures remain mutually exclusive"],
+    "states": ["checking", "ready_with_page", "ready_without_page", "disabled_or_forbidden", "missing_file", "changed_revision", "missing_reference"],
+    "fonts": "Figma Noto Sans SC; Vue unchanged system stack",
+    "pixelPerfectClaim": false
+  },
+  "lockedDecisions": {
+    "viewer": "Native new-tab PDF; no inline reader, preview images or highlighting",
+    "authorization": "Explicit original-owner allowlist plus owned completed cited run, current published document/revision, and current business scope for unified-service runs",
+    "default": "disabled; empty allowlist denies all",
+    "storage": "Local artifact volume mounted read-only to API; no server PDF copy",
+    "budget": "32 MiB default file maximum; 64 KiB chunks; 120s body transfer deadline; 2 active verification/streams per API process",
+    "range": "Single byte range; 200/206/416 and HEAD; strong ETag for If-Range",
+    "cache": "private, no-store, no-transform on success and errors; Range/If-Range pass through both public gateways",
+    "legacy": "Missing backend run or revision disables the check without guessing a different run",
+    "page": "URL fragment only; browser support not guaranteed",
+    "downloadBoundary": "No new download button; native browser save/print cannot be prevented"
+  },
+  "staticVerification": {
+    "vueTscNoEmit": "passed after correcting nullable service run identifiers",
+    "viteBuild": "passed_without_warnings",
+    "pythonAst": "5 files passed without application imports",
+    "gatewayNodeSyntax": "routes.mjs, origin.mjs and worker.mjs passed node --check",
+    "jsonAndYamlSyntax": "passed; no Docker invocation or environment expansion",
+    "gitDiffCheck": "passed",
+    "bundle": {"modules": 74, "entryJsKb": 211.02, "entryJsGzipKb": 73.77, "cssKb": 51.16}
+  },
+  "pendingRuntimeAcceptance": ["Owner and current business authorization", "Published version withdrawal", "Actual cache mount, SHA256 and file bounds", "Range/If-Range and HEAD behavior", "Disconnect/concurrency resource cleanup", "Public Access and proxy byte transport", "Native PDF/CSP/page-fragment compatibility", "Responsive drawer and keyboard state changes"],
+  "browserOrBusinessVerification": "not_run_not_authorized"
+}

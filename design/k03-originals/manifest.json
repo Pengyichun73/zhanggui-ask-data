@@ -1,0 +1,49 @@
+{
+  "task": "K03",
+  "updatedOn": "2026-12-06",
+  "status": "code_complete_pending_runtime_verification",
+  "workflow": ["Stitch", "Figma", "Vue"],
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "screenId": "082ee6df4c2045b4bccc1859ef61ef33",
+    "readOnlyProjectSucceededBeforeGeneration": true,
+    "html": "stitch-proposal.html",
+    "htmlSha256": "7b3bf4277ca478be54d7d263ca7778d6efa49cdcd3fb5b7089fd9bdb4fae0099",
+    "screenshot": "stitch-proposal.png",
+    "screenshotSha256": "cb7193864cb15bc7bcaa115627c74dc56f9e6c0e8c23466d6aa507fa1b2a8406",
+    "rasterDimensions": [2560, 2482]
+  },
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "pageId": "64:24",
+    "frameId": "64:25",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=64-25",
+    "componentId": "64:162",
+    "stateGalleryId": "64:172",
+    "logicalDimensions": [1440, 900],
+    "sourceFrameId": "63:34",
+    "semanticVariables": "VariableCollectionId:37:64",
+    "originalLogoImageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+    "editable": true,
+    "historicalPagesPreserved": true,
+    "readbackPerformed": true,
+    "screenshot": "figma-final.png",
+    "screenshotSha256": "08e58149efe26704afb669c33f4ce904db559fcab49ae64740825c44ed48a06e"
+  },
+  "implementation": {
+    "report": "../../deploy/k03-controlled-originals.md",
+    "backend": ["backend/src/zhanggui/knowledge/originals.py", "backend/src/zhanggui/api/routes/knowledge.py", "backend/src/zhanggui/api/app.py", "backend/src/zhanggui/api/middleware.py", "backend/src/zhanggui/core/config.py"],
+    "frontend": ["frontend/src/components/OriginalAccess.vue", "frontend/src/components/ResultBlocks.vue", "frontend/src/App.vue", "frontend/src/types.ts", "frontend/src/styles.css", "frontend/src/views/ChatView.vue", "frontend/src/views/KnowledgeView.vue", "frontend/src/views/TasksView.vue", "frontend/src/views/ServiceView.vue"],
+    "deploymentConfig": ["docker-compose.local.yml", ".env.example", "deploy/local.env.example", "scripts/public-access/routes.mjs", "scripts/public-access/origin.mjs", "scripts/public-access/worker.mjs"],
+    "viewer": "browser native new-tab PDF viewer; no PDF.js dependency",
+    "featureEnabledByThisTask": false,
+    "dependenciesAdded": false,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "originalFilesTransferred": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  }
+}

@@ -36,10 +36,29 @@ const project = await vercel('get_project', { idOrName: manifest.vercelProject.i
 if (project.name !== manifest.vercelProject.name || project.accountId !== manifest.vercelProject.teamId) throw new Error('Vercel project binding changed');
 if (manifest.accessMode !== 'invited_email_otp') throw new Error('Set accessMode=invited_email_otp before opening public access');
 if (!manifest.invitedEmails?.length || manifest.invitedEmails.some(email => !/^[^\s@]+@[^\s@]+$/.test(email))) throw new Error('Explicit invited email list required');
-if (!manifest.turnstile?.siteKey || !/^[A-Za-z0-9_-]{10,}$/.test(manifest.turnstile.siteKey)) throw new Error('Turnstile public site key is required');
+if (!manifest.turnstile?.hostnames?.length || manifest.turnstile.hostnames.some(hostname => !/^[a-z0-9.-]+$/.test(hostname))) throw new Error('Turnstile hostnames are required');
 let turnstileSecret;
-try { turnstileSecret = await read('turnstile-secret.json'); } catch { throw new Error('Turnstile secret file is required; save it only in the ignored private deployment directory'); }
-if (typeof turnstileSecret.secret !== 'string' || !turnstileSecret.secret.trim()) throw new Error('Turnstile secret is missing');
+try { turnstileSecret = await read('turnstile-secret.json'); } catch { turnstileSecret = null; }
+if (!turnstileSecret?.secret || !manifest.turnstile?.siteKey) {
+  const widgets = await cloud({ method: 'GET', path: account + '/challenges/widgets', query: { direction: 'desc' } });
+  const existing = Array.isArray(widgets) ? widgets.find(widget => widget.name === 'Zhanggui public API' &&
+    Array.isArray(widget.domains) && manifest.turnstile.hostnames.every(hostname => widget.domains.includes(hostname))) : null;
+  if (existing && !manifest.turnstile.siteKey) manifest.turnstile.siteKey = existing.sitekey;
+  if (!existing) {
+    const created = await cloud({ method: 'POST', path: account + '/challenges/widgets', body: {
+      name: 'Zhanggui public API', mode: 'managed', domains: manifest.turnstile.hostnames,
+    } });
+    if (!created?.sitekey || !created?.secret) throw new Error('Cloudflare Turnstile widget creation did not return a site key and secret');
+    manifest.turnstile.siteKey = created.sitekey;
+    turnstileSecret = { secret: created.secret };
+    await save('turnstile-secret.json', turnstileSecret);
+  } else if (!turnstileSecret?.secret) {
+    throw new Error('Existing Zhanggui Turnstile widget secret is missing; restore the ignored private secret file');
+  }
+  await save('deployment.json', manifest);
+}
+if (!manifest.turnstile.siteKey || !/^[A-Za-z0-9_-]{10,}$/.test(manifest.turnstile.siteKey)) throw new Error('Turnstile public site key is invalid');
+if (!turnstileSecret?.secret || typeof turnstileSecret.secret !== 'string') throw new Error('Turnstile secret is missing');
 await snapshot('project', project);
 await snapshot('zone', zone);
 await snapshot('dns', await cloud({ method: 'GET', path: zonePath + '/dns_records', query: { per_page: 100 } }));

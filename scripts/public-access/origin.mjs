@@ -35,7 +35,7 @@ const server = http.createServer(async (request, response) => {
   headers.set('X-Zhanggui-Subject', claims.sub);
   const upstream = http.request({ hostname: '127.0.0.1', port: backend.port, method: request.method,
     path: route.upstreamPath + target.search, headers: Object.fromEntries(headers) }, incoming => {
-    const outgoing = { ...incoming.headers, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
+    const outgoing = { ...incoming.headers, 'cache-control': route.upstreamPath.endsWith('/original') ? 'private, no-store, no-transform' : 'private, no-store', 'x-content-type-options': 'nosniff' };
     for (const name of ['server', 'x-zhanggui-gateway-key', 'x-zhanggui-subject']) delete outgoing[name];
     incoming.on('error', () => response.destroy());
     response.writeHead(incoming.statusCode || 502, outgoing);

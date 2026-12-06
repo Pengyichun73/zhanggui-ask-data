@@ -1,4 +1,4 @@
-ARG BASE_IMAGE
+ARG BASE_IMAGE=zhanggui-backend:local
 FROM ${BASE_IMAGE}
 
 RUN rm -rf /app/backend/src /app/backend/resources /app/backend/migrations

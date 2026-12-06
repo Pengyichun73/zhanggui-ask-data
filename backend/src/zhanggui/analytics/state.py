@@ -15,6 +15,7 @@ class DataAgentState(TypedDict, total=False):
     date_info: dict[str, Any]
     db_info: dict[str, Any]
     sql: str
+    executed_sql: str
     error: str | None
     correction_attempts: int
     rows: list[dict[str, Any]]

@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from zhanggui.analytics import prompts
+from zhanggui.analytics.metric_policy import metric_definition, render_metric_policy
 from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
 from zhanggui.analytics.state import DataAgentContext, DataAgentState
 from zhanggui.core.errors import PlatformError
@@ -154,6 +155,7 @@ async def merge_retrieved_info(state: DataAgentState, runtime: Any) -> dict[str,
         if metric is None:
             continue
         metrics[metric.id] = {
+            "id": metric.id,
             "name": metric.name,
             "description": metric.description,
             "relevant_columns": metric.relevant_columns,
@@ -283,8 +285,11 @@ def render_schema(tables: list[dict[str, Any]], metrics: list[dict[str, Any]]) -
             detail = f"- {metric['name']}：{metric.get('description') or ''} 关联列：{columns}"
             if aliases:
                 detail += f"；别名：{'、'.join(aliases)}"
+            definition = metric_definition(metric.get("id") or metric["name"], metric.get("relevant_columns") or [], metric.get("alias") or [])
+            if definition:
+                detail += f"；批准口径：{definition}"
             lines.append(detail)
-    return "\n".join(lines)
+    return "\n".join([*lines, render_metric_policy()])
 
 
 async def add_extra_context(state: DataAgentState, runtime: Any) -> dict[str, Any]:
@@ -364,6 +369,7 @@ async def correct_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
                 error=state.get("error") or "",
                 sql=state.get("sql") or "",
                 schema=schema,
+                date_info=json.dumps(state.get("date_info") or {}, ensure_ascii=False),
             ),
         )
         sql = _extract_sql(raw)
@@ -384,4 +390,4 @@ async def execute_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
         _progress(runtime, "执行查询", "error")
         raise
     _progress(runtime, "执行查询", "success")
-    return {"rows": rows, "truncated": truncated}
+    return {"rows": rows, "truncated": truncated, "executed_sql": state["sql"]}

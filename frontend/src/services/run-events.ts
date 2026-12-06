@@ -1,0 +1,203 @@
+import type { Mode, Run, RunStatus, Step } from '../types'
+import { readResultBlocks } from './result-contract'
+import type { RunReference, RunSnapshot, StreamEvent } from './api'
+
+export class RunEventError extends Error {
+  constructor(message: string, public readonly code: string) {
+    super(message)
+    this.name = 'RunEventError'
+  }
+}
+
+export function eventRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+export function isSettledRun(status: string): boolean {
+  return ['completed', 'failed', 'cancelled', 'interrupted', 'waiting_input'].includes(status)
+}
+
+export function parseRunStatus(value: string): RunStatus {
+  if (!['queued', 'running', 'waiting_input', 'completed', 'failed', 'cancelling', 'cancelled', 'interrupted'].includes(value)) {
+    throw new RunEventError('服务端返回了未知任务状态。', 'INVALID_RUN_STATUS')
+  }
+  return value as RunStatus
+}
+
+export function createEventRun(reference: RunReference, mode: Mode): Run {
+  return { id: reference.run_id, backendRunId: reference.run_id, title: '', mode,
+    status: parseRunStatus(reference.status), createdAt: '', steps: [], blocks: [], source: 'backend' }
+}
+
+export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
+  if (snapshot.run_id !== (current.backendRunId ?? current.id)) {
+    throw new RunEventError('任务快照与当前订阅不匹配。', 'RUN_ID_MISMATCH')
+  }
+  const result = eventRecord(snapshot.result)
+  const error = eventRecord(snapshot.error)
+  return { ...current, status: parseRunStatus(snapshot.status),
+    blocks: Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
+    steps: snapshot.status === 'failed'
+      ? current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step) : current.steps,
+    error: typeof error?.message === 'string' ? error.message
+      : snapshot.status === 'failed' ? current.error ?? '任务执行失败。' : undefined }
+}
+
+export function reduceRunEvent(current: Run, event: StreamEvent): Run {
+  if (event.run_id !== (current.backendRunId ?? current.id) || event.sequence <= (current.lastEventSequence ?? 0)) return current
+  const next: Run = { ...current, lastEventSequence: event.sequence }
+  if (['completed', 'failed', 'cancelled', 'interrupted'].includes(current.status)) return next
+  const payload = event.payload
+  if (event.type === 'input.consumed' || event.type === 'input.abandoned') {
+    if (current.status === 'waiting_input') next.status = 'completed'
+    return next
+  }
+  if (event.type === 'run.completed') {
+    next.status = 'completed'
+    const result = eventRecord(payload.result)
+    if (Array.isArray(result?.blocks)) next.blocks = readResultBlocks(result)
+  } else if (event.type === 'run.failed') {
+    next.status = 'failed'
+    const message = eventRecord(payload.error)?.message
+    next.error = typeof message === 'string' ? message : '任务执行失败。'
+    next.steps = current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step)
+  } else if (event.type === 'run.cancelled') next.status = 'cancelled'
+  else if (event.type === 'run.interrupted') next.status = 'interrupted'
+  else if (current.status !== 'waiting_input') {
+    if (event.type === 'run.waiting_input' || event.type === 'input.required') next.status = 'waiting_input'
+    else if (event.type === 'run.cancellation_requested') next.status = 'cancelling'
+    else if (event.type === 'run.queued' && current.status === 'queued') next.status = 'queued'
+    else if (event.type === 'run.started' && current.status !== 'cancelling') next.status = 'running'
+    else if (event.type === 'progress') {
+      const title = typeof payload.step === 'string' ? payload.step : '执行中'
+      const status: Step['status'] = payload.status === 'success' ? 'completed' : payload.status === 'error' ? 'failed' : 'running'
+      const index = current.steps.findIndex(step => event.step_id ? step.id === event.step_id : step.title === title)
+      const step: Step = { title, status, ...(event.step_id ? { id: event.step_id } : {}) }
+      next.steps = index < 0 ? [...current.steps, step] : current.steps.map((value, position) => position === index ? step : value)
+    }
+  }
+  return next
+}
+
+export function createProgressRenderer<Value>(publish: (value: Value) => void, signal?: AbortSignal) {
+  let pending: { value: Value } | undefined
+  let frame: number | undefined
+  let disposed = false
+
+  function clearFrame() {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+  }
+
+  function flush() {
+    clearFrame()
+    const next = pending
+    pending = undefined
+    if (!disposed && !signal?.aborted && next) publish(next.value)
+  }
+
+  function dispose() {
+    clearFrame()
+    pending = undefined
+    disposed = true
+    signal?.removeEventListener('abort', dispose)
+    document.removeEventListener('visibilitychange', visibilityChanged)
+  }
+
+  function visibilityChanged() {
+    if (document.hidden) flush()
+  }
+
+  function push(value: Value, immediate = false) {
+    if (disposed || signal?.aborted) return
+    pending = { value }
+    if (immediate || document.hidden) flush()
+    else if (frame === undefined) frame = requestAnimationFrame(flush)
+  }
+
+  if (signal?.aborted) disposed = true
+  else {
+    signal?.addEventListener('abort', dispose, { once: true })
+    document.addEventListener('visibilitychange', visibilityChanged)
+  }
+  return { push, flush, dispose }
+}
+
+export class RunEventDecoder {
+  private readonly decoder = new TextDecoder('utf-8', { fatal: true })
+  private buffer = ''
+  private data: string[] = []
+  private packetSize = 0
+  private eventId = ''
+  private eventType = ''
+  private sequence: number
+  private readonly maximumCharacters = 2 * 1024 * 1024
+
+  constructor(private readonly runId: string, lastSequence: number, private readonly receive: (event: StreamEvent) => void) {
+    if (!Number.isSafeInteger(lastSequence) || lastSequence < 0) throw new RunEventError('事件游标无效。', 'INVALID_EVENT_CURSOR')
+    this.sequence = lastSequence
+  }
+
+  get lastSequence(): number { return this.sequence }
+
+  push(bytes?: Uint8Array, final = false): void {
+    let text: string
+    try { text = this.decoder.decode(bytes, { stream: !final }) }
+    catch { throw new RunEventError('事件流包含无效 UTF-8。', 'INVALID_EVENT_STREAM') }
+    this.buffer += text
+    let start = 0
+    for (let position = 0; position < this.buffer.length; position++) {
+      const character = this.buffer[position]
+      if (character !== '\r' && character !== '\n') continue
+      if (character === '\r' && position === this.buffer.length - 1 && !final) break
+      this.line(this.buffer.slice(start, position))
+      if (character === '\r' && this.buffer[position + 1] === '\n') position++
+      start = position + 1
+    }
+    this.buffer = this.buffer.slice(start)
+    if (this.buffer.length + this.packetSize > this.maximumCharacters) this.tooLarge()
+    if (final) {
+      if (this.buffer) this.line(this.buffer)
+      this.buffer = ''
+      this.dispatch()
+    }
+  }
+
+  private tooLarge(): never {
+    throw new RunEventError('单个事件超过客户端读取预算，请通过任务快照核对。', 'EVENT_TOO_LARGE')
+  }
+
+  private line(line: string): void {
+    if (line === '') { this.dispatch(); return }
+    this.packetSize += line.length + 1
+    if (this.packetSize > this.maximumCharacters) this.tooLarge()
+    const colon = line.indexOf(':')
+    const field = colon < 0 ? line : line.slice(0, colon)
+    let value = colon < 0 ? '' : line.slice(colon + 1)
+    if (value.startsWith(' ')) value = value.slice(1)
+    if (field === 'data') this.data.push(value)
+    else if (field === 'id') this.eventId = value
+    else if (field === 'event') this.eventType = value
+  }
+
+  private dispatch(): void {
+    const data = this.data.join('\n'), id = this.eventId, type = this.eventType
+    this.data = []; this.packetSize = 0; this.eventId = ''; this.eventType = ''
+    if (!data) return
+    let event: Record<string, unknown> | null
+    try { event = eventRecord(JSON.parse(data)) }
+    catch { throw new RunEventError('事件数据不是有效 JSON。', 'INVALID_EVENT_STREAM') }
+    if (!event || typeof event.run_id !== 'string' || !Number.isSafeInteger(event.sequence)
+      || (event.sequence as number) <= 0 || typeof event.type !== 'string' || !event.type
+      || !eventRecord(event.payload) || (event.step_id != null && typeof event.step_id !== 'string')
+      || (id !== '' && id !== String(event.sequence)) || (type !== '' && type !== event.type)) {
+      throw new RunEventError('事件数据与 SSE 协议不一致。', 'INVALID_EVENT_STREAM')
+    }
+    if (event.run_id !== this.runId) throw new RunEventError('事件不属于当前任务。', 'RUN_ID_MISMATCH')
+    const sequence = event.sequence as number
+    if (sequence <= this.sequence) return
+    if (sequence !== this.sequence + 1) throw new RunEventError('事件序号存在缺口，需恢复任务状态。', 'EVENT_SEQUENCE_GAP')
+    this.receive(event as unknown as StreamEvent)
+    this.sequence = sequence
+  }
+}

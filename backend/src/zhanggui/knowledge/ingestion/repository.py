@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -360,6 +360,7 @@ class Repository:
             KnowledgeDocument, KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
         ).where(
             KnowledgeRevision.status == "published",
+            KnowledgeRevision.document_id == KnowledgeDocument.id,
             exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
         )
         if collection_name is not None:
@@ -413,12 +414,14 @@ class Repository:
             counts = dict((await session.execute(select(KnowledgeRevision.status, func.count()).join(
                 KnowledgeDocument, KnowledgeDocument.latest_revision_id == KnowledgeRevision.id,
             ).group_by(KnowledgeRevision.status))).all())
-            total_sources = await session.scalar(select(func.count()).select_from(KnowledgeSource))
-            bound_sources = await session.scalar(select(func.count()).select_from(KnowledgeSource).where(KnowledgeSource.sha256.is_not(None)))
-            distinct_contents = await session.scalar(select(func.count(func.distinct(KnowledgeSource.sha256))))
-            missing_sources = await session.scalar(select(func.count()).select_from(KnowledgeSource).where(KnowledgeSource.missing_since.is_not(None)))
+            total_sources, bound_sources, distinct_contents, missing_sources, now = (await session.execute(select(
+                func.count(),
+                func.count(KnowledgeSource.sha256),
+                func.count(func.distinct(KnowledgeSource.sha256)),
+                func.count(case((KnowledgeSource.missing_since.is_not(None), 1))),
+                func.utc_timestamp(),
+            ).select_from(KnowledgeSource))).one()
             scan = await session.get(KnowledgeScan, 1)
-            now = await _now(session)
         return {
             "counts": {status: counts.get(status, 0) for status in STATUSES},
             "total_documents": sum(counts.values()), "total_sources": total_sources,

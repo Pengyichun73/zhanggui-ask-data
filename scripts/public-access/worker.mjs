@@ -101,7 +101,16 @@ export default {
     try {
       const response = await fetch(upstream, { method: request.method, headers, body, redirect: 'manual', cf: { cacheTtl: 0, cacheEverything: false } });
       const outgoing = new Headers(response.headers);
-      outgoing.set('Cache-Control', 'private, no-store');
+      const originalFile = route?.upstreamPath.endsWith('/original');
+      const versionedAsset = !route && ['GET', 'HEAD'].includes(request.method)
+        && response.status === 200
+        && /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|jpe?g|svg|webp|avif)$/i.test(url.pathname)
+        && !/text\/html/i.test(response.headers.get('content-type') ?? '');
+      const brandAsset = !route && ['GET', 'HEAD'].includes(request.method) && response.status === 200
+        && url.pathname === '/zhanggui-icon.png'
+        && /^image\/png(?:;|$)/i.test(response.headers.get('content-type') ?? '');
+      outgoing.set('Cache-Control', versionedAsset
+        ? 'private, max-age=31536000, immutable' : brandAsset ? 'private, max-age=3600' : originalFile ? 'private, no-store, no-transform' : 'private, no-store');
       outgoing.set('X-Content-Type-Options', 'nosniff');
       outgoing.set('Referrer-Policy', 'strict-origin-when-cross-origin');
       for (const name of ['server', 'set-cookie', 'cf-access-jwt-assertion', 'cf-access-client-id', 'cf-access-client-secret', 'x-zhanggui-origin-key']) outgoing.delete(name);

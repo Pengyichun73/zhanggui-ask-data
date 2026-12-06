@@ -1,0 +1,49 @@
+{
+  "task": "S01",
+  "updatedOn": "2026-12-07",
+  "status": "code_complete_pending_runtime_verification",
+  "workflow": ["Stitch", "Figma", "Vue"],
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "readOnlyProjectSucceededBeforeGeneration": true,
+    "screenId": "97d2bc4deeb14521a8c2733898f6ea79",
+    "rasterDimensions": [2560, 2370],
+    "html": "stitch.html",
+    "htmlSha256": "14b2c0e2b432435415bdec44d386ee1679819d6bdb9709b1b0cfbf8ac830c22d",
+    "screenshot": "stitch.png",
+    "screenshotSha256": "722609230b33bdacabd84290fe4b81689aec245f6d59d9412134929a806acdf2"
+  },
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "pageId": "69:123",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=69-150",
+    "desktopFrameId": "69:150",
+    "desktopDimensions": [1440, 900],
+    "panelId": "69:127",
+    "narrowFrameId": "69:244",
+    "narrowDimensions": [390, 844],
+    "statesFrameId": "69:256",
+    "notesId": "69:269",
+    "sectionComponentId": "69:124",
+    "semanticVariables": "VariableCollectionId:37:64",
+    "originalLogoImageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+    "editable": true,
+    "historicalPagesPreserved": true,
+    "readbackPerformed": true,
+    "desktopScreenshot": "figma-desktop.png",
+    "desktopScreenshotSha256": "02623631b24db4bc34290ca4a1434d1c4e6dedf831264f5bb8c46f8f70eba313"
+  },
+  "implementation": {
+    "report": "../../deploy/s01-service-context.md",
+    "contract": "service-context.v1",
+    "files": ["backend/src/zhanggui/unified/contracts.py", "backend/src/zhanggui/unified/capability.py", "backend/src/zhanggui/unified/repository.py", "frontend/src/services/service-context.ts", "frontend/src/services/unified.ts", "frontend/src/platform.ts", "frontend/src/components/ServiceContextPanel.vue", "frontend/src/App.vue", "frontend/src/styles.css"],
+    "dependenciesAdded": false,
+    "newDatabaseTablesOrRestPaths": false,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  }
+}

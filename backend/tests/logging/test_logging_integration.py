@@ -157,7 +157,7 @@ async def test_real_analytics_graph_worker_and_progress_bridge(recorded_logs, lo
 async def test_knowledge_executor_uses_shared_model_observation(recorded_logs, logging_settings, monkeypatch):
     chunk = SimpleNamespace(
         content="synthetic-private-document " * 3, score=0.9, title="合成资料", chunk_id="chunk-1",
-        item_name="item", parent_title="", document_id="document-1", page_start=1, page_end=1,
+        item_name="item", parent_title="", document_id="", revision_id="", evidence_excerpt="", page_start=1, page_end=1,
     )
     store = SimpleNamespace(has_collection=Mock(return_value=True), search=Mock(return_value=[chunk]), close=Mock())
     monkeypatch.setattr("zhanggui.knowledge.capability.KnowledgeVectorStore", Mock(return_value=store))

@@ -1,6 +1,10 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from zhanggui.knowledge.repository import KnowledgeChunk
 
 
 def canonical_text(value: str) -> str:
@@ -19,13 +23,54 @@ def title_key(value: str) -> str:
 
 def model_codes(title: str) -> set[str]:
     prefix = re.split(r"用户|使用|安全|配置|说明", title, maxsplit=1)[0]
+    prefix = re.sub(r"(?<![a-z0-9])([a-z][a-z0-9]*?(?:-[a-z0-9]+)*)[ _-]*v\d+(?:\.\d+)*(?![a-z0-9])", r"\1", canonical_text(prefix))
     tokens = re.findall(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*(?![A-Za-z0-9])", prefix)
     return {normalize(token) for token in tokens if any(character.isdigit() for character in token)
-            and normalize(token) not in {"h3c", "windows11", "windows10"}}
+            and normalize(token) not in {"h3c", "windows11", "windows10"}
+            and not re.fullmatch(r"v\d+", normalize(token))}
 
 
 def contains_code(query: str, code: str) -> bool:
     return re.search(r"(?<![a-z0-9_-])" + re.escape(code) + r"(?![a-z0-9_-])", canonical_text(query)) is not None
+
+
+def evidence_in_scope(chunks: list["KnowledgeChunk"], documents: list[dict[str, str]] | tuple[dict[str, str], ...]) -> bool:
+    pairs = {(document["document_id"], document["revision_id"]) for document in documents}
+    return bool(chunks) and all(chunk.chunk_id and (chunk.document_id, chunk.revision_id) in pairs for chunk in chunks)
+
+
+def scoped_catalog(catalog: list[dict[str, str]], documents: list[dict[str, str]], model_code: str) -> list[dict[str, str]]:
+    pairs = {(document["document_id"], document["revision_id"]) for document in documents}
+    return [{**document, "model_code": model_code} if (document["document_id"], document["revision_id"]) in pairs else document for document in catalog]
+
+
+def model_versions(value: str) -> dict[str, set[str]]:
+    versions: dict[str, set[str]] = {}
+    for base, version in re.findall(r"(?<![a-z0-9])([a-z][a-z0-9]*?(?:-[a-z0-9]+)*)[ _-]*v(\d+(?:\.\d+)*)(?![a-z0-9])", canonical_text(value)):
+        if any(character.isdigit() for character in base):
+            versions.setdefault(base, set()).add(version)
+    return versions
+
+
+def document_codes(document: dict[str, str]) -> set[str]:
+    values = (document["title"], document.get("model_code", ""))
+    return set().union(*(model_codes(value) for value in values), *(model_versions(value).keys() for value in values))
+
+
+def document_versions(document: dict[str, str]) -> dict[str, set[str]]:
+    versions = model_versions(document["title"])
+    for code, values in model_versions(document.get("model_code", "")).items():
+        versions.setdefault(code, values)
+    return versions
+
+
+def model_version_matches(model_code: str, documents: list[dict[str, str]]) -> bool:
+    requested = model_versions(model_code)
+    for document in documents:
+        versions = model_versions(document["title"])
+        if any(code in versions and not values.issubset(versions[code]) for code, values in requested.items()):
+            return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -66,24 +111,42 @@ def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
     quoted = re.findall(r"《([^》]{1,512})》", query)
     selected: dict[str, dict[str, str]] = {}
     ambiguous = False
+    requested_versions = model_versions(query)
+    known_versions: dict[str, set[str]] = {}
+    for document in catalog:
+        for code, versions in document_versions(document).items():
+            known_versions.setdefault(code, set()).update(versions)
+    if any(code in known_versions and not versions.issubset(known_versions[code]) for code, versions in requested_versions.items()):
+        return ScopeResolution("missing", reason="指定型号的硬件版本未匹配当前已发布资料，未使用其他版本替代。")
+
+    def version_matches(document: dict[str, str]) -> bool:
+        versions = document_versions(document)
+        codes = document_codes(document)
+        return all(code not in codes or requested.issubset(versions.get(code, set())) for code, requested in requested_versions.items())
+
     for reference in quoted:
         matches = [document for document in catalog if title_key(document["title"]) == title_key(reference)]
         if not matches:
-            matches = [document for document in catalog if any(contains_code(reference, code) for code in model_codes(document["title"]))]
+            matches = [document for document in catalog if any(contains_code(reference, code) for code in document_codes(document))]
+        matches = [document for document in matches if version_matches(document)]
         if not matches:
             if re.search(r"手册|指南|说明书|文档|资料", reference) or re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*", reference):
                 return ScopeResolution("missing", reason="指定的资料或型号未匹配当前已发布文档，未改用其他产品资料。")
             continue
         ambiguous = ambiguous or len(matches) > 1
         selected.update((document["revision_id"], document) for document in matches)
-    if selected:
-        return ScopeResolution("ambiguous" if ambiguous else "specific", tuple(selected.values()), "explicit_reference")
+    explicit_reference = bool(selected)
     code_documents: dict[str, list[dict[str, str]]] = {}
     for document in catalog:
-        for code in model_codes(document["title"]):
+        for code in document_codes(document):
             code_documents.setdefault(code, []).append(document)
+    model_query = re.sub(r"《[^》]{1,512}》", "", query) if explicit_reference else query
+    unquoted_versions = model_versions(model_query)
     for code, matches in code_documents.items():
-        if contains_code(query, code):
+        if contains_code(model_query, code) or code in unquoted_versions:
+            matches = [document for document in matches if version_matches(document)]
+            if not matches:
+                return ScopeResolution("missing", reason="当前资料未确认所指定的型号版本，未使用其他版本替代。")
             ambiguous = ambiguous or len(matches) > 1
             selected.update((document["revision_id"], document) for document in matches)
     query_tokens = re.findall(r"(?<![a-z0-9])[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![a-z0-9])", canonical_text(query))
@@ -91,8 +154,9 @@ def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
     unknown_family = any(any(token.startswith(family) for family in families) and token not in code_documents for token in query_tokens)
     explicit_codes = re.findall(r"型号\s*(?:为|是|[:：])?\s*([a-z][a-z0-9_-]*\d[a-z0-9_-]*)", canonical_text(query))
     explicit_codes.extend(re.findall(r"(?<![a-z0-9_-])([a-z][a-z0-9_-]*\d[a-z0-9_-]*)\s*(?:型号|机型)", canonical_text(query)))
+    explicit_codes = [next((base for base in requested_versions if re.fullmatch(re.escape(base) + r"[ _-]*v\d+", code)), code) for code in explicit_codes]
     if unknown_family or any(code not in code_documents for code in explicit_codes):
         return ScopeResolution("missing", reason="当前知识库没有确认该型号的资料，请补充准确型号或手册。")
     if selected:
-        return ScopeResolution("ambiguous" if ambiguous else "specific", tuple(selected.values()), "explicit_model")
+        return ScopeResolution("ambiguous" if ambiguous else "specific", tuple(selected.values()), "explicit_reference" if explicit_reference else "explicit_model")
     return ScopeResolution("general", reason="no_explicit_document_or_model")

@@ -1,0 +1,56 @@
+{
+  "task": "S02",
+  "updatedOn": "2026-12-07",
+  "status": "code_complete_pending_runtime_verification",
+  "workflow": ["Stitch", "Figma", "Vue"],
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "readOnlyProjectSucceededBeforeGeneration": true,
+    "screenId": "403f15be667c44718f59905175a05ec0",
+    "rasterDimensions": [2560, 3236],
+    "html": "stitch.html",
+    "htmlSha256": "450df15f1454a2ca5e9c513b22e921bf67236eedfc6d2bf2119c511730da4143",
+    "screenshot": "stitch.png",
+    "screenshotSha256": "6ca3e0ada408159755fda1787f40a49d442fd43c3d31c70d6f13f0af776880e3"
+  },
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "pageId": "72:138",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=72-143",
+    "desktopFrameId": "72:143",
+    "desktopDimensions": [1440, 900],
+    "narrowFrameId": "73:184",
+    "narrowDimensions": [390, 844],
+    "statesFrameId": "73:151",
+    "notesId": "73:199",
+    "summaryComponentId": "72:139",
+    "semanticVariables": "VariableCollectionId:37:64",
+    "originalLogoImageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+    "editable": true,
+    "historicalPagesPreserved": true,
+    "readbackPerformed": true,
+    "desktopScreenshot": "figma-desktop.png",
+    "desktopScreenshotSha256": "ba491ffb1768058ed78872e42aef51dff6fe20a9356b93cc9f8f7513164d929c"
+  },
+  "implementation": {
+    "report": "../../deploy/s02-case-lifecycle.md",
+    "files": ["backend/src/zhanggui/unified/repository.py", "backend/src/zhanggui/storage/repository.py", "frontend/src/services/api.ts", "frontend/src/services/unified.ts", "frontend/src/platform.ts", "frontend/src/components/ServiceCaseCard.vue", "frontend/src/views/ChatView.vue", "frontend/src/components/Composer.vue", "frontend/src/components/blocks/OptionsBlock.vue", "frontend/src/styles.css"],
+    "publicAddition": "Optional read-only close_reason derived from existing CaseEvent, not an entity column",
+    "staticBuild": {
+      "modules": 675,
+      "entryJsKb": 245.94,
+      "entryJsGzipKb": 85.16,
+      "cssKb": 57.95,
+      "lazyChartEngineKb": 495.10,
+      "meaning": "Build output only, not measured runtime or network performance"
+    },
+    "dependenciesAdded": false,
+    "newDatabaseTablesOrRestPaths": false,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  }
+}

@@ -165,6 +165,16 @@ docker compose --env-file .env -f docker-compose.server.yml stop mysql etcd mini
 
 ## 资源与运行限制
 
+### P02 代码与配置更新边界
+
+本阶段只复核和修改仓库代码，没有启动或更新这里列出的服务。`loading-performance.md` 记录请求、轮询、缓存及默认预算，`p02-performance-review.json` 记录静态证据；它们不是当前运行配置或云端发布状态。
+
+采用本机 Compose 时，应用新的 API 缓存中间件需要更新 api 镜像，应用浏览器 fetch 策略与 Nginx 缓存规则需要更新 frontend 镜像；本轮没有改 Worker 执行预算，因此不因该缓存修正单独重建 GPU/OCR 或重跑数据。应按需要显式重建目标服务，不把拉代码、重启旧容器或 Git push 当作镜像更新。
+
+Vercel Git 构建仅发布其前端目标；Cloudflare Worker/origin 需要各自发布步骤，不会随着本机 Compose 自动更新。仓库中的 Access 和私有静态缓存策略已复核，但未查询云端或验收真实头部；不能以静态 JSON/代码证明线上已生效。Nginx 本轮仅文本审阅，没有执行 nginx -t。
+
+业务 API/HTML 坚持 private/no-store；哈希资源/品牌图只在成功或有效验证响应时私有缓存，错误不作为长期资源缓存；原件仍 no-store/no-transform，不开放共享业务响应缓存或取消 Access。未来部署前需授权检查实际状态码/头部、原件 Range、SSE 与恢复，再决定是否需要进一步优化。
+
 本机业务 Worker 默认 1 并发，示例缩小数据库连接池；服务器不再承担 Python 进程与前端。4 核 8GB 运行 MySQL、ES、Milvus 及其依赖仍需观察实际峰值，远程查询额外受本机到服务器网络延迟影响。40GiB 系统盘要检查镜像、索引与缓存余量，不能以拆走原始 PDF 代替容量检查。OCR 使用本机 GPU/CPU 容器，不在服务器部署模型或 GPU 推理。Vercel 不参与本机访问链路，也不会自动部署这两套 Compose。
 
 普通启动不更改线上安全组、服务器 SSH 设置或 root 密码。仅在显式运行相应 Compose 命令时创建或更新本项目容器；不会自动执行数据迁移、索引重建或文档入库。

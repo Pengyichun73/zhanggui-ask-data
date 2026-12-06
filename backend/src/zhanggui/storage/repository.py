@@ -444,6 +444,11 @@ class PlatformRepository:
                     raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
                 if latest.input_json.get("interaction_version") != interaction_version:
                     raise PlatformError("STALE_INPUT", "澄清状态已更新，请刷新后重试。", 409)
+                if case_record is not None:
+                    pending = session_record.state_json.get("pending_input") or {}
+                    if (pending.get("id") != interaction_id or pending.get("version") != interaction_version
+                            or pending.get("target_run_id") != latest.id or pending.get("source") != "auto"):
+                        raise PlatformError("STALE_INPUT", "当前服务问题的澄清指针已变化，请重新读取状态。", 409)
                 if latest.capability_id not in {"knowledge.query", "analytics.query", "customer_service.turn", "orchestration.auto"}:
                     raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
                 if latest.mode in {"service", "auto", "knowledge"}:

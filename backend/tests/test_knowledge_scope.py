@@ -78,7 +78,7 @@ async def test_choice_resumes_original_question_with_current_revision():
     executor = KnowledgeExecutor(Settings())
     extra = {"document_id": "second", "revision_id": "monitor-v2", "title": "华为 B3-243H 维护手册"}
     executor.catalog = AsyncMock(return_value=CATALOG + [extra])
-    chunk = KnowledgeChunk("chunk", "检查线缆", "标题", "章节", "设备", .8, revision_id="monitor-v1")
+    chunk = KnowledgeChunk("chunk", "检查线缆", "标题", "章节", "设备", .8, document_id="monitor", revision_id="monitor-v1")
     executor.retrieve = AsyncMock(return_value=[chunk])
     executor.answer = AsyncMock(return_value="检查线缆 [1]")
     first = await executor.execute({"query": "B3-243H如何联网"}, None)

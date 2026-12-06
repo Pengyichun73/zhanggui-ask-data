@@ -78,6 +78,7 @@ def executor():
     service = UnifiedServiceExecutor(Settings(APP_ENV="local"), None, None)
     service.cases.get = AsyncMock(return_value={"session_id": "session"})
     service.scopes.grants = AsyncMock(return_value=[])
+    service.scopes.knowledge_scope = AsyncMock(return_value={"product": None, "documents": []})
     return service
 
 
@@ -113,8 +114,11 @@ async def test_no_mapping_does_not_call_embedding_or_search():
 @pytest.mark.asyncio
 async def test_published_scope_and_one_answer_with_evidence():
     service = executor()
-    service.scopes.product = AsyncMock(return_value={"product_id": "product"})
-    service.scopes.revisions = AsyncMock(return_value=["revision"])
+    service.scopes.knowledge_scope = AsyncMock(return_value={
+        "product": {"product_id": "product", "model_code": "TEST-1", "name": "设备", "basis": "合成测试"},
+        "documents": [{"document_id": "document", "revision_id": "revision", "title": "手册", "basis": "合成测试"}],
+    })
+    service.knowledge.catalog = AsyncMock(return_value=[{"document_id": "document", "revision_id": "revision", "title": "手册"}])
     service.knowledge.retrieve = AsyncMock(return_value=[KnowledgeChunk(
         chunk_id="chunk", content="先检查线缆", title="手册", parent_title="联网", item_name="设备", score=0.8,
         document_id="document", revision_id="revision", page_start=2,
@@ -122,7 +126,7 @@ async def test_published_scope_and_one_answer_with_evidence():
     service.knowledge.answer = AsyncMock(return_value="先检查线缆 [1]")
     result, blocks = await service.read_goal("troubleshooting", {"query": "联网排查"}, SimpleNamespace(order_id="order", order_status="已签收"), {"sku_id": "sku"}, "now")
     assert result.status == "succeeded"
-    service.knowledge.retrieve.assert_awaited_once_with("联网排查", revision_ids=["revision"])
+    service.knowledge.retrieve.assert_awaited_once_with("联网排查", revision_ids=["revision"], model_code="TEST-1")
     service.knowledge.answer.assert_awaited_once()
     assert blocks[1]["citation"]["revisionId"] == "revision"
 
@@ -130,8 +134,10 @@ async def test_published_scope_and_one_answer_with_evidence():
 @pytest.mark.asyncio
 async def test_withdrawn_revision_cannot_become_an_answer():
     service = executor()
-    service.scopes.product = AsyncMock(return_value={"product_id": "product"})
-    service.scopes.revisions = AsyncMock(side_effect=[["revision"], []])
+    scope = {"product": {"product_id": "product", "model_code": "TEST-1", "name": "设备", "basis": "合成测试"},
+             "documents": [{"document_id": "document", "revision_id": "revision", "title": "手册", "basis": "合成测试"}]}
+    service.scopes.knowledge_scope = AsyncMock(side_effect=[scope, {"product": scope["product"], "documents": []}])
+    service.knowledge.catalog = AsyncMock(return_value=[{"document_id": "document", "revision_id": "revision", "title": "手册"}])
     service.knowledge.retrieve = AsyncMock(return_value=[KnowledgeChunk(
         chunk_id="chunk", content="旧资料", title="手册", parent_title="联网", item_name="设备", score=0.8,
         document_id="document", revision_id="revision",
@@ -145,11 +151,13 @@ async def test_withdrawn_revision_cannot_become_an_answer():
 @pytest.mark.asyncio
 async def test_technical_extraction_cannot_discard_wrong_manual_scope():
     service = executor()
-    service.scopes.product = AsyncMock(return_value={"product_id": "product", "model_code": "FA507NU"})
-    service.scopes.revisions = AsyncMock(return_value=["approved"])
+    service.scopes.knowledge_scope = AsyncMock(return_value={
+        "product": {"product_id": "product", "model_code": "FA507NU", "name": "设备", "basis": "合成测试"},
+        "documents": [{"document_id": "document", "revision_id": "approved", "title": "ASUS FA507NU 用户手册", "basis": "合成测试"}],
+    })
     service.knowledge.catalog = AsyncMock(return_value=[
-        {"title": "ASUS FA507NU 用户手册", "revision_id": "approved"},
-        {"title": "华为 B3-243H 用户指南", "revision_id": "another"},
+        {"document_id": "document", "title": "ASUS FA507NU 用户手册", "revision_id": "approved"},
+        {"document_id": "other", "title": "华为 B3-243H 用户指南", "revision_id": "another"},
     ])
     service.knowledge.retrieve = AsyncMock()
     service.knowledge.answer = AsyncMock()

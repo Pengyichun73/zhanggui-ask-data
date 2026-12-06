@@ -11,6 +11,7 @@ const routes = [
   ['GET', '/runs'], ['GET', `/runs/${identifier}`],
   ['GET', `/runs/${identifier}/events`], ['POST', `/runs/${identifier}/cancel`],
   ['GET', '/knowledge/documents'], ['GET', `/knowledge/documents/${identifier}`], ['GET', '/knowledge/ingestion'],
+  ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
 ].map(([method, pattern]) => ({ method, pattern: new RegExp(`^/api/v1${pattern}$`) }));
 
@@ -29,7 +30,7 @@ export function classifyRequest(method, pathname, external = false) {
 
 export function businessHeaders(incoming) {
   const headers = new Headers();
-  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id']) {
+  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range']) {
     const value = incoming.get(name);
     if (value !== null) headers.set(name, value);
   }

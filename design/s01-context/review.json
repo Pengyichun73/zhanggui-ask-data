@@ -1,0 +1,34 @@
+{
+  "task": "S01",
+  "status": "design_reviewed_code_complete_runtime_not_verified",
+  "syntheticDesignOnly": true,
+  "decisions": {
+    "open": "User explicitly opens context for the current real ServiceCase; no automatic layout shift",
+    "singlePanel": "Context and citation are mutually exclusive; one docked or overlay drawer, never four columns",
+    "geometry": "Reuse >1280 docked380, <=1280 overlay420, <=760 full width",
+    "scope": "Selected authorized customer and order only; no customer name, receiver PII or invented warranty",
+    "version": "Bind snapshot at final persistence to actual case/session/run/version; do not rebind old snapshots after commands",
+    "missing": "No current snapshot while active, disconnected, unmatched, waiting or failed; explicit state-only recovery",
+    "knowledge": "Only current successful capability result contributes product, manuals and evidence; demo mapping explicit",
+    "logistics": "Null result differs from queried empty list; no inferred shipment or delivery",
+    "eligibility": "Actual reasons and missing inputs, submitted=false, not a warranty commitment",
+    "historicalCitation": "Existing citation and controlled original-access behavior preserved; no automatic original fetch"
+  },
+  "proposalCorrections": [
+    "Replaced Stitch logo placeholder with original Figma logo component",
+    "Rebuilt exact 1440x900 editable layout instead of treating the 2560x2370 raster as geometry",
+    "Removed inherited citation-only headings and replaced with unified service context copy",
+    "Corrected inherited active navigation to workspace through instance swaps, preserving shared components",
+    "Used existing semantic variable bindings and reusable section instances, not flattened screenshots",
+    "Kept long sections in an explicit vertical scroller instead of stretching the viewport"
+  ],
+  "staticChecks": ["Python AST", "vue-tsc --noEmit", "vite build", "JSON and artifact hashes", "git diff --check"],
+  "runtimeAcceptance": "not_performed",
+  "pending": [
+    "Four-width browser layout, long texts and keyboard focus recovery",
+    "Actual completed/needs-review result projection and frontend restoration",
+    "New query, case version change, delayed SSE and cross-session isolation",
+    "Missing mappings, withdrawn evidence, empty logistics and undetermined eligibility",
+    "S02 state lifecycle work is not included"
+  ]
+}

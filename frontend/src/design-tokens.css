@@ -99,6 +99,7 @@
   --z-scrim: 35;
   --z-navigation: 40;
   --z-drawer: 60;
+  --z-evidence: 50;
   --z-toast: 100;
   --duration-micro: 150ms;
   --duration-panel: 240ms;
@@ -113,14 +114,19 @@
   --layout-header-desktop: 64px;
   --layout-header-mobile: 58px;
   --layout-reading-max: 960px;
+  --layout-page-placeholder-min: 300px;
   --layout-reference-docked: 380px;
   --layout-reference-overlay: 420px;
+  --layout-evidence-max: 500px;
   --layout-content-inset: 24px;
   --layout-content-inset-mobile: 18px;
   --layout-service-query: 700px;
   --layout-service-context: 300px;
   --layout-service-gap: 24px;
   --layout-table-min: 620px;
+  --layout-bi-chart-height: 300px;
+  --layout-bi-metric-min: 220px;
+  --layout-bi-scope-label: 144px;
   --layout-management-max: 1208px;
   --layout-document-cell-min: 220px;
   --layout-document-cell-max: 380px;

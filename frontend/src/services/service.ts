@@ -1,6 +1,9 @@
-import type { Block, RunStatus } from '../types'
+import type { Block, Run, RunStatus, Step } from '../types'
+import { normalizeResultBlocks, readResultBlocks } from './result-contract'
 import { PlatformApi, PlatformApiError, type RunReference, type RunSnapshot, type SessionDetail, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
+import { createEventRun, isSettledRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot } from './run-events'
+import type { ReferenceOptions } from './session-references'
 
 export interface ServiceOption {
   action_id: string
@@ -33,9 +36,10 @@ export interface ServiceRunResult {
   interaction: ServiceInteraction | null
   service: ServiceState | null
   error?: string
+  steps?: Step[]
 }
 
-export interface ServiceRequestOptions {
+export interface ServiceRequestOptions extends ReferenceOptions {
   onEvent?: (event: StreamEvent) => void
   signal?: AbortSignal
 }
@@ -105,15 +109,22 @@ function serviceState(value: unknown): ServiceState | null {
 }
 
 function runStatus(value: string): RunStatus {
-  const statuses: string[] = ['queued', 'running', 'waiting_input', 'completed', 'failed', 'cancelling', 'cancelled', 'interrupted']
-  if (!statuses.includes(value)) throw new ServiceClientError('服务端返回了未知任务状态。', { code: 'INVALID_RUN_STATUS' })
-  return value as RunStatus
+  try { return parseRunStatus(value) }
+  catch { throw new ServiceClientError('服务端返回了未知任务状态。', { code: 'INVALID_RUN_STATUS' }) }
 }
 
 export class ServiceClient {
   private readonly api: PlatformApi
   private current: ServiceRunResult | null = null
   private busy = false
+  private eventRun: Run | null = null
+  private idle = Promise.resolve()
+
+  async whenIdle(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
+    await this.idle
+    signal?.throwIfAborted()
+  }
 
   constructor(baseUrl: string = resolveBaseUrl()) {
     this.api = new PlatformApi(baseUrl)
@@ -126,35 +137,40 @@ export class ServiceClient {
   start(query: string, options: ServiceRequestOptions = {}): Promise<ServiceRunResult> {
     return this.exclusive(async () => {
       if (!this.current) {
-        const created = await this.post(() => this.api.createSession('service', options.signal), options)
+        const created = await this.post(() => this.api.createSession('service'), options)
         this.current = this.empty(created.session_id)
+        options.onReference?.(created.session_id)
       }
       const sessionId = this.current.sessionId
       return this.submit(key => this.api.createRun(sessionId, {
         query, mode: 'service', artifact_ids: [], idempotency_key: key,
-      }, options.signal), options)
+      }), options)
     })
   }
 
   choose(actionId: string, serviceVersion: number, options: ServiceRequestOptions = {}): Promise<ServiceRunResult> {
     return this.exclusive(() => {
       const sessionId = this.requireSession()
-      return this.submit(key => this.api.submitAction(sessionId, actionId, serviceVersion, key, options.signal), options)
+      return this.submit(key => this.api.submitAction(sessionId, actionId, serviceVersion, key), options)
     })
   }
 
   answer(interactionId: string, interactionVersion: number, text: string, options: ServiceRequestOptions = {}): Promise<ServiceRunResult> {
     return this.exclusive(() => {
       const sessionId = this.requireSession()
-      return this.submit(key => this.api.submitInput(sessionId, interactionId, interactionVersion, text, key, options.signal), options)
+      return this.submit(key => this.api.submitInput(sessionId, interactionId, interactionVersion, text, key), options)
     })
   }
 
   async cancel(runId: string, options: Pick<ServiceRequestOptions, 'signal'> = {}): Promise<RunReference> {
+    return this.exclusive(() => this.cancelCurrent(runId, options))
+  }
+
+  private async cancelCurrent(runId: string, options: Pick<ServiceRequestOptions, 'signal'>): Promise<RunReference> {
     if (options.signal?.aborted) throw this.wrap(options.signal.reason, '请求已取消。', { code: 'ABORTED', runId })
     let reference: RunReference
     try {
-      reference = await this.api.cancelRun(runId, options.signal)
+      reference = await this.api.cancelRun(runId)
     } catch (error) {
       throw this.wrap(error, '取消请求结果未知，请读取任务快照核对，勿直接重复提交。', {
         code: error instanceof PlatformApiError ? error.code : 'SUBMISSION_UNKNOWN',
@@ -177,10 +193,12 @@ export class ServiceClient {
   restore(sessionId: string, options: ServiceRestoreOptions = {}): Promise<ServiceRunResult> {
     return this.exclusive(async () => {
       const detail = await this.api.getSession(sessionId, options.signal)
+      if (detail.session_id !== sessionId) throw this.wrap(null, '恢复的会话不匹配。', { code: 'SESSION_ID_MISMATCH' })
       this.current = this.empty(detail.session_id)
       const latest = detail.messages.at(-1)
       const runId = detail.latest_run?.run_id ?? detail.pending_input?.target_run_id ?? latest?.run_id
       this.current.runId = runId ?? null
+      options.onReference?.(detail.session_id, runId ?? undefined)
       this.applySession(detail)
       if (runId) {
         const snapshot = await this.api.getRun(runId, options.signal)
@@ -194,7 +212,7 @@ export class ServiceClient {
   }
 
   private empty(sessionId: string): ServiceRunResult {
-    return { sessionId, runId: null, status: null, blocks: [], interaction: null, service: null }
+    return { sessionId, runId: null, status: null, blocks: [], interaction: null, service: null, steps: [] }
   }
 
   private requireSession(): string {
@@ -202,11 +220,13 @@ export class ServiceClient {
     return this.current.sessionId
   }
 
-  private async exclusive(operation: () => Promise<ServiceRunResult>): Promise<ServiceRunResult> {
+  private async exclusive<Result>(operation: () => Promise<Result>): Promise<Result> {
     if (this.busy) throw new ServiceClientError('当前请求尚未结束，请先等待或取消读取。', {
       code: 'CLIENT_BUSY', sessionId: this.sessionId ?? undefined, runId: this.runId ?? undefined,
     })
     this.busy = true
+    let finish!: () => void
+    this.idle = new Promise<void>(resolve => { finish = resolve })
     try {
       return await operation()
     } catch (error) {
@@ -214,6 +234,7 @@ export class ServiceClient {
       throw this.wrap(error, '读取会话失败，请通过 GET 快照核对任务状态。')
     } finally {
       this.busy = false
+      finish()
     }
   }
 
@@ -242,7 +263,9 @@ export class ServiceClient {
     const key = crypto.randomUUID()
     const reference = await this.post(() => operation(key), options, key)
     this.current = { ...this.empty(this.requireSession()), service: this.current?.service ?? null, runId: reference.run_id }
+    options.onReference?.(this.current.sessionId, reference.run_id)
     try {
+      options.signal?.throwIfAborted()
       this.current.status = runStatus(reference.status)
       await this.follow(reference.run_id, options)
       return this.current
@@ -255,38 +278,55 @@ export class ServiceClient {
   }
 
   private async follow(runId: string, options: ServiceRequestOptions): Promise<void> {
-    let callbackError: unknown
-    let callbackFailed = false
-    try {
-      await this.api.readEvents(runId, 0, event => {
-        this.applyEvent(event)
-        try { options.onEvent?.(event) } catch (error) { callbackFailed = true; callbackError = error; throw error }
-      }, options.signal)
-    } catch (error) {
-      if (callbackFailed) throw this.wrap(callbackError, '事件回调执行失败。', { code: 'EVENT_CALLBACK_FAILED', runId })
-      if (options.signal?.aborted) throw this.wrap(error, '读取已取消，任务可能仍在服务端执行。', { code: 'ABORTED', runId })
+    this.eventRun = { ...createEventRun({ run_id: runId, status: this.current?.status ?? 'running' }, 'service'), blocks: this.current?.blocks ?? [] }
+    for (let reconnect = 0; reconnect < 3; reconnect++) {
+      let callbackError: unknown
+      let callbackFailed = false
+      try {
+        await this.api.readEvents(runId, this.eventRun.lastEventSequence ?? 0, event => {
+          this.applyEvent(event)
+          try { options.onEvent?.(event) } catch (error) { callbackFailed = true; callbackError = error; throw error }
+        }, options.signal)
+      } catch (error) {
+        if (callbackFailed) throw this.wrap(callbackError, '事件回调执行失败。', { code: 'EVENT_CALLBACK_FAILED', runId })
+        if (options.signal?.aborted) throw this.wrap(error, '读取已取消，任务可能仍在服务端执行。', { code: 'ABORTED', runId })
+        if (error instanceof PlatformApiError && error.status < 500) throw error
+      }
+      this.applySnapshot(await this.api.getRun(runId, options.signal))
+      if (this.current?.status && isSettledRun(this.current.status)) {
+        this.applySession(await this.api.getSession(this.requireSession(), options.signal))
+        return
+      }
     }
-    this.applySnapshot(await this.api.getRun(runId, options.signal))
-    this.applySession(await this.api.getSession(this.requireSession(), options.signal))
+    throw this.wrap(null, '任务仍在服务端执行，未重复提交，请读取快照核对。', { code: 'RUN_STILL_ACTIVE', runId })
   }
 
   private applyResult(value: unknown): void {
     if (!this.current) return
     const result = record(value)
     if (!result) return
-    if (Array.isArray(result.blocks)) this.current.blocks = result.blocks as Block[]
+    if (Array.isArray(result.blocks)) this.current.blocks = readResultBlocks(result)
     if ('interaction' in result) this.current.interaction = interaction(result.interaction)
     if ('service' in result) this.current.service = serviceState(result.service)
   }
 
   private applySnapshot(snapshot: RunSnapshot): void {
     if (!this.current) return
+    if (this.current.runId && snapshot.run_id !== this.current.runId) {
+      throw this.wrap(null, '任务快照与当前客服查询不匹配。', { code: 'RUN_ID_MISMATCH' })
+    }
+    if (snapshot.session_id && snapshot.session_id !== this.current.sessionId) {
+      throw this.wrap(null, '任务不属于当前客服会话。', { code: 'SESSION_ID_MISMATCH' })
+    }
+    this.eventRun = reduceRunSnapshot(this.eventRun?.id === snapshot.run_id ? this.eventRun
+      : createEventRun(snapshot, 'service'), snapshot)
     this.current.runId = snapshot.run_id
-    this.current.status = runStatus(snapshot.status)
+    this.current.status = this.eventRun.status
+    this.current.blocks = this.eventRun.blocks
+    this.current.error = this.eventRun.error
+    this.current.steps = this.eventRun.steps
     this.applyResult(snapshot.result)
     if (snapshot.status !== 'waiting_input') this.current.interaction = null
-    const error = record(snapshot.error)
-    this.current.error = typeof error?.message === 'string' ? error.message : undefined
   }
 
   private applySession(detail: SessionDetail): void {
@@ -294,34 +334,41 @@ export class ServiceClient {
     this.current.service = serviceState(detail.service)
     const lastAssistant = [...detail.messages].reverse().find(message => message.role === 'assistant')
     if (lastAssistant && (!this.current.runId || lastAssistant.run_id === this.current.runId)) {
-      this.current.blocks = lastAssistant.blocks as Block[]
+      this.current.blocks = normalizeResultBlocks(lastAssistant.blocks)
     }
   }
 
   private applyEvent(event: StreamEvent): void {
-    if (!this.current) return
+    if (!this.current || !this.eventRun || event.run_id !== this.current.runId) return
+    const previous = this.eventRun
+    this.eventRun = reduceRunEvent(previous, event)
+    if (this.eventRun === previous) return
+    this.current.status = this.eventRun.status
+    this.current.blocks = this.eventRun.blocks
+    this.current.error = this.eventRun.error
+    this.current.steps = this.eventRun.steps
+    if (this.current.status !== 'waiting_input') this.current.interaction = null
+    if (['completed', 'failed', 'cancelled', 'interrupted'].includes(previous.status)) return
     const payload = event.payload
     switch (event.type) {
-      case 'run.queued': this.current.status = 'queued'; break
-      case 'run.started': this.current.status = 'running'; break
       case 'run.waiting_input':
       case 'input.required':
-        this.current.status = 'waiting_input'
         this.current.interaction = interaction(payload.interaction ?? payload)
         this.applyResult(payload)
         break
       case 'run.completed':
-        this.current.status = 'completed'
-        this.current.interaction = null
         this.applyResult(payload.result)
         break
-      case 'run.failed':
-        this.current.status = 'failed'
-        this.current.error = typeof record(payload.error)?.message === 'string' ? record(payload.error)!.message as string : '客服办理执行失败。'
-        break
-      case 'run.cancelled': this.current.status = 'cancelled'; break
-      case 'run.interrupted': this.current.status = 'interrupted'; break
-      case 'run.cancellation_requested': this.current.status = 'cancelling'; break
     }
   }
 }
+
+const sessionClients = new Map<string, ServiceClient>()
+
+export function serviceClientFor(localId: string): ServiceClient {
+  let client = sessionClients.get(localId)
+  if (!client) { client = new ServiceClient(); sessionClients.set(localId, client) }
+  return client
+}
+
+export function forgetServiceClient(localId: string): void { sessionClients.delete(localId) }

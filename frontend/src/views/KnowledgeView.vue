@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Citation } from '../types'
-import { activeRun, askKnowledge, knowledgeReply, navigate } from '../platform'
+import { activeRun, askKnowledge, knowledgeReply, navigate, state } from '../platform'
 import {
   knowledgePipelineStages,
   knowledgeStatusDescription,
@@ -14,7 +14,7 @@ import { useKnowledgeDocuments, useKnowledgeIngestion } from '../composables/use
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
-defineProps<{ selectedCitationId?: string }>()
+defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 
 const pageSize = 20
@@ -29,7 +29,7 @@ const query = computed(() => ({
 }))
 
 const ingestionRead = useKnowledgeIngestion()
-const documentsRead = useKnowledgeDocuments(query)
+const documentsRead = useKnowledgeDocuments(query, () => ingestionRead.data.value)
 
 watch(statusFilter, () => {
   offset.value = 0
@@ -166,7 +166,7 @@ function ask() {
         <input v-model="question" type="text" placeholder="输入知识库问题，例如：设备启动前需要检查哪些事项？" :disabled="busy" aria-label="知识库问题" />
         <button class="button primary" type="submit" :disabled="busy || !question.trim()">{{ busy ? '处理中' : '提问' }} <Icon name="arrow-up" :size="16" /></button>
       </form>
-      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" :selected-citation-id="selectedCitationId" @citation="emit('citation', $event)" /></div>
+      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" :origin-run-id="state.runs.find(run => run.id === knowledgeReply?.runId && run.source === 'backend')?.backendRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="emit('citation', $event)" /></div>
     </div>
 
     <div class="queue-header">

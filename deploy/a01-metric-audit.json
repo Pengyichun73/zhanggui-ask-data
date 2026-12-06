@@ -1,0 +1,60 @@
+{
+  "task": "A01",
+  "inspectedOn": "2026-12-06",
+  "status": "code_complete_pending_runtime_verification",
+  "evidenceScope": "local YAML, archived DDL/data and source only; no database or model calls",
+  "report": "a01-metric-semantics.md",
+  "warehouse": {
+    "logicalDomain": "zg_dw",
+    "tableCount": 5,
+    "columnCount": 24,
+    "localYamlColumnNamesMatchArchivedDdl": true,
+    "factPrimaryKey": "fact_order.order_id",
+    "amountType": "float",
+    "quantityType": "int",
+    "nullableMeasures": ["fact_order.order_amount", "fact_order.order_quantity"],
+    "currency": "not_declared",
+    "archivedFactRows": 115,
+    "archivedFactDateIdRange": [20250101, 20250331],
+    "onlineRowCountAndCoverage": "not_queried",
+    "physicalFactForeignKeyConstraints": false
+  },
+  "definitions": {
+    "existingMetaIdentifiers": ["GMV", "AOV"],
+    "localCandidatesOnly": ["ORDER_COUNT", "ORDER_QUANTITY", "ORDER_CUSTOMERS"],
+    "definitionCount": 5,
+    "allReferencedColumnsExistInArchivedDdl": true,
+    "newMetaRowsInserted": false,
+    "newVectorPointsOrEsDocumentsCreated": false
+  },
+  "archivedMetaDrift": {
+    "AOV": {
+      "archivedColumns": ["fact_order.order_quantity"],
+      "localColumns": ["fact_order.order_amount"],
+      "archivedAmbiguousAlias": "平均单价",
+      "existingCorrection": "backend/migrations/analytics_meta/0002_correct_aov.sql",
+      "correctionExecutedByThisTask": false,
+      "onlineCorrectionStatus": "not_verified"
+    },
+    "descriptions": "GMV/AOV local wording clarified; database descriptions and index texts not changed",
+    "indexingSource": "MetaRepository database reads, not meta_config.yaml"
+  },
+  "sourceHashes": {
+    "backend/resources/analytics/meta_config.yaml": "01d373d378cd3d6a115aeb9f005c2625d55e961764749c605d005c2aeb6e56fb",
+    "backend/migrations/0004_analytics_meta_schema.sql": "a9e20828d01207cb1cda38396e5e89ae30a458e90c663bc0510d524d339d1bbd",
+    "backend/migrations/0005_analytics_dw_data.sql": "b7946237b7d9cee6d5769932ecd0c194fcb602426fad625ebec801144c2296c7",
+    "backend/migrations/analytics_meta/0002_correct_aov.sql": "78c5543677398526a3ff587d7175c172bef24a3da0b1c54fe27fdfed2ed08fdb",
+    "backend/docs/db-schema/mysql/customer_ecs_schema.sql": "acd86a0af2c65bddeeae89f098ddcf2d321f5de5811be2ef3909c9f2c54822f1"
+  },
+  "changedFiles": ["backend/resources/analytics/meta_config.yaml", "backend/src/zhanggui/analytics/metric_policy.py", "backend/src/zhanggui/analytics/nodes.py", "backend/src/zhanggui/analytics/schema_context.py", "backend/src/zhanggui/analytics/repository.py", "backend/src/zhanggui/analytics/prompts.py"],
+  "staticVerification": "5-file Python AST, YAML syntax, 5-table/24-column archived DDL comparison, all 5 formula column references, prompt placeholder/callsite review, 2 JSON files and git diff --check passed; no application imports or business function execution",
+  "runtimeLimitations": ["Known metadata conflict guard is not a complete SQL formula validator", "No actual timezone, database schema or data-quality checks", "No KPI/card/chart contract or business acceptance"],
+  "dependenciesAdded": false,
+  "testsGeneratedModifiedOrRun": false,
+  "servicesStarted": false,
+  "businessCallsPerformed": false,
+  "metadataMigrated": false,
+  "indexesRebuilt": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

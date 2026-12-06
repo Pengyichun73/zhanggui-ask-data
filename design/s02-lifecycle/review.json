@@ -1,0 +1,32 @@
+{
+  "task": "S02",
+  "status": "design_reviewed_code_complete_runtime_not_verified",
+  "syntheticDesignOnly": true,
+  "decisions": {
+    "stateAuthority": "Existing ServiceCase and commands remain authoritative; run completed is not user-confirmed resolved",
+    "confirmation": "Local review is bound to current case/version/answer; server receipt and current GET required before success",
+    "closing": "user_ended and archived_resolved are derived from existing current-version events; absent or unknown reason stays neutral",
+    "clarification": "Result case/version and current persisted pending pointer must match the target run and interaction",
+    "idempotency": "Reuse the last semantic command key for the same case/version within the page lifecycle; no automatic retries",
+    "terminal": "Only resolved and closed block new submissions; completed may continue read-only follow-up",
+    "failure": "Unknown result uses E03 state-only recovery, not request replay",
+    "history": "Reuse browser session references; no new work-order entity or duplicate persistent state",
+    "writes": "Refund, address change, order cancellation and postsale submission remain unavailable"
+  },
+  "proposalCorrections": [
+    "Reused original logo and editable existing workbench rather than Stitch placeholder or flattened full-page image",
+    "Locked input only for resolved/closed, not all completed runs",
+    "Removed inferred shipping-policy text; only returned query data is used",
+    "Kept missing close reason neutral even if an old answer_run_id exists",
+    "Recovered from invalid Figma INSTANCE textProp usage by using a summary component with native text properties; no duplicate page remained"
+  ],
+  "staticChecks": ["Python AST", "vue-tsc --noEmit", "vite build", "JSON/artifact hashes", "git diff --check"],
+  "runtimeAcceptance": "not_performed",
+  "pending": [
+    "Real clarification consumption and stale pointer rejection",
+    "Idempotency, multi-window version conflict and uncertain command outcome recovery",
+    "Close versus archive reason restoration and historical missing reason",
+    "Four-width browser layout, keyboard review focus, terminal Composer and citation drawer regression",
+    "P01 and P02 are not implemented by this task"
+  ]
+}

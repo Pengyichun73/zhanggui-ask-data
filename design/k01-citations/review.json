@@ -1,0 +1,47 @@
+{
+  "reviewedOn": "2026-12-06",
+  "scope": "K01 inline citations only; no K02 or K03 implementation",
+  "designReview": {
+    "stitchHtmlAndImageInspected": true,
+    "figmaNativeLayersAndExportInspected": true,
+    "originalLogoSha1MatchesFrontend": true,
+    "corrections": [
+      "Logo placeholder replaced by the existing original image component",
+      "Invented example version date replaced by associated/missing processing-version status",
+      "Engineering labels and explanatory screen text kept out of the application UI",
+      "Auto-layout citation-chip height corrected and second source card restored to neutral state",
+      "Unknown [9] remains text; only [1] and [2] have evidence",
+      "No PDF preview, download, write actions or transfer-to-human capability added"
+    ],
+    "font": "Figma reuses Noto Sans SC; Vue retains the existing system font stack with no network fonts",
+    "pixelPerfectClaim": false
+  },
+  "lockedDecisions": {
+    "numbering": "Backend sourceNumber follows build_context order; historical source cards use citation-only order, not all-block indices",
+    "scope": "Each answer text owns its explicit citations references; no result-wide ordinal inference",
+    "identity": ["id", "documentId", "revisionId", "pageStart", "pageEnd"],
+    "ambiguousEvidence": "Same identity with different title, section or excerpt, or conflicting number references, remains plain text",
+    "legacy": "Missing text-level binding leaves historical answer markers untouched; source cards and document-detail entry remain available",
+    "safeRendering": "Vue text interpolation only; code, link/image syntax, URLs and escaped markers are not made clickable",
+    "interaction": "Pointer hover or keyboard focus opens a non-actionable summary; Esc dismisses it; click or touch opens the existing drawer",
+    "version": "Only association availability is displayed; no fabricated date, semantic version or raw revision identifier",
+    "narrowScreens": "Preview is clamped to viewport minus 32px, flips above if needed, and scrolls internally; existing drawer breakpoints remain unchanged"
+  },
+  "staticVerification": {
+    "vueTscNoEmit": "passed",
+    "viteBuild": "passed_without_warnings",
+    "pythonAst": "passed_without_importing_application",
+    "gitDiffCheck": "passed; existing LF/CRLF conversion warnings observed",
+    "jsonSyntax": "passed",
+    "bundle": {"modules": 72, "entryJsKb": 207.22, "entryJsGzipKb": 72.46, "cssKb": 50.63},
+    "testsGeneratedModifiedOrRun": false
+  },
+  "pendingRuntimeAcceptance": [
+    "Actual knowledge and unified-service answers keep their own [1] bindings across multiple text blocks",
+    "Duplicate IDs across revisions/pages do not cross-select; conflicting excerpts/numbers remain plain text",
+    "Mouse hover can move into the summary; keyboard focus, Esc, touch, and drawer focus restoration",
+    "1440, 1280, 760 and 390px positioning, long excerpts, scrolling, and reduced-motion behavior",
+    "Legacy messages, unknown numbers, code, escaped text, links, missing pages and unarchived sources"
+  ],
+  "runtimeVerification": "not_authorized_not_run"
+}

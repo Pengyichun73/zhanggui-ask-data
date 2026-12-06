@@ -71,6 +71,8 @@ class KnowledgeVectorStore:
     ) -> list[KnowledgeChunk]:
         if not vector:
             return []
+        if not self._ingestion and revision_ids is not None:
+            return []
         filter_expr = ""
         if self._ingestion:
             if not revision_ids:
@@ -90,6 +92,8 @@ class KnowledgeVectorStore:
         chunks: list[KnowledgeChunk] = []
         for hit in results[0]:
             entity = hit.get("entity") or {}
+            if self._ingestion and (not entity.get("document_id") or not entity.get("chunk_id") or entity.get("revision_id") not in revision_ids):
+                continue
             content = str(entity.get("content") or "").strip()
             if not content:
                 continue

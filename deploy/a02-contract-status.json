@@ -1,0 +1,40 @@
+{
+  "task": "A02",
+  "updatedOn": "2026-12-06",
+  "status": "code_complete_pending_runtime_verification",
+  "report": "a02-result-contract.md",
+  "versions": {"result": "analytics-result.v1", "datasetAndBlocks": "analytics-blocks.v1", "policy": "analytics-semantics.v1"},
+  "contract": {
+    "baseResultsPreserved": ["sql", "table"],
+    "optionalBlocks": ["metric", "chart"],
+    "chartKinds": ["bar"],
+    "chartSeriesCount": 1,
+    "numericTransport": "string or null; no float coercion of Decimal or large integers",
+    "lineage": "executed_sql equals final SQL, recognized approved AST and actual result aliases",
+    "referenceScope": "unique tableId in the same blocks array",
+    "units": "A01 units or null; no inferred currency",
+    "rowCountMeaning": "returned rows, not source total",
+    "scopeFields": ["domain", "factGrain", "timeBasis", "whereSql", "joinsSql", "groupBySql", "orderBySql", "limitSql", "databaseDate", "sessionTimeZone", "systemTimeZone"],
+    "fallback": "preserve valid base blocks; unsupported type/version/reference is not rendered as business output"
+  },
+  "budgets": {"datasetRows": 5000, "datasetColumns": 6, "numericTextCharacters": 128, "cellUtf8Bytes": 524288, "plotSignificantDigits": 15},
+  "implementation": {
+    "backend": ["analytics/result_contract.py", "analytics/presentation.py", "analytics/metric_policy.py", "analytics/state.py", "analytics/nodes.py", "analytics/capability.py"],
+    "frontend": ["types.ts", "services/result-contract.ts", "services/run-events.ts", "services/analytics.ts", "services/service.ts", "services/unified.ts", "platform.ts", "components/ResultBlocks.vue"],
+    "uiScope": "existing text fallback only; no chart/metric renderer or new layout",
+    "dependenciesAdded": false,
+    "restPathsChanged": false,
+    "sseEnvelopeChanged": false,
+    "diffOrConclusionFieldsAdded": false
+  },
+  "staticVerification": "vue-tsc, Vite build, 6-file Python AST, YAML/JSON syntax, Python/TypeScript scope-column-dataset field comparison and git diff --check passed; no application imports or business function execution",
+  "staticFieldComparison": {"scopeFields": 11, "columnFields": 6, "datasetFields": 7, "matched": true},
+  "bundle": {"modules": 75, "entryJsKb": 216.67, "entryJsGzipKb": 75.70, "cssKb": 51.16},
+  "runtimeLimitations": ["SQL AST and numeric branches not executed", "Archived key constraints do not prove online data quality", "No claim of user-intent correctness", "Typed dataset and chart/metric visual acceptance not run", "A03 visual design/implementation not started"],
+  "testsGeneratedModifiedOrRun": false,
+  "servicesStarted": false,
+  "businessCallsPerformed": false,
+  "metadataMigratedOrIndexesRebuilt": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

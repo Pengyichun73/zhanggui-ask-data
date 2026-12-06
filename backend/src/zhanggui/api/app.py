@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import asyncio
 import logging
 from typing import Any
 
@@ -88,6 +89,7 @@ def create_app(
     app.state.customer_engine = customer_engine
     app.state.customer_session_factory = customer_session_factory
     app.state.repository = repository
+    app.state.original_gate = asyncio.Semaphore(resolved_settings.knowledge_original_concurrency)
 
     @app.exception_handler(PlatformError)
     async def platform_error_handler(_: Request, error: PlatformError) -> JSONResponse:

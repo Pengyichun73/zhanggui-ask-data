@@ -1,0 +1,50 @@
+{
+  "task": "K01",
+  "updatedOn": "2026-12-06",
+  "status": "code_complete_pending_runtime_verification",
+  "workflow": ["Stitch", "Figma", "Vue"],
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "screenId": "c2898de4206a4828bc07e8dd6d401e1d",
+    "readOnlyProjectSucceededBeforeGeneration": true,
+    "connection": "Magpie google-stitch; existing managed credentials",
+    "html": "stitch-proposal.html",
+    "htmlSha256": "8029c7c685dc267bedaa2c03f05ab9b32457924ed04b7632c2adbb6e1568f652",
+    "screenshot": "stitch-proposal.png",
+    "screenshotSha256": "83603c937dd651b82c8d8f1007cbc33bc54f9be6fd724897664caa6973ba8469",
+    "rasterDimensions": [2560, 2048]
+  },
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "pageId": "63:24",
+    "pageName": "K01 · Traceable Citations",
+    "frameId": "63:34",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=63-34",
+    "logicalDimensions": [1440, 900],
+    "columns": [232, 828, 380],
+    "components": {"inlineDefault": "63:25", "inlineSelected": "63:27", "evidenceSummary": "63:29"},
+    "boundaryNotesId": "63:171",
+    "referencePanelId": "63:162",
+    "reused": {"sidebar": "40:43", "citationCard": "39:32", "button": "38:26", "originalLogo": "38:36", "semanticVariables": "VariableCollectionId:37:64"},
+    "logoImageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+    "screenshot": "figma-final.png",
+    "screenshotSha256": "1b77a259bed1c8cc8a2fed26d7592547a9058f7c6d548ae5f3eaff08a300213b",
+    "editable": true,
+    "historicalPagesPreserved": true,
+    "readbackPerformed": true,
+    "connection": "official Figma plugin; use_figma read/write and download_assets succeeded"
+  },
+  "implementation": {
+    "contract": "README.md",
+    "backend": ["backend/src/zhanggui/knowledge/capability.py", "backend/src/zhanggui/knowledge/prompts.py"],
+    "frontend": ["frontend/src/types.ts", "frontend/src/services/citations.ts", "frontend/src/components/blocks/InlineCitation.vue", "frontend/src/components/blocks/TextBlock.vue", "frontend/src/components/blocks/CitationBlock.vue", "frontend/src/components/ResultBlocks.vue", "frontend/src/App.vue", "frontend/src/views/ChatView.vue", "frontend/src/views/KnowledgeView.vue", "frontend/src/views/ServiceView.vue", "frontend/src/views/TasksView.vue", "frontend/src/design-tokens.css", "frontend/src/styles.css"],
+    "dependenciesAdded": false,
+    "browserAcceptance": "not_run",
+    "testsGeneratedOrRun": false,
+    "servicesStarted": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  }
+}

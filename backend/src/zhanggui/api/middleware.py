@@ -36,6 +36,16 @@ class RequestLoggingMiddleware:
             nonlocal status_code, completed
             if message["type"] == "http.response.start":
                 status_code = message["status"]
+                if scope.get("path", "").startswith("/api/") or scope.get("path") == "/healthz":
+                    message["headers"] = [
+                        (key, value) for key, value in message.get("headers", [])
+                        if key.lower() != b"cache-control"
+                    ] + [(b"cache-control", b"private, no-store")]
+                if re.fullmatch(r"/api/v1/knowledge/documents/[^/]+/original", scope.get("path", "")):
+                    from zhanggui.knowledge.originals import ORIGINAL_HEADERS
+
+                    protected = {key.lower().encode("ascii"): value.encode("ascii") for key, value in ORIGINAL_HEADERS.items()}
+                    message["headers"] = [(key, value) for key, value in message.get("headers", []) if key.lower() not in protected] + list(protected.items())
                 message["headers"] = [
                     (key, value) for key, value in message.get("headers", [])
                     if key.lower() != b"x-request-id"

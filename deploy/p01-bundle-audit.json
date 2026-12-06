@@ -1,0 +1,32 @@
+{
+  "task": "P01",
+  "updatedOn": "2026-12-07",
+  "status": "code_complete_pending_runtime_verification",
+  "evidence": "Static Vite manifest and generated files only; no browser, network or business execution",
+  "build": {
+    "modules": 679,
+    "entry": {"file": "assets/index-Bx0RPPFm.js", "kb": 168.49, "gzipKb": 60.76},
+    "entryCss": {"file": "assets/index-BTE4phAI.css", "kb": 53.35},
+    "pages": {
+      "ChatView": {"file": "assets/ChatView-BgpUSlIx.js", "kb": 16.45},
+      "KnowledgeView": {"file": "assets/KnowledgeView-DFiqby6r.js", "kb": 8.77},
+      "DocumentView": {"file": "assets/DocumentView-CGGrvpeE.js", "kb": 7.34},
+      "ServiceView": {"file": "assets/ServiceView-B-JYzaH6.js", "kb": 26.08},
+      "TasksView": {"file": "assets/TasksView-C_-aPDwP.js", "kb": 6.02}
+    },
+    "serviceCss": {"file": "assets/ServiceView-CH9HdD8F.css", "kb": 6.08},
+    "chartEngine": {"file": "assets/chart-engine-CEavId_W.js", "kb": 495.10},
+    "sharedChunks": ["ResultBlocks", "RunSteps", "useKnowledge"],
+    "entryStaticImportClosureExcludesPagesAndChart": true,
+    "pageImportsPreserveLazyChartBoundary": true
+  },
+  "buildScope": "Final static build after completing P01 followed by V01; gzip sizes use Vite build output",
+  "baseline": {"entryKb": 247.61, "entryGzipKb": 85.72, "scope": "Previous V01 partial-code build, not a runtime baseline"},
+  "pageLayoutRedesign": false,
+  "newDesignFrames": false,
+  "testsGeneratedModifiedOrRun": false,
+  "servicesStarted": false,
+  "businessCallsPerformed": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

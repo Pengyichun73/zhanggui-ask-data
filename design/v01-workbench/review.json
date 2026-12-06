@@ -1,0 +1,38 @@
+{
+  "task": "V01",
+  "updatedOn": "2026-12-07",
+  "status": "code_complete_pending_runtime_verification",
+  "executionOrder": "P01 completed first in the current request; V01 partial changes then reviewed and closed",
+  "scope": "Local workbench gap closure, not a new layout or design system",
+  "report": "../../deploy/v01-workbench-polish.md",
+  "designSources": {
+    "round2Manifest": "../round2-layout/manifest.json",
+    "round2Review": "../round2-layout/review.json",
+    "round2HistoricalAcceptance": "../round2-layout/acceptance/browser-review.json",
+    "round3HistoricalAcceptance": "../round3-polish/acceptance/browser-review.json",
+    "figmaFrameIds": ["42:250", "45:187", "47:475"],
+    "layoutGeometryId": "57:328",
+    "historicalBrowserEvidenceReusedAsCurrentAcceptance": false,
+    "newFrames": false,
+    "reason": "Existing component semantics, input handling, focus behavior and overflow details only; no page-level restructuring"
+  },
+  "implemented": [
+    "Real source markers in recent records and messages; missing source is not inferred as demo",
+    "IME-aware Enter handling with existing send boundary and native Shift+Enter",
+    "Empty-step and last-recorded status copy without inferred steps or durations",
+    "Hidden mobile navigation inert, focus entry/exit and background interaction/scroll lock",
+    "Explicit dismissal on same-session selection and new-session action",
+    "Long step/recent text containment and numeric alignment using current tokens"
+  ],
+  "notAdded": ["Focus mode", "Command palette", "New keyboard shortcuts", "Invented task metrics", "Page redesign", "New dependencies"],
+  "files": ["frontend/src/App.vue", "frontend/src/components/Composer.vue", "frontend/src/components/RunSteps.vue", "frontend/src/views/ChatView.vue", "frontend/src/styles.css"],
+  "staticChecks": ["vue-tsc --noEmit", "vite build --manifest", "Static page/chart import-closure inspection", "JSON syntax", "git diff --check"],
+  "runtimeAcceptance": "not_performed",
+  "pendingViewports": [[1440, 900], [1280, 800], [760, 900], [390, 844]],
+  "pendingInteractions": ["IME composition", "Tab/Esc and focus restoration", "Mobile background scroll", "Same-session navigation", "Live SSE smart-follow", "Reduced motion", "Source and empty-step rendering"],
+  "testsGeneratedModifiedOrRun": false,
+  "servicesStarted": false,
+  "businessCallsPerformed": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

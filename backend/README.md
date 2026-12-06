@@ -84,6 +84,10 @@ mysql -u <user> -p zg_meta < backend/migrations/analytics_meta/0002_correct_aov.
 
 合并版业务元数据在 `resources/analytics/meta_config.yaml`，修正了 AOV 的数量列关联与“平均单价”歧义别名；原始导出不修改。已导入 meta 的修正文件为 `migrations/analytics_meta/0002_correct_aov.sql`，应在备份后的目标 meta 库显式执行，本轮未执行。运行时元数据构建 Worker 尚未迁入，资源文件不会自动更新数据库或向量索引。
 
+A01 在同一 YAML 增加 `semantic_policy`，生成/纠错与 Schema 上下文共用 5 项本地公式及数据域、时间、NULL、精度和单位边界；选中 GMV/AOV 的 meta 关联列或歧义别名冲突时明确拒绝，不能用改 YAML 冒充修库。3 项新增公式仍是候选，没有登记 meta、生成 KPI 或重建索引。静态盘点和待运行验收见 [A01 指标口径](../deploy/a01-metric-semantics.md)。
+
+A02 保留 SQL/table，提供带版本的可选 dataset、metric/chart 引用契约；仅在实际执行 SQL、A01 公式和返回数值可对应时生成，其他情况回退基础结果。数值以字符串保留精度，单位未知不猜测；当前前端尚未绘图，A03 再按设计流程实现。范围、预算和静态验收边界见 [A02 结果契约](../deploy/a02-result-contract.md)。
+
 只读接口（均需 `APP_ENV=local` 或后续接入身份认证）：
 
 | 方法 | 路径 | 说明 |
@@ -160,6 +164,8 @@ Chat 仍走 `LLM_BASE_URL` / `LLM_MODEL`（默认 Magpie `http://127.0.0.1:3425/
 
 ## 知识问答（已接入）
 
+K03 提供默认关闭的受控原件 GET/HEAD 接口，要求额外 owner 白名单、本人真实引用任务、当前发布版本及统一服务业务范围；API 只读挂载本机原件产物卷，支持单段 Range。前端主动核对成功后才显示新标签页 PDF 链接，不包含内嵌阅读器。配置、预算与未验收边界见 [K03 原件预览说明](../deploy/k03-controlled-originals.md)。本轮未启用或传输任何原件。
+
 复用旧智库已建好的 Milvus 集合，不在请求路径里重新解析或入库。
 
 - 集合：`kb_chunks`（BGE-M3 dense + sparse，1024 维），`kb_item_names` 为实体名集合。
@@ -202,13 +208,19 @@ python -m zhanggui.unified.configure document --help
 
 - `grant`：提供平台 owner_id 与实际 customer_id，演示数据显式带 `--demo`。本机认证 owner 为 `local-user`；公网 owner 由现有认证产生，不能用邮箱字符串替代。
 - `product`：登记实际确认的产品型号；`sku`：提供实际 SKU、产品 ID 和关联依据。
-- `document`：指定已发布 revision_id、产品 ID 和适用依据；校验当前集合、向量模型和文档发布指针。
+- `document`：指定已发布 revision_id、产品 ID 和适用依据；校验当前集合、向量模型、文档发布指针与有效发布来源。
 - 重复的相同配置幂等；冲突配置拒绝覆盖。命令不修改 ecs，不下载或上传原始文档。
 - 未授权时不回退 `CUSTOMER_DEFAULT_USER_ID`；未建立适用映射时不进行全库检索。现有独立客服接口仍保留原兼容逻辑，应与统一服务入口区别使用。
 - 新资格适配器要求真实签收时间，缺失时返回 undetermined，不回退订单创建时间。窗口保持旧实现按完整已过天数比较的语义，并以 window_basis 标明；不静默改为精确小时截止。规则不代表正式保修承诺。
 - `SERVICE_BUSINESS_TIMEZONE=Asia/Shanghai` 显式解释现有无时区业务日期；观察时间使用 UTC。
 
+K02 已补齐 SKU/产品/适用文档范围快照、显式手册收窄检索、文档与处理版本配对、演示映射提示以及生成后和组合返回前的变化复核。只通过静态检查，未执行数据登记或运行验收；兼容边界和后续验收项见 [K02 证据范围说明](../deploy/k02-evidence-scope.md)。
+
 前端原“自动协作”已改为真实“统一服务”，复用原消息与结果块布局，支持选择、继续输入、确认解决、关闭和恢复本浏览器上次服务问题。原演示历史保留标识，不用于新的统一请求。
+
+S01 在完成结果中增加可选 `service_context`（`service-context.v1`），仅投影本次授权客户、订单/商品及实际能力结果；同事务绑定真实问题/会话/任务/版本。前端与引用共用单侧栏，旧结果缺字段或版本变化不回填旧事实。只通过静态检查，运行边界见 [S01 上下文说明](../deploy/s01-service-context.md)。
+
+S02 复用既有确认解决/关闭接口，从当前版本的既有事件投影只读 `close_reason`，区分未解决结束与已解决归档；确认复核 completed 答复任务，澄清复核当前持久化输入指针。无新表或路径，未开放订单写入。前端本地核对与状态恢复规则见 [S02 生命周期说明](../deploy/s02-case-lifecycle.md)；本阶段仅静态验证。
 
 ### 小范围验证
 

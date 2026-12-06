@@ -1,0 +1,103 @@
+{
+  "task": "P02",
+  "updatedOn": "2026-12-07",
+  "status": "code_complete_pending_runtime_verification",
+  "report": "loading-performance.md",
+  "scope": "Static review of existing request, polling, summary-query, cache and budget boundaries; no live service evidence",
+  "reviewed": {
+    "unifiedRequests": {
+      "source": "frontend/src/services/unified.ts",
+      "createCaseReceiptReused": true,
+      "existingCaseVersionStillRead": true,
+      "settledStreamSnapshotAndCaseReadParallel": true,
+      "snapshotDiscoveredTerminalStillReadsCase": true,
+      "maxReadRounds": 3,
+      "s02PostCommandConsistencyReadsRetained": true,
+      "noAutomaticTaskResubmission": true
+    },
+    "knowledgePolling": {
+      "source": "frontend/src/composables/useKnowledge.ts",
+      "activeMs": 10000,
+      "idleMs": 60000,
+      "errorMs": 30000,
+      "heartbeatFreshnessSeconds": 60,
+      "queuedAloneTriggersFastPolling": false,
+      "schedule": "After each request settles; current ingestion state at scheduling time determines list interval",
+      "hiddenAndDisposeAbortAndStopTimers": true,
+      "unarchivedReferencePolling": false
+    },
+    "knowledgeSummary": {
+      "source": "backend/src/zhanggui/knowledge/ingestion/repository.py#Repository.summary",
+      "previousDataReads": 7,
+      "currentDataReads": 3,
+      "reads": ["revision status groups", "source aggregate and database UTC timestamp", "scan record"],
+      "sameSessionParallelized": false,
+      "resultEquivalenceOrExecutionPlanVerified": false
+    },
+    "cache": {
+      "nginx": "Private successful versioned/brand assets; no-store HTML/API/default/error; original no-transform retained",
+      "api": "Request middleware enforces private no-store on /api/ and /healthz; original protection overrides retained",
+      "browserApiFetch": "Explicit no-store for PlatformApi and SSE, not static module requests",
+      "vercel": "Existing private directory-based asset/brand cache and default no-store policy inspected, not changed or published",
+      "cloudflare": "Existing Access-first normal request path, API rate limits and cacheTtl=0 retained; known certificate path exception unchanged",
+      "sharedBusinessResponseCache": false,
+      "liveHeadersOrAuthRevocationVerified": false,
+      "nginxNativeConfigCheck": "not_run_no_local_nginx_binary_and_no_container_start_authorized"
+    }
+  },
+  "budgetEvidence": {
+    "scope": "Settings defaults and explicit local Compose pool overrides; actual .env and runtime not read",
+    "source": "backend/src/zhanggui/core/config.py",
+    "unchanged": true,
+    "workerConcurrencyPerProcess": 1,
+    "workerPollSeconds": 0.5,
+    "workerLeaseSeconds": 60,
+    "aiMaxModelCalls": 12,
+    "aiMaxTotalTokens": 0,
+    "aiRunTimeoutSeconds": 0,
+    "llmTimeoutSeconds": 60,
+    "inferenceTimeoutSeconds": 60,
+    "analyticsMaxResultRows": 200,
+    "analyticsQueryTimeoutSeconds": 30,
+    "sqlCorrectionAttempts": 1,
+    "embeddingBatchSize": 16,
+    "rerankMaxDocumentsPerRequest": 64,
+    "knowledgeCandidateK": 20,
+    "knowledgeTopK": 5,
+    "knowledgeMaxContextChars": 12000,
+    "knowledgeOriginalEnabled": false,
+    "knowledgeOriginalMaxBytes": 33554432,
+    "knowledgeOriginalConcurrencyPerApiProcess": 2,
+    "localComposeEachDatabasePool": {"size": 2, "overflow": 0},
+    "limitations": [
+      "Model usage guard is reported-usage based and does not cap all provider costs or current-call output",
+      "Context truncation retains the first chunk and excludes prompt/title overhead from its selection count",
+      "fetchmany bounds returned rows, not database scan work or driver buffering",
+      "No additional hard Schema prompt length limit is configured",
+      "Process pools, graph branches and replicas are not a global concurrency limiter"
+    ]
+  },
+  "codeChanges": ["backend/src/zhanggui/api/middleware.py", "frontend/nginx.conf", "frontend/src/services/api.ts"],
+  "staticVerification": {
+    "vueTypeCheck": "passed",
+    "viteBuildWithManifest": "passed_without_warnings",
+    "modules": 679,
+    "entry": {"file": "assets/index-CbVdOaj_.js", "kb": 168.52, "gzipKb": 60.77},
+    "entryCssKb": 53.35,
+    "serviceCssKb": 6.08,
+    "lazyChartEngineKb": 495.10,
+    "pythonAstFiles": 9,
+    "nodeSyntaxFiles": ["scripts/public-access/worker.mjs", "scripts/public-access/origin.mjs", "scripts/public-access/access.mjs"],
+    "vercelJson": "passed",
+    "gitDiffCheck": "passed",
+    "meaning": "Syntax, type, build and source evidence only, not HTTP latency, cache behavior or runtime equivalence"
+  },
+  "testsGeneratedModifiedOrRun": false,
+  "servicesStarted": false,
+  "businessCallsPerformed": false,
+  "databaseOrBudgetConfigChanged": false,
+  "cloudConfigQueriedOrPublished": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false,
+  "pending": ["Nginx configuration loading and actual response headers", "Live Access/cache revocation boundaries", "SSE and S02 concurrency recovery", "Knowledge polling timings and aggregate equivalence", "SQL execution plans and buffering", "Browser waterfall and CPU/RAM/GPU/connection peaks"]
+}

@@ -1,0 +1,36 @@
+{
+  "reviewedOn": "2026-12-06",
+  "scope": "A03 result cards and single-series bar visualization from A02 data only",
+  "designReview": {
+    "stitchHtmlAndImagesInspected": true,
+    "figmaNativeLayersAndExportsInspected": true,
+    "originalLogoReadbackCount": 1,
+    "desktopInstanceCount": 25,
+    "corrections": ["Invented table replaced by existing fact_order/dim_product join", "LIMIT presence no longer described as proof of truncation", "Large exact count and approximate monetary sample separated", "Original logo reused", "Repeated rows, result views, metric cards and loading/failure states use editable components", "Synthetic states remain separate executions"],
+    "pixelPerfectClaim": false
+  },
+  "lockedDecisions": {
+    "default": "table; valid chart button is opt-in",
+    "metric": "raw backend string, no frontend aggregate or Number coercion",
+    "chart": "single series per view; exact source value in richText tooltip; no HTML or untrusted option execution",
+    "missing": "null stays missing, never zero-filled",
+    "scope": "actual A02 scope; unknown fields remain unknown; SQL LIMIT and warehouse truncation separate",
+    "export": "only returned dataset; all non-empty cells and headers single-quote-prefixed and CSV-escaped as text",
+    "motion": "chart animation disabled; skeleton opacity honors reduced motion",
+    "fallback": "table remains available; resource retry never resubmits business query",
+    "layout": "existing app shell/composer unchanged; 300px stable chart area and responsive toolbar"
+  },
+  "staticVerification": {
+    "vueTscNoEmit": "passed",
+    "viteBuild": "passed_without_warnings",
+    "lazyChunk": "built entry contains dynamic import of the separate chart-engine asset; no chart engine executed",
+    "jsonAndDiffCheck": "passed for 5 JSON files and git diff --check",
+    "assetHashes": "4 Figma exports and 4 Stitch artifacts match manifest; original logo SHA1 matches",
+    "bundle": {"modules": 670, "entryJsKb": 227.00, "entryJsGzipKb": 79.46, "chartEngineKb": 495.10, "chartEngineGzipKb": 169.15, "cssKb": 54.99},
+    "browserAcceptance": "not_run",
+    "testsGeneratedModifiedOrRun": false
+  },
+  "pendingRuntimeAcceptance": ["Default table and single-series switches", "Responsive 1440/1280/760/390 layouts", "Real dataset precision/null/units/limits", "Lazy loading/failure/timeout and disposal races", "Keyboard and reduced-motion behavior", "Safe richText tooltip and long labels", "CSV formula/control-character/multiline/large-number behavior", "Real SSE/snapshot/history and unsupported extension regression"],
+  "sourceDocumentation": ["https://echarts.apache.org/handbook/en/basics/import/", "https://raw.githubusercontent.com/apache/echarts-handbook/master/contents/en/basics/import.md", "https://echarts.apache.org/handbook/en/best-practices/security/"],
+  "runtimeVerification": "not_authorized_not_run"
+}

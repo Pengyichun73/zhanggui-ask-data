@@ -141,12 +141,86 @@ tables:
         sync: false
 metrics:
   - name: GMV
-    description: 全称Gross Merchandise Value，表示所有订单的成交金额总和。
+    description: 数仓订单金额合计，SUM(fact_order.order_amount)；不等于已支付、扣退款后的净收入，币种未声明。
     relevant_columns:
       - fact_order.order_amount
     alias: [成交总额, 订单总额]
   - name: AOV
-    description: 全称Average Order Value，表示所有订单的成交金额平均值。
+    description: 数仓有效金额订单均额，AVG(fact_order.order_amount)；NULL 金额不参与分母，不是商品单价，币种未声明。
     relevant_columns:
       - fact_order.order_amount
     alias: [平均订单金额]
+  - name: ORDER_COUNT
+    description: 按 fact_order 主键粒度统计订单记录数，COUNT(*)；不等于已支付或已完成订单数。
+    relevant_columns: [fact_order.order_id]
+    alias: [订单记录数, 订单数]
+  - name: ORDER_QUANTITY
+    description: 原始购买数量合计，SUM(fact_order.order_quantity)；空集合或全部 NULL 返回 NULL，未声明统一实物计量单位。
+    relevant_columns: [fact_order.order_quantity]
+    alias: [购买数量合计]
+  - name: ORDER_CUSTOMERS
+    description: 下单客户标识数，COUNT(DISTINCT fact_order.customer_id)；忽略 NULL，不等于维表客户总数或新增客户数。
+    relevant_columns: [fact_order.customer_id]
+    alias: [下单客户数, 下单客户标识数]
+
+semantic_policy:
+  version: analytics-semantics.v1
+  domain: zg_dw
+  grain: fact_order.order_id 是主键；当前归档一行对应一个订单记录，最多一个商品标识（可空），不泛化为多商品订单明细。
+  time_basis: fact_order.date_id 关联 dim_date.date_id（整数 yyyyMMdd），不等于支付、签收或退款时间；跨年按月/季度分组时须携带 year，显式限定单一年份时可单按 month/quarter 分组。
+  currency: 未声明；禁止补人民币、美元符号或跨币种换算。
+  precision: order_amount 的归档类型为 FLOAT，结果属于近似数值；不得声称分级精确，不自动改 DECIMAL 或固定两位小数掩盖精度。
+  joins:
+    - fact_order.customer_id = dim_customer.customer_id（逻辑多对一，维表主键；事实外键可空）
+    - fact_order.product_id = dim_product.product_id（逻辑多对一，维表主键；事实外键可空）
+    - fact_order.region_id = dim_region.region_id（逻辑多对一，维表主键；事实外键可空）
+    - fact_order.date_id = dim_date.date_id（逻辑多对一，维表主键；事实外键可空）
+  restrictions:
+    - 仅是问数 DW 口径；ecs 的订单、SKU、客户、物流和售后不属于本连接，不得凭同名 ID 跨库 JOIN 或推断同一业务对象。
+    - fact_order 没有支付状态、退款、成本、税额、币种及售后字段，不能生成已支付 GMV、净收入、利润、退款率、售后率或保修率。
+    - 不默认增加已支付、已签收、未取消等状态条件；SQL 只可使用本次召回 Schema 中实际存在的表和列。
+    - 不为展示把无记录或全 NULL 的 SUM/AVG 改为零；COUNT 返回零与 SUM/AVG 返回 NULL 语义不同，缺失不能当作业务零值。
+    - 保留事实总量时优先 LEFT JOIN 维表，不能因维表缺失静默丢掉订单；显式时间/维度筛选造成的范围收窄应符合用户问题，不编造未知维度的具体取值。
+    - 日期信息是数据库会话当前日期与时区，不是数据覆盖范围；无本期数据返回空，不擅自回退历史有数据年份。
+    - 本地口径说明不是已导入 meta 或已重建索引的证明；候选指标仅定义公式，没有自动登记或创建 KPI。
+  definitions:
+    GMV:
+      label: 订单金额合计（数仓口径）
+      expression: SUM(fact_order.order_amount)
+      relevant_columns: [fact_order.order_amount]
+      unit: null
+      registration: existing_meta
+      null_semantics: 忽略 NULL 金额；空集合或金额全部缺失返回 NULL，不表示零收入。
+      forbidden_aliases: []
+    AOV:
+      label: 有效金额订单均额（数仓口径）
+      expression: AVG(fact_order.order_amount)
+      relevant_columns: [fact_order.order_amount]
+      unit: null
+      registration: existing_meta
+      null_semantics: 等价于 SUM(order_amount)/NULLIF(COUNT(order_amount),0)；仅非 NULL 金额订单参与分母，不用数量列、COUNT(*) 或 AVG(COALESCE(order_amount,0)) 替换。
+      forbidden_aliases: [平均单价]
+    ORDER_COUNT:
+      label: 订单记录数
+      expression: COUNT(*)
+      relevant_columns: [fact_order.order_id]
+      unit: 笔
+      registration: existing_meta
+      null_semantics: 按事实主键粒度计数；没有订单返回 0，不代表已支付或已完成订单数。
+      forbidden_aliases: []
+    ORDER_QUANTITY:
+      label: 购买数量合计（原始计数）
+      expression: SUM(fact_order.order_quantity)
+      relevant_columns: [fact_order.order_quantity]
+      unit: null
+      registration: existing_meta
+      null_semantics: 忽略 NULL 数量；空集合或全部缺失返回 NULL。包装/计量单位未定义，不能换算为统一实物件数。
+      forbidden_aliases: []
+    ORDER_CUSTOMERS:
+      label: 下单客户标识数
+      expression: COUNT(DISTINCT fact_order.customer_id)
+      relevant_columns: [fact_order.customer_id]
+      unit: 个客户标识
+      registration: existing_meta
+      null_semantics: 忽略 NULL 客户标识；没有匹配记录返回 0，不等于客户维表总人数或新增客户数。
+      forbidden_aliases: []

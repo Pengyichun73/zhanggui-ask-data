@@ -1,0 +1,58 @@
+{
+  "task": "A03",
+  "updatedOn": "2026-12-06",
+  "status": "code_complete_pending_runtime_verification",
+  "workflow": ["Stitch", "Figma", "Vue"],
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "readOnlyProjectSucceededBeforeGeneration": true,
+    "coreScreenId": "989c04558e0b4275b306ff714e68efe8",
+    "stateScreenId": "918afc75803b4a95bf2baa7390567c21",
+    "rasterDimensions": [2560, 2048],
+    "coreHtml": "stitch-core.html",
+    "coreHtmlSha256": "2ae8f8c6250989e1ee737194b8813f871b1420ccc5849f22697fa7085c786022",
+    "coreScreenshot": "stitch-core.png",
+    "coreScreenshotSha256": "0098c0374f4926b2a47c201dfe4a363c01022d5bb6cddb0989ee405aa634891a",
+    "stateHtml": "stitch-states.html",
+    "stateHtmlSha256": "cbe08df4d2779556dab99c19d5b1d09153732a9ab119a9e21cbc8b8e6d941011",
+    "stateScreenshot": "stitch-states.png",
+    "stateScreenshotSha256": "6fd356be03415516e871da79efa6689264f88b4e9192c92ef971e63a5190d50e"
+  },
+  "figma": {
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "pageId": "66:24",
+    "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=66-64",
+    "desktopFrameId": "66:64",
+    "desktopDimensions": [1440, 900],
+    "chartFrameId": "66:194",
+    "stateFrameId": "66:217",
+    "narrowFrameId": "66:233",
+    "narrowWidth": 390,
+    "notesId": "67:184",
+    "missingAndLimitsId": "68:196",
+    "components": {"row": "66:25", "metric": "66:28", "result": "66:32", "loadingOrFailure": "68:184"},
+    "semanticVariables": "VariableCollectionId:37:64",
+    "originalLogoImageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+    "editable": true,
+    "historicalPagesPreserved": true,
+    "readbackPerformed": true,
+    "exports": {
+      "figma-desktop.png": "1116d02bb56526c1aedeed4d7efb424b81d92de93aaecd0e48370df1cf16a677",
+      "figma-chart.png": "e3f9a9f26cefd78e8d0dd35110be22c705ad0dbcc459ff4633aae99ef169c973",
+      "figma-narrow.png": "4b67154eb32ec9ce1211b30d2dea065f751180d2b8aa302586fe11477a2038ac",
+      "figma-states.png": "0a5daabde5a0d270f3e2daa5caad6f4c7fcc968695cd282d653be2d5af61bcf6"
+    }
+  },
+  "implementation": {
+    "report": "../../deploy/a03-bi-cards.md",
+    "files": ["frontend/src/components/AnalyticsResult.vue", "frontend/src/components/blocks/ChartBlock.vue", "frontend/src/components/blocks/MetricBlock.vue", "frontend/src/components/blocks/TableBlock.vue", "frontend/src/components/ResultBlocks.vue", "frontend/src/services/chart-engine.ts", "frontend/src/services/analytics-export.ts", "frontend/src/services/result-contract.ts", "frontend/src/design-tokens.css", "frontend/src/styles.css", "frontend/package.json", "frontend/package-lock.json"],
+    "dependency": "echarts@6.1.0",
+    "backendModifiedByThisTask": false,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  }
+}

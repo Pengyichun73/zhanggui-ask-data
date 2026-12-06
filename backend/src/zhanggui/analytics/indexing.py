@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import argparse
 import hashlib
 import logging
 from typing import Any
@@ -63,7 +64,9 @@ def _metric_points(metric: Any) -> list[VectorPoint]:
     ]
 
 
-async def rebuild() -> dict[str, int]:
+async def rebuild(*, only: str = "all") -> dict[str, int]:
+    if only not in {"all", "metric"}:
+        raise ValueError("Unknown index selection")
     settings = load_settings()
     if not settings.siliconflow_key:
         raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
@@ -79,7 +82,7 @@ async def rebuild() -> dict[str, int]:
     try:
         async with meta_sessions() as session:
             meta = MetaRepository(session)
-            columns = await meta.list_columns()
+            columns = await meta.list_columns() if only == "all" else []
             metrics = await meta.list_metrics()
 
         column_points: list[VectorPoint] = []
@@ -112,7 +115,8 @@ async def rebuild() -> dict[str, int]:
                         "column_id": column.id,
                     }
                 )
-        await values.replace(value_rows)
+        if only == "all":
+            await values.replace(value_rows)
         logger.info(
             "analytics.index.rebuilt",
             extra={
@@ -133,5 +137,8 @@ async def rebuild() -> dict[str, int]:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only", choices=["all", "metric"], default="all")
+    arguments = parser.parse_args()
     configure_logging(load_settings(), "analytics-reindex")
-    print(asyncio.run(rebuild()))
+    print(asyncio.run(rebuild(only=arguments.only)))

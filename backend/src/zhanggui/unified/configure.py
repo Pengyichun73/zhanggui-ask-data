@@ -1,12 +1,12 @@
 import argparse
 import asyncio
 
-from sqlalchemy import text
+from sqlalchemy import exists, select, text
 
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_customer_engine, create_database_engine, create_session_factory
 from zhanggui.core.errors import PlatformError
-from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision
+from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.unified.models import CustomerGrant, KnowledgeApplicability, ProductModel, SkuModelMapping
 
 
@@ -24,11 +24,11 @@ def parser() -> argparse.ArgumentParser:
     sku = subcommands.add_parser("sku")
     sku.add_argument("--sku-id", required=True)
     sku.add_argument("--product-id", required=True)
-    sku.add_argument("--basis", required=True)
+    sku.add_argument("--basis", required=True, help="关联依据；演示关联须明确包含“演示映射”，confirmed 不表示核验原订单实物")
     document = subcommands.add_parser("document")
     document.add_argument("--product-id", required=True)
     document.add_argument("--revision-id", required=True)
-    document.add_argument("--basis", required=True)
+    document.add_argument("--basis", required=True, help="手册适用依据；演示关联须明确包含“演示映射”")
     return command
 
 
@@ -69,6 +69,9 @@ async def configure(arguments: argparse.Namespace) -> None:
                     raise PlatformError("REVISION_NOT_PUBLISHED", "只能关联当前已发布的文档版本。", 409)
                 if revision.collection_name != settings.knowledge_ingest_collection or revision.embedding_model != settings.knowledge_embedding_model:
                     raise PlatformError("REVISION_MODEL_MISMATCH", "文档版本的集合或向量模型与当前查询配置不一致。", 409)
+                published_source = await session.scalar(select(exists().where(KnowledgeSource.published_sha256 == document.id)))
+                if not published_source:
+                    raise PlatformError("REVISION_NOT_PUBLISHED", "文档缺少有效发布来源，未保存适用关联。", 409)
                 model, key, values = KnowledgeApplicability, (arguments.product_id, document.id, revision.id), {
                     "product_id": arguments.product_id, "document_id": document.id, "revision_id": revision.id,
                     "basis": arguments.basis, "confirmed": True,

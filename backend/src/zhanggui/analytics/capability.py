@@ -6,6 +6,8 @@ from contextlib import aclosing, asynccontextmanager, suppress
 from typing import Any
 
 from zhanggui.analytics import prompts
+from zhanggui.analytics.presentation import build_presentation
+from zhanggui.analytics.result_contract import RESULT_VERSION
 from zhanggui.analytics.es_repository import ValueIndex
 from zhanggui.analytics.graph import graph
 from zhanggui.analytics.milvus_repository import MilvusVectorStore
@@ -50,6 +52,12 @@ def to_blocks(state: dict[str, Any]) -> list[dict[str, Any]]:
         )
     elif sql:
         blocks.append({"type": "text", "text": "查询已执行，但没有返回数据行。"})
+
+    presentation = build_presentation(state) if columns else None
+    if presentation is not None:
+        table_id, dataset, extensions = presentation
+        blocks[-1].update({"id": table_id, "dataset": dataset})
+        blocks.extend(extensions)
 
     if not blocks:
         blocks.append({"type": "text", "text": "未能生成可执行的查询。"})
@@ -134,4 +142,4 @@ class AnalyticsExecutor:
         logger.info("analytics.query.completed", extra={
             "result_rows": len(state.get("rows") or []), "truncated": bool(state.get("truncated")),
         })
-        return {"blocks": to_blocks(state)}
+        return {"schema_version": RESULT_VERSION, "blocks": to_blocks(state)}

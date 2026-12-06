@@ -2,19 +2,22 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Citation, Run } from '../types'
 import { navigate, session, state } from '../platform'
-import { PlatformApi, PlatformApiError } from '../services/api'
+import { PlatformApi, PlatformApiError, type StreamEvent } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
-import { ServiceClient, ServiceClientError, type ServiceOption, type ServiceRunResult } from '../services/service'
+import { ServiceClientError, forgetServiceClient, serviceClientFor, type ServiceOption, type ServiceRunResult } from '../services/service'
+import { listSessionReferences, removeSessionReference, saveSessionReference } from '../services/session-references'
+import { createProgressRenderer } from '../services/run-events'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
-defineProps<{ selectedCitationId?: string }>()
+defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
 type Screen = 'welcome' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'failed' | 'cancelled' | 'running'
 const api = new PlatformApi(resolveBaseUrl())
-let client = new ServiceClient()
+let client = serviceClientFor(session.value.id)
 let controller = new AbortController()
 let generation = 0
+let progressRenderer = createProgressRenderer<ServiceRunResult>(value => apply(value), controller.signal)
 const result = ref<ServiceRunResult | null>(null)
 const selected = ref<ServiceOption | null>(null)
 const question = ref('')
@@ -64,10 +67,15 @@ const contextRule = computed(() => ({
   S5: '仅重新读取会话，不创建运行、不重放旧动作。',
   S6: '不自动重试、不创建新运行、不重新提交业务。',
 })[screen.value as 'S1'] ?? '以当前会话返回的问题和结果为准，不推断尚未取得的信息。')
-const storageKey = () => `zhanggui.service.session:${session.value.id}`
+function savedSessionId(localId: string): string | null {
+  const reference = listSessionReferences(localId).find(item => item.mode === 'service')
+  if (reference) return reference.sessionId
+  try { return sessionStorage.getItem(`zhanggui.service.session:${localId}`) } catch { return null }
+}
 
-function remember() {
-  if (client.sessionId) sessionStorage.setItem(storageKey(), client.sessionId)
+function remember(localId = session.value.id) {
+  if (client.sessionId) saveSessionReference({ localId, mode: 'service', sessionId: client.sessionId,
+    ...(client.runId ? { runId: client.runId } : {}) })
 }
 
 function recordRun(value: ServiceRunResult) {
@@ -78,7 +86,7 @@ function recordRun(value: ServiceRunResult) {
     title: '客服只读查询', mode: 'service', source: 'backend',
     status: value.status ?? 'running', blocks: value.blocks,
     createdAt: existing?.createdAt ?? new Date().toLocaleString('zh-CN', { hour12: false }),
-    steps: [{ title: value.interaction ? '等待当前问题的回答' : '读取业务结果', status: value.status === 'completed' ? 'completed' : 'running' }],
+    steps: value.steps ?? [],
     error: value.error,
   }
   if (existing) Object.assign(existing, record)
@@ -104,10 +112,12 @@ async function perform(operation: () => Promise<ServiceRunResult>) {
   try {
     const value = await operation()
     if (captured !== generation) return
+    progressRenderer.flush()
     selected.value = null
     apply(value)
   } catch (error) {
     if (captured !== generation) return
+    progressRenderer.flush()
     remember()
     failure.value = error instanceof Error ? error.message : '暂时无法读取客服服务。'
     if (error instanceof ServiceClientError) {
@@ -121,8 +131,12 @@ async function perform(operation: () => Promise<ServiceRunResult>) {
 
 function requestOptions() {
   const captured = generation
-  return { signal: controller.signal, onEvent: () => {
-    if (captured === generation && client.state) apply(client.state)
+  const localId = session.value.id
+  return { signal: controller.signal,
+    onReference: (sessionId: string, runId?: string) => saveSessionReference({ localId, mode: 'service', sessionId,
+      ...(runId ? { runId } : {}) }),
+    onEvent: (event: StreamEvent) => {
+    if (captured === generation && client.state) progressRenderer.push({ ...client.state }, event.type !== 'progress')
   } }
 }
 
@@ -130,8 +144,9 @@ async function start(text = question.value) {
   if (!canStart.value || !text.trim()) return
   const query = text.trim()
   question.value = query
+  const captured = generation
   await perform(() => client.start(query, requestOptions()))
-  if (!exception.value && !failure.value) { question.value = ''; session.value.draft = '' }
+  if (captured === generation && !exception.value && !failure.value) { question.value = ''; session.value.draft = '' }
 }
 
 function choose(option: ServiceOption) {
@@ -150,12 +165,13 @@ async function confirm() {
 async function submitAnswer() {
   const interaction = result.value?.interaction
   if (!interaction || !answer.value.trim() || locked.value || demo.value) return
+  const captured = generation
   await perform(() => client.answer(interaction.interaction_id, interaction.interaction_version, answer.value.trim(), requestOptions()))
-  if (!exception.value && !failure.value) answer.value = ''
+  if (captured === generation && !exception.value && !failure.value) answer.value = ''
 }
 
 async function refresh() {
-  const id = client.sessionId ?? sessionStorage.getItem(storageKey())
+  const id = client.sessionId ?? savedSessionId(session.value.id)
   if (!id || busy.value || demo.value) return
   await perform(() => client.restore(id, requestOptions()))
 }
@@ -163,11 +179,17 @@ async function refresh() {
 async function cancel() {
   if (!result.value?.runId || busy.value || demo.value || exception.value) return
   const captured = generation
+  const activeClient = client
+  const options = requestOptions()
+  const current = result.value
   busy.value = true
   try {
-    await client.cancel(result.value.runId, { signal: controller.signal })
+    await activeClient.cancel(current.runId!, { signal: options.signal })
     if (captured !== generation) return
-    apply(await client.restore(result.value.sessionId, { signal: controller.signal }))
+    const restored = await activeClient.restore(current.sessionId, options)
+    if (captured !== generation) return
+    progressRenderer.flush()
+    apply(restored)
     selected.value = null
   } catch (error) {
     if (captured !== generation) return
@@ -180,35 +202,55 @@ async function initialize() {
   const captured = ++generation
   controller.abort()
   controller = new AbortController()
-  client = new ServiceClient()
+  progressRenderer = createProgressRenderer<ServiceRunResult>(value => apply(value), controller.signal)
+  client = serviceClientFor(session.value.id)
   result.value = null
   selected.value = null
   exception.value = null
   demo.value = null
   question.value = session.value.draft
+  answer.value = ''
   failure.value = ''
   connected.value = false
   offline.value = false
   busy.value = true
   try {
+    await client.whenIdle(controller.signal)
+    if (captured !== generation) return
     const capabilities = await api.getCapabilities(controller.signal)
     if (captured !== generation) return
     connected.value = capabilities.items.some(item => item.id === 'customer_service.turn' && item.available)
     if (!connected.value) failure.value = '后端可访问，但客服能力尚未注册。'
-    const id = sessionStorage.getItem(storageKey())
+    const localId = session.value.id
+    const id = savedSessionId(localId)
     if (id && connected.value) {
       const value = await client.restore(id, requestOptions())
-      if (captured === generation) apply(value)
+      if (captured === generation) {
+        progressRenderer.flush()
+        apply(value)
+        try { sessionStorage.removeItem(`zhanggui.service.session:${localId}`) } catch {}
+      }
     }
   } catch (error) {
     if (captured !== generation) return
+    if ((error instanceof PlatformApiError || error instanceof ServiceClientError) && error.status === 404) {
+      removeSessionReference(session.value.id, 'service')
+      forgetServiceClient(session.value.id)
+      client = serviceClientFor(session.value.id)
+      try { sessionStorage.removeItem(`zhanggui.service.session:${session.value.id}`) } catch {}
+    }
     offline.value = error instanceof TypeError || (error instanceof PlatformApiError && [500, 502, 504].includes(error.status))
     failure.value = error instanceof Error ? error.message : '客服服务暂不可用。'
+    if (client.sessionId || savedSessionId(session.value.id)) exception.value = 'S6'
+    if ((error instanceof PlatformApiError || error instanceof ServiceClientError) && error.status === 403) {
+      failure.value = '当前访问身份无权读取该客服会话，请核对身份后重新读取。'
+      exception.value = 'S6'
+    }
   } finally { if (captured === generation) busy.value = false }
 }
 
-watch(() => session.value.id, initialize, { immediate: true })
-onBeforeUnmount(() => { ++generation; controller.abort() })
+watch(() => session.value.id, initialize, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispose() })
 </script>
 
 <template>
@@ -235,13 +277,13 @@ onBeforeUnmount(() => { ++generation; controller.abort() })
           <h2>核对本次只读查询</h2><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ orderId }}</dd></div><div><dt>查询内容</dt><dd>{{ flowName }}</dd></div><div><dt>操作影响</dt><dd>只读取业务信息，不修改订单</dd></div></dl><div class="flow-notice"><strong>写入操作未开放</strong><p>修改收货信息、取消订单、售后提交不可用。</p></div><div class="inline-actions wrap"><button class="button primary" :disabled="locked || !!demo" @click="confirm">确认查询</button><button class="button secondary" :disabled="busy" @click="selected = null; demo = demo ? 'S1' : null">返回选择</button></div>
         </template>
         <template v-else-if="screen === 'S4'">
-          <span class="done-icon"><Icon name="check" :size="25" /></span><h2>查询完成 · 只读</h2><p>本次查询已结束，未修改订单，也未创建售后申请。</p><div v-if="demo" class="flow-message">合成结果展示位置 · DEMO-ORDER-001 · 不编造真实物流轨迹。</div><ResultBlocks v-else :blocks="result?.blocks ?? []" :selected-citation-id="selectedCitationId" @citation="$emit('citation', $event)" /><button class="button secondary" @click="navigate(`/sessions/${session.id}`)">返回会话 <Icon name="chevron-right" :size="16" /></button>
+          <span class="done-icon"><Icon name="check" :size="25" /></span><h2>查询完成 · 只读</h2><p>本次查询已结束，未修改订单，也未创建售后申请。</p><div v-if="demo" class="flow-message">合成结果展示位置 · DEMO-ORDER-001 · 不编造真实物流轨迹。</div><ResultBlocks v-else :blocks="result?.blocks ?? []" :origin-run-id="result?.runId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="$emit('citation', $event)" /><button class="button secondary" @click="navigate(`/sessions/${session.id}`)">返回会话 <Icon name="chevron-right" :size="16" /></button>
         </template>
         <template v-else-if="screen === 'S5' || screen === 'S6'">
           <h2>{{ titles[screen] }}</h2><p>{{ screen === 'S5' ? '旧选项不可继续提交。请先读取当前会话，再使用最新问题与选项。' : '尚未取得足以确认结果的信息，不能判断成功或失败。请勿重复提交。' }}</p><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ demo ? 'DEMO-ORDER-001 · 合成示例' : orderId }}</dd></div><div><dt>结果</dt><dd>{{ screen === 'S5' ? '旧选项已失效' : '待核对' }}</dd></div></dl><div class="flow-notice"><strong>不自动重试</strong><p>保留草稿与上下文。查看当前状态只读取会话，不创建运行、不重放动作。</p></div><button class="button primary" :disabled="busy || !!demo || !client.sessionId" @click="refresh">查看当前状态</button>
         </template>
         <template v-else-if="screen === 'failed' || screen === 'cancelled'">
-          <h2>{{ titles[screen] }}</h2><p>{{ result?.error ?? '结束的是本次平台查询任务，不是取消业务订单。' }}</p><ResultBlocks :blocks="result?.blocks ?? []" :selected-citation-id="selectedCitationId" @citation="$emit('citation', $event)" /><p class="flow-footnote">不会自动重试；可在确认当前结果后主动发起其他只读查询。</p>
+          <h2>{{ titles[screen] }}</h2><p>{{ result?.error ?? '结束的是本次平台查询任务，不是取消业务订单。' }}</p><ResultBlocks :blocks="result?.blocks ?? []" :origin-run-id="demo ? undefined : result?.runId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="$emit('citation', $event)" /><p class="flow-footnote">不会自动重试；可在确认当前结果后主动发起其他只读查询。</p>
         </template>
         <template v-else-if="screen === 'running'">
           <span class="badge running">{{ busy ? '正在处理' : '服务端执行中' }}</span><h2>正在读取服务端状态</h2><p>请勿重复提交。不显示推测的耗时或完成百分比。</p><button v-if="!busy" class="button secondary" @click="refresh">查看当前状态</button>

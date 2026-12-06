@@ -7,6 +7,7 @@
 from dataclasses import dataclass
 
 from zhanggui.analytics.repository import ColumnMeta, MetaRepository, MetricMeta, TableMeta
+from zhanggui.analytics.metric_policy import metric_definition, render_metric_policy
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +33,8 @@ class TableContext:
 def render_metric(metric: MetricMeta) -> str:
     columns = ", ".join(metric.relevant_columns) or "未标注"
     description = metric.description or ""
-    return f"指标 {metric.id}（{metric.name}）：{description} 关联列：{columns}"
+    definition = metric_definition(metric.id, metric.relevant_columns, metric.alias)
+    return f"指标 {metric.id}（{metric.name}）：{description} 关联列：{columns}" + (f"；批准口径：{definition}" if definition else "")
 
 
 async def build_table_summary(repository: MetaRepository) -> list[TableContext]:
@@ -67,4 +69,4 @@ def render_schema_prompt(
     if metrics:
         sections.append("# 已定义指标")
         sections.extend(render_metric(metric) for metric in metrics)
-    return "\n".join(sections)
+    return "\n".join([*sections, render_metric_policy()])

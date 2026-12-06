@@ -7,17 +7,18 @@ from sqlalchemy.exc import IntegrityError
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.storage.models import PlatformRun, PlatformSession, utc_now_naive
-from zhanggui.unified.contracts import check_idempotency, request_hash
+from zhanggui.unified.contracts import ServiceContext, check_idempotency, request_hash
 from zhanggui.unified.models import (
     CaseCommand, CaseEvent, CustomerGrant, KnowledgeApplicability, ProductModel, ServiceCase, SkuModelMapping,
 )
 
 
-def public_case(record: ServiceCase) -> dict[str, Any]:
+def public_case(record: ServiceCase, close_reason: str | None = None) -> dict[str, Any]:
     scope = record.context_json
     return {
         "case_id": record.id, "session_id": record.session_id, "version": record.version,
         "status": record.status, "answer_run_id": record.answer_run_id,
+        "close_reason": close_reason if record.status == "closed" else None,
         "customer_ref": {"source_system": "ecs", "source_id": scope["customer_id"]} if scope.get("customer_id") else None,
         "order_ref": {"source_system": "ecs", "source_id": scope["order_id"]} if scope.get("order_id") else None,
         "order_line_ref": {"source_system": "ecs", "source_id": scope["line_id"]} if scope.get("line_id") else None,
@@ -75,12 +76,18 @@ async def finish_case(
     if record is None:
         raise PlatformError("CASE_NOT_FOUND", "服务问题记录不存在。", 404)
     internal_context = value.pop("_case_context", None)
+    service_context = value.pop("_service_context", None)
     if isinstance(internal_context, dict):
         record.context_json = internal_context
     transition(session, record, status, "run_" + status, run.id)
     if status == "answered":
         record.answer_run_id = run.id
     value["service_case"] = public_case(record)
+    if isinstance(service_context, dict) and status in {"answered", "needs_review"}:
+        value["service_context"] = ServiceContext.model_validate({
+            **service_context, "case_id": record.id, "session_id": record.session_id,
+            "run_id": run.id, "case_version": record.version,
+        }).model_dump(mode="json")
     return value
 
 
@@ -135,7 +142,13 @@ class CaseRepository:
             ).with_for_update())
             record = await case_for_session(session, session_record)
             pending = session_record.state_json.get("pending_input")
-            result = public_case(record)
+            close_reason = None
+            if record.status == "closed":
+                close_reason = await session.scalar(select(CaseEvent.reason).where(
+                    CaseEvent.case_id == record.id, CaseEvent.version == record.version,
+                    CaseEvent.status == "closed",
+                ))
+            result = public_case(record, close_reason)
             result["pending_input"] = pending
             return result
 
@@ -179,6 +192,13 @@ class CaseRepository:
             if operation == "confirm":
                 if record.status != "answered" or record.answer_run_id != payload["answer_run_id"]:
                     raise PlatformError("STALE_ANSWER", "只能确认当前待确认的答复。", 409)
+                answer = await session.scalar(select(PlatformRun.id).where(
+                    PlatformRun.id == record.answer_run_id, PlatformRun.session_id == record.session_id,
+                    PlatformRun.owner_id == owner_id, PlatformRun.capability_id == "orchestration.auto",
+                    PlatformRun.status == "completed",
+                ))
+                if answer is None or session_record.state_json.get("pending_input"):
+                    raise PlatformError("STALE_ANSWER", "当前答复尚不可确认，请重新读取服务状态。", 409)
                 transition(session, record, "resolved", "user_confirmed", record.answer_run_id)
             else:
                 reason = payload["reason"]
@@ -197,7 +217,7 @@ class CaseRepository:
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
                 session_record.version += 1
                 transition(session, record, "closed", reason)
-            result = public_case(record)
+            result = public_case(record, payload["reason"] if operation == "close" else None)
             session.add(CaseCommand(owner_id=owner_id, idempotency_key=payload["idempotency_key"], request_hash=digest, result_json=result))
             return result
 
@@ -215,25 +235,40 @@ class ScopeRepository:
 
     async def product(self, sku_id: str) -> dict[str, Any] | None:
         async with self.sessions() as session:
-            row = (await session.execute(select(ProductModel, SkuModelMapping).join(
-                SkuModelMapping, SkuModelMapping.product_id == ProductModel.id,
-            ).where(SkuModelMapping.source_system == "ecs", SkuModelMapping.sku_id == sku_id,
-                    SkuModelMapping.confirmed.is_(True)))).first()
-            if row is None:
-                return None
-            product, mapping = row
-            return {"product_id": product.id, "model_code": product.model_code, "name": product.display_name, "basis": mapping.basis}
+            return await self._product(session, sku_id)
+
+    async def _product(self, session: Any, sku_id: str) -> dict[str, Any] | None:
+        row = (await session.execute(select(ProductModel, SkuModelMapping).join(
+            SkuModelMapping, SkuModelMapping.product_id == ProductModel.id,
+        ).where(SkuModelMapping.source_system == "ecs", SkuModelMapping.sku_id == sku_id,
+                SkuModelMapping.confirmed.is_(True)))).first()
+        if row is None:
+            return None
+        product, mapping = row
+        return {"product_id": product.id, "model_code": product.model_code, "name": product.display_name, "basis": mapping.basis}
+
+    async def knowledge_scope(self, sku_id: str, collection: str, embedding_model: str) -> dict[str, Any]:
+        async with self.sessions() as session, session.begin():
+            product = await self._product(session, sku_id)
+            documents = await self._documents(session, product["product_id"], collection, embedding_model) if product else []
+            return {"product": product, "documents": documents}
+
+    async def _documents(self, session: Any, product_id: str, collection: str, embedding_model: str) -> list[dict[str, str]]:
+        statement = select(
+            KnowledgeApplicability.document_id, KnowledgeApplicability.revision_id,
+            KnowledgeApplicability.basis, KnowledgeDocument.title,
+        ).select_from(KnowledgeApplicability).join(
+            KnowledgeDocument, KnowledgeDocument.id == KnowledgeApplicability.document_id,
+        ).join(KnowledgeRevision, KnowledgeRevision.id == KnowledgeApplicability.revision_id).where(
+            KnowledgeApplicability.product_id == product_id, KnowledgeApplicability.confirmed.is_(True),
+            KnowledgeRevision.document_id == KnowledgeDocument.id,
+            KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+            KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection,
+            KnowledgeRevision.embedding_model == embedding_model,
+            exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
+        ).order_by(KnowledgeApplicability.document_id, KnowledgeApplicability.revision_id)
+        return [dict(row) for row in (await session.execute(statement)).mappings()]
 
     async def revisions(self, product_id: str, collection: str, embedding_model: str) -> list[str]:
         async with self.sessions() as session:
-            rows = await session.scalars(select(KnowledgeApplicability.revision_id).join(
-                KnowledgeDocument, KnowledgeDocument.id == KnowledgeApplicability.document_id,
-            ).join(KnowledgeRevision, KnowledgeRevision.id == KnowledgeApplicability.revision_id).where(
-                KnowledgeApplicability.product_id == product_id, KnowledgeApplicability.confirmed.is_(True),
-                KnowledgeRevision.document_id == KnowledgeDocument.id,
-                KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
-                KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection,
-                KnowledgeRevision.embedding_model == embedding_model,
-                exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
-            ))
-            return list(rows)
+            return [document["revision_id"] for document in await self._documents(session, product_id, collection, embedding_model)]
