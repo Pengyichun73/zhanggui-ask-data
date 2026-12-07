@@ -17,7 +17,8 @@ export interface AnalyticsDataset {
   scope: AnalyticsScope; truncated: boolean; returnedRows: number
 }
 export type OptionTarget = { kind: 'service'; actionId: string; serviceVersion: number } | { kind: 'input'; interactionId: string; interactionVersion: number }
-export type Block =
+export interface DeliveryMetadata { id?: string; order?: number; deliveryVersion?: number; deliveryState?: 'streaming' | 'completed' }
+export type Block = DeliveryMetadata & (
   | { type: 'text'; text: string; citations?: CitationReference[] }
   | { type: 'table'; columns: Column[]; rows: Record<string, string>[]; truncated: boolean; rowCount?: number; id?: string; dataset?: AnalyticsDataset }
   | { type: 'sql'; sql: string }
@@ -27,9 +28,10 @@ export type Block =
   | { type: 'metric'; schemaVersion: 'analytics-blocks.v1'; tableId: string; columnKey: string; rowIndex: 0; metricId: string }
   | { type: 'chart'; schemaVersion: 'analytics-blocks.v1'; tableId: string; kind: 'bar'; xKey: string; series: { columnKey: string; metricId: string }[] }
   | { type: 'unsupported'; reason: 'unsupported_type' | 'unsupported_version' | 'invalid_block' }
+)
 export interface Step { id?: string; title: string; status: 'pending' | 'running' | 'completed' | 'failed' }
 export interface Message { id: string; role: 'user' | 'assistant'; blocks: Block[]; runId?: string }
-export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string; lastEventSequence?: number }
+export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string; lastEventSequence?: number; deliveryAttempt?: number; deliveryVersions?: Record<string, number> }
 export interface Session { id: string; title: string; messages: Message[]; draft: string; mode: Mode; attachments: { id: string; name: string; size: number }[] }
 export interface Revision { id: string; status: DocumentStatus; stage: string; outline?: string[]; error?: string }
 export interface KnowledgeDocument { id: string; name: string; size: number; activeRevision?: string; revisions: Revision[] }

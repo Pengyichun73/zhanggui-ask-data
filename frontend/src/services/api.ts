@@ -1,9 +1,10 @@
 import type { Mode } from '../types'
 import { getTurnstileToken } from './turnstile'
 import { RunEventDecoder, RunEventError } from './run-events'
+import { markAcknowledged } from './performance'
 
 export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number }
-export interface RunReference { run_id: string; status: string }
+export interface RunReference { run_id: string; status: string; attempt?: number; last_event_sequence?: number }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
 export interface RunSnapshot extends RunReference { session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
 export interface CapabilityInfo { id: string; mode: Mode; label: string; available: boolean }
@@ -46,6 +47,7 @@ export class PlatformApi {
   constructor(private readonly baseUrl: string) {}
 
   private async request<Result>(path: string, init: RequestInit = {}): Promise<Result> {
+    init.signal?.throwIfAborted()
     const headers = new Headers(init.headers)
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     const method = (init.method ?? 'GET').toUpperCase()
@@ -53,14 +55,23 @@ export class PlatformApi {
       const token = await getTurnstileToken(path === '/sessions' ? 'session' : path.includes('/cancel') ? 'cancel' : path.includes('/runs') ? 'task' : 'action')
       if (token) headers.set('X-Turnstile-Token', token)
     }
+    init.signal?.throwIfAborted()
+    const signal = method === 'GET' || method === 'HEAD'
+      ? AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(30_000)]) : init.signal
+    const started = performance.now()
     const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1${path}`, {
       ...init,
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
+      signal,
     })
     if (!response.ok) throw await responseError(response)
-    return response.json() as Promise<Result>
+    const value = await response.json() as Result
+    if (method === 'POST' && /\/(runs|inputs|actions)$/.test(path) && value && typeof value === 'object' && 'run_id' in value && typeof value.run_id === 'string') {
+      markAcknowledged(value.run_id, started)
+    }
+    return value
   }
 
   getCapabilities(signal?: AbortSignal) { return this.request<{ items: CapabilityInfo[] }>('/capabilities', { signal }) }

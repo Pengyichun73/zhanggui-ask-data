@@ -81,7 +81,7 @@ services:
     command: ["python", "-m", "zhanggui.worker"]
     environment:
       <<: *local-environment
-      APP_WORKER_CONCURRENCY: ${APP_WORKER_CONCURRENCY:-1}
+      APP_WORKER_CONCURRENCY: ${APP_WORKER_CONCURRENCY:-3}
     depends_on:
       tunnel:
         condition: service_healthy

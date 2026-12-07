@@ -57,6 +57,7 @@ def logging_settings():
         ANALYTICS_DW_DATABASE_URL=None, CUSTOMER_DATABASE_URL=None,
         SILICONFLOW_API_KEY="synthetic-provider-key", LLM_MODEL="offline-model",
         LLM_API_KEY=None, LLM_BASE_URL=None,
+        ANALYTICS_FAST_PATH_ENABLED=False, PROGRESSIVE_DELIVERY_ENABLED=False,
         AI_MAX_MODEL_CALLS=12, AI_MAX_TOTAL_TOKENS=0, AI_RUN_TIMEOUT_SECONDS=0,
     )
 

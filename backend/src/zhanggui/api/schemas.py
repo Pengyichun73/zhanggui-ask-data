@@ -92,4 +92,6 @@ def encode_run(run: Any) -> dict[str, Any]:
         "result": run.result_json,
         "error": run.error_json,
         "created_at": run.created_at.isoformat(),
+        "attempt": run.attempt,
+        "last_event_sequence": run.last_event_sequence,
     }

@@ -23,6 +23,9 @@ OBSERVATION_FIELDS = frozenset({
     "context_chars", "result_rows", "truncated", "fallback", "reason", "revision_id",
     "batch_size", "retry_count", "outcome",
     "column_count", "metric_count", "value_count",
+    "queue_wait_ms", "authorization_ms", "metadata_ms", "embedding_ms", "milvus_ms", "elasticsearch_ms",
+    "rerank_ms", "llm_ttft_ms", "llm_total_ms", "sql_validation_ms", "sql_execution_ms", "persistence_ms",
+    "sse_delivery_ms", "frontend_render_ms", "total_ms",
 })
 _SENSITIVE = re.compile(
     r"(?i)(bearer\s+\S+|basic\s+\S+|(?:sk|sf)-[a-z0-9_-]{12,}"

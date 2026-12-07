@@ -22,6 +22,7 @@ from zhanggui.service.flows.loader import FlowCatalog, load_catalog
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.service.intents import ServiceIntent, detect_intent, extract_order_id
 from zhanggui.orchestration.harness import invocation_config
+from zhanggui.unified.repository import ScopeRepository
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,38 @@ class CustomerFlowExecutor:
         action_id = str(payload.get("action_id") or "")
         pending = payload.get("pending_action") or {}
         answer = payload.get("answer")
+        query = str(payload.get("query") or pending.get("query") or "")
+
+        if pending.get("kind") == "select_customer":
+            action_id = "flow:" + str(pending.get("flow_id") or "")
+        flow_id = str(pending["flow_id"]) if pending.get("flow_id") else _select_flow(self._cache.catalog(), action_id, query)
+        if flow_id in {"apply_postsale", "modify_order_receive_info", "cancel_order", "switch_user_id"}:
+            raise PlatformError("ACTION_NOT_IMPLEMENTED", "该办理涉及写入或身份切换，当前版本未开放。", 501)
+        owner_id = getattr(context, "owner_id", "")
+        if not owner_id or self._platform_sessions is None:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "客服查询需要明确的业务客户授权。", 403)
+        scopes = ScopeRepository(self._platform_sessions)
+        grants = await scopes.grants(owner_id)
+        customer_ids = {grant["customer_id"] for grant in grants}
+        if not customer_ids or len(customer_ids) > 100:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "当前身份没有可用的业务客户范围。", 403)
+        customer_id = pending.get("customer_id")
+        if pending.get("kind") == "select_customer":
+            if answer not in customer_ids or answer not in {option.get("value") for option in pending.get("options", [])}:
+                raise PlatformError("STALE_ACTION", "客户选项或授权已变化，请重新查询。", 409)
+            customer_id = answer
+            pending = {}
+        elif pending and customer_id not in customer_ids:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "原办理的客户授权已变化，请重新查询。", 403)
+        if customer_id is None:
+            if len(customer_ids) == 1:
+                customer_id = next(iter(customer_ids))
+            else:
+                options = [{"action_id": "select_customer:" + str(uuid.uuid4()), "label": "客户 " + value, "value": value}
+                           for value in sorted(customer_ids)]
+                return {"status": "awaiting_input", "blocks": [],
+                        "interaction": {"interaction_id": str(uuid.uuid4()), "question": "请选择已授权的业务客户。", "options": options},
+                        "pending_action": {"kind": "select_customer", "flow_id": flow_id, "query": query, "options": options}}
 
         checkpointer = self._checkpointer
         if checkpointer is None:
@@ -145,7 +178,6 @@ class CustomerFlowExecutor:
                 if pending.get("thread_id") != session_id:
                     raise PlatformError("STALE_ACTION", "客服挂起会话不匹配。", 409)
             else:
-                flow_id = _select_flow(catalog, action_id, str(payload.get("query") or ""))
                 thread_id = session_id
 
             if flow_id in {"apply_postsale", "modify_order_receive_info", "cancel_order", "switch_user_id"}:
@@ -167,6 +199,8 @@ class CustomerFlowExecutor:
 
             if pending:
                 snapshot = await graph.aget_state(config)
+                if snapshot.values.get("slots", {}).get("user_id") != customer_id:
+                    raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "原办理与当前客户范围不匹配。", 403)
                 if not any(task.interrupts for task in snapshot.tasks):
                     raise PlatformError("STALE_ACTION", "原办理已结束或状态不可恢复，请查看会话。", 409)
                 options = pending.get("options") or []
@@ -175,8 +209,8 @@ class CustomerFlowExecutor:
                 command = Command(resume={"value": answer, "action_id": action_id})
                 result = await graph.ainvoke(command, config=config)
             else:
-                initial_slots = {"user_id": self._settings.customer_default_user_id}
-                order_id = extract_order_id(str(payload.get("query") or ""))
+                initial_slots = {"user_id": customer_id}
+                order_id = extract_order_id(query)
                 if order_id:
                     initial_slots["order_id"] = order_id
                 result = await graph.ainvoke(
@@ -184,6 +218,8 @@ class CustomerFlowExecutor:
                     config=config,
                 )
 
+            if not any(grant["customer_id"] == customer_id for grant in await scopes.grants(owner_id)):
+                raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "业务客户授权已变化，本轮结果未发布。", 403)
             latest_config = {"configurable": {"thread_id": thread_id}}
             interrupted = await _pending_interrupt(graph, latest_config)
             if interrupted is not None:
@@ -207,6 +243,7 @@ class CustomerFlowExecutor:
                     },
                     "pending_action": {
                         "flow_id": flow_id,
+                        "customer_id": customer_id,
                         "thread_id": thread_id,
                         "checkpoint_ns": namespace,
                         "checkpoint_id": checkpoint.config["configurable"]["checkpoint_id"],

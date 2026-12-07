@@ -113,16 +113,18 @@ class MemorySession:
         if isinstance(statement, Insert):
             parameters = statement.compile(dialect=dialect()).params
             entity = next(mapper.class_ for mapper in models.Base.registry.mappers if mapper.local_table.name == statement.table.name)
-            values = {column.name: parameters[column.name] for column in entity.__table__.columns if column.name in parameters}
-            row = entity(**values)
             table = self.database.tables.setdefault(entity.__tablename__, {})
-            key = tuple(getattr(row, column.name) for column in entity.__table__.primary_key)
-            if key not in table:
-                table[key] = row
-            else:
-                for name, expression in statement._post_values_clause.update.items():
-                    value = values[expression.key] if expression.table.name == "inserted" else getattr(table[key], expression.key)
-                    setattr(table[key], name, value)
+            batches = statement._multi_values[0] if statement._multi_values else [parameters]
+            for batch in batches:
+                values = {getattr(key, "key", key): value for key, value in batch.items()}
+                row = entity(**values)
+                key = tuple(getattr(row, column.name) for column in entity.__table__.primary_key)
+                if key not in table:
+                    table[key] = row
+                else:
+                    for name, expression in statement._post_values_clause.update.items():
+                        value = values[expression.key] if expression.table.name == "inserted" else getattr(table[key], expression.key)
+                        setattr(table[key], name, value)
         elif isinstance(statement, Delete):
             table = self.database.tables.setdefault(statement.table.name, {})
             for key, row in list(table.items()):
@@ -305,7 +307,7 @@ async def test_mutation_rolls_back_as_a_unit_on_database_failure(operation):
     with patch.object(MemorySession, "execute", fail_second_execute):
         with pytest.raises(RuntimeError, match="simulated database failure"):
             if operation == "writes":
-                await writer.aput_writes(saved, [("value", "partial"), ("other", "failure")], "new")
+                await writer.aput_writes(saved, [("__error__", "partial"), ("value", "failure")], "new")
             else:
                 await writer.adelete_thread("thread-1")
     restored = await saver(database, None).aget_tuple(saved)

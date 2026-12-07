@@ -12,6 +12,7 @@ from zhanggui.api.routes.platform import router as platform_router
 from zhanggui.api.routes.analytics import router as analytics_router
 from zhanggui.api.routes.knowledge import router as knowledge_router
 from zhanggui.api.middleware import RequestLoggingMiddleware
+from zhanggui.analytics.repository import MetaCatalog
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
 from zhanggui.core.config import Settings, load_settings
@@ -86,6 +87,7 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.analytics_engines = analytics_engines
     app.state.analytics_session_factories = analytics_session_factories
+    app.state.meta_catalog = MetaCatalog(analytics_session_factories.get("meta"))
     app.state.customer_engine = customer_engine
     app.state.customer_session_factory = customer_session_factory
     app.state.repository = repository

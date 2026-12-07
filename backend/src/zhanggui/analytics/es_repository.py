@@ -8,6 +8,7 @@ from typing import Any
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.performance import timed
 
 MAPPINGS: dict[str, Any] = {
     "dynamic": False,
@@ -63,9 +64,15 @@ class ValueIndex:
                 operations.append({"index": {"_index": self._index, "_id": row["id"]}})
                 operations.append(row)
             if operations:
-                await client.bulk(operations=operations, refresh=False)
+                response = await client.bulk(operations=operations, refresh=False)
+                if response.get("errors"):
+                    raise PlatformError("VALUE_INDEX_WRITE_FAILED", "取值索引存在写入失败，索引重建未完成。", 503)
         await client.indices.refresh(index=self._index)
+        count = await client.count(index=self._index)
+        if count["count"] != len({row["id"] for row in rows}):
+            raise PlatformError("VALUE_INDEX_WRITE_FAILED", "取值索引数量与待写入数据不一致。", 503)
 
+    @timed("elasticsearch_ms")
     async def search(self, keyword: str, limit: int = 10) -> list[dict[str, Any]]:
         if not keyword.strip():
             return []
@@ -84,3 +91,24 @@ class ValueIndex:
             }
             for hit in response["hits"]["hits"]
         ]
+
+    @timed("elasticsearch_ms")
+    async def search_many(self, keywords: list[str], limit: int = 10) -> list[list[dict[str, Any]]]:
+        searches = []
+        positions = []
+        for position, keyword in enumerate(keywords):
+            if keyword.strip():
+                positions.append(position)
+                searches.extend([{}, {"query": {"match": {"value": keyword}}, "size": limit}])
+        result: list[list[dict[str, Any]]] = [[] for _ in keywords]
+        if not searches:
+            return result
+        response = await self.client.msearch(index=self._index, searches=searches)
+        replies = response.get("responses", [])
+        if len(replies) != len(positions) or any(item.get("error") or item.get("status", 200) >= 400 for item in replies):
+            raise PlatformError("VALUE_RETRIEVAL_FAILED", "取值批量召回未完整成功。", 503)
+        for position, item in zip(positions, replies, strict=True):
+            result[position] = [{"id": hit["_source"].get("id"), "value": hit["_source"].get("value"),
+                                 "column_id": hit["_source"].get("column_id"), "score": hit.get("_score")}
+                                for hit in item["hits"]["hits"]]
+        return result

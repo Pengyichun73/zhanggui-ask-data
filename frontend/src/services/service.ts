@@ -4,6 +4,7 @@ import { PlatformApi, PlatformApiError, type RunReference, type RunSnapshot, typ
 import { resolveBaseUrl } from './analytics'
 import { createEventRun, isSettledRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot } from './run-events'
 import type { ReferenceOptions } from './session-references'
+import { reconnectDelay } from './reconnect'
 
 export interface ServiceOption {
   action_id: string
@@ -280,6 +281,7 @@ export class ServiceClient {
   private async follow(runId: string, options: ServiceRequestOptions): Promise<void> {
     this.eventRun = { ...createEventRun({ run_id: runId, status: this.current?.status ?? 'running' }, 'service'), blocks: this.current?.blocks ?? [] }
     for (let reconnect = 0; reconnect < 3; reconnect++) {
+      if (reconnect) await reconnectDelay(reconnect - 1, options.signal)
       let callbackError: unknown
       let callbackFailed = false
       try {

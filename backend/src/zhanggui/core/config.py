@@ -143,9 +143,15 @@ class Settings(BaseSettings):
     knowledge_max_context_chars: int = Field(
         12000, ge=1000, le=100_000, validation_alias="KNOWLEDGE_MAX_CONTEXT_CHARS"
     )
-    worker_poll_interval_seconds: float = Field(0.5, gt=0, validation_alias="APP_WORKER_POLL_INTERVAL_SECONDS")
+    worker_poll_interval_seconds: float = Field(0.1, gt=0, validation_alias="APP_WORKER_POLL_INTERVAL_SECONDS")
+    analytics_fast_path_enabled: bool = Field(False, validation_alias="ANALYTICS_FAST_PATH_ENABLED")
+    analytics_batch_retrieval_enabled: bool = Field(True, validation_alias="ANALYTICS_BATCH_RETRIEVAL_ENABLED")
+    progressive_delivery_enabled: bool = Field(False, validation_alias="PROGRESSIVE_DELIVERY_ENABLED")
+    knowledge_token_delivery_enabled: bool = Field(False, validation_alias="KNOWLEDGE_TOKEN_DELIVERY_ENABLED")
+    knowledge_model_streaming_enabled: bool = Field(True, validation_alias="KNOWLEDGE_MODEL_STREAMING_ENABLED")
+    knowledge_rerank_concurrency: int = Field(2, ge=1, le=4, validation_alias="KNOWLEDGE_RERANK_CONCURRENCY")
     worker_lease_seconds: int = Field(60, ge=15, validation_alias="APP_WORKER_LEASE_SECONDS")
-    worker_concurrency: int = Field(1, ge=1, validation_alias="APP_WORKER_CONCURRENCY")
+    worker_concurrency: int = Field(3, ge=1, le=16, validation_alias="APP_WORKER_CONCURRENCY")
     llm_provider: str = Field("openai", validation_alias="LLM_PROVIDER")
     llm_model: str | None = Field(None, validation_alias="LLM_MODEL")
     llm_api_key: SecretStr | None = Field(None, validation_alias="LLM_API_KEY")

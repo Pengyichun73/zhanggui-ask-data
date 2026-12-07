@@ -5,14 +5,17 @@
 """
 
 import json
+import asyncio
 import re
 from typing import Any
 
 from zhanggui.analytics import prompts
+from zhanggui.analytics.fast_path import identify_query
 from zhanggui.analytics.metric_policy import metric_definition, render_metric_policy
 from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
 from zhanggui.analytics.state import DataAgentContext, DataAgentState
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.async_io import blocking_io
 
 _JSON_ARRAY = re.compile(r"\[[\s\S]*\]")
 _FENCE = re.compile(r"```(?:sql|json)?\s*([\s\S]*?)```", re.IGNORECASE)
@@ -62,29 +65,31 @@ async def extract_keywords(state: DataAgentState, runtime: Any) -> dict[str, Any
     context: DataAgentContext = runtime.context
     _progress(runtime, "理解问题", "running")
     try:
-        raw = await _invoke_text(
-            context, prompts.EXTEND_KEYWORDS.format(query=state["query"])
-        )
-        keywords = _parse_string_array(raw) or [state["query"]]
+        plan = await identify_query(context.meta, state["query"]) if context.prompts.get("fast_path") == "enabled" else {"confident": False}
+        if plan["confident"]:
+            keywords = plan["keywords"]
+        else:
+            raw = await _invoke_text(context, prompts.EXTEND_KEYWORDS.format(query=state["query"]))
+            keywords = _parse_string_array(raw) or [state["query"]]
+        keywords = list(dict.fromkeys(keywords))[:8]
+        vectors = await context.embeddings.embed(keywords)
     except BaseException:
         _progress(runtime, "理解问题", "error")
         raise
     _progress(runtime, "理解问题", "success")
-    return {"keywords": keywords}
+    return {"keywords": keywords, "keyword_vectors": vectors, "fast_path": plan["confident"],
+            "required_tables": plan.get("table_ids", []), "required_metrics": plan.get("metric_ids", [])}
 
 
 async def recall_column(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "召回字段", "running")
     try:
-        raw = await _invoke_text(
-            context, prompts.EXTEND_KEYWORDS.format(query=state["query"])
-        )
-        keywords = list(dict.fromkeys([*state.get("keywords", []), *_parse_string_array(raw)]))
         found: dict[str, dict[str, Any]] = {}
-        for keyword in keywords:
-            vector = (await context.embeddings.embed([keyword]))[0]
-            for hit in context.vectors.search("column", vector, limit=10):
+        batches = await blocking_io(context.vectors.search_many, "column", state["keyword_vectors"], limit=10) if context.prompts.get("batch_retrieval") == "enabled" else [
+            await blocking_io(context.vectors.search, "column", vector, limit=10) for vector in state["keyword_vectors"]]
+        for hits in batches:
+            for hit in hits:
                 business_id = hit.get("business_id")
                 if business_id and business_id not in found:
                     found[business_id] = hit
@@ -99,14 +104,11 @@ async def recall_metric(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "召回指标", "running")
     try:
-        raw = await _invoke_text(
-            context, prompts.EXTEND_KEYWORDS_METRIC.format(query=state["query"])
-        )
-        keywords = list(dict.fromkeys([*state.get("keywords", []), *_parse_string_array(raw)]))
         found: dict[str, dict[str, Any]] = {}
-        for keyword in keywords:
-            vector = (await context.embeddings.embed([keyword]))[0]
-            for hit in context.vectors.search("metric", vector, limit=10):
+        batches = await blocking_io(context.vectors.search_many, "metric", state["keyword_vectors"], limit=10) if context.prompts.get("batch_retrieval") == "enabled" else [
+            await blocking_io(context.vectors.search, "metric", vector, limit=10) for vector in state["keyword_vectors"]]
+        for hits in batches:
+            for hit in hits:
                 business_id = hit.get("business_id")
                 if business_id and business_id not in found:
                     found[business_id] = hit
@@ -121,13 +123,16 @@ async def recall_value(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "召回取值", "running")
     try:
-        raw = await _invoke_text(
-            context, prompts.EXTEND_KEYWORDS_VALUE.format(query=state["query"])
-        )
-        keywords = list(dict.fromkeys([*state.get("keywords", []), *_parse_string_array(raw)]))
         found: dict[str, dict[str, Any]] = {}
-        for keyword in keywords:
-            for hit in await context.values.search(keyword, limit=10):
+        semaphore = asyncio.Semaphore(3)
+
+        async def search(keyword: str) -> list[dict[str, Any]]:
+            async with semaphore:
+                return await context.values.search(keyword, limit=10)
+
+        batches = await context.values.search_many(state["keywords"], limit=10) if context.prompts.get("batch_retrieval") == "enabled" else await asyncio.gather(*(search(keyword) for keyword in state["keywords"]))
+        for hits in batches:
+            for hit in hits:
                 value_id = hit.get("id")
                 if value_id and value_id not in found:
                     found[value_id] = hit
@@ -144,13 +149,18 @@ async def merge_retrieved_info(state: DataAgentState, runtime: Any) -> dict[str,
     _progress(runtime, "整理候选", "running")
     table_ids: list[str] = []
     column_ids: list[str] = [hit["business_id"] for hit in state.get("retrieved_columns", [])]
+    if state.get("fast_path"):
+        for column in await context.meta.list_columns():
+            if column.table_id in state["required_tables"] and column.id not in column_ids:
+                column_ids.append(column.id)
     for hit in state.get("retrieved_values", []):
         column_id = hit.get("column_id")
         if column_id and column_id not in column_ids:
             column_ids.append(column_id)
 
     metrics: dict[str, dict[str, Any]] = {}
-    for hit in state.get("retrieved_metrics", []):
+    metric_hits = [*state.get("retrieved_metrics", []), *({"business_id": identifier} for identifier in state.get("required_metrics", []))]
+    for hit in metric_hits:
         metric = await context.meta.get_metric(hit["business_id"])
         if metric is None:
             continue
@@ -223,6 +233,11 @@ async def merge_retrieved_info(state: DataAgentState, runtime: Any) -> dict[str,
 async def filter_table(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     tables = state.get("table_infos", [])
+    if state.get("fast_path"):
+        selected = [table for table in tables if table["name"] in state["required_tables"]]
+        if {table["name"] for table in selected} != set(state["required_tables"]):
+            raise PlatformError("METADATA_INVALID", "普通查询所需的表结构不完整，未继续生成 SQL。", 409)
+        return {"table_infos": selected}
     if len(tables) <= 1:
         return {"table_infos": tables}
     _progress(runtime, "筛选表", "running")
@@ -245,6 +260,8 @@ async def filter_table(state: DataAgentState, runtime: Any) -> dict[str, Any]:
 async def filter_metric(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     metrics = state.get("metric_infos", [])
+    if state.get("fast_path"):
+        return {"metric_infos": [metric for metric in metrics if metric["id"] in state["required_metrics"]]}
     if len(metrics) <= 1:
         return {"metric_infos": metrics}
     _progress(runtime, "筛选指标", "running")
@@ -296,8 +313,11 @@ async def add_extra_context(state: DataAgentState, runtime: Any) -> dict[str, An
     context: DataAgentContext = runtime.context
     _progress(runtime, "补充上下文", "running")
     try:
-        date_info = await context.warehouse.today()
-        db_info = await context.warehouse.dialect_info()
+        if hasattr(context.warehouse, "context_info"):
+            date_info, db_info = await context.warehouse.context_info()
+        else:
+            date_info = await context.warehouse.today()
+            db_info = await context.warehouse.dialect_info()
     except BaseException:
         _progress(runtime, "补充上下文", "error")
         raise

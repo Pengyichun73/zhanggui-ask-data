@@ -1,6 +1,8 @@
 import base64
 import json
 import uuid
+import time
+import logging
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -13,10 +15,12 @@ from zhanggui.core.errors import PlatformError
 from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive
 from zhanggui.unified.contracts import check_idempotency, request_hash
 from zhanggui.unified.repository import case_for_session, finish_case, prepare_case_run, transition
+from zhanggui.orchestration.delivery import apply_delivery
 
 
 ACTIVE_RUN_STATUSES = ("queued", "running", "cancelling")
 TERMINAL_RUN_STATUSES = frozenset({"completed", "failed", "cancelled", "interrupted", "waiting_input"})
+logger = logging.getLogger(__name__)
 
 
 class PlatformRepository:
@@ -162,8 +166,7 @@ class PlatformRepository:
                 if prior is not None:
                     if prior.session_id != session_id:
                         raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
-                    if capability_id == "orchestration.auto" or prior.capability_id == "orchestration.auto":
-                        check_idempotency(prior.input_json.get("request_hash", ""), digest)
+                    check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
 
                 if capability_id == "orchestration.auto":
@@ -222,8 +225,7 @@ class PlatformRepository:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
             if prior.session_id != session_id:
                 raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
-            if capability_id == "orchestration.auto" or prior.capability_id == "orchestration.auto":
-                check_idempotency(prior.input_json.get("request_hash", ""), digest)
+            check_idempotency(prior.input_json.get("request_hash", ""), digest)
             return prior, False
         return run, True
 
@@ -310,6 +312,8 @@ class PlatformRepository:
         idempotency_key: str,
     ) -> tuple[PlatformRun, bool]:
         run_id = str(uuid.uuid4())
+        digest = request_hash("action.submit", {"session_id": session_id, "action_id": action_id,
+                                                "service_version": service_version})
         try:
             async with self._sessions() as session, session.begin():
                 session_record = await session.scalar(
@@ -328,6 +332,7 @@ class PlatformRepository:
                 if prior is not None:
                     if prior.session_id != session_id:
                         raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
+                    check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
                 if session_record.version != service_version:
                     raise PlatformError("STALE_ACTION", "客服办理状态已更新，请刷新后重试。", 409)
@@ -369,6 +374,7 @@ class PlatformRepository:
                         "service_version": service_version,
                         "pending_action": pending_action,
                         "answer": selected["value"],
+                        "request_hash": digest,
                     },
                     idempotency_key=idempotency_key,
                     attempt=0,
@@ -385,6 +391,7 @@ class PlatformRepository:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
             if prior.session_id != session_id:
                 raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
+            check_idempotency(prior.input_json.get("request_hash", ""), digest)
             return prior, False
         return run, True
 
@@ -422,8 +429,7 @@ class PlatformRepository:
                 if prior is not None:
                     if prior.session_id != session_id:
                         raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
-                    if case_id or prior.capability_id == "orchestration.auto":
-                        check_idempotency(prior.input_json.get("request_hash", ""), digest)
+                    check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
                 case_record = await case_for_session(session, session_record)
                 if case_record is not None:
@@ -498,8 +504,7 @@ class PlatformRepository:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
             if prior.session_id != session_id:
                 raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409) from None
-            if case_id or prior.capability_id == "orchestration.auto":
-                check_idempotency(prior.input_json.get("request_hash", ""), digest)
+            check_idempotency(prior.input_json.get("request_hash", ""), digest)
             return prior, False
         return run, True
 
@@ -552,8 +557,16 @@ class PlatformRepository:
         return session_record
 
     async def list_run_events(self, owner_id: str, run_id: str, after_sequence: int) -> list[PlatformRunEvent]:
-        await self.get_run(owner_id, run_id)
+        _, events = await self.get_run_and_events(owner_id, run_id, after_sequence)
+        return events
+
+    async def get_run_and_events(
+        self, owner_id: str, run_id: str, after_sequence: int,
+    ) -> tuple[PlatformRun, list[PlatformRunEvent]]:
         async with self._sessions() as session:
+            run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id))
+            if run is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
             statement = (
                 select(PlatformRunEvent)
                 .join(PlatformRun, PlatformRun.id == PlatformRunEvent.run_id)
@@ -565,9 +578,9 @@ class PlatformRepository:
                 .order_by(PlatformRunEvent.sequence.asc())
                 .limit(200)
             )
-            return list((await session.scalars(statement)).all())
+            return run, list((await session.scalars(statement)).all())
 
-    async def claim_next_run(self, worker_id: str) -> PlatformRun | None:
+    async def claim_next_run(self, worker_id: str, *, analytics: bool | None = None) -> PlatformRun | None:
         async with self._sessions() as session, session.begin():
             now = datetime.utcnow()
             candidate = await session.scalar(
@@ -575,9 +588,12 @@ class PlatformRepository:
                 .where(
                     or_(
                         PlatformRun.status == "queued",
-                        and_(PlatformRun.status.in_(("running", "cancelling")), PlatformRun.lease_expires_at < now),
+                        and_(PlatformRun.status.in_(("running", "cancelling")), or_(PlatformRun.lease_expires_at.is_(None), PlatformRun.lease_expires_at < now)),
                     )
                 )
+                .where(True if analytics is None else (
+                    PlatformRun.capability_id == "analytics.query" if analytics else PlatformRun.capability_id != "analytics.query"
+                ))
                 .order_by(PlatformRun.created_at.asc(), PlatformRun.id.asc())
                 .limit(1)
                 .with_for_update(skip_locked=True)
@@ -586,15 +602,24 @@ class PlatformRepository:
                 return None
             if candidate.status == "cancelling":
                 candidate.status = "cancelled"
+                candidate.result_json = None
+                _append_event(session, candidate, "blocks.reset", {"attempt": candidate.attempt})
                 candidate.lease_owner = None
                 candidate.lease_expires_at = None
                 _append_event(session, candidate, "run.cancelled", {})
                 return None
             candidate.status = "running"
             candidate.attempt += 1
+            if candidate.attempt > 1:
+                candidate.result_json = None
+                _append_event(session, candidate, "blocks.reset", {"attempt": candidate.attempt})
             candidate.lease_owner = worker_id
             candidate.lease_expires_at = now + timedelta(seconds=self._worker_lease_seconds)
             _append_event(session, candidate, "run.started", {"attempt": candidate.attempt})
+            wait_ms = (now - candidate.created_at).total_seconds() * 1000
+            logger.info("run.queue_wait", extra={"run_id": candidate.id, "attempt": candidate.attempt,
+                        "queue_wait_ms": wait_ms if candidate.attempt == 1 and wait_ms >= 0 else None,
+                        "reason": "utc_wall_clock_estimate" if candidate.attempt == 1 and wait_ms >= 0 else "retry_or_clock_skew"})
             await session.flush()
             return candidate
 
@@ -667,6 +692,28 @@ class PlatformRepository:
                 "step": event["step"], "status": event["status"],
             }, step_id=event["step_id"])
 
+    async def append_delivery_batch(
+        self, run_id: str, worker_id: str, attempt: int, events: list[tuple[str, dict[str, Any]]],
+    ) -> None:
+        started = time.monotonic()
+        if not 1 <= len(events) <= 32:
+            raise PlatformError("DELIVERY_INVALID", "增量事件批次数量无效。", 500)
+        async with self._sessions() as session, session.begin():
+            run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status != "running":
+                raise PlatformError("WORKER_LEASE_LOST", "任务已取消，停止增量发布。", 409)
+            allowed = {"progress", "content.delta", "content.completed", "block.upsert", "block.invalidated"}
+            for event_type, payload in events:
+                if event_type not in allowed:
+                    raise PlatformError("DELIVERY_INVALID", "未知增量事件。", 500)
+                _append_event(session, run, event_type, {**payload, "attempt": attempt,
+                              "published_at_ms": int(time.time() * 1000)}, step_id=payload.get("step_id"))
+            content_events = [(kind, payload) for kind, payload in events if kind != "progress"]
+            if content_events:
+                run.result_json = apply_delivery(run.result_json, content_events, attempt)
+        logger.info("run.events.persisted", extra={"run_id": run_id, "attempt": attempt, "item_count": len(events),
+                    "persistence_ms": round((time.monotonic() - started) * 1000, 2)})
+
     async def complete_run(
         self,
         run_id: str,
@@ -680,6 +727,8 @@ class PlatformRepository:
                 return
             if run.status == "cancelling" and run.capability_id == "orchestration.auto":
                 run.status = "cancelled"
+                run.result_json = None
+                _append_event(session, run, "blocks.reset", {"attempt": attempt})
                 run.lease_owner = None
                 run.lease_expires_at = None
                 await finish_case(session, run, "open")
@@ -737,6 +786,8 @@ class PlatformRepository:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
             run.status = "failed"
+            run.result_json = None
+            _append_event(session, run, "blocks.reset", {"attempt": attempt})
             run.error_json = {"code": error_code, "message": message}
             await finish_case(session, run, "needs_review")
             run.lease_owner = None
@@ -758,6 +809,8 @@ class PlatformRepository:
             if run.status != "cancelling":
                 return
             run.status = "cancelled"
+            run.result_json = None
+            _append_event(session, run, "blocks.reset", {"attempt": attempt})
             await finish_case(session, run, "open")
             run.lease_owner = None
             run.lease_expires_at = None

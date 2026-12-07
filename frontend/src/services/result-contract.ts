@@ -75,13 +75,25 @@ function legacy(value: Record<string, unknown>, extensionsAllowed: boolean): Blo
     ? value.reason as Extract<Block, { type: 'unsupported' }>['reason'] : 'invalid_block')
 }
 
+const deliveryCache = new WeakMap<object, { version: number; allowed: boolean; block: Block }>()
+
 export function normalizeResultBlocks(value: unknown, extensionsAllowed = true): Block[] {
   if (!Array.isArray(value)) return []
   const blocks = value.map(block => {
     if (!record(block) || !string(block.type)) return unsupported('invalid_block')
     if (block.type === 'metric' || block.type === 'chart') return block
     if (!['text', 'sql', 'table', 'citation', 'artifact', 'options', 'unsupported'].includes(block.type)) return unsupported('unsupported_type')
-    return legacy(block, extensionsAllowed)
+    const version = Number.isSafeInteger(block.deliveryVersion) ? Number(block.deliveryVersion) : 0
+    const cached = version > 0 ? deliveryCache.get(block) : undefined
+    if (cached?.version === version && cached.allowed === extensionsAllowed) return cached.block
+    const normalized = legacy(block, extensionsAllowed)
+    const delivered = { ...normalized,
+      ...(string(block.id) ? { id: block.id } : {}),
+      ...(Number.isSafeInteger(block.order) ? { order: Number(block.order) } : {}),
+      ...(Number.isSafeInteger(block.deliveryVersion) ? { deliveryVersion: Number(block.deliveryVersion) } : {}),
+      ...(block.deliveryState === 'streaming' || block.deliveryState === 'completed' ? { deliveryState: block.deliveryState } : {}) } as Block
+    if (version > 0) deliveryCache.set(block, { version, allowed: extensionsAllowed, block: delivered })
+    return delivered
   })
   const tables = blocks.filter((block): block is Extract<Block, { type: 'table' }> => block.type === 'table')
   return blocks.map(block => {

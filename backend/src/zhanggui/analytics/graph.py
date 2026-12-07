@@ -1,7 +1,7 @@
 """问数 LangGraph 图。
 
-拓扑：理解 → 三路召回 → 合并 → 筛表/筛指标 → 补上下文 → 生成 → 校验
-→（失败则纠正一次）→ 只读执行。图本身不持有客户端，依赖全部来自 Runtime 上下文。
+拓扑：理解 → 三路召回 → 合并 → 筛表/筛指标；数据库上下文独立预取，三路就绪后生成 SQL。
+校验 →（失败则纠正一次）→ 只读执行。图本身不持有客户端，依赖全部来自 Runtime 上下文。
 """
 
 from typing import Any
@@ -29,6 +29,7 @@ def build_graph() -> Any:
     builder.add_node("execute_sql", nodes.execute_sql)
 
     builder.add_edge(START, "extract_keywords")
+    builder.add_edge(START, "add_extra_context")
     builder.add_edge("extract_keywords", "recall_column")
     builder.add_edge("extract_keywords", "recall_value")
     builder.add_edge("extract_keywords", "recall_metric")
@@ -37,9 +38,7 @@ def build_graph() -> Any:
     builder.add_edge("recall_metric", "merge_retrieved_info")
     builder.add_edge("merge_retrieved_info", "filter_table")
     builder.add_edge("merge_retrieved_info", "filter_metric")
-    builder.add_edge("filter_table", "add_extra_context")
-    builder.add_edge("filter_metric", "add_extra_context")
-    builder.add_edge("add_extra_context", "generate_sql")
+    builder.add_edge(["filter_table", "filter_metric", "add_extra_context"], "generate_sql")
     builder.add_edge("generate_sql", "validate_sql")
     builder.add_conditional_edges(
         "validate_sql",

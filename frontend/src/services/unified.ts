@@ -1,4 +1,5 @@
 import type { Block, RunStatus } from '../types'
+import { reconnectDelay } from './reconnect'
 import { readResultBlocks } from './result-contract'
 import { PlatformApi, PlatformApiError, type RunReference, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
@@ -170,6 +171,7 @@ export class UnifiedClient {
   private async follow(reference: RunReference, caseId: string, onEvent: (event: StreamEvent) => void, signal?: AbortSignal) {
     let run = createEventRun(reference, 'auto')
     for (let reconnect = 0; reconnect < 3; reconnect++) {
+      if (reconnect) await reconnectDelay(reconnect - 1, signal)
       let callbackFailed = false
       try { await this.api.readEvents(reference.run_id, run.lastEventSequence ?? 0, event => {
         run = reduceRunEvent(run, event)

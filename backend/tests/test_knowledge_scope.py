@@ -86,7 +86,7 @@ async def test_choice_resumes_original_question_with_current_revision():
     pending = first["pending_action"]
     choice = next(option for option in pending["options"] if option["revision_ids"] == ["monitor-v1"])
     await executor.execute({"query": "新文本不能覆盖原问题", "answer": choice["value"], "pending_action": pending}, None)
-    executor.retrieve.assert_awaited_once_with("B3-243H如何联网", revision_ids=["monitor-v1"])
+    executor.retrieve.assert_awaited_once_with("B3-243H如何联网", revision_ids=["monitor-v1"], catalog=CATALOG + [extra])
 
 
 @pytest.mark.asyncio

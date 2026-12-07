@@ -7,6 +7,10 @@ from typing import Any, TypedDict
 class DataAgentState(TypedDict, total=False):
     query: str
     keywords: list[str]
+    keyword_vectors: list[list[float]]
+    fast_path: bool
+    required_tables: list[str]
+    required_metrics: list[str]
     retrieved_columns: list[dict[str, Any]]
     retrieved_values: list[dict[str, Any]]
     retrieved_metrics: list[dict[str, Any]]

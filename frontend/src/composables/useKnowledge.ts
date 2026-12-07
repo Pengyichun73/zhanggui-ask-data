@@ -39,7 +39,7 @@ function useKnowledgeRead<Result>(
   }
 
   async function refresh() {
-    if (!mounted || disposed || document.hidden) return
+    if (!mounted || disposed || document.hidden || loading.value) return
     stop()
     const request = new AbortController()
     controller = request
@@ -65,7 +65,8 @@ function useKnowledgeRead<Result>(
         controller = undefined
         loading.value = false
         if (!disposed && !document.hidden && connection.value !== 'unarchived') {
-          timer = setTimeout(() => { void refresh() }, error.value ? errorPollInterval : interval(data.value))
+          const delay = error.value ? errorPollInterval : interval(data.value)
+          timer = setTimeout(() => { void refresh() }, delay * (0.9 + Math.random() * 0.2))
         }
       }
     }

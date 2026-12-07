@@ -142,7 +142,7 @@ function recordReadEvent(run: Run, event: StreamEvent) {
   }
   if (run.status === 'cancelling' && !isSettledRun(view.current.status)) view.current = { ...view.current, status: 'cancelling' }
   view.current = reduceRunEvent(view.current, event)
-  view.renderer.push(view.current, event.type !== 'progress')
+  view.renderer.push(view.current, !['progress', 'content.delta', 'block.upsert'].includes(event.type))
 }
 
 function flushRunRendering(run: Run): void { runRenderers.get(run.id)?.renderer.flush() }
@@ -415,11 +415,14 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       const detail = await platformApi.getSession(reference.sessionId, controller.signal)
       if (detail.session_id !== reference.sessionId) throw new Error('会话响应与恢复引用不匹配。')
       const runId = detail.latest_run?.run_id ?? detail.pending_input?.target_run_id
-      const snapshot = runId ? await platformApi.getRun(runId, controller.signal) : null
+      const caseId = reference.mode === 'auto' ? detail.case_id ?? reference.caseId : undefined
+      const [snapshot, caseValue] = await Promise.all([
+        runId ? platformApi.getRun(runId, controller.signal) : Promise.resolve(null),
+        caseId ? platformApi.getCase(caseId, controller.signal) : Promise.resolve(null),
+      ])
       if (snapshot?.session_id && snapshot.session_id !== detail.session_id) throw new Error('任务不属于待恢复的会话。')
       if (snapshot?.mode && snapshot.mode !== reference.mode) throw new Error('任务模式与恢复引用不匹配。')
-      const caseId = reference.mode === 'auto' ? detail.case_id ?? reference.caseId : undefined
-      const current = caseId ? readServiceCase(await platformApi.getCase(caseId, controller.signal), caseId, detail.session_id) : null
+      const current = caseId ? readServiceCase(caseValue, caseId, detail.session_id) : null
       if (current && current.session_id !== detail.session_id) throw new Error('服务问题与会话不匹配。')
       if (!ownsRead(localId, controller)) return
       saveSessionReference({ localId, mode: reference.mode, sessionId: detail.session_id,
@@ -461,7 +464,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       }
       if (!isSettledRun(tracked.status) && reference.mode !== 'service') {
         const assistant = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
-        if (!assistant) append(target, 'assistant', [], tracked.id)
+        if (!assistant) append(target, 'assistant', tracked.blocks, tracked.id)
         const receive = (event: StreamEvent) => { if (ownsRead(localId, controller)) recordReadEvent(tracked, event) }
         sessionRecovery[localId] = { status: 'ready' }
         if (reference.mode === 'auto') {

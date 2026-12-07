@@ -1,4 +1,5 @@
 import uuid
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, TypedDict
@@ -14,6 +15,7 @@ from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.unified.contracts import CapabilityResult, demo_mapping, evaluate_eligibility, explicit_order_id, query_goals, technical_question
 from zhanggui.unified.repository import CaseRepository, ScopeRepository
+from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
 
 
 class ServiceState(TypedDict, total=False):
@@ -115,6 +117,7 @@ class UnifiedServiceExecutor:
                 selected_order = explicit_order_id(query)
                 if selected_order:
                     plan["order_id"] = selected_order
+        plan["owner_id"] = context.owner_id
         if not plan["goals"]:
             return {"result": self.waiting(plan, "collect_detail", "请说明需要查询订单、物流、设备资料还是售后资格。", [], "query")}
         grants = await self.scopes.grants(context.owner_id)
@@ -165,7 +168,7 @@ class UnifiedServiceExecutor:
         result_blocks: list[list[dict[str, Any]]] = []
         blocks: list[dict[str, Any]] = [{"type": "text", "text": f"订单 {detail.order_id} · 当前记录状态：{detail.order_status}"}]
         observed_at = datetime.now(UTC).isoformat()
-        for goal in plan["goals"]:
+        async def execute_goal(goal: str) -> tuple[CapabilityResult, list[dict[str, Any]]]:
             await publish_progress({"step_id": goal, "step": {"order": "查询订单", "logistics": "查询物流", "troubleshooting": "检索适用资料", "eligibility": "检查售后资格"}[goal], "status": "running"})
             try:
                 result, goal_blocks = await self.read_goal(goal, plan, detail, line, observed_at)
@@ -174,9 +177,26 @@ class UnifiedServiceExecutor:
                     "code": error.code, "message": error.message, "retryable": False,
                 })
                 goal_blocks = [{"type": "text", "text": error.message}]
-            result_blocks.append(goal_blocks)
-            results.append(result)
+            goal_blocks = stable_blocks("service:" + goal, goal_blocks,
+                                        {"order": 100, "logistics": 200, "troubleshooting": 300, "eligibility": 400}[goal])
+            if self.settings.progressive_delivery_enabled:
+                async def validate_branch() -> None:
+                    await self.check_publication(plan, detail, line,
+                        scope=(result.data or {}).get("knowledge_scope") if result.capability_id == "knowledge.retrieve" else None)
+
+                await publish_blocks(goal_blocks, validate_branch)
             await publish_progress({"step_id": goal, "step": goal, "status": "success" if result.status == "succeeded" else "error"})
+            return result, goal_blocks
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(execute_goal(goal)) for goal in plan["goals"]]
+        except* PlatformError as errors:
+            raise errors.exceptions[0]
+        for task in tasks:
+            result, goal_blocks = task.result()
+            results.append(result)
+            result_blocks.append(goal_blocks)
         current_grants = await self.scopes.grants(context.owner_id)
         if not any(grant["customer_id"] == plan["customer_id"] for grant in current_grants):
             raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "业务客户授权已变化，本轮结果未发布。", 403)
@@ -205,6 +225,19 @@ class UnifiedServiceExecutor:
             "warnings": [warning for result in results for warning in result.warnings],
             "case_status": "needs_review" if unresolved else "answered",
         }
+
+    async def check_publication(self, plan: dict[str, Any], detail: Any, line: Any, *, scope: Any = None) -> None:
+        grants = await self.scopes.grants(plan["owner_id"])
+        if not any(grant["customer_id"] == plan["customer_id"] for grant in grants):
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "业务客户授权已变化，结果未发布。", 403)
+        async with self.customer_sessions() as session:
+            latest = await CustomerRepository(session).get_order(plan["customer_id"], detail.order_id)
+        if latest is None:
+            raise PlatformError("ORDER_NOT_FOUND", "订单归属已变化，结果未发布。", 404)
+        if scope is not None:
+            selected = next((item for item in latest.items if item["order_detail_id"] == line["order_detail_id"]), None)
+            if selected is None or selected["sku_id"] != line["sku_id"] or await self.knowledge_scope(line["sku_id"]) != scope:
+                raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "商品资料适用范围已变化，结果未发布。", 409)
 
     def context_snapshot(
         self, plan: dict[str, Any], detail: Any, results: list[CapabilityResult], observed_at: str,
@@ -298,16 +331,20 @@ class UnifiedServiceExecutor:
                             "revision_id": chunk.revision_id, "chunk_id": chunk.chunk_id, "title": chunk.title,
                             "section": chunk.parent_title, "excerpt": chunk.evidence_excerpt or chunk.content, "page_start": chunk.page_start,
                             "page_end": chunk.page_end} for chunk in chunks]
+        async def validate_text() -> None:
+            await self.check_publication(plan, detail, line, scope=scope)
+
         answer = await self.knowledge.answer(
             "仅依据以下资料回答当前技术问题，不讨论订单、物流或售后资格。"
             "手册中的示例网络名称、密码、地址和参数只用于演示，不要当作用户必须设置的值；应说明由用户自行设置。"
             "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question, chunks,
+            guard=validate_text, order=300 + len(result.warnings),
         )
         if await self.knowledge_scope(line["sku_id"]) != scope:
             plan["product_id"] = None
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。")
         result.data = {"product": product, "technical_query": question, "knowledge_scope": scope, "mapping_demo": demo_mapping(scope)}
-        return result, [{"type": "text", "text": warning["message"]} for warning in result.warnings] + to_blocks(answer, chunks)
+        return result, [{"type": "text", "text": warning["message"]} for warning in result.warnings] + stable_blocks("knowledge", to_blocks(answer, chunks))
 
     async def knowledge_scope(self, sku_id: str) -> dict[str, Any]:
         return await self.scopes.knowledge_scope(sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model)

@@ -6,6 +6,7 @@
 
 import math
 from collections.abc import Sequence
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -13,8 +14,18 @@ import httpx
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.orchestration.harness import observation_span
+from zhanggui.core.performance import timed
 
 _MAX_TEXT_LENGTH = 20_000
+
+
+@asynccontextmanager
+async def _request_client(timeout: float, shared: httpx.AsyncClient | None = None):
+    if shared is not None:
+        yield shared
+    else:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            yield client
 
 
 def _validate_texts(texts: Sequence[str]) -> None:
@@ -41,6 +52,7 @@ class SiliconFlowEmbeddings:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
         return {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
 
+    @timed("embedding_ms")
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         _validate_texts(texts)
         headers = self._headers()
@@ -86,12 +98,23 @@ class SiliconFlowReranker:
         self._max_documents = settings.rerank_max_documents
         self._timeout = settings.inference_timeout_seconds
         self._api_key = settings.siliconflow_key
+        self._client: httpx.AsyncClient | None = None
+
+    async def __aenter__(self):
+        self._client = httpx.AsyncClient(timeout=self._timeout)
+        return self
+
+    async def __aexit__(self, *args):
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
     def _headers(self) -> dict[str, str]:
         if not self._api_key:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
         return {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
 
+    @timed("rerank_ms")
     async def rerank(self, query: str, documents: Sequence[str], limit: int) -> list[tuple[int, float]]:
         """返回 (原始下标, 分数)，按分数降序，最多 limit 条。"""
         if not query.strip():
@@ -112,7 +135,7 @@ class SiliconFlowReranker:
         }
         with observation_span("ai.rerank", model=self._model, item_count=len(documents), provider="siliconflow") as metrics:
             try:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                async with _request_client(self._timeout, self._client) as client:
                     response = await client.post(
                         f"{self._base_url}/rerank", json=payload, headers=self._headers()
                     )

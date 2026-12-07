@@ -4,12 +4,16 @@ import logging
 import asyncio
 import re
 import uuid
+import time
 from dataclasses import replace
+from contextlib import aclosing, nullcontext
 from typing import Any
 
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.async_io import blocking_io
+from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, resolve_scope, scoped_catalog, semantic_query
@@ -90,6 +94,7 @@ class KnowledgeExecutor:
     def __init__(self, settings: Settings, platform_sessions: Any = None) -> None:
         self._settings = settings
         self._platform_sessions = platform_sessions
+        self._llm: Any = None
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
@@ -124,7 +129,7 @@ class KnowledgeExecutor:
                     "target": {"kind": "input", "interactionId": identifier, "interactionVersion": 1}}],
                     "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "select_document"},
                     "pending_action": {"kind": "knowledge_scope", "query": query, "options": options}}
-        selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None)
+        selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None, catalog=catalog)
         if not selected:
             return {"blocks": to_blocks("", [])}
         versioned = [chunk for chunk in selected if chunk.revision_id]
@@ -137,12 +142,23 @@ class KnowledgeExecutor:
             answer_query = "本轮用户已选择适用资料：" + "；".join(document["title"] for document in scope.documents) + "。仅回答所选资料的范围。\n原始问题：" + query
         elif scope.status == "specific":
             answer_query = "本轮检索限定的已发布资料：" + "；".join(document["title"] for document in scope.documents) + "。文档标题仅说明本轮检索范围，不扩大原文支持的参数、接口或功能。\n原始问题：" + query
-        answer = await self.answer(answer_query, selected)
-        if versioned or scope.status == "specific":
-            current = await self.catalog()
-            if (versioned and not evidence_in_scope(versioned, current)) or any(document not in current for document in scope.documents):
-                raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料或处理版本关联已变化，本次答复未发布。", 409)
-        return {"blocks": to_blocks(answer, selected), "knowledge_scope": {
+        async def validate_publication() -> None:
+            if versioned or scope.status == "specific":
+                current = await self.catalog()
+                if (versioned and not evidence_in_scope(versioned, current)) or any(document not in current for document in scope.documents):
+                    raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料或处理版本关联已变化，本次答复未发布。", 409)
+
+        versioned_scope = bool(versioned) and len(versioned) == len(selected)
+        answer = await self.answer(answer_query, selected, guard=validate_publication if versioned_scope else None)
+        await validate_publication()
+        blocks = stable_blocks("knowledge", to_blocks(answer, selected))
+        if self._settings.progressive_delivery_enabled and versioned_scope:
+            for index, block in enumerate(blocks):
+                if block["type"] == "citation":
+                    continue
+                await publish("content.completed" if index == 0 else "block.upsert", {
+                    "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
+        return {"blocks": blocks, "knowledge_scope": {
             "status": scope.status, "revision_ids": scope.revision_ids,
         }}
 
@@ -155,10 +171,39 @@ class KnowledgeExecutor:
             collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model,
         )
 
-    async def answer(self, query: str, selected: list[KnowledgeChunk]) -> str:
-        llm = _build_llm(self._settings)
+    async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0) -> str:
+        if self._llm is None:
+            self._llm = _build_llm(self._settings)
+        llm = self._llm
         prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
         try:
+            if self._settings.knowledge_model_streaming_enabled and callable(getattr(llm, "astream", None)):
+                enabled = self._settings.progressive_delivery_enabled and self._settings.knowledge_token_delivery_enabled and guard is not None
+
+                async def check() -> None:
+                    if guard is not None:
+                        await guard()
+
+                started = time.monotonic()
+                first = True
+                async with TextDelivery("knowledge:0", check, enabled, order) as delivery, aclosing(
+                    llm.astream(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
+                ) as stream:
+                    async for chunk in stream:
+                        content = getattr(chunk, "content", "")
+                        text = content if isinstance(content, str) else "".join(
+                            block.get("text", "") for block in content if isinstance(block, dict) and block.get("type") in {"text", "text_delta"}
+                        )
+                        if not text:
+                            continue
+                        if first:
+                            logger.info("ai.answer.first_text", extra={"llm_ttft_ms": round((time.monotonic() - started) * 1000, 2)})
+                            first = False
+                        await delivery.append(text)
+                logger.info("ai.answer.stream.completed", extra={"llm_total_ms": round((time.monotonic() - started) * 1000, 2)})
+                if not delivery.text.strip():
+                    raise PlatformError("KNOWLEDGE_GENERATION_EMPTY", "模型未返回可用正文。", 502)
+                return delivery.text
             message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
         except PlatformError:
             raise
@@ -169,12 +214,12 @@ class KnowledgeExecutor:
             content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
         return str(content)
 
-    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "") -> list[KnowledgeChunk]:
+    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None) -> list[KnowledgeChunk]:
         if not query:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
         if revision_ids == []:
             return []
-        catalog = await self.catalog()
+        catalog = await self.catalog() if catalog is None else catalog
         if model_code and revision_ids is not None:
             catalog = scoped_catalog(catalog, [document for document in catalog if document["revision_id"] in revision_ids], model_code)
         scope = resolve_scope(query, catalog)
@@ -202,8 +247,8 @@ class KnowledgeExecutor:
                 revisions = [revision for revision in revisions if revision in revision_ids]
                 if not revisions:
                     return []
-            has_legacy = revision_ids is None and await asyncio.to_thread(store.has_collection)
-            has_ingested = bool(revisions) and await asyncio.to_thread(ingested.has_collection)
+            has_legacy = revision_ids is None and await blocking_io(store.has_collection)
+            has_ingested = bool(revisions) and await blocking_io(ingested.has_collection)
             if not has_legacy and not has_ingested:
                 raise PlatformError(
                     "KNOWLEDGE_UNAVAILABLE", "知识库集合尚未建立，请先完成文档导入。", 503
@@ -212,10 +257,10 @@ class KnowledgeExecutor:
             candidates: list[KnowledgeChunk] = []
             if has_legacy:
                 with observation_span("knowledge.retrieve", step_id="legacy", item_count=self._settings.knowledge_candidate_k):
-                    candidates.extend(await asyncio.to_thread(store.search, vectors, limit=self._settings.knowledge_candidate_k))
+                    candidates.extend(await blocking_io(store.search, vectors, limit=self._settings.knowledge_candidate_k))
             if has_ingested:
                 with observation_span("knowledge.retrieve", step_id="published", item_count=self._settings.knowledge_candidate_k):
-                    hits = await asyncio.to_thread(ingested.search, vectors,
+                    hits = await blocking_io(ingested.search, vectors,
                         limit=self._settings.knowledge_candidate_k, revision_ids=revisions)
                     documents = [document for document in catalog if document["revision_id"] in revisions]
                     accepted = [chunk for chunk in hits if evidence_in_scope([chunk], documents)]
@@ -243,8 +288,8 @@ class KnowledgeExecutor:
             })
             return selected
         finally:
-            await asyncio.to_thread(store.close)
-            await asyncio.to_thread(ingested.close)
+            await blocking_io(store.close)
+            await blocking_io(ingested.close)
 
     async def _embed(self, query: str) -> list[float]:
         # 知识库集合由 BGE-M3 建库，查询必须使用同一模型，否则向量空间不兼容。
@@ -279,9 +324,22 @@ class KnowledgeExecutor:
         excerpts: dict[int, str] = {}
         reranker = SiliconFlowReranker(self._settings)
         batch_size = self._settings.rerank_max_documents
-        for offset in range(0, len(windows), batch_size):
+        semaphore = asyncio.Semaphore(self._settings.knowledge_rerank_concurrency)
+
+        async def rank(offset: int) -> tuple[list[tuple[int, str]], list[tuple[int, float]]]:
             batch = windows[offset:offset + batch_size]
-            ranked = await reranker.rerank(query, [content for _, content in batch], len(batch))
+            async with semaphore:
+                ranked = await reranker.rerank(query, [content for _, content in batch], len(batch))
+            return batch, ranked
+
+        async with (reranker if hasattr(reranker, "__aenter__") else nullcontext(reranker)):
+            try:
+                async with asyncio.TaskGroup() as group:
+                    tasks = [group.create_task(rank(offset)) for offset in range(0, len(windows), batch_size)]
+            except* PlatformError as errors:
+                raise errors.exceptions[0]
+        for task in tasks:
+            batch, ranked = task.result()
             for index, score in ranked:
                 parent = batch[index][0]
                 if score > scores.get(parent, float("-inf")):

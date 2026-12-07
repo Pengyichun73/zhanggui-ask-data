@@ -65,11 +65,11 @@ Worker 仍先验证 Access 身份，再转发请求；Cloudflare 上游请求保
 
 ## 默认预算与并发边界
 
-下表来自 Settings、`.env.example` 和 Compose 的源码，不是当前进程实际配置。未读取真实 `.env`，所有数值本轮保持不变。
+下表来自 Settings、`.env.example` 和 Compose 的源码，不代表任意环境的实际进程配置。2026-12-07 已调整 Worker 并发与分通道策略，实际修复和复测见 `response-optimization.md`；其余预算含义保持不变。
 
 | 范围 | 源码默认/显式配置 | 含义与限制 |
 | --- | --- | --- |
-| Worker 并发 | APP_WORKER_CONCURRENCY=1 | 每个 Worker 进程的运行循环数，不是跨实例全局并发或模型请求总并发；图内并行分支仍可能同时调用模型 |
+| Worker 并发 | APP_WORKER_CONCURRENCY=3 | 一个问数通道、两个其他能力通道；显式设为 1 时恢复混合串行。不是跨实例全局并发或模型请求总并发 |
 | Worker 空闲/租约 | 0.5 秒轮询、60 秒租约，约租约/3 续租 | 不替换为建议值；续租失败会取消本次执行，但外部任务停止仍需实测 |
 | AI 模型调用 | AI_MAX_MODEL_CALLS=12 | 基于 LangChain callback 的任务内调用计数；0 表示不限制，不包含单独 Embedding/Rerank HTTP 调用的统一费用限额 |
 | AI Token | AI_MAX_TOTAL_TOKENS=0 | 默认不设总量上限；非零时根据已上报使用量在下一次模型调用前检查，缺失 usage、当前调用输出及供应方内部重试不能视为严格费用上限 |

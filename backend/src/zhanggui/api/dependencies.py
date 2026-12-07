@@ -7,9 +7,15 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.performance import measurement
 
 
 def get_owner_id(request: Request) -> str:
+    with measurement("authorization_ms", step_id="http.identity"):
+        return _resolve_owner(request)
+
+
+def _resolve_owner(request: Request) -> str:
     settings = request.app.state.settings
     if settings.environment == "local":
         return "local-user"

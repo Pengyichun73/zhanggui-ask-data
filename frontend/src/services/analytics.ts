@@ -2,6 +2,7 @@ import type { Block, Mode, RunStatus, Step } from '../types'
 import { PlatformApi, PlatformApiError, type RunReference, type StreamEvent } from './api'
 import { createEventRun, eventRecord, isSettledRun, reduceRunEvent, reduceRunSnapshot, RunEventError } from './run-events'
 import type { ReferenceOptions } from './session-references'
+import { reconnectDelay } from './reconnect'
 
 export interface AnalyticsRunResult {
   schemaVersion?: string
@@ -78,6 +79,7 @@ export class AnalyticsClient {
     let current = createEventRun(reference, 'analytics')
     let interaction: AnalyticsRunResult['interaction']
     for (let reconnect = 0; reconnect < 3; reconnect++) {
+      if (reconnect) await reconnectDelay(reconnect - 1, signal)
       let callbackFailed = false
       try {
         await this.api.readEvents(reference.run_id, current.lastEventSequence ?? 0, event => {

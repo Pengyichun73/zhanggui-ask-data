@@ -2,6 +2,10 @@
 
 当前实际安装状态、数据范围和绝对路径启停命令见 `installation-status.md`。下文为可重复使用的部署说明。
 
+2026-12-07 的接口修复、问数/交互分通道、缓存边界与真实响应复测见 `response-optimization.md`。默认 Worker 并发为 3（一个问数消费者、两个其他能力消费者），不是三个无差别问数任务并发。
+
+后续仅静态实施的低延迟改造见 `latency-optimization-plan.md` 和 `latency-optimization-report.md`；该轮未测试、未构建、未启动或部署，不能沿用上一轮实测作为新版性能验收。
+
 受邀公网模式使用 Cloudflare Access、Worker、Named Tunnel、本机受限代理和现有 Vercel，完整启动、停止、发布、验收与恢复说明见 `invited-public-access.md`。该模式保持知识入库关闭，当前版本的真实执行状态应查看私有配置报告，不能把历史安装记录当作本次业务验收。
 
 服务器前端、API 和 Worker 的可选完整发布入口为 `docker-compose.server-app.yml`，步骤与运行边界见 `server-application.md`。该入口复用现有数据服务，仅监听回环地址，不开放新的公网入口；当前模型网关仍通过私有转发连接本机。
@@ -180,3 +184,6 @@ Vercel Git 构建仅发布其前端目标；Cloudflare Worker/origin 需要各�
 普通启动不更改线上安全组、服务器 SSH 设置或 root 密码。仅在显式运行相应 Compose 命令时创建或更新本项目容器；不会自动执行数据迁移、索引重建或文档入库。
 
 从旧分工切换时，若服务器以前启动过 api/worker，需要先用旧版 Compose 停止它们；新版服务列表移除后，`up` 不会自动停止旧容器。旧方案固定容器名可用 `docker stop zg-worker zg-api` 显式停止，仅在确认它们属于本项目后执行。不要用 `--remove-orphans` 或删除数据卷处理这次切换。本机 Compose 保留原来的项目名 `zhanggui-offline`，以继续使用原本机文档缓存卷。
+# 低延迟配置验收
+
+快路径、独立业务块交付的最新配置、真实数据库/SSE 验收和回退步骤见 [低延迟优化修复、验收与启用](latency-completion-20261207.md)。知识正文提前逐 Token 交付仍关闭；服务保持人工启停，不因启用优化变为随 Docker 自动启动。

@@ -1,6 +1,8 @@
 import type { Mode, Run, RunStatus, Step } from '../types'
 import { readResultBlocks } from './result-contract'
 import type { RunReference, RunSnapshot, StreamEvent } from './api'
+import { applyContentEvent } from './content-events'
+import { markRendered } from './performance'
 
 export class RunEventError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -25,8 +27,12 @@ export function parseRunStatus(value: string): RunStatus {
 }
 
 export function createEventRun(reference: RunReference, mode: Mode): Run {
+  const result = eventRecord((reference as RunSnapshot).result)
+  const delivery = eventRecord(result?.delivery)
   return { id: reference.run_id, backendRunId: reference.run_id, title: '', mode,
-    status: parseRunStatus(reference.status), createdAt: '', steps: [], blocks: [], source: 'backend' }
+    status: parseRunStatus(reference.status), createdAt: '', steps: [], blocks: readResultBlocks(result), source: 'backend',
+    lastEventSequence: reference.last_event_sequence ?? 0, deliveryAttempt: reference.attempt ?? 0,
+    deliveryVersions: eventRecord(delivery?.versions) as Record<string, number> | undefined }
 }
 
 export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
@@ -35,8 +41,12 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   }
   const result = eventRecord(snapshot.result)
   const error = eventRecord(snapshot.error)
+  const delivery = eventRecord(result?.delivery)
   return { ...current, status: parseRunStatus(snapshot.status),
-    blocks: Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
+    lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
+    deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
+    deliveryVersions: (eventRecord(delivery?.versions) ?? {}) as Record<string, number>,
+    blocks: ['failed', 'cancelled', 'interrupted'].includes(snapshot.status) ? [] : Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
     steps: snapshot.status === 'failed'
       ? current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step) : current.steps,
     error: typeof error?.message === 'string' ? error.message
@@ -48,6 +58,9 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
   const next: Run = { ...current, lastEventSequence: event.sequence }
   if (['completed', 'failed', 'cancelled', 'interrupted'].includes(current.status)) return next
   const payload = event.payload
+  if (['content.delta', 'content.completed', 'block.upsert', 'block.invalidated', 'blocks.reset'].includes(event.type)) {
+    return applyContentEvent(next, event)
+  }
   if (event.type === 'input.consumed' || event.type === 'input.abandoned') {
     if (current.status === 'waiting_input') next.status = 'completed'
     return next
@@ -58,16 +71,20 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     if (Array.isArray(result?.blocks)) next.blocks = readResultBlocks(result)
   } else if (event.type === 'run.failed') {
     next.status = 'failed'
+    next.blocks = []
     const message = eventRecord(payload.error)?.message
     next.error = typeof message === 'string' ? message : '任务执行失败。'
     next.steps = current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step)
-  } else if (event.type === 'run.cancelled') next.status = 'cancelled'
-  else if (event.type === 'run.interrupted') next.status = 'interrupted'
+  } else if (event.type === 'run.cancelled') { next.status = 'cancelled'; next.blocks = [] }
+  else if (event.type === 'run.interrupted') { next.status = 'interrupted'; next.blocks = [] }
   else if (current.status !== 'waiting_input') {
     if (event.type === 'run.waiting_input' || event.type === 'input.required') next.status = 'waiting_input'
     else if (event.type === 'run.cancellation_requested') next.status = 'cancelling'
     else if (event.type === 'run.queued' && current.status === 'queued') next.status = 'queued'
-    else if (event.type === 'run.started' && current.status !== 'cancelling') next.status = 'running'
+    else if (event.type === 'run.started' && current.status !== 'cancelling') {
+      next.status = 'running'
+      next.deliveryAttempt = typeof payload.attempt === 'number' ? payload.attempt : current.deliveryAttempt
+    }
     else if (event.type === 'progress') {
       const title = typeof payload.step === 'string' ? payload.step : '执行中'
       const status: Step['status'] = payload.status === 'success' ? 'completed' : payload.status === 'error' ? 'failed' : 'running'
@@ -93,7 +110,16 @@ export function createProgressRenderer<Value>(publish: (value: Value) => void, s
     clearFrame()
     const next = pending
     pending = undefined
-    if (!disposed && !signal?.aborted && next) publish(next.value)
+    if (!disposed && !signal?.aborted && next) {
+      const started = performance.now()
+      publish(next.value)
+      const value = next.value as Partial<Run>
+      if (value.backendRunId && value.blocks) requestAnimationFrame(() => {
+        if (!signal?.aborted && !document.hidden) markRendered(value.backendRunId!, started,
+          value.blocks!.some(block => block.type === 'table' || block.type === 'sql'),
+          !!value.status && isSettledRun(value.status))
+      })
+    }
   }
 
   function dispose() {

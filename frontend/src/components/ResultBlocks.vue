@@ -33,6 +33,7 @@ const presentations = computed(() => {
 const citations = computed(() => displayBlocks.value.flatMap(block => block.type === 'citation' ? [block.citation] : []))
 const keyedBlocks = computed(() => {
   const identities = renderedBlocks.value.map(block => {
+    if (block.id) return `block:${block.id}`
     if (block.type === 'table' && block.id) return `table:${block.id}`
     if (block.type === 'citation' && block.citation.id) return `citation:${citationKey(block.citation)}`
     if (block.type === 'options') return block.target.kind === 'input'

@@ -27,10 +27,18 @@ def _stable_id(*parts: str) -> str:
     return digest[:32]
 
 
+def _array(value: Any) -> list[Any] | tuple[Any, ...]:
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise PlatformError("METADATA_INVALID", "索引输入必须是已解析的数组，禁止逐字符索引 JSON 文本。", 400)
+    return value
+
+
 def _column_points(column: Any) -> list[VectorPoint]:
     business_id = column.id
     texts = [(column.name, "name"), (column.description or "", "description")]
-    for alias in column.alias or []:
+    for alias in _array(column.alias):
         if isinstance(alias, str):
             texts.append((alias, "alias"))
     points = [
@@ -49,7 +57,7 @@ def _column_points(column: Any) -> list[VectorPoint]:
 def _metric_points(metric: Any) -> list[VectorPoint]:
     business_id = metric.id
     texts = [(metric.name, "name"), (metric.description or "", "description")]
-    for alias in metric.alias or []:
+    for alias in _array(metric.alias):
         if isinstance(alias, str):
             texts.append((alias, "alias"))
     return [
@@ -91,32 +99,28 @@ async def rebuild(*, only: str = "all") -> dict[str, int]:
         metric_points: list[VectorPoint] = []
         for metric in metrics:
             metric_points.extend(_metric_points(metric))
+        column_points = list({point.point_id: point for point in column_points}.values())
+        metric_points = list({point.point_id: point for point in metric_points}.values())
 
-        vectors.ensure_collections()
+        value_rows: dict[str, dict[str, str]] = {}
+        for column in columns:
+            for example in _array(column.examples):
+                value = str(example).strip()
+                if value:
+                    identifier = f"{column.id}.{value}"
+                    value_rows[identifier] = {"id": identifier, "value": value, "column_id": column.id}
+
+        prepared: list[tuple[str, list[VectorPoint], list[list[float]]]] = []
         for kind, points in (("column", column_points), ("metric", metric_points)):
             if not points:
                 continue
-            vectors.replace(
-                kind,
-                points,
-                await embeddings.embed([point.text for point in points]),
-            )
+            prepared.append((kind, points, await embeddings.embed([point.text for point in points])))
+        vectors.ensure_collections()
+        for kind, points, embedded in prepared:
+            vectors.replace(kind, points, embedded)
 
-        value_rows: list[dict[str, str]] = []
-        for column in columns:
-            for example in column.examples or []:
-                text = str(example).strip()
-                if not text:
-                    continue
-                value_rows.append(
-                    {
-                        "id": f"{column.id}.{text}",
-                        "value": text,
-                        "column_id": column.id,
-                    }
-                )
         if only == "all":
-            await values.replace(value_rows)
+            await values.replace(list(value_rows.values()))
         logger.info(
             "analytics.index.rebuilt",
             extra={

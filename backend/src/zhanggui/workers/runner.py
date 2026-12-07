@@ -12,6 +12,7 @@ from zhanggui.core.errors import PlatformError
 from zhanggui.core.logging import log_context
 from zhanggui.orchestration.harness import execute_capability
 from zhanggui.storage.repository import PlatformRepository
+from zhanggui.orchestration.delivery import EventBuffer, bind_delivery, reset_delivery
 
 
 logger = logging.getLogger(__name__)
@@ -44,12 +45,9 @@ class RunWorker:
                 task_group.create_task(self._run_loop(worker_index))
 
     async def _run_loop(self, worker_index: int) -> None:
-        del worker_index
+        analytics = None if self._settings.worker_concurrency == 1 else worker_index == 0
         while True:
-            stale_cancel = await self._repository.cancel_stale_run()
-            if stale_cancel is not None:
-                continue
-            run = await self._repository.claim_next_run(self._worker_id)
+            run = await self._repository.claim_next_run(self._worker_id, analytics=analytics)
             if run is None:
                 await asyncio.sleep(self._settings.worker_poll_interval_seconds)
                 continue
@@ -79,15 +77,27 @@ class RunWorker:
             attempt=run.attempt,
             worker_id=self._worker_id,
         )
-        async def progress_sink(event: dict[str, Any]) -> None:
-            await self._repository.append_progress(run.id, self._worker_id, run.attempt, event)
+        buffer = EventBuffer(self._repository, run, self._worker_id) if self._settings.progressive_delivery_enabled else None
 
-        execution = asyncio.create_task(
-            execute_capability(executor, dict(run.input_json), context, self._settings, progress_sink)
-        )
+        async def progress_sink(event: dict[str, Any]) -> None:
+            if buffer is not None:
+                await buffer.emit("progress", event)
+            else:
+                await self._repository.append_progress(run.id, self._worker_id, run.attempt, event)
+
+        async def invoke() -> dict[str, Any]:
+            token = bind_delivery(buffer)
+            try:
+                return await execute_capability(executor, dict(run.input_json), context, self._settings, progress_sink)
+            finally:
+                reset_delivery(token)
+
+        execution = asyncio.create_task(invoke())
         heartbeat = asyncio.create_task(self._heartbeat(run, execution))
         try:
             result = await execution
+            if buffer is not None:
+                await buffer.flush()
             if not isinstance(result, dict):
                 raise PlatformError("INVALID_CAPABILITY_RESULT", "业务能力必须返回标准化对象。", 500)
             if await self._repository.should_cancel_run(run.id, self._worker_id, run.attempt):
@@ -124,6 +134,8 @@ class RunWorker:
                 PlatformError("INTERNAL_ERROR", "任务执行失败，请联系系统管理员并提供任务编号。", 500),
             )
         finally:
+            if buffer is not None:
+                await buffer.close()
             heartbeat.cancel()
             with suppress(asyncio.CancelledError):
                 await heartbeat

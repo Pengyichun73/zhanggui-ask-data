@@ -5,6 +5,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.performance import timed
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.storage.models import PlatformRun, PlatformSession, utc_now_naive
 from zhanggui.unified.contracts import ServiceContext, check_idempotency, request_hash
@@ -226,6 +227,7 @@ class ScopeRepository:
     def __init__(self, sessions: Any) -> None:
         self.sessions = sessions
 
+    @timed("authorization_ms")
     async def grants(self, owner_id: str) -> list[dict[str, Any]]:
         async with self.sessions() as session:
             rows = await session.scalars(select(CustomerGrant).where(

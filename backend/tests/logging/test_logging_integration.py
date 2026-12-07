@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
 
 from zhanggui.analytics.capability import AnalyticsExecutor
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
@@ -94,7 +95,7 @@ async def test_cancelling_run_does_not_accept_new_progress():
 async def test_real_analytics_graph_worker_and_progress_bridge(recorded_logs, logging_settings, fails):
     model = GenericFakeChatModel(messages=iter([
         AIMessage(content=content, usage_metadata={"input_tokens": 4, "output_tokens": 1, "total_tokens": 5})
-        for content in ['["字段"]'] * 4 + ["SELECT amount FROM orders"]
+        for content in ['["字段"]', "SELECT amount FROM orders"]
     ]))
     if fails:
         async def fail_model(*args, **kwargs):
@@ -148,30 +149,40 @@ async def test_real_analytics_graph_worker_and_progress_bridge(recorded_logs, lo
         repository.complete_run.assert_awaited_once()
         repository.fail_run.assert_not_awaited()
         summary = next(record for record in records if record["event"] == "ai.execution.summary")
-        assert summary["model_calls"] == 5 and summary["total_tokens"] == 25
+        assert summary["model_calls"] == 2 and summary["total_tokens"] == 10
         assert {event.step_id for event in events} >= {"extract_keywords", "generate_sql", "validate_sql", "execute_sql"}
         assert all(record.get("run_id") == "run-1" for record in records if record["event"].startswith("ai."))
 
 
+class UsageStreamingChatModel(GenericFakeChatModel):
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        message = self._generate(messages, stop, run_manager, **kwargs).generations[0].message
+        yield ChatGenerationChunk(message=AIMessageChunk(content=message.content))
+        yield ChatGenerationChunk(message=AIMessageChunk(content="", usage_metadata=message.usage_metadata, chunk_position="last"))
+
+
 @pytest.mark.asyncio
-async def test_knowledge_executor_uses_shared_model_observation(recorded_logs, logging_settings, monkeypatch):
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("reports_usage", [False, True])
+async def test_knowledge_executor_uses_shared_model_observation(recorded_logs, logging_settings, monkeypatch, streaming, reports_usage):
     chunk = SimpleNamespace(
         content="synthetic-private-document " * 3, score=0.9, title="合成资料", chunk_id="chunk-1",
         item_name="item", parent_title="", document_id="", revision_id="", evidence_excerpt="", page_start=1, page_end=1,
     )
     store = SimpleNamespace(has_collection=Mock(return_value=True), search=Mock(return_value=[chunk]), close=Mock())
     monkeypatch.setattr("zhanggui.knowledge.capability.KnowledgeVectorStore", Mock(return_value=store))
-    model = GenericFakeChatModel(messages=iter([AIMessage(
-        content="synthetic-private-answer [1]", usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10},
+    model = UsageStreamingChatModel(messages=iter([AIMessage(
+        content="synthetic-private-answer [1]", usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10} if reports_usage else None,
     )]))
     monkeypatch.setattr("zhanggui.knowledge.capability._build_llm", Mock(return_value=model))
-    executor = KnowledgeExecutor(logging_settings)
+    executor = KnowledgeExecutor(logging_settings.model_copy(update={"knowledge_model_streaming_enabled": streaming}))
     executor._embed = AsyncMock(return_value=[1.0])
     context = WorkerRunContext("run-1", "session-1", "owner-1", 1, "worker-1")
     result = await execute_capability(executor, {"query": "synthetic-private-query"}, context, logging_settings, AsyncMock())
     assert result["blocks"][0]["text"] == "synthetic-private-answer [1]"
     summary = next(record for record in recorded_logs.records() if record["event"] == "ai.execution.summary")
-    assert summary["model_calls"] == 1 and summary["total_tokens"] == 10
+    assert summary["model_calls"] == 1
+    assert summary["total_tokens"] == (10 if reports_usage else None)
     assert "synthetic-private" not in recorded_logs.text()
 
 

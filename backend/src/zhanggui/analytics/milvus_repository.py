@@ -9,6 +9,7 @@ from typing import Any
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.performance import timed
 
 _OUTPUT_FIELDS = ("business_id", "kind", "text")
 
@@ -25,6 +26,7 @@ class MilvusVectorStore:
     def __init__(self, settings: Settings) -> None:
         self._uri = settings.milvus_uri
         self._dimensions = settings.embedding_dimensions
+        self._timeout = settings.analytics_query_timeout_seconds
         self._collections = {
             "column": settings.milvus_column_collection,
             "metric": settings.milvus_metric_collection,
@@ -40,7 +42,7 @@ class MilvusVectorStore:
                 raise PlatformError(
                     "DEPENDENCY_UNAVAILABLE", "缺少 pymilvus 依赖，请安装 analytics extra。", 503
                 ) from exc
-            self._client = MilvusClient(uri=self._uri)
+            self._client = MilvusClient(uri=self._uri, timeout=self._timeout)
         return self._client
 
     def close(self) -> None:
@@ -108,27 +110,28 @@ class MilvusVectorStore:
     def search(self, kind: str, vector: list[float], limit: int = 10) -> list[dict[str, Any]]:
         if not vector:
             return []
+        return self.search_many(kind, [vector], limit)[0]
+
+    @timed("milvus_ms")
+    def search_many(self, kind: str, vectors: list[list[float]], limit: int = 10) -> list[list[dict[str, Any]]]:
+        if not vectors:
+            return []
         results = self.client.search(
             collection_name=self.collection(kind),
-            data=[vector],
+            data=vectors,
             limit=limit,
             output_fields=list(_OUTPUT_FIELDS),
             search_params={"metric_type": "COSINE"},
+            timeout=self._timeout,
         )
-        if not results:
-            return []
-        hits = []
-        for hit in results[0]:
-            entity = hit.get("entity", {})
-            hits.append(
-                {
+        if len(results) != len(vectors):
+            raise PlatformError("VECTOR_RESPONSE_INVALID", "向量批量召回数量与输入不一致。", 502)
+        return [[{
                     "business_id": entity.get("business_id"),
                     "kind": entity.get("kind"),
                     "text": entity.get("text"),
                     "score": hit.get("distance"),
-                }
-            )
-        return hits
+                } for hit in hits for entity in [hit.get("entity", {})]] for hits in results]
 
 
 def dedupe_by_business_id(hits: list[dict[str, Any]]) -> list[str]:

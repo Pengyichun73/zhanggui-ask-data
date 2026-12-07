@@ -177,6 +177,7 @@ class ModelObservationCallback(AsyncCallbackHandler):
         logger.info("ai.model.completed", extra={
             **fields, **counts, "response_model": response_model, "usage_reported": reported,
             "duration_ms": round((time.monotonic() - started) * 1000, 2),
+            "llm_total_ms": round((time.monotonic() - started) * 1000, 2),
         })
 
     async def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
@@ -237,6 +238,7 @@ async def publish_progress(payload: dict[str, Any]) -> None:
     event = {"step": step, "step_id": step_id, "status": status}
     logger.log(logging.WARNING if status == "error" else logging.INFO, "ai.step.progress", extra={
         **event, "duration_ms": duration_ms,
+        **({"sql_validation_ms": duration_ms} if step_id == "validate_sql" and duration_ms is not None else {}),
     })
     try:
         await state.progress_sink(event)
@@ -288,6 +290,7 @@ async def execute_capability(
             "outcome": outcome, "model_calls": state.model_calls, **state.tokens,
             "usage_calls": state.usage_calls, "missing_usage_calls": state.model_calls - state.usage_calls,
             "duration_ms": round((time.monotonic() - started) * 1000, 2),
+            "total_ms": round((time.monotonic() - started) * 1000, 2),
         })
         _execution.reset(token)
         if client is not None:

@@ -22,16 +22,19 @@ async def session_factory():
 async def test_order_interrupt_resume_rebuilds_graph_without_reusing_session() -> None:
     saver = InMemorySaver()
     settings = Settings()
-    executor = CustomerFlowExecutor(settings, session_factory, checkpointer=saver)
+    executor = CustomerFlowExecutor(settings, session_factory, session_factory, checkpointer=saver)
     order = OrderSummary("order-1", None, None, "已发货", 320, Decimal("12"), "演示商品")
     detail = OrderDetail("order-1", "已发货", 320, None, None, None, None, None, [])
     repository = SimpleNamespace(list_orders=AsyncMock(return_value=[order]), get_order=AsyncMock(return_value=detail))
-    context = SimpleNamespace(session_id="session", run_id="first")
-    with patch("zhanggui.service.flow_executor.CustomerRepository", return_value=repository):
+    context = SimpleNamespace(session_id="session", run_id="first", owner_id="owner")
+    scopes = SimpleNamespace(grants=AsyncMock(return_value=[{"customer_id": "1001", "demo": True}]))
+    with patch("zhanggui.service.flow_executor.CustomerRepository", return_value=repository), patch(
+        "zhanggui.service.flow_executor.ScopeRepository", return_value=scopes,
+    ):
         waiting = await executor.execute({"query": "查一下我的订单"}, context)
         assert waiting["status"] == "awaiting_input"
         assert waiting["interaction"]["options"][0]["value"] == "order-1"
-        restored = CustomerFlowExecutor(settings, session_factory, checkpointer=saver)
+        restored = CustomerFlowExecutor(settings, session_factory, session_factory, checkpointer=saver)
         completed = await restored.execute({"pending_action": waiting["pending_action"], "answer": "order-1"}, context)
     assert completed["service"]["slots"]["order_id"] == "order-1"
     assert "order-1" in completed["blocks"][-1]["text"]

@@ -1,5 +1,7 @@
 import asyncio
 import json
+import time
+import logging
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, Query, Request
@@ -171,12 +173,12 @@ async def stream_run_events(
             after_sequence = max(0, int(last_event_id))
         except ValueError:
             raise PlatformError("INVALID_CURSOR", "事件游标格式无效。", 400) from None
+    await repository.get_run(owner_id, run_id)
 
     async def events() -> AsyncIterator[str]:
         nonlocal after_sequence
         while not await request.is_disconnected():
-            record = await repository.get_run(owner_id, run_id)
-            rows = await repository.list_run_events(owner_id, run_id, after_sequence)
+            record, rows = await repository.get_run_and_events(owner_id, run_id, after_sequence)
             if rows:
                 for event in rows:
                     after_sequence = event.sequence
@@ -187,12 +189,20 @@ async def stream_run_events(
                         "step_id": event.step_id,
                         "payload": event.payload_json,
                     }
+                    published = event.payload_json.get("published_at_ms")
+                    if isinstance(published, int):
+                        delivery_ms = int(time.time() * 1000) - published
+                        logging.getLogger(__name__).info("run.sse.delivered", extra={"run_id": run_id,
+                            "sse_delivery_ms": delivery_ms if delivery_ms >= 0 else None,
+                            "reason": "utc_wall_clock_estimate" if delivery_ms >= 0 else "clock_skew"})
                     yield f"id: {event.sequence}\nevent: {event.event_type}\ndata: {json.dumps(packet, ensure_ascii=False, separators=(',', ':'))}\n\n"
             else:
                 if record.status in {"completed", "failed", "cancelled", "interrupted", "waiting_input"}:
                     break
                 yield ": keep-alive\n\n"
-            await asyncio.sleep(0.5)
+            if record.status in {"completed", "failed", "cancelled", "interrupted", "waiting_input"} and len(rows) < 200:
+                break
+            await asyncio.sleep(0.1 if rows else 0.25)
 
     return StreamingResponse(
         events(),

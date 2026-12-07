@@ -12,10 +12,11 @@ from zhanggui.analytics.es_repository import ValueIndex
 from zhanggui.analytics.graph import graph
 from zhanggui.analytics.milvus_repository import MilvusVectorStore
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
-from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepository
+from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepository, MetaCatalog
 from zhanggui.analytics.state import DataAgentContext
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.async_io import blocking_io
 from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
@@ -68,30 +69,35 @@ class AnalyticsExecutor:
     def __init__(self, settings: Settings, session_factory: Any) -> None:
         self._settings = settings
         self._sessions = session_factory
+        self._catalog = MetaCatalog(session_factory.get("meta"))
 
     @asynccontextmanager
     async def _dependencies(self) -> AsyncIterator[DataAgentContext]:
         vectors = MilvusVectorStore(self._settings)
         values = ValueIndex(self._settings)
         try:
+            await blocking_io(lambda: vectors.client)
             async with self._sessions["meta"]() as meta_session:
                 async with self._sessions["dw"]() as dw_session:
+                    meta = MetaRepository(meta_session, await self._catalog.get())
                     yield DataAgentContext(
                         llm=_build_llm(self._settings),
                         embeddings=SiliconFlowEmbeddings(self._settings),
                         reranker=SiliconFlowReranker(self._settings),
                         vectors=vectors,
                         values=values,
-                        meta=MetaRepository(meta_session),
+                        meta=meta,
                         warehouse=DataWarehouseRepository(
                             dw_session,
                             max_rows=self._settings.analytics_max_result_rows,
                             timeout_seconds=self._settings.analytics_query_timeout_seconds,
                         ),
+                        prompts={"fast_path": "enabled" if self._settings.analytics_fast_path_enabled else "disabled",
+                                 "batch_retrieval": "enabled" if self._settings.analytics_batch_retrieval_enabled else "disabled"},
                     )
         finally:
             await values.close()
-            vectors.close()
+            await blocking_io(vectors.close)
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()

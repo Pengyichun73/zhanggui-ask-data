@@ -31,10 +31,11 @@ class SqlPreviewRequest(ApiModel):
 
 @router.get("/analytics/tables")
 async def list_tables(
+    request: Request,
     _: str = Depends(get_owner_id),
     session: AsyncSession = Depends(get_meta_session),
 ) -> dict[str, Any]:
-    repository = MetaRepository(session)
+    repository = MetaRepository(session, await request.app.state.meta_catalog.get("tables"))
     tables = await build_table_summary(repository)
     return {
         "items": [
@@ -52,10 +53,11 @@ async def list_tables(
 @router.get("/analytics/tables/{table_id}/columns")
 async def list_columns(
     table_id: str,
+    request: Request,
     _: str = Depends(get_owner_id),
     session: AsyncSession = Depends(get_meta_session),
 ) -> dict[str, Any]:
-    repository = MetaRepository(session)
+    repository = MetaRepository(session, await request.app.state.meta_catalog.get("tables", "columns"))
     table = await repository.get_table(table_id)
     if table is None:
         return {"items": []}
@@ -77,10 +79,11 @@ async def list_columns(
 
 @router.get("/analytics/metrics")
 async def list_metrics(
+    request: Request,
     _: str = Depends(get_owner_id),
     session: AsyncSession = Depends(get_meta_session),
 ) -> dict[str, Any]:
-    repository = MetaRepository(session)
+    repository = MetaRepository(session, await request.app.state.meta_catalog.get("metrics"))
     metrics = await repository.list_metrics()
     return {
         "items": [
@@ -97,12 +100,13 @@ async def list_metrics(
 
 @router.get("/analytics/schema-context")
 async def schema_context(
+    request: Request,
     tables: list[str] = Query(default_factory=list),
     include_columns: bool = Query(True),
     _: str = Depends(get_owner_id),
     session: AsyncSession = Depends(get_meta_session),
 ) -> dict[str, Any]:
-    repository = MetaRepository(session)
+    repository = MetaRepository(session, await request.app.state.meta_catalog.get())
     if tables:
         selected = await expand_tables(repository, tables)
     else:

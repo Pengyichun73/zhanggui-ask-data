@@ -9,6 +9,7 @@ from typing import Any
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.performance import timed
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,7 @@ class KnowledgeVectorStore:
         self._uri = settings.milvus_uri
         self._collection = settings.knowledge_ingest_collection if ingestion else settings.knowledge_chunks_collection
         self._ingestion = ingestion
+        self._timeout = settings.analytics_query_timeout_seconds
         self._client: Any | None = None
 
     @property
@@ -42,7 +44,7 @@ class KnowledgeVectorStore:
                 raise PlatformError(
                     "DEPENDENCY_UNAVAILABLE", "缺少 pymilvus 依赖，请安装 analytics extra。", 503
                 ) from exc
-            self._client = MilvusClient(uri=self._uri)
+            self._client = MilvusClient(uri=self._uri, timeout=self._timeout)
         return self._client
 
     def close(self) -> None:
@@ -60,6 +62,7 @@ class KnowledgeVectorStore:
                 "KNOWLEDGE_UNAVAILABLE", "知识库向量服务不可用。", 503
             ) from exc
 
+    @timed("milvus_ms")
     def search(
         self,
         vector: list[float],
@@ -147,6 +150,7 @@ class KnowledgeVectorStore:
                 ranker=WeightedRanker(0.8, 0.2, norm_score=True),
                 limit=limit,
                 output_fields=output_fields,
+                timeout=self._timeout,
             )
         return self.client.search(
             collection_name=self._collection,
@@ -156,6 +160,7 @@ class KnowledgeVectorStore:
             filter=filter_expr,
             output_fields=output_fields,
             search_params={"metric_type": "COSINE"},
+            timeout=self._timeout,
         )
 
 

@@ -159,37 +159,25 @@ class SqlCheckpointSaver(BaseCheckpointSaver[int]):
         task_path: str = "",
     ) -> None:
         configurable = config["configurable"]
-        statements = []
+        grouped: dict[bool, list[dict[str, Any]]] = {True: [], False: []}
         for index, (channel, value) in enumerate(writes):
             value_type, value_blob = self.serde.dumps_typed(value)
             write_index = WRITES_IDX_MAP.get(channel, index)
-            statement = insert(ServiceCheckpointWrite).values(
-                thread_id=configurable["thread_id"],
-                namespace_hash=_namespace_hash(configurable.get("checkpoint_ns", "")),
-                checkpoint_id=configurable["checkpoint_id"],
-                task_id=task_id,
-                write_index=write_index,
-                task_path=task_path,
-                channel=channel,
-                value_type=value_type,
-                value_blob=value_blob,
-            )
-            if write_index < 0:
-                statement = statement.on_duplicate_key_update(
-                    task_path=statement.inserted.task_path,
-                    channel=statement.inserted.channel,
-                    value_type=statement.inserted.value_type,
-                    value_blob=statement.inserted.value_blob,
-                )
-            else:
-                statement = statement.on_duplicate_key_update(
-                    write_index=ServiceCheckpointWrite.write_index
-                )
-            statements.append(statement)
+            grouped[write_index < 0].append({"thread_id": configurable["thread_id"],
+                "namespace_hash": _namespace_hash(configurable.get("checkpoint_ns", "")),
+                "checkpoint_id": configurable["checkpoint_id"], "task_id": task_id, "write_index": write_index,
+                "task_path": task_path, "channel": channel, "value_type": value_type, "value_blob": value_blob})
         async with self._sessions() as session, session.begin():
             await self._fence(session)
-            for statement in statements:
-                await session.execute(statement)
+            for overwrite, rows in grouped.items():
+                for start in range(0, len(rows), 32):
+                    statement = insert(ServiceCheckpointWrite).values(rows[start:start + 32])
+                    if overwrite:
+                        statement = statement.on_duplicate_key_update(task_path=statement.inserted.task_path,
+                            channel=statement.inserted.channel, value_type=statement.inserted.value_type, value_blob=statement.inserted.value_blob)
+                    else:
+                        statement = statement.on_duplicate_key_update(write_index=ServiceCheckpointWrite.write_index)
+                    await session.execute(statement)
 
     async def alist(
         self,
