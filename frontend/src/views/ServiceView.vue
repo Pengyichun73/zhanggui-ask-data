@@ -129,6 +129,12 @@ async function perform(operation: () => Promise<ServiceRunResult>) {
     apply(value)
   } catch (error) {
     if (captured !== generation) return
+    if ((error instanceof PlatformApiError || error instanceof ServiceClientError) && [401, 403, 404].includes(error.status ?? 0)) {
+      progressRenderer.dispose()
+      if (result.value) apply({ ...result.value, blocks: [], readDenied: true })
+      failure.value = error.message
+      return
+    }
     if (client.state?.displayFrozen && !isFinalRun(client.state.status ?? '')) {
       apply(client.state)
       failure.value = '已停止本地显示，后端状态尚未确认，可重试停止或读取状态。'

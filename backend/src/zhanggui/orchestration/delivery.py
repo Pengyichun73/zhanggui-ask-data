@@ -198,7 +198,7 @@ class TextDelivery:
             if len(self.text) + len(text) > 64000:
                 raise PlatformError("ANSWER_TOO_LARGE", "本次回答超过正文预算。", 422)
             self.text += text
-        if self.enabled and len(self.text) - self.offset >= 4096:
+        if self.enabled and (self.offset == 0 or len(self.text) - self.offset >= 4096):
             await self.flush()
 
     async def flush(self) -> None:

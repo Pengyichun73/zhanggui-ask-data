@@ -158,8 +158,14 @@ function commitRunView(run: Run, next: Run): void {
 }
 
 function retainStopIntent(run: Run, error: unknown): boolean {
+  if (error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) {
+    runRenderers.get(run.id)?.renderer.dispose()
+    runRenderers.delete(run.id)
+    run.blocks = []
+    run.readDenied = true
+    commitRunView(run, { ...run, blocks: [] })
+  }
   if (!run.displayFrozen || isFinalRun(run.status)) return false
-  if (error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) { run.blocks = []; run.readDenied = true }
   run.cancelControl = 'unconfirmed'
   run.note = '已停止本地显示，后端状态尚未确认；可重试停止或重新读取状态。'
   commitRunView(run, { ...run })

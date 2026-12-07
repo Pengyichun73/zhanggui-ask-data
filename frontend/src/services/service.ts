@@ -269,6 +269,10 @@ export class ServiceClient {
   }
 
   private wrap(error: unknown, message: string, context: Partial<ServiceErrorContext> = {}): ServiceClientError {
+    if ((error instanceof PlatformApiError || error instanceof ServiceClientError) && [401, 403, 404].includes(error.status ?? 0)) {
+      if (this.current) { this.current.blocks = []; this.current.readDenied = true }
+      if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], readDenied: true }
+    }
     return new ServiceClientError(error instanceof PlatformApiError ? error.message : message, {
       code: error instanceof PlatformApiError ? error.code : 'READ_FAILED',
       status: error instanceof PlatformApiError ? error.status : undefined,
@@ -315,21 +319,30 @@ export class ServiceClient {
       if (reconnect) await reconnectDelay(reconnect - 1, options.signal)
       let callbackError: unknown
       let callbackFailed = false
+      let renewable = false
       try {
-        await this.api.readEvents(runId, this.eventRun.lastEventSequence ?? 0, event => {
+        const stream = await this.api.readEvents(runId, this.eventRun.lastEventSequence ?? 0, event => {
           this.applyEvent(event)
           try { options.onEvent?.(event) } catch (error) { callbackFailed = true; callbackError = error; throw error }
         }, options.signal)
+        renewable = stream.renewable
       } catch (error) {
         if (callbackFailed) throw this.wrap(callbackError, '事件回调执行失败。', { code: 'EVENT_CALLBACK_FAILED', runId })
         if (options.signal?.aborted) throw this.wrap(error, '读取已取消，任务可能仍在服务端执行。', { code: 'ABORTED', runId })
-        if (error instanceof PlatformApiError && error.status < 500) throw error
+        if (error instanceof PlatformApiError && error.status < 500) {
+          if ([401, 403, 404].includes(error.status)) {
+            this.eventRun = { ...this.eventRun, blocks: [], readDenied: true }
+            if (this.current) { this.current.blocks = []; this.current.readDenied = true }
+          }
+          throw error
+        }
       }
       this.applySnapshot(await this.api.getRun(runId, options.signal))
       if (this.current?.status && isSettledRun(this.current.status)) {
         this.applySession(await this.api.getSession(this.requireSession(), options.signal))
         return
       }
+      if (renewable) reconnect = -1
     }
     throw this.wrap(null, '任务仍在服务端执行，未重复提交，请读取快照核对。', { code: 'RUN_STILL_ACTIVE', runId })
   }

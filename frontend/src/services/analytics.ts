@@ -81,11 +81,13 @@ export class AnalyticsClient {
     for (let reconnect = 0; reconnect < 3; reconnect++) {
       if (reconnect) await reconnectDelay(reconnect - 1, signal)
       let callbackFailed = false
+      let renewable = false
       try {
-        await this.api.readEvents(reference.run_id, current.lastEventSequence ?? 0, event => {
+        const stream = await this.api.readEvents(reference.run_id, current.lastEventSequence ?? 0, event => {
           current = reduceRunEvent(current, event)
           try { onEvent(event) } catch (error) { callbackFailed = true; throw error }
         }, signal)
+        renewable = stream.renewable
       } catch (error) {
         if (callbackFailed || signal.aborted || (error instanceof PlatformApiError && error.status < 500)) throw error
       }
@@ -100,6 +102,7 @@ export class AnalyticsClient {
           schemaVersion: typeof result?.schema_version === 'string' ? result.schema_version : undefined,
           steps: current.steps, error: current.error, interaction: current.status === 'waiting_input' ? interaction : undefined }
       }
+      if (renewable) reconnect = -1
     }
     throw new RunEventError(`任务 ${reference.run_id} 仍在执行，未重复提交，请读取任务快照核对。`, 'RUN_STILL_ACTIVE')
   }

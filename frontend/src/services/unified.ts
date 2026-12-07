@@ -173,10 +173,11 @@ export class UnifiedClient {
     for (let reconnect = 0; reconnect < 3; reconnect++) {
       if (reconnect) await reconnectDelay(reconnect - 1, signal)
       let callbackFailed = false
-      try { await this.api.readEvents(reference.run_id, run.lastEventSequence ?? 0, event => {
+      let renewable = false
+      try { const stream = await this.api.readEvents(reference.run_id, run.lastEventSequence ?? 0, event => {
         run = reduceRunEvent(run, event)
         try { onEvent(event) } catch (error) { callbackFailed = true; throw error }
-      }, signal) } catch (error) {
+      }, signal); renewable = stream.renewable } catch (error) {
         if (callbackFailed || signal?.aborted || (error instanceof PlatformApiError && error.status < 500)) throw error
       }
       const [snapshot, current] = await Promise.all([
@@ -197,6 +198,7 @@ export class UnifiedClient {
           service_context: run.status === 'completed' ? readServiceContext(snapshot.result, serviceCase, reference.run_id) : undefined,
           runId: reference.run_id, status: run.status }
       }
+      if (renewable) reconnect = -1
     }
     throw new Error(`执行仍在进行，未重复提交。请通过任务 ${reference.run_id} 核对状态。`)
   }

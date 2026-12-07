@@ -61,7 +61,9 @@ class UnifiedServiceExecutor:
         self.customer_sessions = customer_sessions
         self.scopes = ScopeRepository(platform_sessions)
         self.cases = CaseRepository(platform_sessions)
-        self.knowledge = KnowledgeExecutor(settings, platform_sessions)
+        self.knowledge = KnowledgeExecutor(settings.model_copy(update={
+            "knowledge_llm_model": None, "knowledge_llm_reasoning_effort": None,
+        }), platform_sessions)
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         state = await service_graph.ainvoke(
@@ -214,7 +216,8 @@ class UnifiedServiceExecutor:
                     _, result_blocks[index] = self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，本轮未发布旧资料答复。")
                     await publish_progress({"step_id": "troubleshooting", "step": "复核适用资料", "status": "error"})
             blocks.extend(result_blocks[index])
-        unresolved = any(result.status != "succeeded" for result in results)
+        unresolved = any(result.status != "succeeded" or any(warning["code"] == "KNOWLEDGE_EXTRACTIVE_FALLBACK"
+            for warning in result.warnings) for result in results)
         if plan.get("demo"):
             blocks.insert(0, {"type": "text", "text": "当前使用显式授权的演示业务数据。"})
         return {
@@ -334,17 +337,20 @@ class UnifiedServiceExecutor:
         async def validate_text() -> None:
             await self.check_publication(plan, detail, line, scope=scope)
 
-        answer = await self.knowledge.answer(
+        answer, fallback = await self.knowledge.answer_with_fallback(
             "仅依据以下资料回答当前技术问题，不讨论订单、物流或售后资格。"
             "手册中的示例网络名称、密码、地址和参数只用于演示，不要当作用户必须设置的值；应说明由用户自行设置。"
             "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question, chunks,
             guard=validate_text, order=300 + len(result.warnings),
             allow_token_delivery=False,
         )
+        if fallback:
+            result.warnings.append({"code": "KNOWLEDGE_EXTRACTIVE_FALLBACK", "message": "仅提供适用资料摘录，未形成完整排查答复。"})
         if await self.knowledge_scope(line["sku_id"]) != scope:
             plan["product_id"] = None
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。")
-        result.data = {"product": product, "technical_query": question, "knowledge_scope": scope, "mapping_demo": demo_mapping(scope)}
+        result.data = {"product": product, "technical_query": question, "knowledge_scope": scope, "mapping_demo": demo_mapping(scope),
+                       "answer_kind": "extractive_fallback" if fallback else "model"}
         return result, [{"type": "text", "text": warning["message"]} for warning in result.warnings] + stable_blocks("knowledge", to_blocks(answer, chunks))
 
     async def knowledge_scope(self, sku_id: str) -> dict[str, Any]:

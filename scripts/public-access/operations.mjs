@@ -18,7 +18,7 @@ export async function environment() {
 
 export async function fingerprint() {
   const hash = createHash('sha256');
-  for (const file of ['origin.mjs', 'routes.mjs', 'access.mjs']) hash.update(await fs.readFile(path.join(root, 'scripts/public-access', file)));
+  for (const file of ['origin.mjs', 'routes.mjs', 'access.mjs', 'stream-lease.mjs']) hash.update(await fs.readFile(path.join(root, 'scripts/public-access', file)));
   hash.update(await fs.readFile(path.join(runtime, 'origin.json')));
   return hash.digest('hex');
 }

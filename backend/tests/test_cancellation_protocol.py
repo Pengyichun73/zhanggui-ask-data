@@ -105,9 +105,11 @@ async def test_text_delivery_cancel_does_not_flush_pending_suffix():
     try:
         with pytest.raises(asyncio.CancelledError):
             async with TextDelivery("knowledge:0", AsyncMock(), True) as delivery:
+                await delivery.append("已发布首段")
                 await delivery.append("未提交尾段")
                 raise asyncio.CancelledError
-        sink.emit.assert_not_awaited()
+        sink.emit.assert_awaited_once()
+        assert sink.emit.await_args.args[1]["text"] == "已发布首段"
         assert delivery.task.done()
     finally:
         reset_delivery(token)
@@ -126,6 +128,23 @@ async def test_buffer_close_discards_pending_and_rejects_late_producer():
 
 
 @pytest.mark.asyncio
+async def test_immediate_first_text_still_requires_publication_guard():
+    repository = SimpleNamespace(append_delivery_batch=AsyncMock())
+    buffer = EventBuffer(repository, SimpleNamespace(id="run", attempt=1), "worker", window=0.001)
+    guard = AsyncMock(side_effect=PlatformError("KNOWLEDGE_SCOPE_CHANGED", "合成撤回", 409))
+    token = bind_delivery(buffer)
+    try:
+        with pytest.raises(PlatformError) as caught:
+            async with TextDelivery("knowledge:0", guard, True) as delivery:
+                await delivery.append("首段也不能绕过权限")
+        assert caught.value.code == "KNOWLEDGE_SCOPE_CHANGED"
+        repository.append_delivery_batch.assert_not_awaited()
+    finally:
+        reset_delivery(token)
+        await buffer.close()
+
+
+@pytest.mark.asyncio
 async def test_knowledge_stream_cancel_closes_generator_without_regeneration():
     started, closed = asyncio.Event(), asyncio.Event()
 
@@ -141,10 +160,11 @@ async def test_knowledge_stream_cancel_closes_generator_without_regeneration():
             finally:
                 closed.set()
 
-    executor = KnowledgeExecutor(Settings(KNOWLEDGE_MODEL_STREAMING_ENABLED=True, KNOWLEDGE_TOKEN_DELIVERY_ENABLED=False))
+    executor = KnowledgeExecutor(Settings(KNOWLEDGE_MODEL_STREAMING_ENABLED=True, KNOWLEDGE_TOKEN_DELIVERY_ENABLED=False,
+                                         KNOWLEDGE_LLM_REASONING_EFFORT=None))
     executor._llm = Model()
     task = asyncio.create_task(executor.answer("合成问题", []))
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 2)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

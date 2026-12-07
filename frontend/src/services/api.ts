@@ -27,6 +27,14 @@ export class PlatformApiError extends Error {
   }
 }
 
+function rejectLoginResponse(response: Response): void {
+  if (response.type === 'opaqueredirect' || response.redirected || [301, 302, 303, 307, 308].includes(response.status)
+    || (response.ok && /text\/html/i.test(response.headers.get('Content-Type') ?? ''))) {
+    void response.body?.cancel().catch(() => {})
+    throw new PlatformApiError('登录状态已失效，请刷新页面重新登录。', 'AUTHENTICATION_REQUIRED', 401)
+  }
+}
+
 async function responseError(response: Response): Promise<PlatformApiError> {
   let code = 'HTTP_ERROR'
   let message = `请求失败：HTTP ${response.status}`
@@ -67,7 +75,7 @@ export class PlatformApi {
       : /^\/sessions\/[^/]+\/runs$/.test(path) ? 'task'
       : /^\/sessions\/[^/]+\/(actions|inputs)$/.test(path) ? 'action' : undefined
     if (action) {
-      const token = await abortable(getTurnstileToken(action), init.signal ?? undefined)
+      const token = await abortable(getTurnstileToken(action, init.signal ?? undefined), init.signal ?? undefined)
       if (token) headers.set('X-Turnstile-Token', token)
     }
     init.signal?.throwIfAborted()
@@ -79,8 +87,10 @@ export class PlatformApi {
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
+      redirect: 'manual',
       signal,
     })
+    rejectLoginResponse(response)
     if (!response.ok) throw await responseError(response)
     const value = await response.json() as Result
     if (method === 'POST' && /\/(runs|inputs|actions)$/.test(path) && value && typeof value === 'object' && 'run_id' in value && typeof value.run_id === 'string') {
@@ -107,25 +117,33 @@ export class PlatformApi {
   submitInput(sessionId: string, interactionId: string, version: number, text: string, idempotencyKey: string, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version, text, idempotency_key: idempotencyKey }), signal }) }
 
   async readEvents(runId: string, lastSequence: number, receive: (event: StreamEvent) => void, signal?: AbortSignal) {
+    const started = performance.now()
     const decoder = new RunEventDecoder(runId, lastSequence, receive)
-    const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1/runs/${encodeURIComponent(runId)}/events`, { headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(lastSequence) }, credentials: 'same-origin', cache: 'no-store', signal })
+    const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1/runs/${encodeURIComponent(runId)}/events`, { headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(lastSequence) }, credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal })
+    rejectLoginResponse(response)
     if (!response.ok) throw await responseError(response)
     if (!response.body) throw new PlatformApiError('事件响应没有可读取的内容。', 'EMPTY_EVENT_STREAM', response.status)
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
       await response.body.cancel()
       throw new RunEventError('响应不是 SSE 事件流。', 'INVALID_EVENT_STREAM')
     }
+    const leaseMs = Number(response.headers.get('X-Zhanggui-Stream-Lease-Ms'))
+    const leaseMatured = () => leaseMs > 0 && leaseMs <= 30000
+      && performance.now() - started >= Math.max(100, leaseMs - 2000)
     const reader = response.body.getReader()
     try {
       while (true) {
         const chunk = await reader.read()
-        decoder.push(chunk.value, chunk.done)
-        if (chunk.done) break
+        if (chunk.done) {
+          if (!leaseMatured()) decoder.push(undefined, true)
+          break
+        }
+        decoder.push(chunk.value)
       }
     } finally {
       try { await reader.cancel() } catch {}
       reader.releaseLock()
     }
-    return decoder.lastSequence
+    return { lastSequence: decoder.lastSequence, renewable: leaseMatured() }
   }
 }

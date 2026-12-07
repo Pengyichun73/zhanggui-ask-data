@@ -134,6 +134,10 @@ class Settings(BaseSettings):
     )
     knowledge_top_k: int = Field(5, ge=1, le=20, validation_alias="KNOWLEDGE_TOP_K")
     knowledge_embedding_cache_ttl_seconds: float = Field(300, ge=0, le=3600, validation_alias="KNOWLEDGE_EMBEDDING_CACHE_TTL_SECONDS")
+    knowledge_llm_model: str | None = Field(None, validation_alias="KNOWLEDGE_LLM_MODEL")
+    knowledge_llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = Field(None, validation_alias="KNOWLEDGE_LLM_REASONING_EFFORT")
+    knowledge_first_text_timeout_seconds: float = Field(6, ge=0, le=60, validation_alias="KNOWLEDGE_FIRST_TEXT_TIMEOUT_SECONDS")
+    knowledge_extractive_fallback_enabled: bool = Field(True, validation_alias="KNOWLEDGE_EXTRACTIVE_FALLBACK_ENABLED")
     knowledge_candidate_k: int = Field(20, ge=5, le=100, validation_alias="KNOWLEDGE_CANDIDATE_K")
     knowledge_min_chunk_chars: int = Field(
         30, ge=0, le=2000, validation_alias="KNOWLEDGE_MIN_CHUNK_CHARS"

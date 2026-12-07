@@ -20,7 +20,7 @@ from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, resolve_scope, scoped_catalog, semantic_query
-from zhanggui.orchestration.harness import invocation_config, observation_span
+from zhanggui.orchestration.harness import invocation_config, observation_span, publish_progress
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
 logger = logging.getLogger(__name__)
@@ -102,7 +102,9 @@ class KnowledgeExecutor:
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
+        await publish_progress({"step_id": "knowledge_catalog", "step": "读取已发布资料目录", "status": "running"})
         catalog = await self.catalog()
+        await publish_progress({"step_id": "knowledge_catalog", "step": "读取已发布资料目录", "status": "success"})
         pending = payload.get("pending_action") or {}
         if pending.get("kind") == "knowledge_scope":
             query = str(pending.get("query") or query)
@@ -133,7 +135,9 @@ class KnowledgeExecutor:
                     "target": {"kind": "input", "interactionId": identifier, "interactionVersion": 1}}],
                     "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "select_document"},
                     "pending_action": {"kind": "knowledge_scope", "query": query, "options": options}}
+        await publish_progress({"step_id": "knowledge_retrieval", "step": "检索适用资料", "status": "running"})
         selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None, catalog=catalog)
+        await publish_progress({"step_id": "knowledge_retrieval", "step": "检索适用资料", "status": "success"})
         if not selected:
             return {"blocks": to_blocks("", [])}
         versioned = [chunk for chunk in selected if chunk.revision_id]
@@ -153,7 +157,8 @@ class KnowledgeExecutor:
                     raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料或处理版本关联已变化，本次答复未发布。", 409)
 
         versioned_scope = bool(versioned) and len(versioned) == len(selected)
-        answer = await self.answer(answer_query, selected, guard=validate_publication if versioned_scope else None)
+        await publish_progress({"step_id": "knowledge_answer", "step": "依据资料生成答复", "status": "running"})
+        answer, fallback = await self.answer_with_fallback(answer_query, selected, guard=validate_publication if versioned_scope else None)
         await validate_publication()
         blocks = stable_blocks("knowledge", to_blocks(answer, selected))
         if self._settings.progressive_delivery_enabled and versioned_scope:
@@ -162,7 +167,8 @@ class KnowledgeExecutor:
                     continue
                 await publish("content.completed" if index == 0 else "block.upsert", {
                     "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
-        return {"blocks": blocks, "knowledge_scope": {
+        await publish_progress({"step_id": "knowledge_fallback" if fallback else "knowledge_answer", "step": "核对资料摘录" if fallback else "依据资料生成答复", "status": "success"})
+        return {"blocks": blocks, "answer_kind": "extractive_fallback" if fallback else "model", "knowledge_scope": {
             "status": scope.status, "revision_ids": scope.revision_ids,
         }}
 
@@ -176,11 +182,15 @@ class KnowledgeExecutor:
         )
 
     async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0,
-                     allow_token_delivery: bool = True) -> str:
+                     allow_token_delivery: bool = True, first_text_timeout: float | None = None) -> str:
         if self._llm is None:
-            self._llm = _build_llm(self._settings)
+            settings = self._settings.model_copy(update={"llm_model": self._settings.knowledge_llm_model}) if self._settings.knowledge_llm_model else self._settings
+            self._llm = _build_llm(settings)
         llm = self._llm
+        if self._settings.knowledge_llm_reasoning_effort is not None:
+            llm = llm.bind(reasoning_effort=self._settings.knowledge_llm_reasoning_effort)
         prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
+        received_text = False
         try:
             if self._settings.knowledge_model_streaming_enabled and callable(getattr(llm, "astream", None)):
                 enabled = allow_token_delivery and self._settings.progressive_delivery_enabled and self._settings.knowledge_token_delivery_enabled and guard is not None
@@ -193,7 +203,7 @@ class KnowledgeExecutor:
                 first = True
                 async with TextDelivery("knowledge:0", check, enabled, order) as delivery, aclosing(
                     llm.astream(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
-                ) as stream:
+                ) as stream, asyncio.timeout(first_text_timeout or None) as deadline:
                     async for chunk in stream:
                         content = getattr(chunk, "content", "")
                         text = content if isinstance(content, str) else "".join(
@@ -202,6 +212,8 @@ class KnowledgeExecutor:
                         if not text:
                             continue
                         if first:
+                            received_text = True
+                            deadline.reschedule(None)
                             logger.info("ai.answer.first_text", extra={"llm_ttft_ms": round((time.monotonic() - started) * 1000, 2)})
                             first = False
                         await delivery.append(text)
@@ -209,15 +221,42 @@ class KnowledgeExecutor:
                 if not delivery.text.strip():
                     raise PlatformError("KNOWLEDGE_GENERATION_EMPTY", "模型未返回可用正文。", 502)
                 return delivery.text
-            message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
+            async with asyncio.timeout(first_text_timeout or None):
+                message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
         except PlatformError:
             raise
+        except TimeoutError as exc:
+            raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED" if received_text else "KNOWLEDGE_FIRST_TEXT_TIMEOUT", "回答等待超时。", 504) from exc
         except Exception as exc:
-            raise PlatformError("KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
+            raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED" if received_text else "KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
         content = getattr(message, "content", message)
         if isinstance(content, list):
             content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
-        return str(content)
+        text = str(content) if content is not None else ""
+        if not text.strip():
+            raise PlatformError("KNOWLEDGE_GENERATION_EMPTY", "模型未返回可用正文。", 502)
+        return text
+
+    async def answer_with_fallback(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None,
+                                   order: int = 0, allow_token_delivery: bool = True) -> tuple[str, bool]:
+        try:
+            return await self.answer(query, selected, guard=guard, order=order,
+                allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds), False
+        except PlatformError as error:
+            allowed = {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_FAILED", "KNOWLEDGE_GENERATION_EMPTY"}
+            if (error.code not in allowed or not self._settings.knowledge_extractive_fallback_enabled or guard is None
+                or not selected or any(not chunk.document_id or not chunk.revision_id or not chunk.content.strip() for chunk in selected)):
+                raise
+            await guard()
+            logger.warning("knowledge.answer.extractive_fallback", extra={"error_code": error.code})
+            await publish_progress({"step_id": "knowledge_answer", "step": "回答服务暂不可用，改为资料摘录", "status": "error"})
+            await publish_progress({"step_id": "knowledge_fallback", "step": "核对资料摘录", "status": "running"})
+            excerpts = []
+            for index, chunk in enumerate(selected[:3], 1):
+                original = chunk.evidence_excerpt if chunk.evidence_excerpt and chunk.evidence_excerpt in chunk.content else chunk.content
+                suffix = "（摘录已截断，请查看原文）" if len(original) > 800 else ""
+                excerpts.append(f"{index}. {chunk.title or '资料'}\n{original[:800]}{suffix} [{index}]")
+            return "回答生成暂不可用。以下仅为已发布资料的原文摘录，不是完整排查结论；请核对底部来源，不据此推断未给出的参数或业务资格。\n\n" + "\n\n".join(excerpts), True
 
     async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None) -> list[KnowledgeChunk]:
         if not query:
