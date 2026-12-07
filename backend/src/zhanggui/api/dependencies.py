@@ -23,9 +23,13 @@ def _resolve_owner(request: Request) -> str:
     expected = secret.get_secret_value() if secret else ""
     supplied = request.headers.get("x-zhanggui-gateway-key", "")
     subject = request.headers.get("x-zhanggui-subject", "")
-    if len(expected) >= 32 and hmac.compare_digest(supplied.encode(), expected.encode()) and re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", subject):
-        return "access:" + hashlib.sha256(subject.encode("utf-8")).hexdigest()[:48]
-    raise PlatformError("AUTHENTICATION_UNAVAILABLE", "当前环境尚未配置身份认证。", 503)
+    if len(expected) < 32:
+        raise PlatformError("AUTHENTICATION_UNAVAILABLE", "身份认证暂时不可用，请联系管理员。", 503)
+    if not supplied or not subject:
+        raise PlatformError("AUTHENTICATION_REQUIRED", "请先登录后访问。", 401)
+    if not hmac.compare_digest(supplied.encode(), expected.encode()) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", subject):
+        raise PlatformError("AUTHENTICATION_INVALID", "身份认证无效，请重新登录。", 403)
+    return "access:" + hashlib.sha256(subject.encode("utf-8")).hexdigest()[:48]
 
 
 async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:

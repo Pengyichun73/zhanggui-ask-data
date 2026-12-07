@@ -76,6 +76,14 @@ async def finish_case(
     ).with_for_update())
     if record is None:
         raise PlatformError("CASE_NOT_FOUND", "服务问题记录不存在。", 404)
+    latest_id = await session.scalar(select(PlatformRun.id).where(
+        PlatformRun.session_id == run.session_id, PlatformRun.owner_id == run.owner_id,
+    ).order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc()).limit(1))
+    if latest_id != run.id or record.status in {"resolved", "closed"}:
+        value.pop("_case_context", None)
+        value.pop("_service_context", None)
+        value["service_case"] = public_case(record)
+        return value
     internal_context = value.pop("_case_context", None)
     service_context = value.pop("_service_context", None)
     if isinstance(internal_context, dict):
@@ -214,7 +222,12 @@ class CaseRepository:
                     from zhanggui.storage.repository import _append_event
 
                     waiting.status = "cancelled"
+                    waiting.result_json = None
+                    waiting.lease_owner = None
+                    waiting.lease_expires_at = None
+                    _append_event(session, waiting, "blocks.reset", {"attempt": waiting.attempt})
                     _append_event(session, waiting, "input.abandoned", {"reason": "case_closed"})
+                    _append_event(session, waiting, "run.cancelled", {})
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
                 session_record.version += 1
                 transition(session, record, "closed", reason)

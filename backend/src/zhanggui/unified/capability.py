@@ -339,6 +339,7 @@ class UnifiedServiceExecutor:
             "手册中的示例网络名称、密码、地址和参数只用于演示，不要当作用户必须设置的值；应说明由用户自行设置。"
             "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question, chunks,
             guard=validate_text, order=300 + len(result.warnings),
+            allow_token_delivery=False,
         )
         if await self.knowledge_scope(line["sku_id"]) != scope:
             plan["product_id"] = None

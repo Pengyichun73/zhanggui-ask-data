@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import signal
+from contextlib import suppress
 
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
@@ -40,7 +42,25 @@ async def main() -> None:
             settings,
         )
         logging.getLogger(__name__).info("worker.started")
-        await worker.run_forever()
+        execution = asyncio.create_task(worker.run_forever())
+        loop = asyncio.get_running_loop()
+        managed_signal = False
+        try:
+            try:
+                loop.add_signal_handler(signal.SIGTERM, execution.cancel)
+                managed_signal = True
+            except (NotImplementedError, RuntimeError):
+                pass
+            await execution
+        finally:
+            if managed_signal:
+                loop.remove_signal_handler(signal.SIGTERM)
+            if not execution.done():
+                execution.cancel()
+            with suppress(asyncio.CancelledError):
+                await execution
+    except asyncio.CancelledError:
+        logging.getLogger(__name__).info("worker.shutdown", extra={"reason": "worker_shutdown"})
     except Exception:
         logging.getLogger(__name__).exception("worker.stopped_unexpectedly")
         raise

@@ -133,6 +133,7 @@ class Settings(BaseSettings):
         "BAAI/bge-m3", validation_alias="KNOWLEDGE_EMBEDDING_MODEL"
     )
     knowledge_top_k: int = Field(5, ge=1, le=20, validation_alias="KNOWLEDGE_TOP_K")
+    knowledge_embedding_cache_ttl_seconds: float = Field(300, ge=0, le=3600, validation_alias="KNOWLEDGE_EMBEDDING_CACHE_TTL_SECONDS")
     knowledge_candidate_k: int = Field(20, ge=5, le=100, validation_alias="KNOWLEDGE_CANDIDATE_K")
     knowledge_min_chunk_chars: int = Field(
         30, ge=0, le=2000, validation_alias="KNOWLEDGE_MIN_CHUNK_CHARS"
@@ -144,6 +145,7 @@ class Settings(BaseSettings):
         12000, ge=1000, le=100_000, validation_alias="KNOWLEDGE_MAX_CONTEXT_CHARS"
     )
     worker_poll_interval_seconds: float = Field(0.1, gt=0, validation_alias="APP_WORKER_POLL_INTERVAL_SECONDS")
+    worker_control_poll_interval_seconds: float = Field(1.0, ge=0.25, le=30, validation_alias="APP_WORKER_CONTROL_POLL_INTERVAL_SECONDS")
     analytics_fast_path_enabled: bool = Field(False, validation_alias="ANALYTICS_FAST_PATH_ENABLED")
     analytics_batch_retrieval_enabled: bool = Field(True, validation_alias="ANALYTICS_BATCH_RETRIEVAL_ENABLED")
     progressive_delivery_enabled: bool = Field(False, validation_alias="PROGRESSIVE_DELIVERY_ENABLED")

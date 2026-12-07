@@ -6,7 +6,7 @@ import { readCaseInteraction, readServiceCase, unifiedClient, type ServiceCase, 
 import { readServiceContext, type ServiceContext } from './services/service-context'
 import type { StreamEvent } from './services/api'
 import { PlatformApi, PlatformApiError } from './services/api'
-import { createProgressRenderer, eventRecord, isSettledRun, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
+import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
 import { listSessionReferences, removeSessionReference, saveSessionReference, type SessionReference } from './services/session-references'
 
@@ -121,6 +121,7 @@ function recordReadEvent(run: Run, event: StreamEvent) {
   if (!run.sessionId) return
   const controller = sessionReads.get(run.sessionId)
   if (!controller || !ownsRead(run.sessionId, controller)) return
+  run.backendRunId ??= event.run_id
   let view = runRenderers.get(run.id)
   if (view && (view.controller !== controller || view.run !== run)) {
     view.renderer.dispose()
@@ -134,18 +135,43 @@ function recordReadEvent(run: Run, event: StreamEvent) {
           run.lastEventSequence = Math.max(run.lastEventSequence ?? 0, next.lastEventSequence ?? 0)
           return
         }
-        Object.assign(run, { ...next, status: run.status === 'cancelling' && next.status === 'running' ? 'cancelling' : next.status })
+        commitRunView(run, next)
       }
     }, controller.signal)
     view = { run, controller, current: { ...run, backendRunId: run.backendRunId ?? event.run_id }, renderer }
     runRenderers.set(run.id, view)
   }
   if (run.status === 'cancelling' && !isSettledRun(view.current.status)) view.current = { ...view.current, status: 'cancelling' }
-  view.current = reduceRunEvent(view.current, event)
+  view.current = reduceRunEvent({ ...view.current, displayFrozen: run.displayFrozen, cancelControl: run.cancelControl }, event)
   view.renderer.push(view.current, !['progress', 'content.delta', 'block.upsert'].includes(event.type))
 }
 
 function flushRunRendering(run: Run): void { runRenderers.get(run.id)?.renderer.flush() }
+
+function commitRunView(run: Run, next: Run): void {
+  const value = mergeRunView(run, next)
+  Object.assign(run, value)
+  const target = state.sessions.find(item => item.id === run.sessionId)
+  const reply = target?.messages.find(item => item.role === 'assistant' && item.runId === run.id)
+  if (reply) reply.blocks = run.blocks
+  if (isFinalRun(run.status) && run.sessionId) delete state.inputs[run.sessionId]
+}
+
+function retainStopIntent(run: Run, error: unknown): boolean {
+  if (!run.displayFrozen || isFinalRun(run.status)) return false
+  if (error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) { run.blocks = []; run.readDenied = true }
+  run.cancelControl = 'unconfirmed'
+  run.note = '已停止本地显示，后端状态尚未确认；可重试停止或重新读取状态。'
+  commitRunView(run, { ...run })
+  notify(run.note)
+  return true
+}
+
+export function cancelLabel(run: Run): string {
+  if (run.cancelControl === 'requesting') return '正在请求停止'
+  if (run.cancelControl === 'unconfirmed') return '重试停止'
+  return run.status === 'cancelling' || run.cancelControl === 'accepted' ? '正在停止' : '停止生成'
+}
 export async function send(text?: string, forcedMode?: Mode) {
   if (!requireRecovered(state.sessionId)) return
   if (caseSessionReadOnly.value) { notify('当前服务问题已结束，请新建会话提出新问题。'); return }
@@ -177,6 +203,7 @@ export async function send(text?: string, forcedMode?: Mode) {
 const knowledgeClients = new Map<string, AnalyticsClient>()
 const analyticsClients = new Map<string, AnalyticsClient>()
 const sessionReads = new Map<string, AbortController>()
+const cancellationRequests = new Set<string>()
 const runRenderers = new Map<string, { run: Run; controller: AbortController; current: Run;
   renderer: ReturnType<typeof createProgressRenderer<Run>> }>()
 const readSettlements = new Map<string, { controller: AbortController; done: Promise<void>; finish: () => void }>()
@@ -190,6 +217,14 @@ function rememberReference(localId: string, mode: Mode, sessionId: string, runId
   const prior = listSessionReferences(localId).find(item => item.mode === mode && item.sessionId === sessionId)
   saveSessionReference({ ...prior, localId, mode, sessionId,
     ...(runId ? { runId } : {}), ...(caseId ? { caseId } : {}) })
+  if (runId) {
+    const tracked = state.runs.find(item => item.sessionId === localId && item.mode === mode && item.source === 'backend'
+      && !item.backendRunId && !isSettledRun(item.status))
+    if (tracked) {
+      tracked.backendRunId = runId
+      if (tracked.displayFrozen) void cancelRun(tracked)
+    }
+  }
 }
 
 function readClient(localId: string, mode: 'analytics' | 'knowledge'): AnalyticsClient {
@@ -268,12 +303,10 @@ function applyUnified(target: Session, tracked: Run, result: UnifiedResult & { r
   flushRunRendering(tracked)
   serviceCases[target.id] = result.service_case
   serviceContexts[target.id] = result.service_context
-  tracked.status = result.status
-  tracked.backendRunId = result.runId
-  tracked.blocks = result.blocks
+  commitRunView(tracked, { ...tracked, status: result.status, backendRunId: result.runId, blocks: result.blocks })
   const reply = target.messages.find(message => message.runId === tracked.id)
-  if (reply) reply.blocks = result.blocks
-  if (result.interaction && result.status === 'waiting_input') {
+  if (reply) reply.blocks = tracked.blocks
+  if (result.interaction && result.status === 'waiting_input' && !tracked.displayFrozen) {
     state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version, question: result.interaction.question, source: 'auto', backend: true }
   } else delete state.inputs[target.id]
 }
@@ -300,6 +333,7 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
     applyUnified(target, tracked, result)
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = error instanceof Error ? error.message : '统一服务请求失败，请刷新核对。'
@@ -476,10 +510,10 @@ export async function restoreSession(localId: string = state.sessionId, force = 
           const result = await readClient(localId, reference.mode).resumeRun(snapshot, receive, controller.signal)
           if (!ownsRead(localId, controller)) return
           flushRunRendering(tracked)
-          Object.assign(tracked, { status: result.status, blocks: result.blocks, steps: result.steps, error: result.error })
+          commitRunView(tracked, { ...tracked, status: result.status, blocks: result.blocks, steps: result.steps, error: result.error })
           const reply = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
-          if (reply) reply.blocks = result.blocks
-          if (result.status === 'waiting_input' && result.interaction) state.inputs[localId] = {
+          if (reply) reply.blocks = tracked.blocks
+          if (result.status === 'waiting_input' && result.interaction && !tracked.displayFrozen) state.inputs[localId] = {
             id: result.interaction.interaction_id, version: result.interaction.interaction_version,
             question: result.interaction.question, source: reference.mode, backend: true,
           }
@@ -527,16 +561,14 @@ async function sendAnalytics(target: Session, question: string) {
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
     // 保留本地 run id 作为消息关联键，真实 run_id 单独记录，避免消息断链。
-    tracked.backendRunId = result.runId
-    tracked.steps = result.steps
-    tracked.status = result.status
-    tracked.blocks = result.blocks
+    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks })
     if (result.error) tracked.error = result.error
     const reply = target.messages.find(item => item.runId === localRunId)
     if (reply) reply.blocks = tracked.blocks
     target.attachments = []
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取问数任务，请核对服务端状态。'
@@ -568,20 +600,18 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
       : await client.run(question, receive, controller.signal, 'knowledge')
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
-    tracked.backendRunId = result.runId
-    tracked.steps = result.steps
-    tracked.status = result.status
-    tracked.blocks = result.blocks
+    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks })
     if (result.error) tracked.error = result.error
     const reply = target.messages.find(item => item.runId === localRunId)
     if (reply) reply.blocks = tracked.blocks
-    if (result.interaction && result.status === 'waiting_input') {
+    if (result.interaction && result.status === 'waiting_input' && !tracked.displayFrozen) {
       state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version,
         question: result.interaction.question, source: 'knowledge', backend: true }
     } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
     target.attachments = []
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取知识任务，请核对服务端状态。'
@@ -594,29 +624,60 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
 }
 
 export async function cancelRun(run: Run) {
-  if (!['queued', 'running'].includes(run.status)) {
+  if (!['queued', 'running', 'cancelling'].includes(run.status)) {
     notify(`任务当前为“${statusLabels[run.status]}”，不能将其改写为已取消。`)
     return
   }
   if (run.source === 'demo') { run.status = 'cancelled'; notify('演示任务已取消，未请求服务端。'); return }
+  if (run.cancelControl === 'requesting' && run.backendRunId && cancellationRequests.has(run.backendRunId)) return
+  const started = performance.now()
+  Object.assign(run, freezeRun(run))
+  runRenderers.get(run.id)?.renderer.dispose()
+  runRenderers.delete(run.id)
+  if (import.meta.env.VITE_PERFORMANCE_LOGS === 'true') console.info('latency.cancel.freeze', {
+    run_id: run.backendRunId ?? run.id, frontend_freeze_ms: performance.now() - started })
   const backendRunId = run.backendRunId
-  if (!backendRunId) { notify('尚未取得服务端任务编号，请稍后再请求取消。'); return }
-  run.status = 'cancelling'
+  if (!backendRunId) { run.cancelControl = 'unconfirmed'; notify('已停止本地显示，取得任务编号后将请求后端停止。'); return }
+  if (cancellationRequests.has(backendRunId)) return
+  cancellationRequests.add(backendRunId)
+  const control = new AbortController()
+  const signal = AbortSignal.any([control.signal, AbortSignal.timeout(15_000)])
   try {
-    await platformApi.cancelRun(backendRunId)
-    let snapshot = await platformApi.getRun(backendRunId)
+    const receipt = await platformApi.cancelRun(backendRunId, signal)
+    if (import.meta.env.VITE_PERFORMANCE_LOGS === 'true') console.info('latency.cancel.ack', {
+      run_id: backendRunId, ack_ms: performance.now() - started })
+    if (receipt.run_id !== backendRunId) throw new Error('取消回执与当前任务不一致。')
+    if (!isFinalRun(run.status)) run.cancelControl = 'accepted'
+    let snapshot = await platformApi.getRun(backendRunId, signal)
     // SSE 可能先于 Worker 落库结束；有界补读，避免界面停在“取消处理中”。
-    for (let attempt = 0; attempt < 8 && snapshot.status === 'cancelling'; attempt += 1) {
+    for (let attempt = 0; attempt < 8 && ['queued', 'running', 'cancelling'].includes(snapshot.status); attempt += 1) {
+      commitRunView(run, reduceRunSnapshot(run, snapshot))
       await pause(700)
-      snapshot = await platformApi.getRun(backendRunId)
+      signal.throwIfAborted()
+      snapshot = await platformApi.getRun(backendRunId, signal)
     }
     if (['queued', 'running', 'cancelling', 'cancelled', 'completed', 'failed', 'interrupted'].includes(snapshot.status)) {
-      flushRunRendering(run)
-      run.status = snapshot.status as RunStatus
+      commitRunView(run, reduceRunSnapshot(run, snapshot))
+      if (!isFinalRun(run.status)) {
+        run.cancelControl = 'unconfirmed'
+        run.note = '已停止本地显示，后端取消尚未确认；可重试停止或重新读取状态。'
+      } else run.note = run.status === 'completed' ? '任务在取消生效前已完成。' : '任务已停止或结束。'
     }
-  } catch {
-    if (run.status === 'cancelling') run.status = 'running'
-    if (state.sessionId === run.sessionId) notify('取消请求未确认，请核对服务端任务状态。')
+  } catch (error) {
+    if (error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) {
+      run.blocks = []
+      run.readDenied = true
+      commitRunView(run, { ...run, blocks: [] })
+    }
+    if (!isFinalRun(run.status)) {
+      run.cancelControl = 'unconfirmed'
+      run.note = '已停止本地显示，后端取消尚未确认；可重试停止。'
+      if (state.sessionId === run.sessionId) notify(run.note)
+    }
+  } finally {
+    cancellationRequests.delete(backendRunId)
+    control.abort()
+    if (import.meta.env.VITE_PERFORMANCE_LOGS === 'true') console.info('latency.cancel', { run_id: backendRunId, duration_ms: performance.now() - started, status: run.status })
   }
 }
 export const demoOrders = [{ order_id: 'DEMO-1001', sku_name: '设备配件套装', order_status: '待发货' }, { order_id: 'DEMO-1002', sku_name: '维护耗材套装', order_status: '已发货' }]

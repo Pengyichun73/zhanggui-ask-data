@@ -23,7 +23,7 @@ flowchart LR
 
 ## 身份与业务边界
 
-当前继续采用当前 Cloudflare 登录账号的邮箱白名单 + 一次性验证码，只有白名单邮箱可以进入。Turnstile 只保护创建会话、提交任务、客服交互和取消任务等高风险 POST 请求；普通 GET 与 SSE 继续只校验 Access JWT。完整配置见 `public-turnstile.md`。
+当前继续采用当前 Cloudflare 登录账号的邮箱白名单 + 一次性验证码，只有白名单邮箱可以进入。Turnstile 保护创建会话、提交任务和客服交互；取消任务不再要求重新完成人机验证，继续由 Access JWT、Worker 限流和后端任务所属身份校验保护。普通 GET 与 SSE 继续校验 Access JWT。完整配置见 `public-turnstile.md`。
 
 当前后端没有独立业务登录、管理员或会员体系。原本本地模式固定使用 `local-user`，不能直接向多名访问者公开。本次公网模式设为 production：受限代理再次验证网页 Access JWT 后，向后端提供可信代理凭据和 subject；后端验证凭据，使用 subject 的散列区分会话与任务所有者。本地模式仍保持原行为，不迁移或重写旧会话。
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { activeRun, attach, cancelRun, caseActionsLocked, caseCommandPending, caseSessionReadOnly, modeLabels, pendingInput, send, serviceCases, session, sessionRecovery } from '../platform'
+import { activeRun, attach, cancelRun, cancelLabel, caseActionsLocked, caseCommandPending, caseSessionReadOnly, modeLabels, pendingInput, send, serviceCases, session, sessionRecovery } from '../platform'
 import type { Mode } from '../types'
 import Icon from './Icon.vue'
 
@@ -33,11 +33,12 @@ function onInputKeydown(event: KeyboardEvent) {
           <button class="quiet" type="button" :disabled="locked" @click="picker?.click()"><Icon name="paperclip" :size="18" /><span>登记附件</span></button>
           <select v-model="session.mode" aria-label="本次任务模式" :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id]"><option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option></select>
         </div>
-        <button v-if="activeRun" class="button secondary" type="button" :disabled="activeRun.status === 'cancelling'" @click="cancelRun(activeRun)">{{ activeRun.status === 'cancelling' ? '取消处理中' : '请求取消' }}</button>
+        <button v-if="activeRun" class="button secondary" type="button" :disabled="['requesting', 'accepted'].includes(activeRun.cancelControl ?? '')" @click="cancelRun(activeRun)">{{ cancelLabel(activeRun) }}</button>
         <button v-else class="button primary send-button" type="submit" :disabled="locked || (!!serviceCases[session.id] && caseActionsLocked) || !session.draft.trim()"><span>发送</span><Icon name="arrow-up" :size="18" /></button>
       </div>
     </form>
     <input ref="picker" class="sr-only" type="file" multiple accept=".pdf,.md,.txt,.docx,.xlsx,.xls" @change="onFiles" />
     <p id="composer-note" class="composer-note">Enter 发送，Shift + Enter 换行；输入法选词确认不会发送。附件仅登记、不上传，写入类业务暂未开放；统一服务仅使用已确认适用的资料。</p>
+    <p v-if="activeRun?.displayFrozen" class="composer-note" role="status">{{ activeRun.note ?? '已停止本地显示，正在确认后端停止状态。' }}</p>
   </div>
 </template>

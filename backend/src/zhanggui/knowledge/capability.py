@@ -5,6 +5,8 @@ import asyncio
 import re
 import uuid
 import time
+import hashlib
+from collections import OrderedDict
 from dataclasses import replace
 from contextlib import aclosing, nullcontext
 from typing import Any
@@ -13,6 +15,7 @@ from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReran
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
+from zhanggui.core.performance import measurement
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
@@ -95,6 +98,7 @@ class KnowledgeExecutor:
         self._settings = settings
         self._platform_sessions = platform_sessions
         self._llm: Any = None
+        self._embedding_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
@@ -171,14 +175,15 @@ class KnowledgeExecutor:
             collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model,
         )
 
-    async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0) -> str:
+    async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0,
+                     allow_token_delivery: bool = True) -> str:
         if self._llm is None:
             self._llm = _build_llm(self._settings)
         llm = self._llm
         prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
         try:
             if self._settings.knowledge_model_streaming_enabled and callable(getattr(llm, "astream", None)):
-                enabled = self._settings.progressive_delivery_enabled and self._settings.knowledge_token_delivery_enabled and guard is not None
+                enabled = allow_token_delivery and self._settings.progressive_delivery_enabled and self._settings.knowledge_token_delivery_enabled and guard is not None
 
                 async def check() -> None:
                     if guard is not None:
@@ -247,26 +252,44 @@ class KnowledgeExecutor:
                 revisions = [revision for revision in revisions if revision in revision_ids]
                 if not revisions:
                     return []
-            has_legacy = revision_ids is None and await blocking_io(store.has_collection)
-            has_ingested = bool(revisions) and await blocking_io(ingested.has_collection)
+            async def available(vector_store: KnowledgeVectorStore, needed: bool) -> bool:
+                return needed and await blocking_io(vector_store.has_collection)
+
+            with measurement("knowledge_preparation_ms"):
+                try:
+                    async with asyncio.TaskGroup() as group:
+                        legacy_ready = group.create_task(available(store, revision_ids is None))
+                        ingested_ready = group.create_task(available(ingested, bool(revisions)))
+                        embedding = group.create_task(self._embed(search_query))
+                except* PlatformError as errors:
+                    raise errors.exceptions[0]
+            has_legacy, has_ingested = legacy_ready.result(), ingested_ready.result()
             if not has_legacy and not has_ingested:
                 raise PlatformError(
                     "KNOWLEDGE_UNAVAILABLE", "知识库集合尚未建立，请先完成文档导入。", 503
                 )
-            vectors = await self._embed(search_query)
+            vectors = embedding.result()
             candidates: list[KnowledgeChunk] = []
-            if has_legacy:
-                with observation_span("knowledge.retrieve", step_id="legacy", item_count=self._settings.knowledge_candidate_k):
-                    candidates.extend(await blocking_io(store.search, vectors, limit=self._settings.knowledge_candidate_k))
+            async def search(vector_store: KnowledgeVectorStore, enabled: bool, **filters: Any) -> list[KnowledgeChunk]:
+                if not enabled:
+                    return []
+                with observation_span("knowledge.retrieve", step_id="published" if filters else "legacy", item_count=self._settings.knowledge_candidate_k):
+                    return await blocking_io(vector_store.search, vectors, limit=self._settings.knowledge_candidate_k, **filters)
+
+            try:
+                async with asyncio.TaskGroup() as group:
+                    legacy_hits = group.create_task(search(store, has_legacy))
+                    published_hits = group.create_task(search(ingested, has_ingested, revision_ids=revisions))
+            except* PlatformError as errors:
+                raise errors.exceptions[0]
+            candidates.extend(legacy_hits.result())
             if has_ingested:
-                with observation_span("knowledge.retrieve", step_id="published", item_count=self._settings.knowledge_candidate_k):
-                    hits = await blocking_io(ingested.search, vectors,
-                        limit=self._settings.knowledge_candidate_k, revision_ids=revisions)
-                    documents = [document for document in catalog if document["revision_id"] in revisions]
-                    accepted = [chunk for chunk in hits if evidence_in_scope([chunk], documents)]
-                    if len(accepted) != len(hits):
-                        logger.warning("knowledge.scope.discarded", extra={"discarded_count": len(hits) - len(accepted)})
-                    candidates.extend(accepted)
+                hits = published_hits.result()
+                documents = [document for document in catalog if document["revision_id"] in revisions]
+                accepted = [chunk for chunk in hits if evidence_in_scope([chunk], documents)]
+                if len(accepted) != len(hits):
+                    logger.warning("knowledge.scope.discarded", extra={"discarded_count": len(hits) - len(accepted)})
+                candidates.extend(accepted)
             candidates.sort(key=lambda chunk: chunk.score, reverse=True)
             candidates = candidates[:self._settings.knowledge_candidate_k]
             # 只有标题、正文近乎为空的切片没有回答价值，先剔除再重排，避免占用预算。
@@ -292,13 +315,26 @@ class KnowledgeExecutor:
             await blocking_io(ingested.close)
 
     async def _embed(self, query: str) -> list[float]:
+        cache_key = hashlib.sha256(query.encode("utf-8")).hexdigest()
+        now = time.monotonic()
+        cached = self._embedding_cache.get(cache_key)
+        if cached is not None and now < cached[0]:
+            self._embedding_cache.move_to_end(cache_key)
+            logger.info("knowledge.embedding.cache_hit")
+            return list(cached[1])
         # 知识库集合由 BGE-M3 建库，查询必须使用同一模型，否则向量空间不兼容。
         provider = SiliconFlowEmbeddings(
             self._settings.model_copy(
                 update={"embedding_model": self._settings.knowledge_embedding_model}
             )
         )
-        return (await provider.embed([query]))[0]
+        vector = (await provider.embed([query]))[0]
+        if self._settings.knowledge_embedding_cache_ttl_seconds:
+            self._embedding_cache[cache_key] = (time.monotonic() + self._settings.knowledge_embedding_cache_ttl_seconds, list(vector))
+            self._embedding_cache.move_to_end(cache_key)
+            while len(self._embedding_cache) > 128:
+                self._embedding_cache.popitem(last=False)
+        return vector
 
     async def _rerank(
         self, query: str, chunks: list[KnowledgeChunk]

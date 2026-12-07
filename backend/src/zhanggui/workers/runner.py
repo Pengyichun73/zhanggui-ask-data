@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import socket
+import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ class RunWorker:
         self._capabilities = capabilities
         self._settings = settings
         self._worker_id = f"{socket.gethostname()}:{uuid.uuid4()}"
+        self._draining: set[asyncio.Task[Any]] = set()
 
     async def run_forever(self) -> None:
         async with asyncio.TaskGroup() as task_group:
@@ -88,16 +90,24 @@ class RunWorker:
         async def invoke() -> dict[str, Any]:
             token = bind_delivery(buffer)
             try:
-                return await execute_capability(executor, dict(run.input_json), context, self._settings, progress_sink)
+                result = await execute_capability(executor, dict(run.input_json), context, self._settings, progress_sink)
+                if buffer is not None:
+                    await buffer.flush()
+                return result
             finally:
                 reset_delivery(token)
 
         execution = asyncio.create_task(invoke())
-        heartbeat = asyncio.create_task(self._heartbeat(run, execution))
+        control: dict[str, str] = {}
+        heartbeat = asyncio.create_task(self._heartbeat(run, execution, control))
+        watcher = asyncio.create_task(self._watch_control(run, execution, control))
         try:
+            await asyncio.wait({execution, watcher}, return_when=asyncio.FIRST_COMPLETED)
+            if not execution.done():
+                done, _ = await asyncio.wait({execution}, timeout=5)
+                if not done:
+                    raise asyncio.CancelledError
             result = await execution
-            if buffer is not None:
-                await buffer.flush()
             if not isinstance(result, dict):
                 raise PlatformError("INVALID_CAPABILITY_RESULT", "业务能力必须返回标准化对象。", 500)
             if await self._repository.should_cancel_run(run.id, self._worker_id, run.attempt):
@@ -105,15 +115,18 @@ class RunWorker:
                 logger.info("run.cancelled")
                 return
             if result.get("status") == "awaiting_input":
-                await self._await_input(run, result)
-                logger.info("run.waiting_input")
+                waiting = await self._await_input(run, result)
+                logger.info("run.waiting_input" if waiting else "run.cancelled")
                 return
-            await self._repository.complete_run(run.id, self._worker_id, run.attempt, result)
-            logger.info("run.completed")
+            outcome = await self._repository.complete_run(run.id, self._worker_id, run.attempt, result)
+            logger.info("run.cancelled" if outcome == "cancelled" else "run.completed")
         except asyncio.CancelledError:
             current = asyncio.current_task()
             if current is not None and current.cancelling():
+                control["reason"] = "worker_shutdown"
                 raise
+            if buffer is not None:
+                await buffer.close()
             try:
                 if await self._repository.should_cancel_run(run.id, self._worker_id, run.attempt):
                     await self._repository.cancel_claimed_run(run.id, self._worker_id, run.attempt)
@@ -123,24 +136,89 @@ class RunWorker:
             logger.info("run.execution_cancelled")
         except PlatformError as error:
             if error.code == "WORKER_LEASE_LOST":
-                logger.warning("run.lease_lost")
+                if buffer is not None:
+                    await buffer.close()
+                await self._finish_cancel_if_owned(run)
                 return
+            if buffer is not None:
+                await buffer.close()
             logger.warning("run.execution_error", extra={"error_code": error.code}, exc_info=True)
             await self._fail_if_still_owner(run, error)
         except Exception:
+            if buffer is not None:
+                await buffer.close()
             logger.exception("run.execution_failed")
             await self._fail_if_still_owner(
                 run,
                 PlatformError("INTERNAL_ERROR", "任务执行失败，请联系系统管理员并提供任务编号。", 500),
             )
         finally:
+            cleanup_started = time.monotonic()
+            if not execution.done() and not execution.cancelling():
+                execution.cancel()
+            for task in (heartbeat, watcher):
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            finished, pending = await asyncio.wait({heartbeat, watcher}, timeout=5)
+            for task in finished:
+                self._execution_drained(task)
+            for task in pending:
+                self._draining.add(task)
+                task.add_done_callback(self._execution_drained)
+                logger.warning("run.cancel.control_cleanup_pending")
             if buffer is not None:
                 await buffer.close()
-            heartbeat.cancel()
-            with suppress(asyncio.CancelledError):
-                await heartbeat
+            if not execution.done():
+                done, _ = await asyncio.wait({execution}, timeout=5)
+                if not done:
+                    self._draining.add(execution)
+                    execution.add_done_callback(self._execution_drained)
+                    logger.warning("run.cancel.cleanup_deferred", extra={"reason": control.get("reason", "execution_failed")})
+            if execution.done():
+                with suppress(asyncio.CancelledError, Exception):
+                    execution.result()
+            logger.info("run.cancel.execution_cleanup_completed" if execution.done() else "run.cancel.execution_cleanup_pending",
+                        extra={"reason": control.get("reason", "normal_completion"),
+                               "duration_ms": round((time.monotonic() - cleanup_started) * 1000, 2)})
 
-    async def _await_input(self, run: Any, result: dict[str, Any]) -> None:
+    def _execution_drained(self, task: asyncio.Task[Any]) -> None:
+        self._draining.discard(task)
+        with suppress(asyncio.CancelledError, Exception):
+            task.result()
+
+    async def _finish_cancel_if_owned(self, run: Any) -> None:
+        try:
+            if await self._repository.execution_control(run.id, self._worker_id, run.attempt) == "cancelling":
+                await self._repository.cancel_claimed_run(run.id, self._worker_id, run.attempt)
+                logger.info("run.cancelled")
+            else:
+                logger.warning("run.lease_lost")
+        except PlatformError as error:
+            if error.code != "WORKER_LEASE_LOST":
+                raise
+            logger.warning("run.lease_lost")
+
+    async def _watch_control(self, run: Any, execution: asyncio.Task[Any], control: dict[str, str]) -> None:
+        while not execution.done():
+            await asyncio.sleep(self._settings.worker_control_poll_interval_seconds)
+            if execution.done() or control.get("reason"):
+                return
+            try:
+                status = await self._repository.execution_control(run.id, self._worker_id, run.attempt)
+            except Exception:
+                status = "lease_lost"
+                logger.warning("run.control.unavailable")
+            if execution.done():
+                return
+            if status != "running":
+                control.setdefault("reason", "user_cancel_requested" if status == "cancelling" else "lease_lost")
+                logger.info("run.cancel.worker_detected", extra={"reason": control["reason"]})
+                if not execution.cancelling():
+                    logger.info("run.cancel.execution_cancel_called", extra={"reason": control["reason"]})
+                    execution.cancel()
+                return
+
+    async def _await_input(self, run: Any, result: dict[str, Any]) -> bool:
         """执行器声明需要用户输入：把 run 置为 waiting_input，而不是完成。
 
         这是客服状态机能够多轮继续的前提；旧实现从不调用 await_input，
@@ -164,7 +242,7 @@ class RunWorker:
             raise PlatformError(
                 "INVALID_CAPABILITY_RESULT", "pending_action 必须是对象。", 500
             )
-        await self._repository.await_input(
+        return await self._repository.await_input(
             run.id,
             self._worker_id,
             run.attempt,
@@ -185,14 +263,18 @@ class RunWorker:
             case_context=result.get("_case_context"),
         )
 
-    async def _heartbeat(self, run: Any, execution: asyncio.Task[Any]) -> None:
+    async def _heartbeat(self, run: Any, execution: asyncio.Task[Any], control: dict[str, str] | None = None) -> None:
         interval = max(1.0, self._settings.worker_lease_seconds / 3)
         while not execution.done():
             await asyncio.sleep(interval)
-            if execution.done():
+            if execution.done() or (control is not None and control.get("reason")):
                 return
             if not await self._repository.extend_lease(run.id, self._worker_id, run.attempt):
-                execution.cancel()
+                if control is not None:
+                    status = await self._repository.execution_control(run.id, self._worker_id, run.attempt)
+                    control.setdefault("reason", "user_cancel_requested" if status == "cancelling" else "lease_lost")
+                if not execution.done() and not execution.cancelling():
+                    execution.cancel()
                 return
 
     async def _fail_if_still_owner(self, run: Any, error: PlatformError) -> None:
@@ -201,14 +283,14 @@ class RunWorker:
                 await self._repository.cancel_claimed_run(run.id, self._worker_id, run.attempt)
                 logger.info("run.cancelled")
                 return
-            await self._repository.fail_run(
+            outcome = await self._repository.fail_run(
                 run.id,
                 self._worker_id,
                 run.attempt,
                 error.code,
                 error.message,
             )
-            logger.warning("run.failed", extra={"error_code": error.code})
+            logger.warning("run.cancelled" if outcome == "cancelled" else "run.failed", extra={"error_code": error.code})
         except PlatformError as lease_error:
             if lease_error.code != "WORKER_LEASE_LOST":
                 raise

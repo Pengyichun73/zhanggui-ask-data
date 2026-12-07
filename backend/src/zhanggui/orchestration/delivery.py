@@ -83,10 +83,13 @@ class EventBuffer:
     def __init__(self, repository: Any, run: Any, worker_id: str, window: float = 0.1) -> None:
         self.repository, self.run, self.worker_id = repository, run, worker_id
         self.window = window
+        self.closed = False
         self.queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=64)
         self.task = asyncio.create_task(self._pump())
 
     async def emit(self, event_type: str, payload: dict[str, Any], *, guard: Guard | None = None, wait: bool = False) -> None:
+        if self.closed:
+            raise asyncio.CancelledError
         if self.task.done():
             self.task.result()
         if len(json.dumps(payload, ensure_ascii=False).encode()) > 256 * 1024:
@@ -96,6 +99,9 @@ class EventBuffer:
             raise PlatformError("DELIVERY_TOO_LARGE", "增量事件超过单次传输预算。", 422)
         receipt = asyncio.get_running_loop().create_future() if wait else None
         await asyncio.wait_for(self.queue.put((event_type, payload, guard, receipt)), timeout=10)
+        if self.closed:
+            self._discard_queued()
+            raise asyncio.CancelledError
         if receipt is not None:
             done, _ = await asyncio.wait([receipt, self.task], return_when=asyncio.FIRST_COMPLETED)
             if self.task in done:
@@ -117,12 +123,16 @@ class EventBuffer:
                         await guard()
                         checked.add(id(guard))
                     events.append((event_type, payload))
+                if self.closed:
+                    raise asyncio.CancelledError
                 await self.repository.append_delivery_batch(self.run.id, self.worker_id, self.run.attempt, events)
                 for _, _, _, receipt in batch:
                     if receipt is not None and not receipt.done():
                         receipt.set_result(None)
             finally:
-                for _ in batch:
+                for _, _, _, receipt in batch:
+                    if receipt is not None and not receipt.done():
+                        receipt.cancel()
                     self.queue.task_done()
 
     async def flush(self) -> None:
@@ -138,9 +148,27 @@ class EventBuffer:
                 await join
 
     async def close(self) -> None:
-        self.task.cancel()
+        if self.closed:
+            self._discard_queued()
+            return
+        self.closed = True
+        if not self.task.done() and not self.task.cancelling():
+            self.task.cancel()
+        done, _ = await asyncio.wait({self.task}, timeout=5)
+        if done:
+            self._consume_pump(self.task)
+        else:
+            self.task.add_done_callback(self._consume_pump)
+            logging.getLogger(__name__).warning("run.cancel.buffer_cleanup_deferred", extra={"run_id": self.run.id})
+        self._discard_queued()
+        logging.getLogger(__name__).info("run.cancel.delivery_buffer_closed", extra={"run_id": self.run.id, "attempt": self.run.attempt})
+
+    @staticmethod
+    def _consume_pump(task: asyncio.Task[Any]) -> None:
         with suppress(asyncio.CancelledError, Exception):
-            await self.task
+            task.result()
+
+    def _discard_queued(self) -> None:
         while not self.queue.empty():
             _, _, _, receipt = self.queue.get_nowait()
             if receipt is not None and not receipt.done():
@@ -194,7 +222,13 @@ class TextDelivery:
     async def __aexit__(self, kind, value, traceback):
         if self.task is not None:
             self.stopping.set()
-            await self.task
+            if kind is not None:
+                self.enabled = False
+                self.task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await self.task
+            else:
+                await self.task
         if kind is None and self.enabled:
             while self.offset < len(self.text):
                 await self.flush()

@@ -67,9 +67,9 @@ try {
     $null = Invoke-ZhangguiOperation -Action middleware-start -Options @('--attempt', $attempt)
     & docker @compose up -d --no-build --pull never --wait --wait-timeout 120 tunnel api
     if ($LASTEXITCODE -ne 0) { throw 'SSH 或 API 未就绪。' }
+    $null = Invoke-ZhangguiOperation -Action connections-ready
     & docker @compose up -d --no-build --pull never worker
     if ($LASTEXITCODE -ne 0) { throw '业务 Worker 未启动。' }
-    $null = Invoke-ZhangguiOperation -Action connections-ready
     $listener = @(Get-NetTCPConnection -LocalPort 19590 -State Listen -ErrorAction SilentlyContinue)
     $owned = @(Get-ZhangguiProcesses -Executable $node -Identity @($originScript, $originConfig))
     if ($listener.Count -gt 0 -and ($owned.Count -ne 1 -or $listener[0].OwningProcess -ne $owned[0].ProcessId)) { throw '受限代理端口被其他进程占用。' }

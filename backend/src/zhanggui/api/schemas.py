@@ -89,7 +89,7 @@ def encode_run(run: Any) -> dict[str, Any]:
         "session_id": run.session_id,
         "mode": run.mode,
         "status": run.status,
-        "result": run.result_json,
+        "result": None if run.status in {"cancelling", "cancelled", "failed", "interrupted"} else run.result_json,
         "error": run.error_json,
         "created_at": run.created_at.isoformat(),
         "attempt": run.attempt,

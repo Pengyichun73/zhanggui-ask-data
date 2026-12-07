@@ -13,7 +13,7 @@ const built = await build({
   } },
 });
 const code = (Array.isArray(built) ? built[0] : built).output.find(item => item.type === 'chunk').code;
-const { createEventRun, reduceRunEvent, reduceRunSnapshot, RunEventDecoder } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const { createEventRun, reduceRunEvent, reduceRunSnapshot, RunEventDecoder, freezeRun, mergeRunView, createProgressRenderer } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const initial = () => createEventRun({ run_id: 'run', status: 'running', attempt: 1, last_event_sequence: 0 }, 'auto');
 const event = (sequence, type, payload, attempt = 1) => ({ run_id: 'run', sequence, type, payload: { ...payload, attempt } });
 const block = { block_id: 'eligibility', version: 1, order: 2, block: { type: 'text', text: '只读资格结论' } };
@@ -42,6 +42,46 @@ const packet = event(1, 'block.upsert', block);
 const bytes = new TextEncoder().encode(`id: 1\nevent: block.upsert\ndata: ${JSON.stringify(packet)}\n\n`);
 for (const byte of bytes) decoder.push(new Uint8Array([byte]));
 assert.deepEqual(received, [packet]);
+
+let frozen = freezeRun(reduceRunEvent(initial(), event(1, 'block.upsert', block)));
+frozen = reduceRunEvent(frozen, event(2, 'block.upsert', { ...block, version: 2, block: { type: 'text', text: '不得展示' } }));
+assert.equal(frozen.lastEventSequence, 2);
+assert.equal(frozen.blocks[0].text, '只读资格结论');
+const accepted = reduceRunEvent(frozen, event(3, 'run.cancellation_requested', {}));
+assert.equal(accepted.status, 'cancelling');
+assert.equal(accepted.cancelControl, 'accepted');
+const reset = reduceRunEvent(accepted, event(4, 'blocks.reset', {}));
+assert.equal(mergeRunView(accepted, reset).blocks.length, 0);
+const cancelled = reduceRunEvent(reset, event(5, 'run.cancelled', {}));
+assert.equal(cancelled.status, 'cancelled');
+assert.equal(cancelled.displayFrozen, false);
+assert.equal(reduceRunSnapshot(cancelled, { run_id: 'run', status: 'running', attempt: 1, last_event_sequence: 2, result: { blocks: [block.block] } }).status, 'cancelled');
+const won = reduceRunEvent(frozen, event(6, 'run.completed', { result: { blocks: [block.block] } }));
+assert.equal(won.status, 'completed');
+assert.equal(won.blocks[0].text, '只读资格结论');
+assert.equal(won.displayFrozen, false);
+const denied = { ...frozen, readDenied: true, blocks: [] };
+assert.equal(mergeRunView(denied, won).blocks.length, 0);
+assert.equal(reduceRunEvent(initial(), { ...event(1, 'block.upsert', block), run_id: 'other' }).blocks.length, 0);
+
+const original = { document: globalThis.document, request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
+const frames = new Map(); let frameId = 0; let renders = 0;
+globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+globalThis.requestAnimationFrame = callback => { frames.set(++frameId, callback); return frameId; };
+globalThis.cancelAnimationFrame = identifier => frames.delete(identifier);
+try {
+  const renderer = createProgressRenderer(() => renders++);
+  renderer.push(initial());
+  const late = [...frames.values()][0];
+  renderer.dispose();
+  late();
+  assert.equal(renders, 0);
+  assert.equal(frames.size, 0);
+} finally {
+  globalThis.document = original.document;
+  globalThis.requestAnimationFrame = original.request;
+  globalThis.cancelAnimationFrame = original.cancel;
+}
 
 for (const filename of process.argv.slice(2)) {
   const artifact = JSON.parse(await fs.readFile(filename, 'utf8'));

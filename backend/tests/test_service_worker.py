@@ -55,7 +55,7 @@ async def test_heartbeat_cancellation_does_not_exit_consumer() -> None:
     repository = SimpleNamespace(should_cancel_run=AsyncMock(return_value=True), cancel_claimed_run=AsyncMock())
     worker = RunWorker(repository, registry, Settings())
 
-    async def heartbeat(run, execution):
+    async def heartbeat(run, execution, control=None):
         await asyncio.sleep(0)
         execution.cancel()
 

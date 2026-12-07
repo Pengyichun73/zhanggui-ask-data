@@ -5,12 +5,11 @@ function failure(status, message, diagnostic) {
   return Response.json({ error: { code: 'PUBLIC_GATEWAY_REJECTED', message, ...(diagnostic ? { diagnostic } : {}) } }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-const turnstileAction = (method, path) => {
+export const turnstileAction = (method, path) => {
   if (method !== 'POST') return null;
   if (path === '/api/v1/sessions') return 'session';
   if (/\/sessions\/[A-Za-z0-9_-]+\/runs$/.test(path)) return 'task';
   if (/\/sessions\/[A-Za-z0-9_-]+\/(actions|inputs)$/.test(path)) return 'action';
-  if (/\/runs\/[A-Za-z0-9_-]+\/cancel$/.test(path)) return 'cancel';
   return null;
 };
 
@@ -23,6 +22,7 @@ async function verifyTurnstile(request, env, action) {
   try {
     const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body,
+      signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) return 'turnstile_provider_http_status';
     result = await response.json();

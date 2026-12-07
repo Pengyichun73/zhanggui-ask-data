@@ -1,8 +1,8 @@
-import type { Block, Run, RunStatus, Step } from '../types'
+import type { Block, CancelControlState, Run, RunStatus, Step } from '../types'
 import { normalizeResultBlocks, readResultBlocks } from './result-contract'
 import { PlatformApi, PlatformApiError, type RunReference, type RunSnapshot, type SessionDetail, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
-import { createEventRun, isSettledRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot } from './run-events'
+import { createEventRun, isFinalRun, isSettledRun, freezeRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot } from './run-events'
 import type { ReferenceOptions } from './session-references'
 import { reconnectDelay } from './reconnect'
 
@@ -30,6 +30,10 @@ export interface ServiceState {
 }
 
 export interface ServiceRunResult {
+  displayFrozen?: boolean
+  cancelControl?: CancelControlState
+  contentResetSequence?: number
+  readDenied?: boolean
   sessionId: string
   runId: string | null
   status: RunStatus | null
@@ -119,6 +123,7 @@ export class ServiceClient {
   private current: ServiceRunResult | null = null
   private busy = false
   private eventRun: Run | null = null
+  private cancellationRequests = new Map<string, Promise<RunReference>>()
   private idle = Promise.resolve()
 
   async whenIdle(signal?: AbortSignal): Promise<void> {
@@ -163,29 +168,53 @@ export class ServiceClient {
     })
   }
 
-  async cancel(runId: string, options: Pick<ServiceRequestOptions, 'signal'> = {}): Promise<RunReference> {
-    return this.exclusive(() => this.cancelCurrent(runId, options))
+  freeze(runId: string): void {
+    if (!this.current || this.current.runId !== runId || (this.current.status && isFinalRun(this.current.status))) return
+    this.eventRun = freezeRun(this.eventRun?.id === runId ? this.eventRun
+      : { ...createEventRun({ run_id: runId, status: this.current.status ?? 'running' }, 'service'), blocks: this.current.blocks })
+    this.current.displayFrozen = true
+    this.current.cancelControl = 'requesting'
   }
 
-  private async cancelCurrent(runId: string, options: Pick<ServiceRequestOptions, 'signal'>): Promise<RunReference> {
-    if (options.signal?.aborted) throw this.wrap(options.signal.reason, '请求已取消。', { code: 'ABORTED', runId })
+  async cancel(runId: string, _options: Pick<ServiceRequestOptions, 'signal'> = {}): Promise<RunReference> {
+    const pending = this.cancellationRequests.get(runId)
+    if (pending) return pending
+    this.freeze(runId)
+    const request = this.cancelCurrent(runId).finally(() => this.cancellationRequests.delete(runId))
+    this.cancellationRequests.set(runId, request)
+    return request
+  }
+
+  private async cancelCurrent(runId: string): Promise<RunReference> {
+    const signal = AbortSignal.timeout(15_000)
     let reference: RunReference
     try {
-      reference = await this.api.cancelRun(runId)
+      const pending = this.current?.runId === runId && this.current.status === 'waiting_input' ? this.current.interaction : null
+      if (pending) {
+        await this.api.abandonCaseInput(this.requireSession(), pending.interaction_id, pending.interaction_version, signal)
+        reference = await this.api.getRun(runId, signal)
+      } else reference = await this.api.cancelRun(runId, signal)
+      if (this.current?.runId === runId && !isFinalRun(this.current.status ?? '')) this.current.cancelControl = 'accepted'
+      for (let index = 0; index < 8; index++) {
+        const snapshot = await this.api.getRun(runId, signal)
+        if (this.current?.runId !== runId) break
+        this.applySnapshot(snapshot)
+        reference = snapshot
+        if (isFinalRun(snapshot.status)) break
+        await reconnectDelay(0, signal)
+      }
+      if (this.current?.runId === runId && !isFinalRun(this.current.status ?? '')) this.current.cancelControl = 'unconfirmed'
     } catch (error) {
+      if (this.current?.runId === runId && !isFinalRun(this.current.status ?? '')) this.current.cancelControl = 'unconfirmed'
+      if (this.current?.runId === runId && error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) {
+        this.current.blocks = []
+        this.current.readDenied = true
+        if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], readDenied: true }
+      }
       throw this.wrap(error, '取消请求结果未知，请读取任务快照核对，勿直接重复提交。', {
         code: error instanceof PlatformApiError ? error.code : 'SUBMISSION_UNKNOWN',
+        status: error instanceof PlatformApiError ? error.status : undefined,
         runId, outcomeUnknown: !(error instanceof PlatformApiError) || error.status >= 500,
-      })
-    }
-    try {
-      if (this.current?.runId === reference.run_id) {
-        this.current.status = runStatus(reference.status)
-        if (reference.status !== 'waiting_input') this.current.interaction = null
-      }
-    } catch (error) {
-      throw this.wrap(error, '取消请求已提交，请读取任务快照核对状态。', {
-        code: error instanceof ServiceClientError ? error.code : 'READ_FAILED', runId,
       })
     }
     return reference
@@ -279,7 +308,9 @@ export class ServiceClient {
   }
 
   private async follow(runId: string, options: ServiceRequestOptions): Promise<void> {
-    this.eventRun = { ...createEventRun({ run_id: runId, status: this.current?.status ?? 'running' }, 'service'), blocks: this.current?.blocks ?? [] }
+    this.eventRun = { ...createEventRun({ run_id: runId, status: this.current?.status ?? 'running' }, 'service'),
+      blocks: this.current?.blocks ?? [], displayFrozen: this.current?.displayFrozen, cancelControl: this.current?.cancelControl,
+      contentResetSequence: this.current?.contentResetSequence, readDenied: this.current?.readDenied }
     for (let reconnect = 0; reconnect < 3; reconnect++) {
       if (reconnect) await reconnectDelay(reconnect - 1, options.signal)
       let callbackError: unknown
@@ -307,6 +338,7 @@ export class ServiceClient {
     if (!this.current) return
     const result = record(value)
     if (!result) return
+    if (this.current.displayFrozen || this.current.readDenied) return
     if (Array.isArray(result.blocks)) this.current.blocks = readResultBlocks(result)
     if ('interaction' in result) this.current.interaction = interaction(result.interaction)
     if ('service' in result) this.current.service = serviceState(result.service)
@@ -327,7 +359,11 @@ export class ServiceClient {
     this.current.blocks = this.eventRun.blocks
     this.current.error = this.eventRun.error
     this.current.steps = this.eventRun.steps
-    this.applyResult(snapshot.result)
+    this.current.displayFrozen = this.eventRun.displayFrozen
+    this.current.cancelControl = this.eventRun.cancelControl
+    this.current.contentResetSequence = this.eventRun.contentResetSequence
+    this.current.readDenied = this.eventRun.readDenied
+    if (snapshot.status === this.eventRun.status && !this.current.displayFrozen && !['cancelled', 'failed', 'interrupted'].includes(snapshot.status)) this.applyResult(snapshot.result)
     if (snapshot.status !== 'waiting_input') this.current.interaction = null
   }
 
@@ -335,7 +371,7 @@ export class ServiceClient {
     if (!this.current) return
     this.current.service = serviceState(detail.service)
     const lastAssistant = [...detail.messages].reverse().find(message => message.role === 'assistant')
-    if (lastAssistant && (!this.current.runId || lastAssistant.run_id === this.current.runId)) {
+    if (lastAssistant && !this.current.displayFrozen && !this.current.readDenied && !['cancelled', 'failed', 'interrupted'].includes(this.current.status ?? '') && (!this.current.runId || lastAssistant.run_id === this.current.runId)) {
       this.current.blocks = normalizeResultBlocks(lastAssistant.blocks)
     }
   }
@@ -349,6 +385,10 @@ export class ServiceClient {
     this.current.blocks = this.eventRun.blocks
     this.current.error = this.eventRun.error
     this.current.steps = this.eventRun.steps
+    this.current.displayFrozen = this.eventRun.displayFrozen
+    this.current.cancelControl = this.eventRun.cancelControl
+    this.current.contentResetSequence = this.eventRun.contentResetSequence
+    this.current.readDenied = this.eventRun.readDenied
     if (this.current.status !== 'waiting_input') this.current.interaction = null
     if (['completed', 'failed', 'cancelled', 'interrupted'].includes(previous.status)) return
     const payload = event.payload

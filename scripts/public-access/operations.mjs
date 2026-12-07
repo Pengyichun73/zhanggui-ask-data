@@ -166,11 +166,22 @@ async def main():
         finally: await engine.dispose()
     import httpx
     async with httpx.AsyncClient(timeout=10) as client:
-        response=await client.get(settings.elasticsearch_url+'/_cluster/health')
+        response=await client.get(settings.elasticsearch_url+'/_cluster/health',params={'wait_for_status':'yellow','timeout':'5s'})
+        response.raise_for_status()
+        health=response.json()
+        if health.get('timed_out') or health.get('status') not in {'green','yellow'}: raise RuntimeError('Elasticsearch not ready')
+        from urllib.parse import quote
+        response=await client.get(settings.elasticsearch_url+'/'+quote(settings.elasticsearch_value_index,safe='')+'/_count')
         response.raise_for_status()
     from pymilvus import MilvusClient
     client=MilvusClient(uri=settings.milvus_uri,timeout=5)
-    try: client.list_collections()
+    try:
+        collections=set(client.list_collections())
+        required={settings.milvus_column_collection,settings.milvus_metric_collection,settings.knowledge_ingest_collection}
+        if not required.issubset(collections): raise RuntimeError('Required vector collection missing')
+        for name in sorted(required):
+            if str(client.get_load_state(collection_name=name)['state'])!='Loaded': client.load_collection(collection_name=name,timeout=5)
+            if str(client.get_load_state(collection_name=name)['state'])!='Loaded': raise RuntimeError('Vector collection not loaded')
     finally: client.close()
     print(json.dumps({'database_connections':4,'elasticsearch':True,'milvus':True}))
 asyncio.run(asyncio.wait_for(main(),timeout=25))`;

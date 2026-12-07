@@ -19,6 +19,28 @@ export function isSettledRun(status: string): boolean {
   return ['completed', 'failed', 'cancelled', 'interrupted', 'waiting_input'].includes(status)
 }
 
+export function isFinalRun(status: string): boolean {
+  return ['completed', 'failed', 'cancelled', 'interrupted'].includes(status)
+}
+
+export function freezeRun(current: Run): Run {
+  return { ...current, displayFrozen: true, cancelControl: 'requesting' }
+}
+
+export function mergeRunView(current: Run, incoming: Run): Run {
+  if (current.readDenied) return { ...current, blocks: [], lastEventSequence: Math.max(current.lastEventSequence ?? 0, incoming.lastEventSequence ?? 0) }
+  if (incoming.readDenied) return { ...incoming, blocks: [] }
+  if (isFinalRun(current.status) && incoming.status !== current.status) return current
+  if (isFinalRun(incoming.status)) return { ...incoming, displayFrozen: false, cancelControl: 'idle',
+    blocks: incoming.status === 'completed' ? incoming.blocks : [],
+    ...(current.displayFrozen && incoming.status === 'completed' ? { note: '任务在取消生效前已完成。' } : {}) }
+  if (current.displayFrozen || incoming.status === 'cancelling') return { ...incoming,
+    status: incoming.status === 'waiting_input' && current.status !== 'waiting_input' ? current.status : incoming.status,
+    blocks: (incoming.contentResetSequence ?? 0) > (current.contentResetSequence ?? 0) ? incoming.blocks : current.blocks,
+    displayFrozen: true, cancelControl: current.cancelControl ?? 'accepted' }
+  return incoming
+}
+
 export function parseRunStatus(value: string): RunStatus {
   if (!['queued', 'running', 'waiting_input', 'completed', 'failed', 'cancelling', 'cancelled', 'interrupted'].includes(value)) {
     throw new RunEventError('服务端返回了未知任务状态。', 'INVALID_RUN_STATUS')
@@ -39,10 +61,12 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   if (snapshot.run_id !== (current.backendRunId ?? current.id)) {
     throw new RunEventError('任务快照与当前订阅不匹配。', 'RUN_ID_MISMATCH')
   }
+  if ((snapshot.attempt ?? 0) < (current.deliveryAttempt ?? 0)
+    || (snapshot.last_event_sequence !== undefined && snapshot.last_event_sequence < (current.lastEventSequence ?? 0))) return current
   const result = eventRecord(snapshot.result)
   const error = eventRecord(snapshot.error)
   const delivery = eventRecord(result?.delivery)
-  return { ...current, status: parseRunStatus(snapshot.status),
+  return mergeRunView(current, { ...current, status: parseRunStatus(snapshot.status),
     lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
     deliveryVersions: (eventRecord(delivery?.versions) ?? {}) as Record<string, number>,
@@ -50,7 +74,7 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
     steps: snapshot.status === 'failed'
       ? current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step) : current.steps,
     error: typeof error?.message === 'string' ? error.message
-      : snapshot.status === 'failed' ? current.error ?? '任务执行失败。' : undefined }
+      : snapshot.status === 'failed' ? current.error ?? '任务执行失败。' : undefined })
 }
 
 export function reduceRunEvent(current: Run, event: StreamEvent): Run {
@@ -58,12 +82,16 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
   const next: Run = { ...current, lastEventSequence: event.sequence }
   if (['completed', 'failed', 'cancelled', 'interrupted'].includes(current.status)) return next
   const payload = event.payload
+  if ((typeof payload.attempt === 'number' && payload.attempt < (current.deliveryAttempt ?? 0))) return next
+  if (event.type === 'run.cancellation_requested') return { ...next, status: 'cancelling', displayFrozen: true, cancelControl: 'accepted' }
   if (['content.delta', 'content.completed', 'block.upsert', 'block.invalidated', 'blocks.reset'].includes(event.type)) {
-    return applyContentEvent(next, event)
+    if ((current.displayFrozen || current.readDenied || current.status === 'cancelling') && !['blocks.reset', 'block.invalidated'].includes(event.type)) return next
+    const value = applyContentEvent(next, event)
+    return ['blocks.reset', 'block.invalidated'].includes(event.type) ? { ...value, contentResetSequence: event.sequence } : value
   }
   if (event.type === 'input.consumed' || event.type === 'input.abandoned') {
-    if (current.status === 'waiting_input') next.status = 'completed'
-    return next
+    if (current.status === 'waiting_input') next.status = event.type === 'input.abandoned' ? 'cancelled' : 'completed'
+    return mergeRunView(current, next)
   }
   if (event.type === 'run.completed') {
     next.status = 'completed'
@@ -93,7 +121,7 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
       next.steps = index < 0 ? [...current.steps, step] : current.steps.map((value, position) => position === index ? step : value)
     }
   }
-  return next
+  return mergeRunView(current, next)
 }
 
 export function createProgressRenderer<Value>(publish: (value: Value) => void, signal?: AbortSignal) {

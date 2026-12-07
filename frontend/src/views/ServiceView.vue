@@ -6,7 +6,7 @@ import { PlatformApi, PlatformApiError, type StreamEvent } from '../services/api
 import { resolveBaseUrl } from '../services/analytics'
 import { ServiceClientError, forgetServiceClient, serviceClientFor, type ServiceOption, type ServiceRunResult } from '../services/service'
 import { listSessionReferences, removeSessionReference, saveSessionReference } from '../services/session-references'
-import { createProgressRenderer } from '../services/run-events'
+import { createProgressRenderer, isFinalRun } from '../services/run-events'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
@@ -23,6 +23,7 @@ const selected = ref<ServiceOption | null>(null)
 const question = ref('')
 const answer = ref('')
 const busy = ref(false)
+const cancelling = ref(false)
 const connected = ref(false)
 const offline = ref(false)
 const failure = ref('')
@@ -54,7 +55,7 @@ const screen = computed<Screen>(() => {
   return busy.value || ['queued', 'running', 'cancelling'].includes(result.value?.status ?? '') ? 'running' : 'welcome'
 })
 const options = computed(() => demo.value ? demoOptions : result.value?.interaction?.options ?? [])
-const locked = computed(() => busy.value || ['S5', 'S6', 'running'].includes(screen.value))
+const locked = computed(() => busy.value || cancelling.value || !!result.value?.displayFrozen || ['S5', 'S6', 'running'].includes(screen.value))
 const canStart = computed(() => connected.value && !demo.value && !locked.value && !result.value?.interaction)
 const orderId = computed(() => String(selected.value?.value ?? result.value?.service?.slots?.order_id ?? '尚未选择'))
 const flowNames: Record<string, string> = { query_order_detail: '订单详情', query_shipping_order_logistics: '订单物流', check_postsale: '售后资格检查' }
@@ -88,6 +89,9 @@ function recordRun(value: ServiceRunResult) {
     createdAt: existing?.createdAt ?? new Date().toLocaleString('zh-CN', { hour12: false }),
     steps: value.steps ?? [],
     error: value.error,
+    displayFrozen: value.displayFrozen, cancelControl: value.cancelControl,
+    contentResetSequence: value.contentResetSequence,
+    readDenied: value.readDenied,
   }
   if (existing) Object.assign(existing, record)
   else state.runs.unshift(record)
@@ -98,6 +102,14 @@ function recordRun(value: ServiceRunResult) {
 }
 
 function apply(value: ServiceRunResult) {
+  const previous = result.value
+  if (previous?.runId === value.runId && previous?.readDenied) value = { ...value, readDenied: true, blocks: [] }
+  if (previous?.runId === value.runId && previous?.status) {
+    if (isFinalRun(previous.status) && value.status !== previous.status) return
+    if (previous.displayFrozen && !value.readDenied && !isFinalRun(value.status ?? '')) value = { ...value,
+      blocks: (value.contentResetSequence ?? 0) > (previous.contentResetSequence ?? 0) ? value.blocks : previous.blocks, displayFrozen: true,
+      cancelControl: value.cancelControl ?? previous.cancelControl }
+  }
   result.value = { ...value }
   recordRun(value)
   remember()
@@ -117,6 +129,11 @@ async function perform(operation: () => Promise<ServiceRunResult>) {
     apply(value)
   } catch (error) {
     if (captured !== generation) return
+    if (client.state?.displayFrozen && !isFinalRun(client.state.status ?? '')) {
+      apply(client.state)
+      failure.value = '已停止本地显示，后端状态尚未确认，可重试停止或读取状态。'
+      return
+    }
     progressRenderer.flush()
     remember()
     failure.value = error instanceof Error ? error.message : '暂时无法读取客服服务。'
@@ -136,7 +153,7 @@ function requestOptions() {
     onReference: (sessionId: string, runId?: string) => saveSessionReference({ localId, mode: 'service', sessionId,
       ...(runId ? { runId } : {}) }),
     onEvent: (event: StreamEvent) => {
-    if (captured === generation && client.state) progressRenderer.push({ ...client.state }, event.type !== 'progress')
+    if (captured === generation && client.state) progressRenderer.push({ ...client.state }, !['progress', 'content.delta', 'block.upsert'].includes(event.type))
   } }
 }
 
@@ -177,29 +194,33 @@ async function refresh() {
 }
 
 async function cancel() {
-  if (!result.value?.runId || busy.value || demo.value || exception.value) return
+  const current = client.state ?? result.value
+  if (!current?.runId || cancelling.value || demo.value || (exception.value && !current.displayFrozen)) return
   const captured = generation
   const activeClient = client
-  const options = requestOptions()
-  const current = result.value
-  busy.value = true
+  cancelling.value = true
+  activeClient.freeze(current.runId)
+  progressRenderer.dispose()
+  progressRenderer = createProgressRenderer<ServiceRunResult>(value => apply(value), controller.signal)
+  if (activeClient.state) apply(activeClient.state)
   try {
-    await activeClient.cancel(current.runId!, { signal: options.signal })
+    await activeClient.cancel(current.runId)
     if (captured !== generation) return
-    const restored = await activeClient.restore(current.sessionId, options)
-    if (captured !== generation) return
-    progressRenderer.flush()
-    apply(restored)
+    if (activeClient.state) apply(activeClient.state)
     selected.value = null
   } catch (error) {
     if (captured !== generation) return
-    exception.value = 'S6'
-    failure.value = error instanceof Error ? error.message : '结束请求的结果待核对。'
-  } finally { if (captured === generation) busy.value = false }
+    if (error instanceof ServiceClientError && [401, 403, 404].includes(error.status ?? 0) && result.value) {
+      result.value = { ...result.value, blocks: [], readDenied: true }
+    }
+    if (activeClient.state) apply(activeClient.state)
+    failure.value = error instanceof Error ? error.message : '已停止本地显示，后端取消尚未确认，可重试停止。'
+  } finally { if (captured === generation) cancelling.value = false }
 }
 
 async function initialize() {
   const captured = ++generation
+  cancelling.value = false
   controller.abort()
   controller = new AbortController()
   progressRenderer = createProgressRenderer<ServiceRunResult>(value => apply(value), controller.signal)
@@ -271,7 +292,7 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
           <p class="flow-footnote">选择只用于当前查询；选项与当前交互版本绑定。</p>
         </template>
         <form v-else-if="screen === 'S2'" class="flow-slot-form" @submit.prevent="submitAnswer">
-          <h2>{{ result?.interaction?.question ?? '请补充本次查询的信息。' }}</h2><label for="service-slot">当前所需信息<input id="service-slot" v-model="answer" autocomplete="off" :disabled="locked || !!demo" placeholder="仅填写当前问题要求的信息" /></label><p class="muted small">仅在实际需要补充信息时显示；不从其他办理自动继承槽位。</p><div class="inline-actions"><button class="button primary" :disabled="locked || !answer.trim() || !!demo">继续</button><button type="button" class="button secondary" :disabled="busy || !!demo" @click="cancel">结束当前查询</button></div>
+          <h2>{{ result?.interaction?.question ?? '请补充本次查询的信息。' }}</h2><label for="service-slot">当前所需信息<input id="service-slot" v-model="answer" autocomplete="off" :disabled="locked || !!demo" placeholder="仅填写当前问题要求的信息" /></label><p class="muted small">仅在实际需要补充信息时显示；不从其他办理自动继承业务槽位。</p><div class="inline-actions"><button class="button primary" :disabled="locked || !answer.trim() || !!demo">继续</button><button type="button" class="button secondary" :disabled="cancelling || !!demo" @click="cancel">放弃本次澄清</button></div>
         </form>
         <template v-else-if="screen === 'S3'">
           <h2>核对本次只读查询</h2><dl class="flow-details"><div><dt>查询对象</dt><dd>{{ orderId }}</dd></div><div><dt>查询内容</dt><dd>{{ flowName }}</dd></div><div><dt>操作影响</dt><dd>只读取业务信息，不修改订单</dd></div></dl><div class="flow-notice"><strong>写入操作未开放</strong><p>修改收货信息、取消订单、售后提交不可用。</p></div><div class="inline-actions wrap"><button class="button primary" :disabled="locked || !!demo" @click="confirm">确认查询</button><button class="button secondary" :disabled="busy" @click="selected = null; demo = demo ? 'S1' : null">返回选择</button></div>
@@ -292,10 +313,10 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
           <span class="feature-icon"><Icon name="headset" :size="28" /></span><h2>从一件具体查询开始</h2><p>选择订单详情、物流查询或售后资格检查。订单由后端查询，不混入演示记录。</p><span class="badge subtle">业务写入未开放</span>
         </template>
       </div>
-      <aside class="panel flow-context"><h2>当前办理上下文</h2><span class="text-button">{{ titles[screen] }}</span><p>当前目的：{{ flowName }}</p><p class="muted small">{{ contextRule }}</p><strong class="flow-write-warning">写入操作未开放</strong><p class="muted small">以当前会话返回的问题和选项为准，不推断未取得的信息。</p><dl v-if="!demo && result" class="flow-context-ids"><dt>订单号</dt><dd>{{ orderId }}</dd><dt>版本</dt><dd>{{ result.service?.version ?? result.interaction?.service_version ?? '尚未返回' }}</dd><dt>任务编号</dt><dd>{{ result.runId }}</dd></dl><button v-if="result?.interaction && !exception && !demo" class="text-button" :disabled="busy" @click="cancel">结束当前查询</button><button v-if="client.sessionId && !demo && !busy && screen !== 'S5' && screen !== 'S6'" class="text-button" @click="refresh">读取当前状态</button></aside>
+      <aside class="panel flow-context"><h2>当前办理上下文</h2><span class="text-button">{{ titles[screen] }}</span><p>当前目的：{{ flowName }}</p><p class="muted small">{{ contextRule }}</p><strong class="flow-write-warning">写入操作未开放</strong><p class="muted small">以当前会话返回的问题和选项为准，不推断未取得的信息。</p><dl v-if="!demo && result" class="flow-context-ids"><dt>订单号</dt><dd>{{ orderId }}</dd><dt>版本</dt><dd>{{ result.service?.version ?? result.interaction?.service_version ?? '尚未返回' }}</dd><dt>任务编号</dt><dd>{{ result.runId }}</dd></dl><button v-if="result?.interaction && !exception && !demo" class="text-button" :disabled="cancelling" @click="cancel">放弃本次澄清</button><button v-if="client.sessionId && !demo && !busy && screen !== 'S5' && screen !== 'S6'" class="text-button" @click="refresh">读取当前状态</button></aside>
     </div>
     <div v-if="screen === 'S5' || screen === 'S6'" class="panel flow-draft"><span class="eyebrow plain">输入草稿保留 · 本状态不提交</span><p>{{ question || answer || '没有已填写草稿。' }}</p></div>
-    <form v-else class="panel flow-composer" @submit.prevent="start()"><label class="sr-only" for="service-question">客服查询问题</label><textarea id="service-question" v-model="question" rows="2" placeholder="描述本次只读查询，例如：查一下我的订单" :disabled="!canStart" /><div class="flow-composer-toolbar"><span class="muted small">{{ result?.interaction ? '请先回答当前问题，或结束本次查询。' : '仅只读客服查询 · 不上传附件、不切换身份' }}</span><button class="button primary" :disabled="!canStart || !question.trim()">查询 <Icon name="arrow-up" :size="16" /></button></div></form>
+    <form v-else class="panel flow-composer" @submit.prevent="start()"><label class="sr-only" for="service-question">客服查询问题</label><textarea id="service-question" v-model="question" rows="2" placeholder="描述本次只读查询，例如：查一下我的订单" :disabled="!canStart" /><div class="flow-composer-toolbar"><span class="muted small">{{ result?.displayFrozen ? '已停止本地显示，后端状态以回执为准。' : result?.interaction ? '请先回答当前问题，或放弃本次澄清。' : '仅只读客服查询 · 不上传附件、不切换身份' }}</span><button v-if="client.state?.runId && ['queued', 'running', 'cancelling'].includes(client.state?.status ?? '')" type="button" class="button secondary" :disabled="cancelling" @click="cancel">{{ cancelling ? '正在请求停止' : result?.cancelControl === 'unconfirmed' ? '重试停止' : '停止生成' }}</button><button class="button primary" :disabled="!canStart || !question.trim()">查询 <Icon name="arrow-up" :size="16" /></button></div></form>
     <p class="flow-footnote">客服状态来自后端持久化 Flow；本地确认不会修改业务数据。当前不提供跨能力插问与自动恢复任务栈。</p>
   </section>
 </template>

@@ -65,6 +65,9 @@ class PlatformRepository:
                     await session.scalars(
                         select(PlatformMessage)
                         .where(PlatformMessage.session_id == session_id)
+                        .where(or_(PlatformMessage.role == "user", PlatformMessage.run_id.is_(None),
+                            PlatformMessage.run_id.not_in(select(PlatformRun.id).where(
+                                PlatformRun.owner_id == owner_id, PlatformRun.status == "cancelled"))))
                         .order_by(PlatformMessage.created_at.desc(), PlatformMessage.id.desc())
                         .limit(50)
                     )
@@ -107,6 +110,9 @@ class PlatformRepository:
         await self.get_session(owner_id, session_id)
         cursor_values = _decode_message_cursor(cursor)
         statement = select(PlatformMessage).where(PlatformMessage.session_id == session_id)
+        statement = statement.where(or_(PlatformMessage.role == "user", PlatformMessage.run_id.is_(None),
+            PlatformMessage.run_id.not_in(select(PlatformRun.id).where(
+                PlatformRun.owner_id == owner_id, PlatformRun.status == "cancelled"))))
         if cursor_values is not None:
             created_at, message_id = cursor_values
             statement = statement.where(
@@ -264,6 +270,8 @@ class PlatformRepository:
         return {"items": [_encode_run_summary(record) for record in rows[:limit]], "next_cursor": next_cursor}
 
     async def cancel_run(self, owner_id: str, run_id: str) -> PlatformRun:
+        started = time.monotonic()
+        logger.info("run.cancel.request_received", extra={"run_id": run_id})
         async with self._sessions() as session, session.begin():
             await self._lock_session_for_run(session, run_id)
             run = await session.scalar(
@@ -274,23 +282,33 @@ class PlatformRepository:
             if run is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
             if run.status in {"queued", "waiting_input"}:
-                run.status = "cancelled"
-                run.lease_owner = None
-                run.lease_expires_at = None
-                session_record = await session.scalar(
-                    select(PlatformSession).where(PlatformSession.id == run.session_id).with_for_update()
-                )
-                if session_record is not None:
-                    pending = session_record.state_json.get("pending_input") or {}
-                    if pending.get("target_run_id") == run.id:
-                        session_record.version += 1
-                        session_record.state_json = {**session_record.state_json, "pending_input": None}
-                _append_event(session, run, "run.cancelled", {})
-                await finish_case(session, run, "open")
+                await self._finalize_cancelled(session, run)
             elif run.status == "running":
                 run.status = "cancelling"
                 _append_event(session, run, "run.cancellation_requested", {})
-            return run
+        logger.info("run.cancel.intent_committed", extra={"run_id": run_id, "status": run.status,
+                    "duration_ms": round((time.monotonic() - started) * 1000, 2)})
+        return run
+
+    async def _finalize_cancelled(self, session: Any, run: PlatformRun) -> None:
+        if run.status not in {"queued", "waiting_input", "cancelling"}:
+            return
+        run.status = "cancelled"
+        run.result_json = None
+        run.error_json = None
+        session_record = await session.scalar(select(PlatformSession).where(
+            PlatformSession.id == run.session_id,
+        ).with_for_update())
+        if session_record is not None:
+            pending = session_record.state_json.get("pending_input") or {}
+            if pending.get("target_run_id") == run.id:
+                session_record.version += 1
+                session_record.state_json = {**session_record.state_json, "pending_input": None}
+        _append_event(session, run, "blocks.reset", {"attempt": run.attempt})
+        await finish_case(session, run, "open")
+        run.lease_owner = None
+        run.lease_expires_at = None
+        _append_event(session, run, "run.cancelled", {})
 
     async def get_latest_run(self, owner_id: str, session_id: str) -> PlatformRun | None:
         await self.get_session(owner_id, session_id)
@@ -539,10 +557,8 @@ class PlatformRepository:
                 raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
             if latest.capability_id not in {"knowledge.query", "analytics.query"}:
                 raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
-            latest.status = "cancelled"
+            await self._finalize_cancelled(session, latest)
             latest.error_json = {"code": "INPUT_ABANDONED", "message": "用户已放弃本次澄清。"}
-            session_record.version += 1
-            session_record.state_json = {**session_record.state_json, "pending_input": None}
             session.add(
                 PlatformMessage(
                     id=str(uuid.uuid4()),
@@ -578,7 +594,13 @@ class PlatformRepository:
                 .order_by(PlatformRunEvent.sequence.asc())
                 .limit(200)
             )
-            return run, list((await session.scalars(statement)).all())
+            events = list((await session.scalars(statement)).all())
+            if run.status in {"cancelling", "cancelled", "failed", "interrupted"}:
+                content_types = {"content.delta", "content.completed", "block.upsert", "run.completed", "run.waiting_input", "input.required"}
+                events = [PlatformRunEvent(id=event.id, run_id=event.run_id, sequence=event.sequence,
+                    event_type="blocks.reset", step_id=None, payload_json={"attempt": run.attempt}, created_at=event.created_at)
+                    if event.event_type in content_types else event for event in events]
+            return run, events
 
     async def claim_next_run(self, worker_id: str, *, analytics: bool | None = None) -> PlatformRun | None:
         async with self._sessions() as session, session.begin():
@@ -596,17 +618,19 @@ class PlatformRepository:
                 ))
                 .order_by(PlatformRun.created_at.asc(), PlatformRun.id.asc())
                 .limit(1)
-                .with_for_update(skip_locked=True)
             )
             if candidate is None:
                 return None
+            await self._lock_session_for_run(session, candidate.id)
+            candidate = await session.scalar(select(PlatformRun).where(
+                PlatformRun.id == candidate.id,
+                or_(PlatformRun.status == "queued", and_(PlatformRun.status.in_(("running", "cancelling")),
+                    or_(PlatformRun.lease_expires_at.is_(None), PlatformRun.lease_expires_at < now))),
+            ).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+            if candidate is None:
+                return None
             if candidate.status == "cancelling":
-                candidate.status = "cancelled"
-                candidate.result_json = None
-                _append_event(session, candidate, "blocks.reset", {"attempt": candidate.attempt})
-                candidate.lease_owner = None
-                candidate.lease_expires_at = None
-                _append_event(session, candidate, "run.cancelled", {})
+                await self._finalize_cancelled(session, candidate)
                 return None
             candidate.status = "running"
             candidate.attempt += 1
@@ -634,14 +658,17 @@ class PlatformRepository:
                 )
                 .order_by(PlatformRun.updated_at.asc(), PlatformRun.id.asc())
                 .limit(1)
-                .with_for_update(skip_locked=True)
             )
             if candidate is None:
                 return None
-            candidate.status = "cancelled"
-            candidate.lease_owner = None
-            candidate.lease_expires_at = None
-            _append_event(session, candidate, "run.cancelled", {})
+            await self._lock_session_for_run(session, candidate.id)
+            candidate = await session.scalar(select(PlatformRun).where(
+                PlatformRun.id == candidate.id, PlatformRun.status == "cancelling",
+                or_(PlatformRun.lease_expires_at.is_(None), PlatformRun.lease_expires_at <= now),
+            ).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+            if candidate is None:
+                return None
+            await self._finalize_cancelled(session, candidate)
             await session.flush()
             return candidate
 
@@ -670,16 +697,17 @@ class PlatformRepository:
             return True
 
     async def should_cancel_run(self, run_id: str, worker_id: str, attempt: int) -> bool:
+        return await self.execution_control(run_id, worker_id, attempt) == "cancelling"
+
+    async def execution_control(self, run_id: str, worker_id: str, attempt: int) -> str:
         async with self._sessions() as session:
-            run = await session.scalar(
-                select(PlatformRun.status).where(
-                    PlatformRun.id == run_id,
-                    PlatformRun.lease_owner == worker_id,
-                    PlatformRun.attempt == attempt,
-                    PlatformRun.lease_expires_at > datetime.utcnow(),
-                )
-            )
-            return run == "cancelling"
+            row = (await session.execute(select(PlatformRun.status, PlatformRun.lease_owner,
+                PlatformRun.attempt, PlatformRun.lease_expires_at).where(PlatformRun.id == run_id))).first()
+        if row is None or row.lease_owner != worker_id or row.attempt != attempt or row.lease_expires_at is None:
+            return "lease_lost"
+        if row.lease_expires_at <= utc_now_naive() or row.status not in {"running", "cancelling"}:
+            return "lease_lost"
+        return row.status
 
     async def append_progress(
         self, run_id: str, worker_id: str, attempt: int, event: dict[str, Any],
@@ -720,20 +748,12 @@ class PlatformRepository:
         worker_id: str,
         attempt: int,
         result_value: dict[str, Any],
-    ) -> None:
+    ) -> str:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
-            if run.status not in ("running", "cancelling"):
-                return
-            if run.status == "cancelling" and run.capability_id == "orchestration.auto":
-                run.status = "cancelled"
-                run.result_json = None
-                _append_event(session, run, "blocks.reset", {"attempt": attempt})
-                run.lease_owner = None
-                run.lease_expires_at = None
-                await finish_case(session, run, "open")
-                _append_event(session, run, "run.cancelled", {})
-                return
+            if run.status == "cancelling":
+                await self._finalize_cancelled(session, run)
+                return "cancelled"
             run.status = "completed"
             requested_status = result_value.get("case_status", "answered")
             if run.capability_id == "orchestration.auto":
@@ -774,6 +794,7 @@ class PlatformRepository:
                     blocks_json=_result_blocks(result_value),
                 )
             )
+        return "completed"
 
     async def fail_run(
         self,
@@ -782,9 +803,12 @@ class PlatformRepository:
         attempt: int,
         error_code: str,
         message: str,
-    ) -> None:
+    ) -> str:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status == "cancelling":
+                await self._finalize_cancelled(session, run)
+                return "cancelled"
             run.status = "failed"
             run.result_json = None
             _append_event(session, run, "blocks.reset", {"attempt": attempt})
@@ -802,19 +826,15 @@ class PlatformRepository:
                     blocks_json=[{"type": "text", "text": message}],
                 )
             )
+        return "failed"
 
     async def cancel_claimed_run(self, run_id: str, worker_id: str, attempt: int) -> None:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
             if run.status != "cancelling":
                 return
-            run.status = "cancelled"
-            run.result_json = None
-            _append_event(session, run, "blocks.reset", {"attempt": attempt})
-            await finish_case(session, run, "open")
-            run.lease_owner = None
-            run.lease_expires_at = None
-            _append_event(session, run, "run.cancelled", {})
+            await self._finalize_cancelled(session, run)
+        logger.info("run.cancel.terminal_committed", extra={"run_id": run_id, "attempt": attempt})
 
     async def await_input(
         self,
@@ -830,9 +850,12 @@ class PlatformRepository:
         blocks: list[dict[str, Any]] | None = None,
         service_state: dict[str, Any] | None = None,
         case_context: dict[str, Any] | None = None,
-    ) -> None:
+    ) -> bool:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
+            if run.status == "cancelling":
+                await self._finalize_cancelled(session, run)
+                return False
             if run.status != "running":
                 raise PlatformError("WORKER_LEASE_LOST", "任务取消或租约失效。", 409)
             run.status = "waiting_input"
@@ -898,6 +921,7 @@ class PlatformRepository:
                 "run.waiting_input" if run.mode in {"service", "auto"} else "input.required",
                 interaction,
             )
+        return True
 
     async def store_service_state(self, run_id: str, worker_id: str, attempt: int, state: dict[str, Any]) -> None:
         async with self._sessions() as session, session.begin():
@@ -946,13 +970,10 @@ class PlatformRepository:
             )
             if run is None:
                 raise PlatformError("STALE_INPUT", "该澄清任务已变化，请刷新后重试。", 409)
-            if run.capability_id not in {"knowledge.query", "analytics.query", "orchestration.auto"}:
+            if run.capability_id not in {"knowledge.query", "analytics.query", "orchestration.auto", "customer_service.turn"}:
                 raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
-            run.status = "cancelled"
-            await finish_case(session, run, "open")
+            await self._finalize_cancelled(session, run)
             run.error_json = {"code": "INPUT_ABANDONED", "message": "用户已放弃本次澄清。"}
-            session_record.version += 1
-            session_record.state_json = {**session_record.state_json, "pending_input": None}
             session.add(
                 PlatformMessage(
                     id=str(uuid.uuid4()),
@@ -1023,7 +1044,7 @@ def _encode_run_summary(record: PlatformRun) -> dict[str, Any]:
         "mode": record.mode,
         "status": record.status,
         "created_at": record.created_at.isoformat(),
-        "result": record.result_json,
+        "result": None if record.status in {"cancelling", "cancelled", "failed", "interrupted"} else record.result_json,
         "error": record.error_json,
     }
 

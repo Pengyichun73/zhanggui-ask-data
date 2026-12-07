@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { cancelRun, modeLabels, navigate, send, state, statusLabels } from '../platform'
+import { cancelRun, cancelLabel, modeLabels, navigate, send, state, statusLabels } from '../platform'
 import type { Citation } from '../types'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
@@ -28,7 +28,8 @@ function sourceLabel(source: string | undefined, detail = false): string {
     <template v-else-if="run">
       <button class="text-button back-link" @click="navigate('/tasks')"><Icon name="arrow-left" :size="16" />返回任务记录</button>
       <div class="page-heading"><div><span class="eyebrow plain">任务详情 · {{ sourceLabel(run.source, true) }}</span><h1>{{ run.title }}</h1><p>{{ run.createdAt }} · {{ run.mode === 'document' ? '独立文档任务' : modeLabels[run.mode] }}</p></div><span :class="['badge', run.status]">{{ statusLabels[run.status] }}</span></div>
-      <div class="inline-actions task-actions"><button v-if="run.sessionId" class="button secondary" @click="navigate(`/sessions/${run.sessionId}`)">查看关联会话</button><button v-if="['queued', 'running', 'cancelling'].includes(run.status)" class="button secondary" :disabled="run.status === 'cancelling'" @click="cancelRun(run)">{{ run.status === 'cancelling' ? '取消处理中' : '请求取消' }}</button><button v-if="run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode)" class="button secondary" @click="send(run.title, run.mode === 'document' ? 'auto' : run.mode)">重新提交只读查询</button></div>
+      <div class="inline-actions task-actions"><button v-if="run.sessionId" class="button secondary" @click="navigate(`/sessions/${run.sessionId}`)">查看关联会话</button><button v-if="['queued', 'running', 'cancelling'].includes(run.status)" class="button secondary" :disabled="['requesting', 'accepted'].includes(run.cancelControl ?? '')" @click="cancelRun(run)">{{ cancelLabel(run) }}</button><button v-if="run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode)" class="button secondary" @click="send(run.title, run.mode === 'document' ? 'auto' : run.mode)">重新提交只读查询</button></div>
+      <p v-if="run.note" class="muted small" role="status">{{ run.note }}</p>
       <RunSteps v-if="run.steps.length" :run="run" expanded />
       <div v-if="run.error" class="panel error-panel"><h2>未取得结果</h2><p>{{ run.error }}</p></div>
       <div v-if="run.status === 'interrupted'" class="panel warning-panel"><h2>需核对业务结果</h2><p>{{ run.note }}</p><p class="muted small">请按业务标识核对当前结果，不自动重试或回滚。</p></div>

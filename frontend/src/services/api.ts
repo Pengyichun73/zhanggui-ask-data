@@ -43,6 +43,18 @@ async function responseError(response: Response): Promise<PlatformApiError> {
   return new PlatformApiError(message, code, response.status)
 }
 
+async function abortable<Value>(operation: Promise<Value>, signal?: AbortSignal): Promise<Value> {
+  if (!signal) return operation
+  signal.throwIfAborted()
+  let abort!: () => void
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+  try { return await Promise.race([operation, cancelled]) }
+  finally { signal.removeEventListener('abort', abort) }
+}
+
 export class PlatformApi {
   constructor(private readonly baseUrl: string) {}
 
@@ -51,8 +63,11 @@ export class PlatformApi {
     const headers = new Headers(init.headers)
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     const method = (init.method ?? 'GET').toUpperCase()
-    if (method !== 'GET' && method !== 'HEAD') {
-      const token = await getTurnstileToken(path === '/sessions' ? 'session' : path.includes('/cancel') ? 'cancel' : path.includes('/runs') ? 'task' : 'action')
+    const action = method !== 'POST' ? undefined : path === '/sessions' ? 'session'
+      : /^\/sessions\/[^/]+\/runs$/.test(path) ? 'task'
+      : /^\/sessions\/[^/]+\/(actions|inputs)$/.test(path) ? 'action' : undefined
+    if (action) {
+      const token = await abortable(getTurnstileToken(action), init.signal ?? undefined)
       if (token) headers.set('X-Turnstile-Token', token)
     }
     init.signal?.throwIfAborted()
@@ -81,7 +96,7 @@ export class PlatformApi {
   createSession(mode?: Mode, signal?: AbortSignal) { return this.request<{ session_id: string; version: number }>('/sessions', { method: 'POST', body: JSON.stringify(mode ? { mode } : {}), signal }) }
   getSession(sessionId: string, signal?: AbortSignal) { return this.request<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`, { signal }) }
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }
-  cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal }) }
+  cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) }) }
   getRun(runId: string, signal?: AbortSignal) { return this.request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { signal }) }
   createCase(sessionId: string, key: string) { return this.request<unknown>('/service-cases', { method: 'POST', body: JSON.stringify({ session_id: sessionId, idempotency_key: key }) }) }
   getCase(caseId: string, signal?: AbortSignal) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}`, { signal }) }

@@ -31,14 +31,16 @@ Secret 不进入前端、不进入 Git、不写入日志。Site Key 可以进入
 | `POST /api/v1/sessions` | 必须 | `session` |
 | `POST /sessions/{id}/runs` | 必须 | `task` |
 | `POST /sessions/{id}/actions`、`inputs` | 必须 | `action` |
-| `POST /runs/{id}/cancel` | 必须 | `cancel` |
+| `POST /runs/{id}/cancel` | 必须 | 不需要，保留限流与后端 owner 校验 |
 
 前端每次受保护 POST 前获取一个新 token，通过 `X-Turnstile-Token` 发送。Worker 根据路径决定 action，调用 Cloudflare Siteverify，校验 `success`、`action` 和 `hostname`，再删除该请求头并回源。token 不能缓存、重用或跨请求转发。
+
+取消是已授权任务的减载控制，不创建新任务；无需让用户在停止前再等待人机验证。Siteverify 请求限制为 10 秒，不可用时受保护的创建操作仍拒绝执行。发布时先更新 Worker，再发布取消不携带 token 的前端，避免新前端请求被旧 Worker 拒绝。
 
 ## Access 策略与 ready
 
 配置脚本会把 Access 网站应用策略设为 `Explicit invited emails`，继续只允许当前白名单邮箱，并要求 Site Key、Secret 与 hostname 配置完整。配置完成不会自动把 `ready` 改为 true。
 
-`ready=false` 时只能使用准备模式启动。必须完成任意邮箱 OTP、无 token 拒绝、过期/重复 token 拒绝、action/hostname 校验、普通 GET、SSE、断线重连、会话撤销、限流和启停回归，并保存真实证据后，才能登记当前版本 ready。旧验收记录不能覆盖加入 Turnstile 后的新版本。
+`ready=false` 时只能使用准备模式启动。必须完成白名单邮箱 OTP、受保护创建请求无 token 拒绝、过期/重复 token 拒绝、action/hostname 校验、普通 GET、SSE、断线重连、会话撤销、限流和启停回归，并保存真实证据后，才能登记当前版本 ready。取消请求单独验证 JWT、所属身份和限流，不再要求 Turnstile。旧验收记录不能覆盖加入 Turnstile 后的新版本。
 
 本机 `http://127.0.0.1:5190` 没有 Site Key 时不会添加 Turnstile 头，保留本地开发路径；公网 Worker 未配置 Secret 时会拒绝受保护 POST，避免缺少防护时静默放行。
