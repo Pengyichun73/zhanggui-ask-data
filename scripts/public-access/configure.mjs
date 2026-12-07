@@ -104,8 +104,8 @@ async function application(body) {
 const website = await application({ name: 'Zhanggui invited website', type: 'self_hosted', domain: manifest.publicHost,
   destinations: [{ type: 'public', uri: manifest.publicHost, overrides: [
     { behavior: 'public', path_pattern: '/.well-known/acme-challenge/*' }, { behavior: 'public', path_pattern: '/.well-known/vercel/*' },
-  ] }], session_duration: '8h', allowed_idps: [otp.id], auto_redirect_to_identity: true,
-  policies: [{ name: 'Explicit invited emails', decision: 'allow', include: manifest.invitedEmails.map(email => ({ email: { email } })) }],
+  ] }], session_duration: '24h', allowed_idps: [otp.id], auto_redirect_to_identity: true,
+  policies: [{ name: 'Explicit invited emails', decision: 'allow', session_duration: '24h', include: manifest.invitedEmails.map(email => ({ email: { email } })) }],
 });
 await save('website-app.json', website);
 const origin = await application({ name: 'Zhanggui private origin', type: 'self_hosted', domain: manifest.originHost,
@@ -253,6 +253,10 @@ if (!originRecord) await cloud({ method: 'POST', path: zonePath + '/dns_records'
 const websiteRecord = records.find(record => record.name === manifest.publicHost);
 if (!websiteRecord || websiteRecord.type !== 'CNAME') throw new Error('Existing project website CNAME missing');
 const routes = await cloud({ method: 'GET', path: zonePath + '/workers/routes' });
+const accessCallbackPattern = `${manifest.publicHost}/cdn-cgi/access/*`;
+const accessCallbackRoute = routes.find(item => item.pattern === accessCallbackPattern);
+if (accessCallbackRoute?.script) throw new Error('Access callback path is owned by a Worker; reconcile it before publishing');
+if (!accessCallbackRoute) await cloud({ method: 'POST', path: zonePath + '/workers/routes', body: { pattern: accessCallbackPattern } });
 const route = routes.find(item => item.pattern === `${manifest.publicHost}/*`);
 if (route && route.script !== manifest.workerName) throw new Error('Another Worker owns the project route');
 if (!route) await cloud({ method: 'POST', path: zonePath + '/workers/routes', body: { pattern: `${manifest.publicHost}/*`, script: manifest.workerName } });

@@ -5,7 +5,7 @@ import { normalizeResultBlocks } from './services/result-contract'
 import { readCaseInteraction, readServiceCase, unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
 import { readServiceContext, type ServiceContext } from './services/service-context'
 import type { StreamEvent } from './services/api'
-import { PlatformApi, PlatformApiError } from './services/api'
+import { PlatformApi, PlatformApiError, RequestNotSentError } from './services/api'
 import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
 import { listSessionReferences, removeSessionReference, saveSessionReference, type SessionReference } from './services/session-references'
@@ -170,6 +170,21 @@ function retainStopIntent(run: Run, error: unknown): boolean {
   run.note = '已停止本地显示，后端状态尚未确认；可重试停止或重新读取状态。'
   commitRunView(run, { ...run })
   notify(run.note)
+  return true
+}
+
+function settleUnsentRequest(run: Run, error: unknown): boolean {
+  if (!(error instanceof RequestNotSentError) || run.backendRunId || !run.sessionId) return false
+  runRenderers.get(run.id)?.renderer.dispose()
+  runRenderers.delete(run.id)
+  Object.assign(run, { status: 'failed', blocks: [], error: error.message, note: '本次请求未发送，可重新验证后手动提交。' })
+  const target = state.sessions.find(item => item.id === run.sessionId)
+  const reply = target?.messages.find(item => item.runId === run.id)
+  if (reply) reply.blocks = []
+  if (target && !target.draft) target.draft = run.title
+  needsRecovery.delete(run.sessionId)
+  sessionRecovery[run.sessionId] = { status: 'ready' }
+  notify(error.message)
   return true
 }
 
@@ -339,6 +354,7 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
     applyUnified(target, tracked, result)
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (settleUnsentRequest(tracked, error)) return
     if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
@@ -574,6 +590,7 @@ async function sendAnalytics(target: Session, question: string) {
     target.attachments = []
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (settleUnsentRequest(tracked, error)) return
     if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
@@ -617,6 +634,7 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     target.attachments = []
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (settleUnsentRequest(tracked, error)) return
     if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'

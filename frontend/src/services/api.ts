@@ -27,6 +27,13 @@ export class PlatformApiError extends Error {
   }
 }
 
+export class RequestNotSentError extends PlatformApiError {
+  constructor(message: string, status = 0) {
+    super(message, 'REQUEST_NOT_SENT', status)
+    this.name = 'RequestNotSentError'
+  }
+}
+
 function rejectLoginResponse(response: Response): void {
   if (response.type === 'opaqueredirect' || response.redirected || [301, 302, 303, 307, 308].includes(response.status)
     || (response.ok && /text\/html/i.test(response.headers.get('Content-Type') ?? ''))) {
@@ -48,6 +55,9 @@ async function responseError(response: Response): Promise<PlatformApiError> {
       }
     }
   } catch {}
+  if (response.status === 403 && code === 'PUBLIC_GATEWAY_REJECTED' && message === 'Human verification required') {
+    return new RequestNotSentError('安全验证未通过，本次请求未发送至业务服务，请重新验证。', response.status)
+  }
   return new PlatformApiError(message, code, response.status)
 }
 
@@ -67,18 +77,22 @@ export class PlatformApi {
   constructor(private readonly baseUrl: string) {}
 
   private async request<Result>(path: string, init: RequestInit = {}): Promise<Result> {
-    init.signal?.throwIfAborted()
     const headers = new Headers(init.headers)
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     const method = (init.method ?? 'GET').toUpperCase()
     const action = method !== 'POST' ? undefined : path === '/sessions' ? 'session'
       : /^\/sessions\/[^/]+\/runs$/.test(path) ? 'task'
       : /^\/sessions\/[^/]+\/(actions|inputs)$/.test(path) ? 'action' : undefined
-    if (action) {
-      const token = await abortable(getTurnstileToken(action, init.signal ?? undefined), init.signal ?? undefined)
-      if (token) headers.set('X-Turnstile-Token', token)
+    try {
+      init.signal?.throwIfAborted()
+      if (action) {
+        const token = await abortable(getTurnstileToken(action, init.signal ?? undefined), init.signal ?? undefined)
+        if (token) headers.set('X-Turnstile-Token', token)
+      }
+      init.signal?.throwIfAborted()
+    } catch (error) {
+      throw new RequestNotSentError(error instanceof Error ? error.message : '请求在发送前已停止。')
     }
-    init.signal?.throwIfAborted()
     const signal = method === 'GET' || method === 'HEAD'
       ? AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(30_000)]) : init.signal
     const started = performance.now()
