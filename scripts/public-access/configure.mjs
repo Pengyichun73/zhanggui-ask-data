@@ -175,7 +175,10 @@ if (existingGuard) {
 }
 const effectiveResponse = await vercel('get_firewall_config', { projectId: project.id, configVersion: 'active' });
 if (!(effectiveResponse.active?.rules ?? effectiveResponse.rules ?? []).some(rule => rule.name === guardName && rule.active)) throw new Error('Vercel guard is only staged; publish it before opening routes');
-await vercel('create_project_env', { idOrName: project.id, upsert: 'true', requestBody: [{ key: 'VITE_API_BASE_URL', value: '/backend', type: 'plain', target: ['production'] }] });
+await vercel('create_project_env', { idOrName: project.id, upsert: 'true', requestBody: [
+  { key: 'VITE_API_BASE_URL', value: '/backend', type: 'plain', target: ['production'] },
+  { key: 'VITE_TURNSTILE_SITE_KEY', value: manifest.turnstile.siteKey, type: 'plain', target: ['production'] },
+] });
 const files = [];
 async function collect(folder, relative) {
   for (const item of await fs.readdir(folder, { withFileTypes: true })) {

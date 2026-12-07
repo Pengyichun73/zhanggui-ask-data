@@ -30,6 +30,8 @@
 
 Secret 不进入前端、不进入 Git、不写入日志。Site Key 可以进入生产前端构建；Secret 只作为 Worker secret binding。Cloudflare Turnstile 控制台允许的 hostname 必须与 `turnstile.hostnames` 一致，生产配置不添加 `localhost` 或 `127.0.0.1`。
 
+Vercel 项目的 Production 环境必须持久配置 `VITE_API_BASE_URL=/backend` 与 `VITE_TURNSTILE_SITE_KEY`，不能仅在一次直接上传部署中附带 `.env.production`。后续 Git 自动构建不会继承未提交的环境文件。配置脚本同时同步两个公开变量；修改构建变量后需要重新部署。Vite 在 Vercel Production 构建缺少 Site Key 时直接拒绝构建，本机未配置 Site Key 的开发模式保持不变。验收须确认线上 JS 包含配置的真实 Site Key，仅出现小组件代码不算配置生效。
+
 ## 请求策略
 
 | 请求 | Access JWT | Turnstile |
