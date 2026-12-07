@@ -10,8 +10,10 @@ import ServiceCaseCard from '../components/ServiceCaseCard.vue'
 
 const props = defineProps<{ analytics?: boolean; selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
+const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
+function messageRun(message: Message) { return message.runId ? runsById.value.get(message.runId) : undefined }
 function citationRunId(message: Message) {
-  const run = state.runs.find(item => item.id === message.runId)
+  const run = messageRun(message)
   return run?.source === 'backend' ? run.backendRunId : undefined
 }
 const scrollRegion = ref<HTMLElement>()
@@ -59,7 +61,7 @@ const features: { mode: Mode; title: string; description: string; question: stri
 function choose(mode: Mode, question: string) { if (mode === 'service') void askService(question); else { prepare(mode, question); document.getElementById('task-input')?.focus() } }
 function messageSource(message: Message): string {
   if (!message.runId) return ''
-  const run = state.runs.find(item => item.id === message.runId)
+  const run = messageRun(message)
   if (!run) return ''
   return sourceLabel(run.source, true)
 }
@@ -94,7 +96,7 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
       <div class="page-heading compact"><div><span class="eyebrow plain">{{ analytics ? '数据智能' : session.mode === 'knowledge' ? '知识服务 · 资料问答' : '同一问题 · 统一服务' }}</span><h1>{{ analytics ? '用自然语言，查询业务数据' : session.title }}</h1><p>{{ analytics ? '结果、SQL 与口径各有位置，数值始终可追溯。' : session.mode === 'knowledge' ? '依据本次检索到的资料回答，底部可核对来源并在线查看原文。' : '统一服务按授权范围组合订单、资料和资格检查；执行完成不等于问题已解决。' }}</p></div><span class="badge">{{ analytics ? '问数会话' : session.mode === 'knowledge' ? '知识问答会话' : '工作台会话' }}</span></div>
       <div v-if="analytics && !session.messages.length" class="question-suggestions"><p class="muted small">从一个具体问题开始</p><button class="button secondary" @click="prepare('analytics', '统计去年各地区的销售总额')">统计去年各地区的销售总额 <Icon name="arrow-up" :size="16" /></button></div>
       <div v-if="business && business.step !== 'done'" class="pending-business"><span><Icon name="headset" :size="18" />{{ business.suspended ? '原办理已挂起' : '有待继续的办理' }}</span><button class="text-button" @click="navigate('/service')">继续办理 <Icon name="chevron-right" :size="15" /></button></div>
-      <div class="messages"><article v-for="message in session.messages" :key="message.id" :class="['message', message.role]"><div class="message-avatar"><template v-if="message.role === 'user'">你</template><img v-else src="/zhanggui-icon.png" width="32" height="32" alt="" /></div><div class="message-content"><div class="message-author">{{ message.role === 'user' ? '你' : '掌柜智元' }}<span v-if="message.role === 'assistant'" class="muted small">{{ messageSource(message) }}</span></div><RunSteps v-if="message.role === 'assistant' && message.runId && state.runs.find(run => run.id === message.runId)" :run="state.runs.find(run => run.id === message.runId)!" /><ResultBlocks :blocks="message.blocks" :origin-run-id="citationRunId(message)" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="emit('citation', $event)" /><p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(state.runs.find(run => run.id === message.runId)?.status ?? '')" class="typing-indicator"><i></i><i></i><i></i><span>正在执行查询</span></p></div></article></div>
+      <div class="messages"><article v-for="message in session.messages" :key="message.id" :class="['message', message.role]"><div class="message-avatar"><template v-if="message.role === 'user'">你</template><img v-else src="/zhanggui-icon.png" width="32" height="32" alt="" /></div><div class="message-content"><div class="message-author">{{ message.role === 'user' ? '你' : '掌柜智元' }}<span v-if="message.role === 'assistant'" class="muted small">{{ messageSource(message) }}</span></div><RunSteps v-if="message.role === 'assistant' && messageRun(message)" :run="messageRun(message)!" /><ResultBlocks :blocks="message.blocks" :origin-run-id="citationRunId(message)" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" :streaming="message.role === 'assistant' && messageRun(message)?.status === 'running'" :display-frozen="!!messageRun(message)?.displayFrozen || !!messageRun(message)?.readDenied || messageRun(message)?.status === 'cancelling'" @citation="emit('citation', $event)" /><p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(messageRun(message)?.status ?? '')" class="typing-indicator"><i></i><i></i><i></i><span>正在执行查询</span></p></div></article></div>
       <button v-if="business && business.step !== 'done' && !pendingInput" class="text-button inline-side-question" @click="askSideQuestion()">临时查询售后说明，保留原办理</button>
     </template>
     </div>

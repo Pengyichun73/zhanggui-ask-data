@@ -42,6 +42,7 @@ watch(() => documentsRead.data.value, value => {
 })
 
 const busy = computed(() => Boolean(activeRun.value))
+const replyRun = computed(() => state.runs.find(run => run.id === knowledgeReply.value?.runId))
 const refreshing = computed(() => ingestionRead.loading.value || documentsRead.loading.value)
 
 const heartbeatStale = computed(() => {
@@ -166,7 +167,7 @@ function ask() {
         <input v-model="question" type="text" placeholder="输入知识库问题，例如：设备启动前需要检查哪些事项？" :disabled="busy" aria-label="知识库问题" />
         <button class="button primary" type="submit" :disabled="busy || !question.trim()">{{ busy ? '处理中' : '提问' }} <Icon name="arrow-up" :size="16" /></button>
       </form>
-      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" :origin-run-id="state.runs.find(run => run.id === knowledgeReply?.runId && run.source === 'backend')?.backendRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="emit('citation', $event)" /></div>
+      <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" :origin-run-id="replyRun?.source === 'backend' ? replyRun.backendRunId : undefined" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" :streaming="replyRun?.status === 'running'" :display-frozen="!!replyRun?.displayFrozen || !!replyRun?.readDenied || replyRun?.status === 'cancelling'" @citation="emit('citation', $event)" /></div>
     </div>
 
     <div class="queue-header">

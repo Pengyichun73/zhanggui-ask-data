@@ -1,0 +1,41 @@
+{
+  "updatedOn": "2026-12-07",
+  "status": "component_code_complete_static_build_verified_browser_pending",
+  "scope": "Component-level stream presentation and compact source controls; no workbench column or page skeleton redesign",
+  "designDecision": "Retain system fonts, neutral surfaces, blue selection, source drawer and PDF permission checks; use small numbered document pills in a single horizontal source strip with local overflow scrolling",
+  "streaming": {
+    "input": "Only actual received text blocks marked streaming while their run is running",
+    "frameClock": "requestAnimationFrame",
+    "initialGraphemeCadenceMs": 22,
+    "adaptiveCadenceRangeMs": [8, 36],
+    "backlogCatchupTargetMs": 900,
+    "liveCompletionTailTargetMs": 240,
+    "largeCatchupCharacters": 4096,
+    "unicode": "Intl.Segmenter graphemes with codepoint fallback",
+    "frozen": "Cancel pending frames without publishing buffered text",
+    "invalidated": "Clear immediately, including while frozen",
+    "completedAndHistory": "History and atomic results display immediately; only a live prefix-matching completion can drain its already received tail, targeting 240ms while foreground frames are available",
+    "citationParsing": "Parse on actual text/reference changes, then clip cached segments for each display frame rather than reparse the full answer every frame",
+    "callers": ["ChatView", "KnowledgeView", "TasksView"],
+    "reducedMotionOrHiddenPage": "Immediate presentation rather than animation"
+  },
+  "citations": {
+    "display": "14px document icons and original source numbers in approximately 26px-high pills, retaining 44px hit targets; single horizontal row with locally scrollable overflow",
+    "activation": "Emit the existing citation event to open the existing docked/overlay source preview",
+    "provenance": "Keep document, revision, page range, source number and originating run unchanged",
+    "pdf": "Keep the existing explicit permission check in the source drawer; no automatic PDF download or new iframe viewer"
+  },
+  "verification": {
+    "testsThisRevision": "Not generated, modified or run; this request authorizes implementation, not automatic tests",
+    "previousContractEvidence": "Earlier 144ms reveal implementation passed its prior contracts; that evidence does not verify this adaptive implementation and the old timing contract needs a separately authorized update",
+    "typeCheckAndBuild": "passed",
+    "diffCheck": "passed",
+    "browser": "Current IAB tab inspection timed out; managed Chrome read-only listing succeeded but only contained about:blank. No claim of visual or live-model acceptance"
+  },
+  "research": "research.md",
+  "pageLayoutRedesign": false,
+  "newDependencies": false,
+  "backendOrApiContractChanged": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

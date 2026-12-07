@@ -13,11 +13,11 @@ import ArtifactBlock from './blocks/ArtifactBlock.vue'
 import OptionsBlock from './blocks/OptionsBlock.vue'
 import AnalyticsResult from './AnalyticsResult.vue'
 
-const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null }>()
+const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null; streaming?: boolean; displayFrozen?: boolean }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 function showCitation(citation: Citation) { emit('citation', { ...citation, originRunId: props.originRunId ?? undefined }) }
 const displayBlocks = computed(() => normalizeResultBlocks(props.blocks))
-const renderedBlocks = computed(() => displayBlocks.value.filter(block => block.type !== 'chart' && block.type !== 'metric'))
+const renderedBlocks = computed(() => displayBlocks.value.filter(block => !['chart', 'metric', 'citation'].includes(block.type)))
 const extensionIndex = computed(() => renderedBlocks.value.findIndex(block => block.type === 'unsupported'))
 const presentations = computed(() => {
   const grouped = new Map<string, { metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
@@ -31,11 +31,14 @@ const presentations = computed(() => {
   return grouped
 })
 const citations = computed(() => displayBlocks.value.flatMap(block => block.type === 'citation' ? [block.citation] : []))
+const sourceBlocks = computed(() => displayBlocks.value.flatMap(block => block.type === 'citation' ? [block] : []).map((block, index) => ({ block,
+  number: Number.isSafeInteger(block.citation.sourceNumber) && block.citation.sourceNumber! > 0 ? block.citation.sourceNumber! : index + 1,
+  key: `${citationKey(block.citation)}:${index}`,
+})))
 const keyedBlocks = computed(() => {
   const identities = renderedBlocks.value.map(block => {
     if (block.id) return `block:${block.id}`
     if (block.type === 'table' && block.id) return `table:${block.id}`
-    if (block.type === 'citation' && block.citation.id) return `citation:${citationKey(block.citation)}`
     if (block.type === 'options') return block.target.kind === 'input'
       ? `input:${block.target.interactionId}:${block.target.interactionVersion}`
       : `action:${block.target.actionId}:${block.target.serviceVersion}`
@@ -43,14 +46,8 @@ const keyedBlocks = computed(() => {
   })
   const counts = new Map<string, number>()
   for (const id of identities) if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
-  let citationIndex = 0
   return renderedBlocks.value.map((block, index) => {
-    let sourceNumber = index
-    if (block.type === 'citation') {
-      citationIndex++
-      sourceNumber = Number.isSafeInteger(block.citation.sourceNumber) && block.citation.sourceNumber! > 0 ? block.citation.sourceNumber! : citationIndex
-    }
-    return { block, index: sourceNumber,
+    return { block, index,
       key: identities[index] && counts.get(identities[index]!) === 1 ? identities[index]! : `position:${block.type}:${index}` }
   })
 })
@@ -68,15 +65,15 @@ function copyAnswer(blocks: Block[]) {
 <template>
   <div class="result-blocks">
     <template v-for="{ block, index, key } in keyedBlocks" :key="key">
-      <TextBlock v-if="block.type === 'text'" :block="block" :citations="citations" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" />
+      <TextBlock v-if="block.type === 'text'" :block="block" :citations="citations" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" :streaming="streaming" :display-frozen="displayFrozen" @citation="showCitation" />
       <AnalyticsResult v-else-if="block.type === 'table' && block.dataset && presentations.has(block.id ?? '')" :table="block" :metrics="presentations.get(block.id ?? '')?.metrics ?? []" :charts="presentations.get(block.id ?? '')?.charts ?? []" />
       <TableBlock v-else-if="block.type === 'table'" :block="block" />
       <SqlBlock v-else-if="block.type === 'sql'" :block="block" />
-      <CitationBlock v-else-if="block.type === 'citation'" :block="block" :index="index" :origin-run-id="originRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" />
       <ArtifactBlock v-else-if="block.type === 'artifact'" :block="block" />
       <OptionsBlock v-else-if="block.type === 'options'" :block="block" />
       <p v-else-if="index === extensionIndex" class="muted small">扩展展示暂不可用，请查看本次查询保留的 SQL、表格或其他结果。</p>
     </template>
+    <div v-if="sourceBlocks.length" class="citation-strip" role="group" aria-label="回答来源，点击图标预览原文"><span class="citation-strip-label">来源</span><CitationBlock v-for="source in sourceBlocks" :key="source.key" :block="source.block" :index="source.number" :origin-run-id="originRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" /></div>
     <button v-if="displayBlocks.some(block => !['options', 'metric', 'chart', 'unsupported'].includes(block.type))" class="text-button copy-answer" @click="copyAnswer(displayBlocks)"><Icon name="file-text" :size="15" />复制完整回答</button>
     <span v-if="state.notice" class="sr-only" aria-live="polite">{{ state.notice }}</span>
   </div>

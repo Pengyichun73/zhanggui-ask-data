@@ -459,6 +459,18 @@
     "deploymentPerformed": false,
     "staticVerification": "vue-tsc, Vite manifest build, 9-file Python AST, 3 Node syntax checks, JSON/import closure and diff checks; Nginx text review only, no nginx -t or live acceptance"
   },
+  "chatResponsePolish": {
+    "updatedOn": "2026-12-07",
+    "status": "component_code_complete_static_build_verified_browser_pending",
+    "review": "chat-response-polish/review.json",
+    "scope": "Adaptive grapheme rendering of actual received streaming text across chat, knowledge and task views; compact horizontal source pills opening the existing preview drawer",
+    "pageLayoutRedesignOrNewFrames": false,
+    "backendOrApiContractChanged": false,
+    "newDependencies": false,
+    "verification": "Current revision: frontend types/build and diff check passed; no tests generated, modified or run; IAB read-only inspection timed out. Earlier 144ms contract results do not verify this adaptive revision",
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
   "runtimeAcceptance20261207": {
     "status": "local_scoped_acceptance_passed_public_release_in_progress",
     "report": "../deploy/acceptance-20261207.md",

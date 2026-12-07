@@ -245,9 +245,6 @@ tbody tr:hover { background: var(--color-sidebar); }
 .citation-preview > span, .citation-preview small, .source-revision { color: var(--color-text-muted); font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); }
 .citation-preview p { margin: 0; font-size: var(--font-table); line-height: var(--line-table); white-space: pre-wrap; }
 .original-access { display: flex; flex-direction: column; gap: var(--space-12); margin-top: var(--space-20); padding: var(--space-16); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); overflow-wrap: anywhere; }
-.citation-source { min-width: 0; }
-.citation-source .citation-card { width: 100%; }
-.citation-source .original-access { margin-top: var(--space-8); }
 .original-access h3 { margin: 0; font-size: var(--font-body); line-height: var(--line-body); font-weight: var(--weight-medium); }
 .original-access p { margin: 0; font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--color-secondary); }
 .original-access .button { white-space: normal; text-align: center; }
@@ -292,15 +289,13 @@ tbody tr:hover { background: var(--color-sidebar); }
 .sql-block summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: var(--font-table); line-height: var(--line-table); color: var(--color-text); list-style: none; }
 .sql-block pre { overflow: auto; padding: var(--space-16); margin: var(--space-12) 0; background: var(--color-muted); font: var(--font-code)/var(--line-code) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text); border-radius: var(--radius-control); }
 .sql-block[open] summary .icon { transform: rotate(90deg); }
-.citation-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-sidebar); text-align: left; }
-.citation-card:hover { border-color: var(--color-primary-border); }
-.citation-card.selected { border-color: var(--color-primary-border); background: var(--color-selected); }
-.citation-card strong, .citation-card small { overflow-wrap: anywhere; }
-.citation-card > span:nth-child(2) { flex: 1; min-width: 0; }
-.citation-card strong, .artifact-card strong { display: block; font-size: var(--font-table); line-height: var(--line-table); font-weight: 500; color: var(--color-text); }
-.citation-card small, .artifact-card small { display: block; font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--color-secondary); margin-top: 4px; }
-.citation-number { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-small); background: var(--color-selected); color: var(--color-primary); font-size: var(--font-auxiliary); }
-.citation-card > .icon { color: var(--color-secondary); }
+.citation-strip { display: flex; flex-flow: row nowrap; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; overflow-x: auto; padding: var(--space-6); margin-inline: calc(-1 * var(--space-6)); scrollbar-gutter: stable; }
+.citation-strip-label { flex: 0 0 auto; margin-right: var(--space-6); font-size: var(--font-auxiliary); color: var(--color-text-muted); }
+.citation-chip { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: var(--layout-touch-target); min-height: var(--layout-touch-target); padding: var(--space-6) var(--space-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-secondary); font-size: var(--font-auxiliary); font-variant-numeric: tabular-nums; }
+.citation-chip-face { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-4); min-width: var(--space-32); padding: var(--space-2) var(--space-6); border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface-subtle); line-height: var(--line-auxiliary); transition: background-color var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro); }
+.citation-chip:hover .citation-chip-face, .citation-chip.selected .citation-chip-face { border-color: var(--color-primary-border); background: var(--color-selected); color: var(--color-primary); }
+.artifact-card strong { display: block; font-size: var(--font-table); line-height: var(--line-table); font-weight: 500; color: var(--color-text); }
+.artifact-card small { display: block; font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--color-secondary); margin-top: 4px; }
 .artifact-card { display: flex; align-items: center; gap: 14px; border: 1px solid var(--color-border); border-radius: var(--radius-control); padding: 14px 16px; }
 .artifact-card > span:nth-child(2) { flex: 1; }
 .artifact-card .button { min-height: 36px; padding: 6px 12px; font-size: var(--font-auxiliary); }
