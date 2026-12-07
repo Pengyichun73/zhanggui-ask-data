@@ -36,9 +36,10 @@ try {
   assert.equal((await api.cancelRun('run')).status, 'cancelling');
   assert.equal(globalThis.verificationCalls, 0);
   assert.equal(turnstileAction('POST', '/api/v1/runs/run/cancel'), null);
-  assert.equal(turnstileAction('POST', '/api/v1/sessions'), 'session');
-  assert.equal(turnstileAction('POST', '/api/v1/sessions/session/runs'), 'task');
-  assert.equal(turnstileAction('POST', '/api/v1/sessions/session/inputs'), 'action');
+  assert.equal(turnstileAction('POST', '/api/v1/sessions'), null);
+  assert.equal(turnstileAction('POST', '/api/v1/sessions/session/runs'), null);
+  assert.equal(turnstileAction('POST', '/api/v1/sessions/session/inputs'), null);
+  assert.equal(turnstileAction('POST', '/__access/verify'), 'login');
 
   globalThis.fetch = async () => { posts++; throw new TypeError('synthetic lost response'); };
   const before = posts;
@@ -58,11 +59,11 @@ try {
   await assert.rejects(api.cancelRun('run'), error => error.name === 'TimeoutError');
 
   globalThis.fetch = async (_url, init) => {
-    assert.equal(init.headers.get('X-Turnstile-Token'), 'synthetic');
+    assert.equal(init.headers.has('X-Turnstile-Token'), false);
     return Response.json({ session_id: 'session', version: 1 });
   };
   await api.createSession('knowledge');
-  assert.equal(globalThis.verificationCalls, 1, 'Creation remains protected');
+  assert.equal(globalThis.verificationCalls, 0, 'Login verification must not run again during chat session creation');
   console.log(JSON.stringify({ cancellationTransport: 'passed', responseLoss: 'passed', timeout: 'passed', humanVerificationBoundary: 'passed' }));
 } finally {
   clearTimeout(keepAlive);

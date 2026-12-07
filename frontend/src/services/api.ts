@@ -1,5 +1,4 @@
 import type { Mode } from '../types'
-import { getTurnstileToken } from './turnstile'
 import { RunEventDecoder, RunEventError } from './run-events'
 import { markAcknowledged } from './performance'
 
@@ -61,18 +60,6 @@ async function responseError(response: Response): Promise<PlatformApiError> {
   return new PlatformApiError(message, code, response.status)
 }
 
-async function abortable<Value>(operation: Promise<Value>, signal?: AbortSignal): Promise<Value> {
-  if (!signal) return operation
-  signal.throwIfAborted()
-  let abort!: () => void
-  const cancelled = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort, { once: true })
-  })
-  try { return await Promise.race([operation, cancelled]) }
-  finally { signal.removeEventListener('abort', abort) }
-}
-
 export class PlatformApi {
   constructor(private readonly baseUrl: string) {}
 
@@ -80,15 +67,7 @@ export class PlatformApi {
     const headers = new Headers(init.headers)
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     const method = (init.method ?? 'GET').toUpperCase()
-    const action = method !== 'POST' ? undefined : path === '/sessions' ? 'session'
-      : /^\/sessions\/[^/]+\/runs$/.test(path) ? 'task'
-      : /^\/sessions\/[^/]+\/(actions|inputs)$/.test(path) ? 'action' : undefined
     try {
-      init.signal?.throwIfAborted()
-      if (action) {
-        const token = await abortable(getTurnstileToken(action, init.signal ?? undefined), init.signal ?? undefined)
-        if (token) headers.set('X-Turnstile-Token', token)
-      }
       init.signal?.throwIfAborted()
     } catch (error) {
       throw new RequestNotSentError(error instanceof Error ? error.message : '请求在发送前已停止。')

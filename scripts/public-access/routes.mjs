@@ -34,7 +34,7 @@ export function businessHeaders(incoming) {
     const value = incoming.get(name);
     if (value !== null) headers.set(name, value);
   }
-  const cookie = incoming.get('cookie')?.split(';').filter(item => !/^\s*(CF_Authorization|CF_Session|__cf_bm|cf_clearance)=/i.test(item)).join(';');
+  const cookie = incoming.get('cookie')?.split(';').filter(item => !/^\s*(CF_Authorization|CF_Session|__cf_bm|cf_clearance|__Host-zg_entry)=/i.test(item)).join(';');
   if (cookie) headers.set('cookie', cookie);
   return headers;
 }

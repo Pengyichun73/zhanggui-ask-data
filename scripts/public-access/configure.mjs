@@ -134,7 +134,7 @@ try { secrets = await read('secrets.json'); } catch (error) {
 await save('origin.json', { ACCESS_TEAM_DOMAIN: `https://${organization.auth_domain}`, ACCESS_AUDIENCE: website.aud,
   backendOrigin: `http://127.0.0.1:${values.API_PORT || 8000}`, originPort: 19590, gatewaySecret: secrets.gatewaySecret });
 await fs.writeFile(path.join(runtime, 'runtime.env'), `ZHANGGUI_GATEWAY_SECRET=${secrets.gatewaySecret}\n`, { mode: 0o600 });
-const modules = await Promise.all(['worker.mjs', 'routes.mjs', 'access.mjs'].map(async name => ({ name, content: await fs.readFile(path.join(root, 'scripts/public-access', name), 'utf8') })));
+const modules = await Promise.all(['worker.mjs', 'routes.mjs', 'access.mjs', 'entry.mjs'].map(async name => ({ name, content: await fs.readFile(path.join(root, 'scripts/public-access', name), 'utf8') })));
 if (!manifest.rateLimit) {
   manifest.rateLimit = { apiNamespace: String(BigInt('0x' + randomBytes(6).toString('hex')) + 1n),
     runNamespace: String(BigInt('0x' + randomBytes(6).toString('hex')) + 1n), requestsPerMinute: 120, tasksPerMinute: 10 };
@@ -149,7 +149,7 @@ const metadata = { main_module: 'worker.mjs', compatibility_date: '2026-12-04', 
   { name: 'RUN_RATE_LIMITER', type: 'ratelimit', namespace_id: manifest.rateLimit.runNamespace, simple: { limit: manifest.rateLimit.tasksPerMinute, period: 60 } },
   ...Object.entries({ PUBLIC_HOST: manifest.publicHost, API_ORIGIN: `https://${manifest.originHost}`,
     VERCEL_ORIGIN: manifest.vercelProject.vercelOrigin, ACCESS_TEAM_DOMAIN: `https://${organization.auth_domain}`, ACCESS_AUDIENCE: website.aud,
-    TURNSTILE_HOSTNAMES: manifest.turnstile.hostnames.join(',') })
+    TURNSTILE_SITE_KEY: manifest.turnstile.siteKey, TURNSTILE_HOSTNAMES: manifest.turnstile.hostnames.join(',') })
     .map(([name, text]) => ({ name, type: 'plain_text', text })),
 ] };
 const uploaded = await call(named('cloudflare-api__execute'), { account_id: manifest.accountId,
@@ -177,7 +177,6 @@ const effectiveResponse = await vercel('get_firewall_config', { projectId: proje
 if (!(effectiveResponse.active?.rules ?? effectiveResponse.rules ?? []).some(rule => rule.name === guardName && rule.active)) throw new Error('Vercel guard is only staged; publish it before opening routes');
 await vercel('create_project_env', { idOrName: project.id, upsert: 'true', requestBody: [
   { key: 'VITE_API_BASE_URL', value: '/backend', type: 'plain', target: ['production'] },
-  { key: 'VITE_TURNSTILE_SITE_KEY', value: manifest.turnstile.siteKey, type: 'plain', target: ['production'] },
 ] });
 const files = [];
 async function collect(folder, relative) {
@@ -191,7 +190,7 @@ async function collect(folder, relative) {
 await collect(path.join(root, 'frontend/src'), 'src');
 await collect(path.join(root, 'frontend/public'), 'public');
 for (const name of ['package.json', 'package-lock.json', 'index.html', 'tsconfig.json', 'vite.config.ts', 'vercel.json']) files.push({ file: 'frontend/' + name, data: await fs.readFile(path.join(root, 'frontend', name), 'utf8'), encoding: 'utf-8' });
-files.push({ file: 'frontend/.env.production', data: `VITE_API_BASE_URL=/backend\nVITE_TURNSTILE_SITE_KEY=${manifest.turnstile.siteKey}\n`, encoding: 'utf-8' });
+files.push({ file: 'frontend/.env.production', data: 'VITE_API_BASE_URL=/backend\n', encoding: 'utf-8' });
 files.sort((left, right) => left.file.localeCompare(right.file));
 const projectSettings = { framework: 'vite', rootDirectory: 'frontend',
   installCommand: 'npm ci', buildCommand: 'npm run build', outputDirectory: 'dist' };

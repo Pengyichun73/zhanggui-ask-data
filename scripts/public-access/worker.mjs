@@ -1,22 +1,17 @@
 import { inspectAccessToken } from './access.mjs';
 import { businessHeaders, classifyRequest, maximumRequestBytes, safePath } from './routes.mjs';
+import { entryPath, hasEntryClearance, entryCookie, entryPage } from './entry.mjs';
 
 function failure(status, message, diagnostic) {
   return Response.json({ error: { code: 'PUBLIC_GATEWAY_REJECTED', message, ...(diagnostic ? { diagnostic } : {}) } }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
-export const turnstileAction = (method, path) => {
-  if (method !== 'POST') return null;
-  if (path === '/api/v1/sessions') return 'session';
-  if (/\/sessions\/[A-Za-z0-9_-]+\/runs$/.test(path)) return 'task';
-  if (/\/sessions\/[A-Za-z0-9_-]+\/(actions|inputs)$/.test(path)) return 'action';
-  return null;
-};
+export const turnstileAction = (method, path) => method === 'POST' && path === entryPath ? 'login' : null;
 
 async function verifyTurnstile(request, env, action) {
   if (!action) return null;
   const token = request.headers.get('X-Turnstile-Token');
-  if (!env.TURNSTILE_SECRET || !env.TURNSTILE_HOSTNAMES || !token) return 'turnstile_configuration_or_token_missing';
+  if (!env.TURNSTILE_SECRET || !env.TURNSTILE_HOSTNAMES || !token || token.length > 2048) return 'turnstile_configuration_or_token_missing';
   const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token });
   let result;
   try {
@@ -45,14 +40,30 @@ export default {
     const claims = inspection.claims;
     if (!certificate && !claims) return failure(403, 'Access required', inspection.reason);
     if (!env.ORIGIN_CLIENT_ID || !env.ORIGIN_CLIENT_SECRET || !env.VERCEL_ORIGIN_KEY) return failure(503, 'Gateway unavailable');
+    if (!certificate) {
+      if (!env.TURNSTILE_SECRET || !/^[A-Za-z0-9_-]{10,}$/.test(env.TURNSTILE_SITE_KEY ?? '') || !env.TURNSTILE_HOSTNAMES) return failure(503, 'Login verification unavailable');
+      if (url.pathname === entryPath) {
+        if (request.method !== 'POST') return failure(405, 'Method not allowed');
+        if (request.headers.get('Origin') !== url.origin) return failure(403, 'Invalid verification origin');
+        if (!env.API_RATE_LIMITER) return failure(503, 'Rate protection unavailable');
+        try { if (!(await env.API_RATE_LIMITER.limit({ key: 'entry:' + claims.sub })).success) return failure(429, 'Too many verification attempts'); }
+        catch { return failure(503, 'Rate protection unavailable'); }
+        const rejected = await verifyTurnstile(request, env, 'login');
+        if (rejected) return failure(403, 'Human verification required', rejected);
+        return Response.json({ verified: true }, { headers: { 'Cache-Control': 'private, no-store', 'Set-Cookie': await entryCookie(env, assertion, claims) } });
+      }
+      const cancelling = request.method === 'POST' && /^\/backend\/api\/v1\/runs\/[A-Za-z0-9_-]{1,128}\/cancel$/.test(url.pathname);
+      if (!cancelling && !await hasEntryClearance(request, env, assertion, claims)) {
+        if (['GET', 'HEAD'].includes(request.method) && !url.pathname.startsWith('/backend/')) return entryPage(env, request.method === 'HEAD');
+        return Response.json({ error: { code: 'ENTRY_VERIFICATION_REQUIRED', message: '登录安全验证尚未完成或已失效，请刷新页面完成入站验证。' } }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+      }
+    }
     const route = classifyRequest(request.method, url.pathname, true);
     if (request.headers.has('upgrade')) return failure(404, 'Not found');
     if (!route && (!['GET', 'HEAD'].includes(request.method)
       || /^\/(backend|api|media|docs|redoc|openapi\.json|healthz|admin|actuator)(\/|$)/.test(url.pathname)
       || /(?:^|\/)\.(?!well-known(?:\/|$))/.test(url.pathname))) return failure(404, 'Not found');
     if (route) {
-      const turnstileFailure = await verifyTurnstile(request, env, turnstileAction(request.method, route.upstreamPath));
-      if (turnstileFailure) return failure(403, 'Human verification required', turnstileFailure);
       if (!env.API_RATE_LIMITER || !env.RUN_RATE_LIMITER) return failure(503, 'Rate protection unavailable');
       try {
         const requestLimit = await env.API_RATE_LIMITER.limit({ key: 'api:' + claims.sub });

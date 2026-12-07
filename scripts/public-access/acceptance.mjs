@@ -7,6 +7,7 @@ export const requiredChecks = Object.freeze([
   'published_asset_hashes', 'business_identity_and_readonly', 'sse', 'tunnel_stop_fail_closed', 'repeated_start',
   'scoped_stop_data_preserved', 'turnstile_success', 'turnstile_missing_rejected', 'turnstile_replay_rejected',
   'turnstile_action_hostname_rejected', 'stream_reauthorization',
+  'chat_without_rechallenge',
 ]);
 
 export function validateEvidence(evidence, expected) {
