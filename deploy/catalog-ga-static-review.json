@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "catalog-ga-static-review.v1",
+  "updatedOn": "2026-12-08",
+  "status": "static_checks_completed_runtime_not_executed",
+  "sourceInventory": {
+    "command": "node scripts/catalog-release-status.mjs",
+    "files": 211,
+    "sourceFingerprint": "4883e8272a60e12cc4d0eb66ec0c610ce806313388a21ab6631ef841a8560180",
+    "decision": "NOT_READY_FOR_PUBLICATION",
+    "ready": false,
+    "note": "Fingerprints cover listed source files and selected runtime resources, not private runtime environment values or remote deployment state"
+  },
+  "checks": [
+    { "name": "Vue type check and Vite production build", "command": "npm --prefix frontend run build", "status": "passed" },
+    { "name": "Python syntax", "method": "ast.parse over catalog modules and affected API/repository/registration files", "files": 15, "status": "passed" },
+    { "name": "Pydantic schema generation", "models": ["CreateRunRequest", "CatalogContext", "ProductCards", "UiAction"], "status": "passed_without_requests" },
+    { "name": "Candidate manifest schema", "files": ["seed-v1.json", "ac8-v5-supplement-v1.json"], "status": "passed_without_database" },
+    { "name": "Release/design JSON and local Compose YAML syntax", "status": "passed" },
+    { "name": "Node syntax", "files": ["scripts/catalog-release-status.mjs", "scripts/public-access/routes.mjs"], "status": "passed_without_execution_of_service_code" },
+    { "name": "git diff --check", "status": "passed" }
+  ],
+  "notPerformed": ["tests_generation_or_execution", "service_or_container_start", "database_migration_or_seed_import", "real_model_or_vector_calls", "browser_acceptance", "public_identity_acceptance", "git_commit_or_push", "deployment"],
+  "pendingGates": ["migration_and_seed_import", "m1_m4_runtime_acceptance", "browser_and_csv_acceptance", "public_identity_and_release_readback", "ga04_user_publication_authorization"]
+}

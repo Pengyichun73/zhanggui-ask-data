@@ -8,6 +8,7 @@ import Icon from './components/Icon.vue'
 import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
 import AsyncPage from './components/AsyncPage.vue'
+import { catalogEnabled } from './features/catalog/features'
 
 const pages = {
   chat: () => import('./views/ChatView.vue'),
@@ -15,9 +16,13 @@ const pages = {
   document: () => import('./views/DocumentView.vue'),
   service: () => import('./views/ServiceView.vue'),
   tasks: () => import('./views/TasksView.vue'),
+  catalog: () => import('./views/CatalogView.vue'),
+  catalogPreview: () => import('./views/CatalogSkeletonView.vue'),
 }
 
 const route = ref(window.location.hash.slice(1) || '/workspace')
+const catalogPreview = computed(() => route.value.split('?')[0] === '/catalog-preview')
+const catalogMode = computed(() => catalogPreview.value || ['/catalog', '/catalog/compare', '/catalog/selection'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
 const menuOpen = ref(false)
 const source = ref<Citation>()
 const contextOpen = ref(false)
@@ -107,8 +112,12 @@ const documentId = computed(() => route.value.split('/')[3] ?? '')
 const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.split('/')[2] : undefined)
 const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
 watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
-onMounted(() => { void restoreSession() })
-watch(() => state.sessionId, id => { void restoreSession(id) })
+onMounted(() => { if (!catalogMode.value) void restoreSession() })
+watch(() => state.sessionId, id => { if (!catalogMode.value) void restoreSession(id) })
+watch(catalogMode, (value, previous) => {
+  if (value) { source.value = undefined; contextOpen.value = false; menuOpen.value = false }
+  else if (previous) void restoreSession()
+})
 watch(() => state.sessionId, () => {
   const hadPanel = panelOpen.value
   source.value = undefined
@@ -132,12 +141,15 @@ function showContext() {
 </script>
 
 <template>
-  <div :class="['app-shell', { 'reference-docked': panelOpen && !overlayMode }]">
+  <section v-if="catalogMode && !catalogEnabled" class="page-view empty-state" role="status"><h1>商品选型入口暂未开放</h1><p>本机选型记录和已有任务未被删除。请返回原工作台读取已有任务。</p><a class="button secondary" href="#/workspace">返回原工作台</a></section>
+  <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
+  <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
+  <div v-else :class="['app-shell', { 'reference-docked': panelOpen && !overlayMode }]">
     <button v-if="menuOpen" class="sidebar-scrim" aria-label="关闭导航" @click="closeMenu()"></button>
     <aside id="workspace-navigation" ref="sidebar" :class="['sidebar', { 'mobile-open': menuOpen }]" :inert="(mobileMode && !menuOpen) || (panelOpen && overlayMode)">
       <a class="brand" href="#/workspace"><img class="brand-mark" src="/zhanggui-icon.png" width="36" height="36" alt="" /><span><strong>掌柜智元</strong><small>企业 AI 工作台</small></span></a>
       <button class="new-conversation" @click="createSession(); closeMenu(false)"><span>＋</span>新建会话</button>
-      <nav aria-label="主要导航"><a v-for="item in navigation" :key="item.path" :href="`#${item.path}`" :class="{ active: active === item.path }" :aria-current="active === item.path ? 'page' : undefined"><Icon :name="item.icon" /><span>{{ item.title }}</span></a></nav>
+      <nav aria-label="主要导航"><a v-if="catalogEnabled" href="#/catalog"><Icon name="book-open" /><span>商品目录</span></a><a v-for="item in navigation" :key="item.path" :href="`#${item.path}`" :class="{ active: active === item.path }" :aria-current="active === item.path ? 'page' : undefined"><Icon :name="item.icon" /><span>{{ item.title }}</span></a></nav>
       <div class="history"><span class="sidebar-section-label">最近会话</span><button v-for="item in state.sessions.slice(0, 6)" :key="item.id" :class="{ selected: route.startsWith('/sessions/') && session.id === item.id }" @click="selectSession(item.id); closeMenu(false)"><span class="history-dot"></span><span>{{ item.title }}</span></button></div>
       <div class="sidebar-footer"><span class="sidebar-footer-note">文档与任务状态以接口为准</span></div>
     </aside>

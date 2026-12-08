@@ -1,0 +1,33 @@
+.selection-navigation, .selection-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); margin-bottom: var(--space-16); }
+.selection-navigation a { padding: var(--space-8) var(--space-12); border-radius: var(--radius-control); border: 1px solid var(--color-border); font-size: var(--font-table); }
+.selection-navigation a[aria-current="page"] { background: var(--color-selected); border-color: var(--color-primary-border); color: var(--color-primary); }
+.selection-buttons { margin-block: var(--space-12) 0; gap: var(--space-8); }
+.selection-buttons p { flex-basis: 100%; overflow-wrap: anywhere; color: var(--color-danger); font-size: var(--font-auxiliary); }
+.selection-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: var(--space-16); margin-block: var(--space-16); }
+.selection-models article, .selection-item { min-width: 0; padding: var(--space-16); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); overflow-wrap: anywhere; }
+.selection-models p, .selection-item p { margin-block: var(--space-8); }
+.selection-comparison-scroll { max-width: 100%; overflow: auto; scrollbar-gutter: stable; padding: var(--layout-focus-inset); margin-block: var(--space-16); }
+.selection-comparison-scroll table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: var(--font-table); line-height: var(--line-table); font-variant-numeric: tabular-nums; background: var(--color-surface); }
+.selection-comparison-scroll th, .selection-comparison-scroll td { text-align: left; vertical-align: top; min-width: 180px; max-width: 300px; padding: var(--space-16); border: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.selection-comparison-scroll th { background: var(--color-surface-subtle); font-weight: var(--weight-medium); }
+.selection-comparison-scroll small, .selection-comparison-scroll details { display: block; margin-top: var(--space-8); }
+.selection-comparison-scroll blockquote { margin-inline: 0; color: var(--color-secondary); }
+.comparison-status { display: block; margin-top: var(--space-8); color: var(--color-text-muted); font-size: var(--font-auxiliary); font-weight: var(--weight-regular); }
+.comparison-status.different { color: var(--color-primary); }
+.comparison-status.incomplete, .comparison-status.incomparable { color: var(--color-warning); }
+.selection-list { display: grid; gap: var(--space-16); }
+.selection-item { display: grid; grid-template-columns: minmax(0, 1fr) 84px minmax(140px, 220px) auto; gap: var(--space-16); align-items: start; }
+.selection-item h2 { font-size: var(--font-section); margin-block: 0 var(--space-8); }
+.selection-item small { color: var(--color-text-muted); }
+.selection-item label { display: grid; gap: var(--space-8); font-size: var(--font-table); }
+.selection-item input, .selection-item textarea { min-width: 0; width: 100%; padding: var(--space-8); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font: inherit; font-variant-numeric: tabular-nums; }
+.selection-item textarea { resize: vertical; max-height: 160px; }
+.comparison-mobile { display: none; }
+.comparison-mobile-row { padding: var(--space-16); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); overflow-wrap: anywhere; }
+.comparison-mobile-row h2 { font-size: var(--font-table); margin: 0; }
+.comparison-mobile-row h3 { font-size: var(--font-auxiliary); margin-block: var(--space-12) var(--space-4); color: var(--color-secondary); }
+.comparison-mobile-row p { margin-block: var(--space-8); font-variant-numeric: tabular-nums; }
+.comparison-mobile-row blockquote { margin-inline: 0; }
+@container (max-width: 850px) { .selection-item { grid-template-columns: minmax(0, 1fr) 84px; } .selection-item label:has(textarea) { grid-column: 1 / -1; } }
+@container (max-width: 480px) { .selection-comparison-scroll { display: none; } .comparison-mobile { display: grid; gap: var(--space-16); } }
+@media (max-width: 480px) { .selection-navigation { gap: var(--space-8); } .selection-navigation a { padding-inline: var(--space-8); } .selection-item { grid-template-columns: minmax(0, 1fr); } }

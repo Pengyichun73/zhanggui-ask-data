@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     ai_trace_project: str = Field("zhanggui", validation_alias="AI_TRACE_PROJECT")
     cors_allow_origins: str = Field("", validation_alias="CORS_ALLOW_ORIGINS")
     platform_database_url: SecretStr | None = Field(None, validation_alias="PLATFORM_DATABASE_URL")
+    catalog_copilot_enabled: bool = Field(False, validation_alias="CATALOG_COPILOT_ENABLED")
     database_pool_size: int = Field(10, ge=1, validation_alias="APP_DATABASE_POOL_SIZE")
     database_max_overflow: int = Field(10, ge=0, validation_alias="APP_DATABASE_MAX_OVERFLOW")
     database_pool_timeout_seconds: float = Field(30, gt=0, validation_alias="APP_DATABASE_POOL_TIMEOUT_SECONDS")

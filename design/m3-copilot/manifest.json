@@ -1,0 +1,29 @@
+{
+  "phase": "M3",
+  "updatedOn": "2026-12-08",
+  "status": "code_complete_static_validation_only",
+  "report": "../../deploy/m3-catalog-copilot.md",
+  "layoutSource": {
+    "stitchProjectId": "820785472956709728",
+    "reusedManifest": "../m1-workspace/manifest.json",
+    "reusedFigmaPageId": "79:24",
+    "reusedFigmaFrames": ["80:54", "80:181", "80:286", "80:382", "80:434", "80:548"],
+    "catalogManifest": "../m2-catalog/manifest.json",
+    "newPageLayoutGenerated": false,
+    "newFigmaOrStitchWritePerformed": false,
+    "scope": "Assistant host content and typed cards; existing M1 geometry and M2 page structure retained"
+  },
+  "entry": "#/catalog",
+  "previewUnchanged": "#/catalog-preview",
+  "requestVersion": "catalog-context.v1",
+  "snapshotVersion": "catalog-snapshot.v1",
+  "blockVersions": ["catalog-blocks.v1", "storefront-actions.v1"],
+  "featureFlags": { "CATALOG_COPILOT_ENABLED": false, "VITE_CATALOG_COPILOT_ENABLED": false },
+  "validation": { "typeCheck": "passed", "viteBuild": "passed", "pythonAst": "passed_15_files", "pydanticSchemaGeneration": "passed_4_models", "jsonAndComposeYaml": "passed", "cssTokenReferences": "all_resolved", "diffCheck": "passed", "browser": "not_performed", "tests": "not_authorized_not_created_or_run" },
+  "remaining": ["M2 explicit migration and curated import", "Binding, idempotency, cancellation, recovery and permission runtime acceptance", "Four viewport focus/scroll checks", "M4 comparison, selection list and export remain out of scope"],
+  "servicesStarted": false,
+  "businessCallsPerformed": false,
+  "migrationOrImportExecuted": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

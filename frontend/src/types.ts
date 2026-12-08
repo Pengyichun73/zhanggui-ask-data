@@ -20,6 +20,7 @@ export interface AnalyticsDataset {
 export type OptionTarget = { kind: 'service'; actionId: string; serviceVersion: number } | { kind: 'input'; interactionId: string; interactionVersion: number }
 export interface DeliveryMetadata { id?: string; order?: number; deliveryVersion?: number; deliveryState?: 'streaming' | 'completed' }
 export type Block = DeliveryMetadata & (
+  | import('./features/catalog/copilot-contract').CatalogBlock
   | { type: 'text'; text: string; citations?: CitationReference[] }
   | { type: 'table'; columns: Column[]; rows: Record<string, string>[]; truncated: boolean; rowCount?: number; id?: string; dataset?: AnalyticsDataset }
   | { type: 'sql'; sql: string }

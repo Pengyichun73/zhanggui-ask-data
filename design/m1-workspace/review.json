@@ -1,0 +1,64 @@
+{
+  "phase": "M1",
+  "updatedOn": "2026-12-08",
+  "status": "design_and_code_complete_browser_acceptance_pending",
+  "authorization": "User requested M1 implementation; limited to design and static frontend shell, not M2 or release",
+  "connection": {
+    "stitch": "Managed google-stitch get_project succeeded before four generation calls; official download_file used",
+    "figma": "Existing official plugin use_figma read and write succeeded; existing local components and variables reused",
+    "session": "No create_session operation was exposed in discovery; no session ID invented"
+  },
+  "corrections": [
+    "Replaced Stitch logo placeholders with the unchanged existing original Logo component",
+    "Rebuilt editable logical frames instead of using exported raster dimensions",
+    "Corrected header navigation component height from 100 to 40px and re-rendered",
+    "Retained explicit layout-only demo labels and disabled unimplemented search, binding and AI controls",
+    "Adjusted collapsed 1440 layout to five columns to match container-driven Vue geometry",
+    "Removed disabled composer from source-only preview while keeping the same right host"
+  ],
+  "geometry": {
+    "header": 64,
+    "panelDefault1440": 400,
+    "panelDefault1280": 360,
+    "panelMin": 360,
+    "panelMax": 420,
+    "mainMin": 512,
+    "rail": 48,
+    "dockedAt": 1100,
+    "sheetAtOrBelow": 480,
+    "overlayWidth": 420,
+    "cardMin": 224,
+    "gap": 16,
+    "motionMs": 240
+  },
+  "frontend": {
+    "route": "#/catalog",
+    "legacyDefaultRouteRetained": true,
+    "legacySessionReferenceFormatChanged": false,
+    "platformStoreChanged": false,
+    "apiOrSseContractChanged": false,
+    "newDependencies": false,
+    "catalogRequests": false,
+    "modelsOrPdfRead": false,
+    "singlePanelHostForDesktopOverlayAndSheet": true,
+    "localStorage": "Only optional width/collapsed preferences under zhanggui.v2.layout.v1"
+  },
+  "verification": {
+    "figmaEditableFrames": "readback passed",
+    "figmaFourViewports": "rendered and reviewed; navigation correction re-rendered",
+    "figmaCollapsedAndSource": "rendered and reviewed",
+    "typeCheckAndBuild": "passed",
+    "diffCheck": "passed",
+    "testsGeneratedModifiedOrRun": false,
+    "browserRuntimeAcceptance": "not performed",
+    "servicesStarted": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "pending": [
+    "Browser four-viewport, pointer, Tab/Escape and reduced-motion acceptance when authorized",
+    "Actual catalog fields, sources and deterministic API belong to M2",
+    "Real companion session/context and result delivery belong to M3"
+  ]
+}

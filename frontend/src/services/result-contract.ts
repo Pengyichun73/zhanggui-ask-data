@@ -1,4 +1,5 @@
 import type { AnalyticsDataset, Block } from '../types'
+import { readCatalogBlock } from '../features/catalog/copilot-contract'
 
 const numeric = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/
 const string = (value: unknown): value is string => typeof value === 'string'
@@ -46,6 +47,8 @@ function dataset(value: unknown, table: Extract<Block, { type: 'table' }>): Anal
 }
 
 function legacy(value: Record<string, unknown>, extensionsAllowed: boolean): Block {
+  if (value.type === 'product_cards' || value.type === 'ui_action') return (extensionsAllowed ? readCatalogBlock(value) : undefined)
+    ?? { type: 'text', text: typeof value.fallbackText === 'string' ? value.fallbackText.slice(0, 2000) : '商品扩展展示不可用，请重新咨询。' }
   if (value.type === 'text' && string(value.text)) {
     const references = Array.isArray(value.citations) && value.citations.every(reference => record(reference)
       && Number.isSafeInteger(reference.number) && Number(reference.number) > 0 && string(reference.id) && string(reference.documentId)
@@ -82,7 +85,7 @@ export function normalizeResultBlocks(value: unknown, extensionsAllowed = true):
   const blocks = value.map(block => {
     if (!record(block) || !string(block.type)) return unsupported('invalid_block')
     if (block.type === 'metric' || block.type === 'chart') return block
-    if (!['text', 'sql', 'table', 'citation', 'artifact', 'options', 'unsupported'].includes(block.type)) return unsupported('unsupported_type')
+    if (!['text', 'sql', 'table', 'citation', 'artifact', 'options', 'unsupported', 'product_cards', 'ui_action'].includes(block.type)) return unsupported('unsupported_type')
     const version = Number.isSafeInteger(block.deliveryVersion) ? Number(block.deliveryVersion) : 0
     const cached = version > 0 ? deliveryCache.get(block) : undefined
     if (cached?.version === version && cached.allowed === extensionsAllowed) return cached.block

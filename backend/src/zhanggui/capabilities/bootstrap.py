@@ -29,8 +29,10 @@ def register_capabilities(
         registry.register(
             "customer_service.turn", CustomerFlowExecutor(settings, customer_sessions, platform_sessions)
         )
-    if platform_sessions is not None and customer_sessions is not None and registry.executor_for("orchestration.auto") is None:
+    if platform_sessions is not None and registry.executor_for("orchestration.auto") is None:
         from zhanggui.unified.capability import UnifiedServiceExecutor
+        from zhanggui.catalog.capability import AutoExecutor, CatalogExecutor
 
-        registry.register("orchestration.auto", UnifiedServiceExecutor(settings, platform_sessions, customer_sessions))
+        registry.register("orchestration.auto", AutoExecutor(CatalogExecutor(settings, platform_sessions),
+                          UnifiedServiceExecutor(settings, platform_sessions, customer_sessions) if customer_sessions is not None else None))
     return registry

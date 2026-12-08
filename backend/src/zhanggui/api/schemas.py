@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from zhanggui.capabilities.registry import RunMode
+from zhanggui.catalog.context import CatalogContext
 
 
 class ApiModel(BaseModel):
@@ -25,9 +26,14 @@ class CreateRunRequest(ApiModel):
     idempotency_key: str = Field(min_length=1, max_length=128)
     case_id: str | None = Field(None, min_length=1, max_length=36)
     expected_case_version: int | None = Field(None, ge=1)
+    catalog_context: CatalogContext | None = None
 
     @model_validator(mode="after")
     def check_case_version(self):
+        if self.catalog_context is not None and not self.query.strip():
+            raise ValueError("商品咨询问题不能为空白")
+        if self.catalog_context is not None and (self.mode != RunMode.AUTO or self.case_id is not None or self.artifact_ids):
+            raise ValueError("商品咨询仅用于auto模式，不能混用订单问题或附件")
         if (self.case_id is None) != (self.expected_case_version is None):
             raise ValueError("case_id 与 expected_case_version 必须同时提供")
         if self.case_id is not None and self.mode != RunMode.AUTO:

@@ -13,6 +13,8 @@ const routes = [
   ['GET', '/knowledge/documents'], ['GET', `/knowledge/documents/${identifier}`], ['GET', '/knowledge/ingestion'],
   ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
+  ['GET', '/catalog/categories'], ['GET', '/catalog/skus'],
+  ['GET', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'], ['GET', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/documents'],
 ].map(([method, pattern]) => ({ method, pattern: new RegExp(`^/api/v1${pattern}$`) }));
 
 export function safePath(pathname) {

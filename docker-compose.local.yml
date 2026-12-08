@@ -53,6 +53,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_CATALOG_ENABLED: ${VITE_CATALOG_ENABLED:-true}
+        VITE_CATALOG_COPILOT_ENABLED: ${VITE_CATALOG_COPILOT_ENABLED:-false}
     restart: "no"
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5190}:80"

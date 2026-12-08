@@ -1,0 +1,26 @@
+.catalog-live-copilot { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+.copilot-context { padding: var(--space-12) var(--space-16); border-bottom: 1px solid var(--color-border); background: var(--color-surface-subtle); overflow-wrap: anywhere; }
+.copilot-context p { margin: 0 0 var(--space-8); font-weight: var(--weight-medium); }
+.copilot-context small, .copilot-product-card small, .copilot-ui-action small { display: block; color: var(--color-text-muted); font-size: var(--font-auxiliary); }
+.copilot-context-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-bottom: var(--space-8); }
+.copilot-context-actions button, .copilot-controls button { font-size: var(--font-auxiliary); min-height: 32px; padding: var(--space-4) var(--space-8); }
+.copilot-messages { flex: 1; min-height: 0; overflow-x: hidden; overflow-wrap: anywhere; scrollbar-gutter: stable; }
+.copilot-message { min-width: 0; margin-block: var(--space-16); }
+.copilot-message > strong { display: block; font-size: var(--font-auxiliary); margin-bottom: var(--space-8); color: var(--color-secondary); }
+.copilot-message.user { padding: var(--space-12); border-radius: var(--radius-control); background: var(--color-surface-subtle); }
+.copilot-message .result-blocks { min-width: 0; }
+.copilot-message .run-steps summary { flex-wrap: wrap; }
+.copilot-message .step-summary { flex-wrap: wrap; }
+.copilot-message .copy-answer { font-size: var(--font-auxiliary); }
+.copilot-product-cards { display: grid; gap: var(--space-8); }
+.copilot-product-card, .copilot-ui-action { padding: var(--space-12); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.copilot-product-card h3 { font-size: var(--font-table); margin: 0 0 var(--space-4); }
+.copilot-product-card p, .copilot-ui-action p { margin: 0 0 var(--space-8); }
+.copilot-product-card ul { padding-left: var(--space-16); margin-block: var(--space-8); }
+.copilot-ui-action small { margin-top: var(--space-8); }
+.copilot-controls { flex-shrink: 0; padding-inline: var(--space-16); max-height: 140px; overflow: auto; }
+.copilot-controls p { margin-block: var(--space-8); overflow-wrap: anywhere; font-size: var(--font-auxiliary); }
+.copilot-error { color: var(--color-danger); overflow-wrap: anywhere; }
+.copilot-composer { margin-top: var(--space-12); }
+.copilot-composer textarea { max-height: 160px; overflow: auto; color: var(--color-text); }
+.catalog-spec-highlight { background: var(--color-selected); outline: 2px solid var(--color-primary); outline-offset: -2px; }

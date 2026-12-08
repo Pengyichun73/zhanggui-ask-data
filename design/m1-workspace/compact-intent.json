@@ -1,0 +1,10 @@
+{
+  "requestedAt": "2026-12-08T07:11:10.317Z",
+  "label": "M1 V2 · 1280 紧凑停靠",
+  "request": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "deviceType": "DESKTOP",
+    "prompt": "Create a restrained Chinese B2B device-selection workspace proposal titled M1 V2 · 1280 紧凑停靠. 1280×800 logical viewport. Three product-layout cards per row, 360px docked right companion panel, 64px header; 360–420px separator drag range and long name wrapping.\n# M1 · 商品空间骨架设计输入\n\n日期：2026-12-08。基线：c80e7d1＋本地M0文档。仅实现空间骨架；不连商品数据库，不调用模型，不自动创建会话或Run。\n\n## 确定的度量\n\n- 顶部导航64px；主画布与右栏等高，独立滚动。\n- 1440默认400px右栏；1280默认360px右栏；允许360–420px拖拽，主区至少512px；收起为48px轨条。\n- ≥1100px停靠；481–1099px按需覆层；≤480px Bottom Sheet。\n- 商品网格按容器宽度，卡片最小224px、间距16px；画布边距24／18／16px。\n- 颜色和字号严格继承frontend/src/design-tokens.css，不引入Tailwind、网络字体或新UI依赖。\n- 主色#2563EB、底色#F8FAFC、表面#FFFFFF、正文#0F172A、次级#475569、弱文本#64748B，边框rgba(15,23,42,.08)，圆角8／12px。正文16/26px，规格14/22px，辅助13/20px。\n- 原紫色Logo保持原样；布局仅保留原工作台、知识库、问数、客服、任务的真实导航，不增加购物／支付／库存／退款入口。\n\n## 四档画面\n\n1. 1440×900：顶部导航＋四列布局演示卡＋400px停靠Copilot；同时说明折叠轨条及来源返回状态。\n2. 1280×800：三列演示卡＋360px停靠栏、调宽分隔线；长名称自然换行。\n3. 760×900：主区完整展示、按需420px右侧覆层＋遮罩；返回／Esc归还焦点。\n4. 390×844：单列卡片＋底部Sheet，顶部保留关闭入口、注意安全区，不提供未实现手势。\n\n所有卡片统一标“布局演示”，仅为网格观察，不是实际商品、真实型号或参数。商品搜索、加入清单、绑定商品和AI发送暂不开放，清楚标注后续接入。Copilot显示“当前仅展示空间骨架，不会发送业务请求”，不伪造模型回答或执行轨迹。来源切换若有展示，必须标注“原文预览布局样例，非技术依据”。\n\nStitch是提案，Figma建立独立V2页面和可编辑组件／变量；不能以完整截图作为最终设计。Vue仅在完成设计复核后按相同几何实现。旧设计页面不覆盖。\n\nUse only neutral surfaces and blue interactive accents. Do not add prices, technical specifications, payment, inventory, login, fictional AI answers, customer data or backend identifiers. Keep a clearly marked link 原工作台. Emphasize actual independent scrolling and companion-panel space. This is M1 layout only. Render Chinese labels legibly."
+  }
+}

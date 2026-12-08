@@ -2,7 +2,7 @@ import type { Mode } from '../types'
 import { RunEventDecoder, RunEventError } from './run-events'
 import { markAcknowledged } from './performance'
 
-export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number }
+export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number; catalog_context?: import('../features/catalog/copilot-contract').CatalogContext }
 export interface RunReference { run_id: string; status: string; attempt?: number; last_event_sequence?: number }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
 export interface RunSnapshot extends RunReference { session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
@@ -13,6 +13,7 @@ export interface SessionDetail {
   version: number
   mode: Mode
   case_id?: string
+  catalog_thread?: boolean
   latest_run?: RunReference | null
   service?: Record<string, unknown> | null
   pending_input?: { id: string; version: number; question: string; target_run_id?: string } | null
@@ -93,6 +94,10 @@ export class PlatformApi {
   }
 
   getCapabilities(signal?: AbortSignal) { return this.request<{ items: CapabilityInfo[] }>('/capabilities', { signal }) }
+  getCatalogCategories(signal?: AbortSignal) { return this.request<unknown>('/catalog/categories', { signal }) }
+  getCatalogSkus(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus?${query}`, { signal }) }
+  getCatalogSku(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}`, { signal }) }
+  getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getKnowledgeDocuments(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents?${query}`, { signal }) }
   getKnowledgeDocument(documentId: string, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}`, { signal }) }
   getKnowledgeIngestion(signal?: AbortSignal) { return this.request<unknown>('/knowledge/ingestion', { signal }) }

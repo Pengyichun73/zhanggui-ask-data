@@ -47,3 +47,6 @@ design/tools/discovery/
 
 # Existing workspace ignores
 docs/
+!/docs/
+/docs/*
+!/docs/redesign-v2/

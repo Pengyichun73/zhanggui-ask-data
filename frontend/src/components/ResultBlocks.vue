@@ -12,6 +12,7 @@ import CitationBlock from './blocks/CitationBlock.vue'
 import ArtifactBlock from './blocks/ArtifactBlock.vue'
 import OptionsBlock from './blocks/OptionsBlock.vue'
 import AnalyticsResult from './AnalyticsResult.vue'
+import CatalogBlock from './blocks/CatalogBlock.vue'
 
 const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null; streaming?: boolean; displayFrozen?: boolean }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -71,6 +72,7 @@ function copyAnswer(blocks: Block[]) {
       <SqlBlock v-else-if="block.type === 'sql'" :block="block" />
       <ArtifactBlock v-else-if="block.type === 'artifact'" :block="block" />
       <OptionsBlock v-else-if="block.type === 'options'" :block="block" />
+      <CatalogBlock v-else-if="block.type === 'product_cards' || block.type === 'ui_action'" :block="block" :origin-run-id="originRunId" :display-frozen="displayFrozen" />
       <p v-else-if="index === extensionIndex" class="muted small">扩展展示暂不可用，请查看本次查询保留的 SQL、表格或其他结果。</p>
     </template>
     <div v-if="sourceBlocks.length" class="citation-strip" role="group" aria-label="回答来源，点击图标预览原文"><span class="citation-strip-label">来源</span><CitationBlock v-for="source in sourceBlocks" :key="source.key" :block="source.block" :index="source.number" :origin-run-id="originRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" /></div>

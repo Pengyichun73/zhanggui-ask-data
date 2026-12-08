@@ -1,0 +1,103 @@
+import json
+from collections import defaultdict
+
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from zhanggui.catalog.models import SpecAttribute, SpecValue
+from zhanggui.catalog.repository import CatalogRepository
+from zhanggui.catalog.schemas import AttributeData, CatalogQuery, SkuData, SpecFilter, ValueData, vendor_url
+from zhanggui.core.errors import PlatformError
+
+
+class CatalogService:
+    def __init__(self, session: AsyncSession):
+        self.repository = CatalogRepository(session)
+
+    @staticmethod
+    def attribute(item: SpecAttribute):
+        return AttributeData.model_validate({field: getattr(item, field) for field in AttributeData.model_fields}).model_dump()
+
+    @staticmethod
+    def specification(attribute: SpecAttribute, value: SpecValue | None):
+        data = CatalogService.attribute(attribute)
+        if value is not None:
+            checked = ValueData.model_validate({field: getattr(value, field) for field in ValueData.model_fields})
+            actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]
+            if checked.quality == "known" and actual is None:
+                raise ValueError("Stored specification type mismatch")
+            data.update({"quality": checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and actual is not None else actual,
+                         "raw_value": checked.raw_value, "raw_unit": checked.raw_unit, "source_title": checked.source_title,
+                         "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
+                         "page_start": checked.page_start, "page_end": checked.page_end})
+        else:
+            data.update({"quality": "unknown", "value": None, "source_title": None, "source_url": None,
+                         "source_excerpt": None, "page_start": None, "page_end": None, "raw_value": None, "raw_unit": None})
+        return data
+
+    @staticmethod
+    def card(row, specifications, document_count):
+        sku, product, category = row
+        checked = SkuData.model_validate({field: getattr(sku, field) for field in SkuData.model_fields})
+        return {"sku_id": sku.id, "name": product.name, "brand": product.brand, "model_code": sku.model_code,
+                "category_id": category.id, "category_name": category.name, "catalog_version": sku.catalog_version,
+                "image_path": checked.image_path, "image_source_url": checked.image_source_url, "image_license": checked.image_license,
+                "source_title": checked.source_title, "source_url": checked.source_url, "source_note": checked.source_note,
+                "specifications": specifications, "document_count": document_count, "data_kind": "curated_reference"}
+
+    async def categories(self):
+        categories, attributes = await self.repository.categories()
+        return {"items": [{"id": item.id, "name": item.name, "slug": item.slug, "parent_id": item.parent_id,
+                           "attributes": [self.attribute(attribute) for attribute in attributes if attribute.category_id == item.id]}
+                          for item in categories]}
+
+    async def list_skus(self, query: CatalogQuery):
+        try:
+            filters = TypeAdapter(list[SpecFilter]).validate_python(json.loads(query.filters))
+        except (ValueError, ValidationError):
+            raise PlatformError("INVALID_CATALOG_FILTER", "规格筛选结构无效。", 422) from None
+        if len(filters) > 10 or len({(item.attribute_id, item.operator) for item in filters}) != len(filters):
+            raise PlatformError("INVALID_CATALOG_FILTER", "规格筛选最多10项，且不能重复同一属性和操作。", 422)
+        rows, total = await self.repository.list_skus(query, filters)
+        identifiers = [row[0].id for row in rows]
+        specifications = defaultdict(list)
+        categories = {row[0].id: row[1].category_id for row in rows}
+        for value, attribute in await self.repository.specifications(identifiers):
+            if attribute.category_id != categories[value.sku_id]:
+                raise ValueError("Stored specification category mismatch")
+            specifications[value.sku_id].append(self.specification(attribute, value))
+        documents = defaultdict(int)
+        for document in await self.repository.documents(identifiers):
+            documents[document.sku_id] += 1
+        return {"items": [self.card(row, specifications[row[0].id][:4], documents[row[0].id]) for row in rows],
+                "total": total, "limit": query.limit, "offset": query.offset}
+
+    async def get_sku(self, identifier: str):
+        row = await self.repository.get_sku(identifier)
+        if row is None:
+            raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
+        attributes, values, legacy = await self.repository.details(identifier)
+        if set(values) - {attribute.id for attribute in attributes}:
+            raise ValueError("Stored detail specification category mismatch")
+        specifications = [self.specification(attribute, values.get(attribute.id)) for attribute in attributes]
+        return {**self.card(row, specifications, len(await self.repository.documents([identifier]))),
+                "description": row[1].description, "series": row[1].series, "variant_label": row[0].variant_label,
+                "legacy_links": [{"source_system": item.source_system, "source_sku_id": item.source_sku_id,
+                                  "basis": item.basis, "demo_mapping": item.demo_mapping} for item in legacy]}
+
+    async def documents(self, identifier: str):
+        if await self.repository.get_sku(identifier) is None:
+            raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
+        return {"items": [{"id": item.id, "title": item.title, "source_url": vendor_url(item.source_url),
+                           "basis": item.basis, "archive_state": "linked_unchecked" if item.document_id else "unlinked",
+                           "original_available": False, "confirmed": item.confirmed} for item in await self.repository.documents([identifier])]}
+
+
+def translate_catalog_error(error: Exception) -> PlatformError:
+    if isinstance(error, SQLAlchemyError):
+        code = getattr(getattr(error, "orig", None), "args", (None,))[0]
+        if code == 1146:
+            return PlatformError("CATALOG_SCHEMA_UNAVAILABLE", "商品目录结构尚未迁移，请由维护者显式准备目录数据。", 503)
+        return PlatformError("CATALOG_DEPENDENCY_UNAVAILABLE", "商品目录暂时不可读取，请稍后重试。", 503)
+    return PlatformError("CATALOG_DATA_INVALID", "目录事实或来源数据未通过校验，请联系维护者核对。", 503)

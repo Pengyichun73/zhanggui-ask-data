@@ -1,0 +1,162 @@
+{
+  "phase": "M1",
+  "updatedOn": "2026-12-08",
+  "sourceCommit": "c80e7d155524b757b79937db6938f340065591d2",
+  "status": "design_and_code_complete_browser_acceptance_pending",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "readOnlyVerifiedBeforeGeneration": true,
+    "screens": {
+      "desktop": {
+        "screenId": "75b264d1f1844a23aa0758132ee13671",
+        "name": "projects/820785472956709728/screens/75b264d1f1844a23aa0758132ee13671",
+        "title": "M1 V2 · 1440 停靠与折叠",
+        "rasterDimensions": [
+          2560,
+          2048
+        ],
+        "html": {
+          "file": "desktop.html",
+          "sha256": "59f6bab65c4892cc193b731b6cc3ba22502de86ed14e8c890728cc17622d5eb8"
+        },
+        "png": {
+          "file": "desktop.png",
+          "sha256": "3ec58ddc9f5d2d55dfb84452d98e0482222eb5f6512b12d025de356e89f12937"
+        }
+      },
+      "compact": {
+        "screenId": "36c579df01934dd7808eb493688e75d6",
+        "name": "projects/820785472956709728/screens/36c579df01934dd7808eb493688e75d6",
+        "title": "M1 V2 · 1280 紧凑停靠 - 掌柜智元",
+        "rasterDimensions": [
+          2560,
+          2048
+        ],
+        "html": {
+          "file": "compact.html",
+          "sha256": "98598dcb6d0843f127b4928993f8c01eea168b894e25f209cfaf3a028357e83b"
+        },
+        "png": {
+          "file": "compact.png",
+          "sha256": "047012c016adcb683ac28ee4e2b1262f893d8f7991bc4841d2882a8236aeca54"
+        }
+      },
+      "tablet": {
+        "screenId": "bb3db052243c45a2ace594291551d568",
+        "name": "projects/820785472956709728/screens/bb3db052243c45a2ace594291551d568",
+        "title": "M1 V2 · 760 右侧覆层 - 掌柜智元",
+        "rasterDimensions": [
+          2560,
+          2048
+        ],
+        "html": {
+          "file": "tablet.html",
+          "sha256": "334f84d0a2a9f6ea91d6da23172a7fc90a47de85d67064b128ed258b1f71d863"
+        },
+        "png": {
+          "file": "tablet.png",
+          "sha256": "388c821ce6dec05d3a849b5f9af4c4b933d6611b8cf800705ebe0d25f978273f"
+        }
+      },
+      "mobile": {
+        "screenId": "aa6a1767d6ae409ab2de3186d6b4e380",
+        "name": "projects/820785472956709728/screens/aa6a1767d6ae409ab2de3186d6b4e380",
+        "title": "M1 V2 · 390 底部面板",
+        "rasterDimensions": [
+          780,
+          1768
+        ],
+        "html": {
+          "file": "mobile.html",
+          "sha256": "c1e26314f3fc3e0bffc163509927cd9f4b378e39fdc903350ac940e761ef4acf"
+        },
+        "png": {
+          "file": "mobile.png",
+          "sha256": "b1e6012b80433436addb05e7bffd346536007da0eb45a567ef76f1e124d58097"
+        }
+      }
+    }
+  },
+  "geometry": {
+    "header": 64,
+    "panelWide": 400,
+    "panelCompact": 360,
+    "panelMin": 360,
+    "panelMax": 420,
+    "mainMin": 512,
+    "rail": 48,
+    "dockedBreakpoint": 1100,
+    "sheetBreakpoint": 480,
+    "cardMin": 224,
+    "gap": 16
+  },
+  "figma": {
+    "sourcePageId": "37:24",
+    "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
+    "pageId": "79:24",
+    "pageName": "V2 · M1 Workspace",
+    "frames": {
+      "desktop": "80:54",
+      "compact": "80:181",
+      "tablet": "80:286",
+      "mobile": "80:382",
+      "collapsed": "80:434",
+      "source": "80:548",
+      "empty": "83:385"
+    },
+    "geometry": "80:563",
+    "components": {
+      "card": "80:40",
+      "cardVariants": "83:363",
+      "navigation": "80:38",
+      "scopeNote": "80:51",
+      "bookIcon": "80:37",
+      "originalLogo": "38:36"
+    },
+    "geometryCollection": "VariableCollectionId:80:24",
+    "logoImageHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
+    "editable": true,
+    "renderReview": "Four viewport screenshots reviewed; clipped header navigation corrected and desktop/compact re-rendered",
+    "fonts": "Existing available CJK font in Figma; Vue retains system font stack",
+    "finalReadback": {
+      "pageId": "79:24",
+      "nativeTextCount": 227,
+      "instanceCount": 161,
+      "geometryVariableCount": 9,
+      "oldPagesRetained": true,
+      "sourceComposerRemoved": true,
+      "fullPageRasterUsed": false
+    }
+  },
+  "verification": {
+    "testsRun": false,
+    "servicesStarted": false,
+    "deploymentPerformed": false,
+    "typeCheckAndBuild": "passed",
+    "figmaDesignRender": "passed with documented corrections",
+    "browserRuntimeAcceptance": "not performed",
+    "testsGeneratedModifiedOrRun": false,
+    "businessCallsPerformed": false,
+    "gitCommitOrPushPerformed": false
+  },
+  "implementation": {
+    "route": "#/catalog",
+    "files": [
+      "frontend/src/App.vue",
+      "frontend/src/layouts/WorkspaceLayout.vue",
+      "frontend/src/composables/useResizablePanel.ts",
+      "frontend/src/components/workspace/TopNavigation.vue",
+      "frontend/src/components/workspace/GlobalSearch.vue",
+      "frontend/src/components/workspace/DemoProductCard.vue",
+      "frontend/src/components/workspace/ResizeHandle.vue",
+      "frontend/src/components/workspace/CopilotRail.vue",
+      "frontend/src/components/workspace/CopilotPanel.vue",
+      "frontend/src/views/CatalogSkeletonView.vue",
+      "frontend/src/workspace.css"
+    ],
+    "backendChanged": false,
+    "dependenciesChanged": false,
+    "legacyDefaultRetained": true
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "schema_version": "catalog-import.v1",
+  "batch_id": "initial-three-manuals-v1",
+  "categories": [
+    { "id": "routers", "name": "路由器", "slug": "routers" },
+    { "id": "monitors", "name": "显示器", "slug": "monitors" },
+    { "id": "laptops", "name": "笔记本电脑", "slug": "laptops" }
+  ],
+  "products": [
+    { "id": "tenda-ac10", "category_id": "routers", "brand": "Tenda 腾达", "name": "Tenda AC10 V4.0", "series": "AC10", "description": "依据 AC10 V4.0 User Guide V1.0 整理的只读目录记录。AC1200 是厂商产品等级，不代表单个终端的实际速率。" },
+    { "id": "lenovo-t27i", "category_id": "monitors", "brand": "Lenovo 联想", "name": "ThinkVision T27i-30", "series": "ThinkVision", "description": "依据类型编号 63A4-MAR1-WW 用户指南整理。这里只记录引用页明确给出的标称规格，不提供实时库存或价格。" },
+    { "id": "asus-fa507", "category_id": "laptops", "brand": "ASUS 华硕", "name": "ASUS FA507NU", "series": "FA507", "description": "厂商支持页列出对应型号的系列手册。系列可选配置不自动视为 FA507NU 的具体配置；CPU、内存等保持未知。历史商城的轻薄笔记本商品名称不作修改。" }
+  ],
+  "skus": [
+    { "id": "tenda-ac10-v4", "product_id": "tenda-ac10", "model_code": "AC10 V4.0", "source_title": "AC10 V4.0 User Guide V1.0", "source_url": "https://www.tendacn.com/", "source_note": "资料事实来自本机厂商手册封面；链接仅为厂商网站，不是手册直链。旧订单对应关系为人工指定的演示映射。未取得商品图片展示许可，因此不展示图片。" },
+    { "id": "lenovo-t27i-30", "product_id": "lenovo-t27i", "model_code": "ThinkVision T27i-30", "variant_label": "63A4-MAR1-WW", "source_title": "ThinkVision T27i-30 User Guide", "source_url": "https://pcsupport.lenovo.com/us/en/products/monitors-and-projectors/lcd-monitors/thinkvision-t27i-30/document-userguide", "source_note": "数值依据 PDF 第27页规格表；页码为PDF物理页码。旧订单对应关系为演示映射，不是实物型号核验。无已授权图片。" },
+    { "id": "asus-fa507nu", "product_id": "asus-fa507", "model_code": "FA507NU", "source_title": "ASUS FA507/FA707 系列手册 C25276", "source_url": "https://www.asus.com/laptops/for-gaming/tuf-gaming/asus-tuf-gaming-a15-2023/helpdesk_manual?model2Name=FA507NU", "source_note": "型号依据用户指定及厂商支持页，手册为系列资料，未据此补齐具体配置。原商城名称与历史订单保持原样；映射仅为演示。无已授权图片。" }
+  ],
+  "attributes": [
+    { "id": "router-class", "category_id": "routers", "key": "wifi_class", "label": "厂商无线等级", "value_type": "text", "display_order": 1 },
+    { "id": "router-dual-band", "category_id": "routers", "key": "dual_band", "label": "双频", "value_type": "boolean", "display_order": 2 },
+    { "id": "router-mu-mimo", "category_id": "routers", "key": "mu_mimo", "label": "MU-MIMO", "value_type": "boolean", "display_order": 3 },
+    { "id": "router-wired", "category_id": "routers", "key": "product_designation", "label": "厂商产品标注", "value_type": "text", "display_order": 4 },
+    { "id": "monitor-diagonal", "category_id": "monitors", "key": "nominal_diagonal", "label": "标称可视对角线", "value_type": "number", "canonical_unit": "in", "display_order": 1 },
+    { "id": "monitor-width-pixels", "category_id": "monitors", "key": "horizontal_pixels", "label": "最大水平像素", "value_type": "number", "canonical_unit": "px", "display_order": 2 },
+    { "id": "monitor-height-pixels", "category_id": "monitors", "key": "vertical_pixels", "label": "最大垂直像素", "value_type": "number", "canonical_unit": "px", "display_order": 3 },
+    { "id": "laptop-memory", "category_id": "laptops", "key": "memory", "label": "具体配置内存", "value_type": "number", "canonical_unit": "GB", "display_order": 1 },
+    { "id": "laptop-cpu", "category_id": "laptops", "key": "cpu", "label": "具体配置处理器", "value_type": "text", "display_order": 2 }
+  ],
+  "values": [
+    { "sku_id": "tenda-ac10-v4", "attribute_id": "router-class", "quality": "known", "text_value": "AC1200", "raw_value": "AC1200", "source_title": "AC10 V4.0 User Guide V1.0", "source_document_sha256": "1044bb91012e4c35b465253715f79f6bdbc168db78a01a239a9a9f3ccb643d39", "source_excerpt": "AC1200 MU-MIMO Dual Band Gigabit WiFi Router", "page_start": 1 },
+    { "sku_id": "tenda-ac10-v4", "attribute_id": "router-dual-band", "quality": "known", "boolean_value": true, "raw_value": "Dual Band", "source_title": "AC10 V4.0 User Guide V1.0", "source_document_sha256": "1044bb91012e4c35b465253715f79f6bdbc168db78a01a239a9a9f3ccb643d39", "source_excerpt": "AC1200 MU-MIMO Dual Band Gigabit WiFi Router", "page_start": 1 },
+    { "sku_id": "tenda-ac10-v4", "attribute_id": "router-mu-mimo", "quality": "known", "boolean_value": true, "raw_value": "MU-MIMO", "source_title": "AC10 V4.0 User Guide V1.0", "source_document_sha256": "1044bb91012e4c35b465253715f79f6bdbc168db78a01a239a9a9f3ccb643d39", "source_excerpt": "AC1200 MU-MIMO Dual Band Gigabit WiFi Router", "page_start": 1 },
+    { "sku_id": "tenda-ac10-v4", "attribute_id": "router-wired", "quality": "known", "text_value": "Gigabit WiFi Router", "raw_value": "Gigabit WiFi Router", "source_title": "AC10 V4.0 User Guide V1.0", "source_document_sha256": "1044bb91012e4c35b465253715f79f6bdbc168db78a01a239a9a9f3ccb643d39", "source_excerpt": "AC1200 MU-MIMO Dual Band Gigabit WiFi Router", "page_start": 1 },
+    { "sku_id": "lenovo-t27i-30", "attribute_id": "monitor-diagonal", "quality": "known", "numeric_value": "27", "raw_value": "685 mm (27 in.)", "raw_unit": "in", "source_title": "ThinkVision T27i-30 User Guide", "source_document_sha256": "5ccca26a6ff901f7959b4575a62dcb6c423b0a784a86be4afec0daa95ae1c867", "source_excerpt": "Image Viewable image size 685 mm (27 in.)", "page_start": 27 },
+    { "sku_id": "lenovo-t27i-30", "attribute_id": "monitor-width-pixels", "quality": "known", "numeric_value": "1920", "raw_value": "1920 pixels (max)", "raw_unit": "px", "source_title": "ThinkVision T27i-30 User Guide", "source_document_sha256": "5ccca26a6ff901f7959b4575a62dcb6c423b0a784a86be4afec0daa95ae1c867", "source_excerpt": "Horizontal addressability 1920 pixels (max)", "page_start": 27 },
+    { "sku_id": "lenovo-t27i-30", "attribute_id": "monitor-height-pixels", "quality": "known", "numeric_value": "1080", "raw_value": "1080 lines (max)", "raw_unit": "px", "source_title": "ThinkVision T27i-30 User Guide", "source_document_sha256": "5ccca26a6ff901f7959b4575a62dcb6c423b0a784a86be4afec0daa95ae1c867", "source_excerpt": "Vertical addressability 1080 lines (max)", "page_start": 27 },
+    { "sku_id": "asus-fa507nu", "attribute_id": "laptop-memory", "quality": "unknown" },
+    { "sku_id": "asus-fa507nu", "attribute_id": "laptop-cpu", "quality": "unknown" }
+  ],
+  "documents": [
+    { "id": "manual-tenda-ac10-v4", "sku_id": "tenda-ac10-v4", "title": "AC10 V4.0 User Guide V1.0", "document_id": "1044bb91012e4c35b465253715f79f6bdbc168db78a01a239a9a9f3ccb643d39", "revision_id": "b107e0ba943caab2ff53f0d477bd4befc907e1a83d30e94b0abdad5462f1e984", "source_document_sha256": "1044bb91012e4c35b465253715f79f6bdbc168db78a01a239a9a9f3ccb643d39", "basis": "源自2026-12-05的已登记映射记录；执行导入时必须重新校验当前发布修订。目录关联不授予原件权限。", "confirmed": true },
+    { "id": "manual-lenovo-t27i-30", "sku_id": "lenovo-t27i-30", "title": "ThinkVision T27i-30 User Guide", "document_id": "5ccca26a6ff901f7959b4575a62dcb6c423b0a784a86be4afec0daa95ae1c867", "revision_id": "468042e5753f4bc74ea174a505fb510093a2dc15cf4fe5e751e380f0e657ca0a", "source_url": "https://pcsupport.lenovo.com/us/en/products/monitors-and-projectors/lcd-monitors/thinkvision-t27i-30/document-userguide", "basis": "型号及63A4适用范围来自手册；历史修订记录在显式导入时重新核对。", "confirmed": true },
+    { "id": "manual-asus-fa507nu", "sku_id": "asus-fa507nu", "title": "ASUS FA507/FA707 系列手册 C25276", "document_id": "385fe8f3b248107f51cd00f3fab521a9340e3bffcc1456d2f50881fc8b7f6383", "revision_id": "b5136342fa6447d8461068392364f8daad71eb85cf969dc5de2aaa9aae0f9dab", "source_url": "https://www.asus.com/laptops/for-gaming/tuf-gaming/asus-tuf-gaming-a15-2023/helpdesk_manual?model2Name=FA507NU", "basis": "支持页的系列手册关联，不证明具体可选接口或配置。历史修订在导入时重新核对。", "confirmed": true }
+  ],
+  "legacy_links": [
+    { "source_system": "ecs", "source_sku_id": "sku123515", "sku_id": "tenda-ac10-v4", "basis": "用户主动选定的演示映射，非原订单实物型号核验", "demo_mapping": true },
+    { "source_system": "ecs", "source_sku_id": "sku123529", "sku_id": "lenovo-t27i-30", "basis": "用户主动选定的演示映射，非原订单实物型号核验", "demo_mapping": true },
+    { "source_system": "ecs", "source_sku_id": "sku123466", "sku_id": "asus-fa507nu", "basis": "用户主动选定的演示映射，保留旧轻薄笔记本商品名称，不等于实物适用核验", "demo_mapping": true }
+  ]
+}

@@ -68,7 +68,7 @@ async def finish_case(
     session: Any, run: PlatformRun, status: str, result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     value = dict(result or {})
-    if getattr(run, "capability_id", None) != "orchestration.auto":
+    if getattr(run, "capability_id", None) != "orchestration.auto" or "catalog_context" in run.input_json:
         return value
     record = await session.scalar(select(ServiceCase).where(
         ServiceCase.id == run.input_json.get("case_id"),
@@ -117,6 +117,8 @@ class CaseRepository:
                 if prior:
                     check_idempotency(prior.request_hash, digest)
                     return prior.result_json
+                if session_record.state_json.get("catalog_thread"):
+                    raise PlatformError("CATALOG_THREAD_CONFLICT", "商品咨询会话不能绑定订单问题，请新建服务会话。", 409)
                 if session_record.state_json.get("case_id"):
                     raise PlatformError("CASE_ALREADY_EXISTS", "该会话已绑定服务问题。", 409)
                 any_run = await session.scalar(select(PlatformRun.id).where(PlatformRun.session_id == session_id).limit(1))

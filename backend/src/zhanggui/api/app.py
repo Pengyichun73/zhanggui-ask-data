@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from zhanggui.api.routes.platform import router as platform_router
 from zhanggui.api.routes.analytics import router as analytics_router
 from zhanggui.api.routes.knowledge import router as knowledge_router
+from zhanggui.api.routes.catalog import router as catalog_router
 from zhanggui.api.middleware import RequestLoggingMiddleware
 from zhanggui.analytics.repository import MetaCatalog
 from zhanggui.capabilities.registry import CapabilityRegistry
@@ -120,4 +121,5 @@ def create_app(
     app.include_router(platform_router, prefix="/api/v1")
     app.include_router(analytics_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
+    app.include_router(catalog_router, prefix="/api/v1")
     return app

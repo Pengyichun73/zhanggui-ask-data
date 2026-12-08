@@ -1,0 +1,62 @@
+{
+  "phase": "M2",
+  "updatedOn": "2026-12-08",
+  "sourceCommit": "c80e7d155524b757b79937db6938f340065591d2",
+  "status": "code_complete_pending_migration_import_and_runtime_acceptance",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "endpoint": "https://stitch.googleapis.com/mcp",
+    "transport": "existing_managed_magpie_hub",
+    "readOnlyProjectSucceeded": true,
+    "newSubmissions": 2,
+    "generationStatus": "client_timeout_results_unrecovered",
+    "failureLayer": "managed_hub_client_wait_120_seconds",
+    "retriedGeneration": false,
+    "credentialsChanged": false,
+    "recovery": "list_screens returned empty object; project had no screenInstances; known M1 get_screen remained readable",
+    "inheritedScreen": "75b264d1f1844a23aa0758132ee13671",
+    "inheritedManifest": "../m1-workspace/manifest.json"
+  },
+  "figma": {
+    "pageId": "88:24",
+    "pageName": "V2 · M2 Catalog",
+    "fileBinding": "../m1-workspace/manifest.json#figma.fileKey",
+    "frames": { "list": "89:46", "detail": "89:84", "mobileList": "89:120", "mobileDetail": "89:148" },
+    "components": { "field": "89:24", "card": "89:27", "specification": "89:38", "document": "89:42", "detailHero": "90:158", "readState": "91:161" },
+    "editable": true,
+    "finalReadback": { "editableTextNodes": 154, "instances": 51, "stateGallery": "91:164", "frameParentPageVerified": true },
+    "oldPagesRetained": true,
+    "fullPageRasterUsed": false,
+    "basis": "M1 Stitch direction plus editable Figma incremental content design, not a recovered new M2 Stitch proposal"
+  },
+  "implementation": {
+    "backend": "backend/src/zhanggui/catalog",
+    "api": "backend/src/zhanggui/api/routes/catalog.py",
+    "migration": "backend/migrations/0009_catalog.sql",
+    "seed": "backend/resources/catalog/seed-v1.json",
+    "frontend": "frontend/src/features/catalog",
+    "route": "#/catalog",
+    "detailRoute": "#/catalog/sku/:id",
+    "preservedM1Preview": "#/catalog-preview",
+    "databaseMigrationExecuted": false,
+    "dataImported": false,
+    "businessWritesImplemented": false,
+    "modelCallsRequiredForBrowsing": false,
+    "pdfOriginalsUploaded": false,
+    "newMiddleware": false,
+    "newDependencies": false
+  },
+  "verification": {
+    "typeCheckAndBuild": "passed",
+    "candidateManifestValidation": "validated_only; 3 categories, 3 SKUs, 9 specification entries",
+    "pythonAst": "passed",
+    "ddlModelColumns": "8 MySQL DDL statements parsed; all model column sets matched, no database execution",
+    "sourceEvidence": "7 known specification excerpts matched their local PDF pages and file fingerprints; 2 configuration values remain unknown",
+    "nodeSyntax": "passed",
+    "testsGeneratedModifiedOrRun": false,
+    "runtimeApiOrBrowserAcceptance": "not performed",
+    "servicesStarted": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "requestedAt": "2026-12-08T07:49:18.629Z",
+  "request": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "deviceType": "DESKTOP",
+    "prompt": "Create a Chinese editable-design proposal titled M2 Catalog list. Focus on 1440x900 catalog list with category, keyword, typed spec filters, explicit submit and pagination.\n# M2 · 只读商品目录与详情\n\n复用M1顶部导航、400/360px伴随栏及760覆层／390 Sheet，不重画应用骨架。主画布增加可操作的类目／关键词／排序／规格筛选和分页；商品卡可打开详情；详情展示型号、版本、规格与出处、资料元信息及历史演示映射说明。\n\n颜色、字体、Logo、圆角、滚动条、240ms动效沿用design-tokens.css和M1。没有合法图片时显示中性文档图标和“暂无已授权图片”，不生成设备照片，不添加价格、库存、购物车、支付、退款或推荐结论。AI栏仍明确未接入。\n\n设计输入使用“型号示例A”等合成内容，不向外部设计服务发送真实文档摘录。列表需要Loading、Empty、Disconnected和SchemaUnavailable，不以演示商品替代后端异常。详情需要Unknown规格、Missing图片、未关联平台资料和受限原件状态。资料按钮仅指向已核实厂商HTTPS地址，不用旧PDF接口绕权。\n\n逻辑尺寸：1440×900列表（四列卡，筛选区位于网格上方）；1280×800详情（图片区和摘要随容器收缩，规格表局部横滑）；390×844补充窄屏列表和详情状态。保留M1演示入口为独立/catalog-preview，真实列表使用/catalog，详情使用/catalog/sku/:id。代码只读，不触发LLM或Run。\n"
+  }
+}

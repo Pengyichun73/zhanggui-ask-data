@@ -1,0 +1,104 @@
+import uuid
+
+from zhanggui.catalog.blocks import card_item, validate_block
+from zhanggui.catalog.context import check_snapshot
+from zhanggui.core.errors import PlatformError
+from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
+from zhanggui.knowledge.scope import evidence_in_scope
+from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
+from zhanggui.orchestration.harness import publish_progress
+
+
+class CatalogExecutor:
+    def __init__(self, settings, sessions):
+        self.settings, self.sessions = settings, sessions
+        self.knowledge = KnowledgeExecutor(settings, sessions)
+
+    async def execute(self, payload, context):
+        snapshot = payload.get("catalog_snapshot")
+        await publish_progress({"step_id": "catalog_snapshot", "step": "核对提交时的目录快照", "status": "running"})
+        await check_snapshot(self.sessions, snapshot)
+        await publish_progress({"step_id": "catalog_snapshot", "step": "核对提交时的目录快照", "status": "success"})
+        items, binding = snapshot["items"], snapshot["request"]
+        blocks = []
+        if items:
+            cards = [card_item(item) for item in items]
+            blocks.append(validate_block({"type": "product_cards", "schemaVersion": "catalog-blocks.v1", "items": cards,
+                                          "fallbackText": "本次咨询使用的目录型号：" + "、".join(item["modelCode"] for item in cards)}))
+        else:
+            blocks.append({"type": "text", "text": "当前目录条件没有候选商品。请调整筛选后再咨询，不会使用其他型号代替。"})
+        async def guard():
+            await check_snapshot(self.sessions, snapshot)
+
+        result_guard = guard
+        blocks = stable_blocks("catalog-result", blocks)
+        await publish_blocks(blocks, guard)
+        if len(items) == 1:
+            item = items[0]
+            await publish_progress({"step_id": "catalog_manual", "step": "核对当前型号适用资料", "status": "running"})
+            catalog = await self.knowledge.catalog()
+            linked = {(link["document_id"], link["revision_id"]) for link in item["documents"] if link["confirmed"]}
+            documents = [document for document in catalog if (document["document_id"], document["revision_id"]) in linked]
+            selected = await self.knowledge.retrieve(payload["query"], revision_ids=[doc["revision_id"] for doc in documents],
+                                                     model_code=item["model_code"], catalog=documents) if documents else []
+            if selected and not evidence_in_scope(selected, documents):
+                raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
+            if selected:
+                async def publication_guard():
+                    await guard()
+                    if not evidence_in_scope(selected, await self.knowledge.catalog()):
+                        raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "手册版本已变化，请重新咨询。", 409)
+                result_guard = publication_guard
+                query = f'本次仅咨询目录型号 {item["brand"]} {item["model_code"]}。资料为适用范围依据，不证明未记载的功能或兼容性。\n用户问题：{payload["query"]}'
+                answer, fallback = await self.knowledge.answer_with_fallback(query, selected, guard=publication_guard, order=len(blocks))
+                await publication_guard()
+                answer_blocks = to_blocks(answer, selected)
+                if answer_blocks and answer_blocks[0]["type"] == "text":
+                    answer_blocks[0]["id"] = "knowledge:0"
+                blocks.extend(answer_blocks)
+                answer_kind = "extractive_fallback" if fallback else "model"
+            else:
+                blocks.append({"type": "text", "text": "未取得该型号已确认且当前发布的适用证据。以上仅为目录规格，不据此生成操作步骤或兼容性结论。"})
+                answer_kind = "catalog_facts"
+            await publish_progress({"step_id": "catalog_manual", "step": "核对当前型号适用资料", "status": "success"})
+        else:
+            blocks.append({"type": "text", "text": "请先确认要咨询的具体型号。以下商品由当前筛选条件确定，未进行优劣推荐，也未推断您的用途。"})
+            answer_kind = "catalog_facts"
+        for item in items[:4]:
+            blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1",
+                "actionId": uuid.uuid4().hex, "contextId": binding["context_id"], "contextVersion": binding["context_version"],
+                "action": {"kind": "open_product", "skuId": item["sku_id"]},
+                "fallbackText": f'查看 {item["model_code"]} 商品详情（仅改变当前页面）'}))
+        if len(items) == 1:
+            known = next((spec for spec in items[0]["specifications"] if spec["quality"] == "known"), None)
+            if known:
+                blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1", "actionId": uuid.uuid4().hex,
+                    "contextId": binding["context_id"], "contextVersion": binding["context_version"],
+                    "action": {"kind": "highlight_spec", "skuId": items[0]["sku_id"], "attributeId": known["id"]},
+                    "fallbackText": f'在详情页标出已登记规格「{known["label"]}」，并查看其资料依据'}))
+        elif 2 <= len(items) <= 4:
+            blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1", "actionId": uuid.uuid4().hex,
+                "contextId": binding["context_id"], "contextVersion": binding["context_version"],
+                "action": {"kind": "open_comparison", "skuIds": [item["sku_id"] for item in items]},
+                "fallbackText": "打开确定性规格对比；跨类或资料未齐时不生成优劣或兼容性结论"}))
+        if binding["binding"] == "pinned" and (binding["category_id"] or binding["q"] or binding["filters"]):
+            blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1", "actionId": uuid.uuid4().hex,
+                "contextId": binding["context_id"], "contextVersion": binding["context_version"],
+                "action": {"kind": "apply_filters", "filters": {key: binding[key] for key in ("category_id", "q", "filters")}},
+                "fallbackText": "在货架重新应用本次咨询的目录筛选；保留当前固定绑定，不修改商品数据"}))
+        await guard()
+        blocks = stable_blocks("catalog-result", blocks)
+        await publish_blocks(blocks, result_guard)
+        return {"blocks": blocks, "catalog_context": binding,
+                "catalog_snapshot_fingerprint": snapshot["fingerprint"], "answer_kind": answer_kind}
+
+
+class AutoExecutor:
+    def __init__(self, catalog, legacy):
+        self.catalog, self.legacy = catalog, legacy
+
+    async def execute(self, payload, context):
+        executor = self.catalog if "catalog_context" in payload else self.legacy
+        if executor is None:
+            raise PlatformError("CAPABILITY_UNAVAILABLE", "订单服务数据连接尚未配置，商品咨询不提供订单访问权限。", 503)
+        return await executor.execute(payload, context)

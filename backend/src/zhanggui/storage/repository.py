@@ -155,6 +155,8 @@ class PlatformRepository:
         input_value = {**input_value, "request_hash": digest}
         try:
             async with self._sessions() as session, session.begin():
+                if "catalog_context" in input_value and session.get_bind().dialect.name == "mysql":
+                    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
                 session_record = await session.scalar(
                     select(PlatformSession)
                     .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
@@ -175,7 +177,19 @@ class PlatformRepository:
                     check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
 
-                if capability_id == "orchestration.auto":
+                if "catalog_context" in input_value:
+                    from zhanggui.catalog.context import CatalogContext, resolve_snapshot
+
+                    if capability_id != "orchestration.auto" or input_value.get("case_id") or session_record.state_json.get("case_id") or (
+                        session_record.version > 1 and not session_record.state_json.get("catalog_thread")
+                    ):
+                        raise PlatformError("CATALOG_THREAD_CONFLICT", "请为商品咨询新建独立会话，不能复用业务办理线程。", 409)
+                    input_value = {**input_value, "catalog_snapshot": await resolve_snapshot(
+                        session, CatalogContext.model_validate(input_value["catalog_context"]))}
+                    session_record.state_json = {**session_record.state_json, "catalog_thread": True}
+                elif session_record.state_json.get("catalog_thread"):
+                    raise PlatformError("CATALOG_THREAD_CONFLICT", "商品咨询会话不能转换为订单办理，请新建会话。", 409)
+                elif capability_id == "orchestration.auto":
                     await prepare_case_run(session, session_record, input_value)
                 elif session_record.state_json.get("case_id"):
                     raise PlatformError("CASE_MODE_CONFLICT", "服务问题会话请使用统一服务模式。", 409)
@@ -754,9 +768,13 @@ class PlatformRepository:
             if run.status == "cancelling":
                 await self._finalize_cancelled(session, run)
                 return "cancelled"
+            if "catalog_context" in run.input_json:
+                from zhanggui.catalog.validation import validate_result
+
+                await validate_result(session, run.input_json["catalog_snapshot"], result_value)
             run.status = "completed"
             requested_status = result_value.get("case_status", "answered")
-            if run.capability_id == "orchestration.auto":
+            if run.capability_id == "orchestration.auto" and "catalog_context" not in run.input_json:
                 outcomes = result_value.get("outcomes")
                 if not isinstance(outcomes, list) or not outcomes or not result_value.get("blocks"):
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "统一服务必须返回目标处理结果和答复内容。", 500)

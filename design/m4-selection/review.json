@@ -1,0 +1,40 @@
+{
+  "updatedOn": "2026-12-08",
+  "status": "design_reviewed_code_statically_checked_runtime_pending",
+  "designReview": {
+    "stitchHtmlAndImageInspected": true,
+    "unverifiedSpecificationClaimsRejected": true,
+    "ac8HardwareVersionCorrectedFromManufacturerPdf": "V5.0",
+    "noNewLogoOrRemoteRuntimeFonts": true,
+    "figmaTextComponentsVariablesAndOriginalLogoReused": true,
+    "figmaDesktopAndMobileScreenshotsInspected": true,
+    "copilotDisabledStateCopyUpdated": true,
+    "oldDesignAssetsPreserved": true
+  },
+  "codeReview": {
+    "comparisonRequiresSameCategory": true,
+    "maximumFourUniqueComparisonIds": true,
+    "exactDecimalUnitNormalizationWithoutFloat": true,
+    "noCapacityConventionAssumed": true,
+    "unknownAndNotApplicableNotConvertedToZero": true,
+    "noRankingOrCompatibilityPromise": true,
+    "csvAllCellsQuotedAndFormulaPrefixed": true,
+    "csvUsesFreshReadsAndObservedSourceFingerprint": true,
+    "csvDoesNotExportPartialFailedReads": true,
+    "localStorageCorruptionAndCrossTabConflictDoNotAutoOverwrite": true,
+    "noTransactionWritesOrNewRestPaths": true,
+    "aiNavigationStillRequiresConfirmation": true,
+    "explicitImportDefinitionReuseDoesNotUpdateExistingRows": true
+  },
+  "remainingRuntimeAcceptance": [
+    "Prepare catalog tables and explicitly apply seed plus supplement",
+    "1440, 1280, 760 and 390 viewport focus, scrolling and narrow cards",
+    "Same-category, cross-category, unknown and unsupported-unit behavior",
+    "Local persistence disabled, corrupt data and concurrent tabs",
+    "Version/source change and identity rejection during export",
+    "CSV opening in spreadsheet software and formula payload handling",
+    "AI confirmation, context changes, SSE, cancellation and old order authorization"
+  ],
+  "testsCreatedOrRun": false,
+  "browserOrBusinessAcceptanceExecuted": false
+}

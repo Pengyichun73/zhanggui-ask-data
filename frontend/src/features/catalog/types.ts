@@ -1,0 +1,34 @@
+export interface CatalogAttribute {
+  id: string; category_id: string; key: string; label: string; value_type: 'number' | 'text' | 'boolean'
+  canonical_unit: string | null; filterable: boolean; comparable: boolean; display_order: number
+}
+export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; attributes: CatalogAttribute[] }
+export interface CatalogSpecification extends CatalogAttribute {
+  quality: 'known' | 'unknown' | 'not_applicable'; value: string | boolean | null
+  raw_value: string | null; raw_unit: string | null; source_title: string | null; source_url: string | null
+  source_excerpt: string | null; page_start: number | null; page_end: number | null
+}
+export interface CatalogSku {
+  sku_id: string; name: string; brand: string; model_code: string; category_id: string; category_name: string; catalog_version: number
+  image_path: string | null; image_source_url: string | null; image_license: string | null
+  source_title: string; source_url: string | null; source_note: string; specifications: CatalogSpecification[]
+  document_count: number; data_kind: 'curated_reference'
+}
+export interface CatalogDetail extends CatalogSku {
+  description: string; series: string | null; variant_label: string | null
+  legacy_links: { source_system: string; source_sku_id: string; basis: string; demo_mapping: boolean }[]
+}
+export interface CatalogDocument {
+  id: string; title: string; source_url: string | null; basis: string
+  archive_state: 'linked_unchecked' | 'unlinked'; original_available: false; confirmed: boolean
+}
+export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
+export interface CatalogQuery { q: string; category_id: string | null; limit: number; offset: number; sort: 'name_asc' | 'model_asc'; filters: SpecFilter[] }
+export interface CatalogPage { items: CatalogSku[]; total: number; limit: number; offset: number }
+
+export function specLabel(item: CatalogSpecification): string {
+  if (item.quality !== 'known') return item.quality === 'unknown' ? '未提供' : '不适用'
+  const value = typeof item.value === 'boolean' ? item.value ? '是' : '否' : item.value_type === 'number' && typeof item.value === 'string' && item.value.includes('.')
+    ? item.value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(item.value)
+  return item.canonical_unit ? `${value} ${item.canonical_unit}` : value
+}

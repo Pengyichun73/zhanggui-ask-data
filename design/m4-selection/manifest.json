@@ -1,0 +1,42 @@
+{
+  "phase": "M4",
+  "updatedOn": "2026-12-08",
+  "status": "code_and_editable_design_complete_runtime_acceptance_pending",
+  "plan": "../../docs/redesign-v2/10-m4-implementation.md",
+  "report": "../../deploy/m4-selection.md",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "readOnlyProjectSucceededBeforeGeneration": true,
+    "screenId": "c17ebe00604243a996a1d4de8b76f701",
+    "rasterDimensions": [2560, 2590],
+    "htmlResource": "projects/820785472956709728/files/910e969dc313478c94935d9ffb906ab5",
+    "screenshotResource": "projects/820785472956709728/files/38cb2502d60d41c48d008d0b6f9ec435",
+    "localArchive": "Private workspace .deploy/m4-selection/stitch.html and stitch.png",
+    "archiveSha256": { "html": "d8744eb1b685aadad95ed626ab97de26290c1e0c9f74459c1e7cd941fbb5622f", "png": "5ff6a1d73f11b0079deac79dc3e6fd83eb682da2044b4989ea73d953fcfcc511" },
+    "proposalReviewed": true,
+    "rejected": ["Unverified port, dimensions and MU-MIMO values", "Generic AC8 without hardware revision", "Fake catalog version strings", "Placeholder product column", "Generated Tailwind and remote fonts as runtime dependencies"]
+  },
+  "figma": {
+    "fileBinding": "../m1-workspace/manifest.json#figma.fileKey",
+    "pageId": "95:24",
+    "pageName": "V2 · M4 Selection",
+    "frames": { "compare": "95:30", "selection": "95:93", "mobile": "95:148" },
+    "component": "95:25",
+    "geometry": { "desktop": [1440, 900], "mobile": [390, 844], "header": 64, "copilot": 400 },
+    "frameReadback": { "compareInstances": 11, "selectionInstances": 10, "mobileInstances": 4, "parentPageVerified": true, "originalLogoInstancesRetained": true },
+    "editable": true,
+    "oldPagesRetained": true,
+    "screenshotsInspected": ["compare", "mobile"],
+    "fullPageRasterUsed": false
+  },
+  "entries": ["#/catalog/compare?ids=tenda-ac10-v4,tenda-ac8-v5", "#/catalog/selection"],
+  "limits": { "comparisonSkus": 4, "selectionSkus": 50, "quantityMin": 1, "quantityMax": 999, "noteCharacters": 500, "parallelDetailReads": 4 },
+  "newCandidate": { "skuId": "tenda-ac8-v5", "knownSpecifications": 3, "unknownSpecifications": 1, "sourceUrl": "https://www.tendacn.com/prod/api/download/5344", "sourceSha256": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941", "sourcePages": [1, 5], "imported": false, "pdfUploaded": false, "knowledgeIndexed": false },
+  "verification": { "typeCheck": "passed", "viteBuild": "passed", "pythonAst": "passed", "candidateSchemas": "passed_without_database", "jsonAndDiff": "passed", "cssTokenReferences": "all_resolved", "browserAcceptance": "not_performed", "testsGeneratedModifiedOrRun": false },
+  "servicesStarted": false,
+  "migrationOrImportExecuted": false,
+  "realModelOrVectorCalls": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

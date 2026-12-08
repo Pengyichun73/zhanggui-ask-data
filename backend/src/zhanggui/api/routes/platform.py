@@ -24,6 +24,7 @@ from zhanggui.capabilities.registry import RunMode
 from zhanggui.core.errors import PlatformError
 from zhanggui.storage.repository import PlatformRepository
 from zhanggui.unified.repository import CaseRepository
+from zhanggui.unified.contracts import check_idempotency, request_hash
 
 
 router = APIRouter()
@@ -113,6 +114,20 @@ async def create_session_run(
     request: Request,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, str]:
+    input_value = {"query": payload.query, "artifact_ids": payload.artifact_ids,
+                   **({"catalog_context": payload.catalog_context.model_dump(mode="json")} if payload.catalog_context else {}),
+                   **({"case_id": payload.case_id, "expected_case_version": payload.expected_case_version} if payload.case_id else {})}
+    if payload.catalog_context is not None and not request.app.state.settings.catalog_copilot_enabled:
+        try:
+            prior = await _repository(request).get_run_by_idempotency(owner_id, payload.idempotency_key)
+        except PlatformError as error:
+            if error.code != "REQUEST_CONFLICT":
+                raise
+            raise PlatformError("CATALOG_COPILOT_DISABLED", "商品伴随咨询暂不接收新任务，已有任务仍可读取。", 503) from None
+        check_idempotency(prior.input_json.get("request_hash", ""), request_hash("run.create", {
+            "session_id": session_id, "mode": payload.mode.value, **input_value}))
+        request.state.run_id = prior.id
+        return {"run_id": prior.id, "status": prior.status}
     capability = request.app.state.capabilities.capability_for_mode(payload.mode)
     if request.app.state.capabilities.executor_for(capability.id) is None:
         raise PlatformError("CAPABILITY_UNAVAILABLE", f"{capability.label}能力尚未接入统一后端。", 503)
@@ -121,8 +136,7 @@ async def create_session_run(
         session_id=session_id,
         mode=payload.mode,
         capability_id=capability.id,
-        input_value={"query": payload.query, "artifact_ids": payload.artifact_ids,
-                     **({"case_id": payload.case_id, "expected_case_version": payload.expected_case_version} if payload.case_id else {})},
+        input_value=input_value,
         idempotency_key=payload.idempotency_key,
     )
     request.state.run_id = record.id
