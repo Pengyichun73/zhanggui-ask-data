@@ -1,0 +1,41 @@
+{
+  "phase": "Visual Step 3 · Catalog Management and Gallery",
+  "updatedOn": "2026-12-08",
+  "status": "limited_runtime_smoke_passed_public_release_pending",
+  "report": "../../deploy/catalog-management-step3.md",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "screenId": "e97e8b14517640e1bdc12be9cce92d73",
+    "htmlResource": "projects/820785472956709728/files/52d2af28c9fc443981985f955682f9a9",
+    "imageResource": "projects/820785472956709728/files/bc338cd0fdef47b7a615125ffae484d0",
+    "localArchive": "Private .deploy/catalog-management/stitch.html and stitch.png",
+    "proposalReviewedBeforeImplementation": true,
+    "rejected": ["legacy left sidebar", "example.invalid vendor source", "invented products", "automatic admin grants"]
+  },
+  "figma": {
+    "fileBinding": "../m1-workspace/manifest.json#figma.fileKey",
+    "pageId": "106:24",
+    "frames": {"desktop": "106:25", "mobile": "106:92"},
+    "dimensions": {"desktop": [1440, 900], "mobile": [390, 844]},
+    "readback": {"desktopTextLayers": 34, "desktopInstances": 12, "mobileTextLayers": 20, "mobileInstances": 5, "parentPageVerified": true},
+    "reusedComponents": ["89:24", "80:38", "80:51", "38:36"],
+    "mobileScreenshotInspected": true,
+    "editable": true,
+    "oldPagesPreserved": true,
+    "staleM3PlaceholderCopyCorrected": true
+  },
+  "runtimeDefaults": {"managementEnabled": false, "mediaEnabled": false, "automaticAdmin": false},
+  "migration": "backend/migrations/0010_catalog_management.sql",
+  "validation": {"pythonAst": "passed_19_files", "requestSchemas": "passed_5_models", "openApi": "passed_9_operations_8_paths_without_requests", "ddlOrmColumnNames": "aligned_3_tables_22_columns", "sqlYamlToml": "parsed", "nodeSyntax": "passed", "typeCheckAndBuild": "passed", "diff": "passed_with_existing_line_ending_notices", "runtimeAcceptance": "not_performed"},
+  "testsGeneratedModifiedOrRun": true,
+  "servicesStarted": true,
+  "migrationOrUploadExecuted": true,
+  "migrationsExecuted": ["0009_catalog.sql", "0010_catalog_management.sql"],
+  "uploadExecuted": true,
+  "limitedRuntimeAcceptance": {"report": "../../deploy/catalog-demo-acceptance-20261208.md", "catalogSkus": 4, "specifications": 13, "linkedDocuments": 4, "retainedGalleryImages": 1, "newPdfPages": 6, "newKnowledgeChunks": 7, "originalPdfsUploadedToServer": 0, "backendPassed": 486, "backendSkipped": 1, "realModelResult": "model", "sourceBoundPdfRange": 206, "fullBrowserAndFaultMatrix": "pending"},
+  "environmentVerification": {"pillow": "12.3.0", "minioSdk": "7.2.20", "privateBucketExists": true, "galleryForeignKeysPresent": true, "hostApiPort": 18080, "catalogTablesCurrentlyEmpty": true, "ingestionEnabled": false},
+  "runtimeReport": "../../deploy/catalog-minio.md",
+  "storage": {"pillow": "local_api", "objects": "server_minio_private_bucket", "localProductImageVolume": false, "serverImage": "minio/minio:RELEASE.2025-04-22T22-12-26Z"},
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

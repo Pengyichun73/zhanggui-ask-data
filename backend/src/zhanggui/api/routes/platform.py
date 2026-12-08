@@ -115,7 +115,7 @@ async def create_session_run(
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, str]:
     input_value = {"query": payload.query, "artifact_ids": payload.artifact_ids,
-                   **({"catalog_context": payload.catalog_context.model_dump(mode="json")} if payload.catalog_context else {}),
+                   **({"catalog_context": payload.catalog_context.request_value()} if payload.catalog_context else {}),
                    **({"case_id": payload.case_id, "expected_case_version": payload.expected_case_version} if payload.case_id else {})}
     if payload.catalog_context is not None and not request.app.state.settings.catalog_copilot_enabled:
         try:

@@ -1,7 +1,8 @@
 import { PlatformApi, PlatformApiError } from './api'
 import { resolveBaseUrl } from './analytics'
 import { catalogParams, catalogId } from '../features/catalog/catalog-query'
-import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification } from '../features/catalog/types'
+import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification, CatalogMetadata, CatalogDomain } from '../features/catalog/types'
+import type { CatalogGallery, ProductImage } from '../features/catalog/types'
 
 const api = new PlatformApi(resolveBaseUrl())
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -43,27 +44,65 @@ function sku(value: unknown): CatalogSku {
   if (!record(value) || !validId(value.sku_id) || !validId(value.category_id) || !['name', 'brand', 'model_code', 'category_name', 'source_title', 'source_note'].every(key => text(value[key]))
     || !integer(value.catalog_version) || Number(value.catalog_version) < 1 || !integer(value.document_count) || value.data_kind !== 'curated_reference'
     || !Array.isArray(value.specifications) || value.specifications.length > 50 || !nullableText(value.image_license)) return invalid()
-  if (value.image_path !== null && (!text(value.image_path) || !/^\/catalog-media\/[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp|avif)$/.test(value.image_path) || value.image_path.includes('//'))) return invalid()
+  const images = readProductImages(value.images)
+  const managed = images.find(image => image.isDefault)
+  if (value.image_path !== null && (!text(value.image_path) || (!/^\/catalog-media\/[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp|avif)$/.test(value.image_path) && value.image_path !== managed?.url) || value.image_path.includes('//'))) return invalid()
   vendorLink(value.source_url)
   vendorLink(value.image_source_url)
-  if (value.image_path !== null && (!value.image_source_url || !value.image_license)) return invalid()
-  return { ...value, specifications: value.specifications.map(specification) } as unknown as CatalogSku
+  if (value.image_path !== null && !managed && (!value.image_source_url || !value.image_license)) return invalid()
+  if (managed && (value.image_path !== managed.url || value.image_license !== managed.license || value.image_source_url !== managed.sourceUrl)) return invalid()
+  return { ...value, images, specifications: value.specifications.map(specification) } as unknown as CatalogSku
+}
+
+export function readProductImages(value: unknown): ProductImage[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 12) return invalid()
+  const images = value.map(image => {
+    if (!record(image) || !text(image.id) || !/^[0-9a-f]{32}$/.test(image.id) || image.url !== `/api/v1/catalog/images/${image.id}`
+      || !text(image.alt) || !image.alt.length || image.alt.length > 255 || !integer(image.sortOrder) || Number(image.sortOrder) > 11
+      || typeof image.isDefault !== 'boolean' || !integer(image.width) || !integer(image.height) || Number(image.width) < 1 || Number(image.height) < 1
+      || Number(image.width) > 2048 || Number(image.height) > 2048 || !text(image.sourceNote) || !image.sourceNote.length || image.sourceNote.length > 1024
+      || !text(image.license) || !image.license.length || image.license.length > 512) return invalid()
+    vendorLink(image.sourceUrl)
+    return image as unknown as ProductImage
+  })
+  if (new Set(images.map(image => image.id)).size !== images.length || new Set(images.map(image => image.sortOrder)).size !== images.length
+    || images.length && images.filter(image => image.isDefault).length !== 1) return invalid()
+  return images.sort((first, second) => first.sortOrder - second.sortOrder)
+}
+export function readGallery(value: unknown): CatalogGallery {
+  if (!record(value) || !validId(value.sku_id) || !integer(value.catalog_version) || Number(value.catalog_version) < 1 || !Array.isArray(value.images)) return invalid()
+  return { sku_id: String(value.sku_id), catalog_version: Number(value.catalog_version), images: readProductImages(value.images) }
+}
+export function catalogMediaUrl(value: string): string {
+  if (/^\/api\/v1\/catalog\/images\/[0-9a-f]{32}$/.test(value)) return resolveBaseUrl() + value
+  if (/^\/catalog-media\/[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp|avif)$/.test(value) && !value.includes('//')) return value
+  return ''
 }
 function items(value: unknown): unknown[] {
   if (!record(value) || !Array.isArray(value.items)) return invalid()
   return value.items
 }
 export const catalogClient = {
-  async categories(signal: AbortSignal): Promise<CatalogCategory[]> {
-    const result = items(await api.getCatalogCategories(signal))
-    if (result.length > 200) return invalid()
-    return result.map(value => {
-      if (!record(value) || !validId(value.id) || !text(value.name) || !validId(value.slug) || value.parent_id !== null && !validId(value.parent_id)
-        || !Array.isArray(value.attributes) || value.attributes.length > 50) return invalid()
-      const attributes = value.attributes.map(attribute)
-      if (attributes.some(item => item.category_id !== value.id)) return invalid()
-      return { ...value, attributes } as unknown as CatalogCategory
+  async metadata(domain: string | null | undefined, signal: AbortSignal): Promise<CatalogMetadata> {
+    const value = await api.getCatalogCategories(signal, domain)
+    const categories = parseCategories(value)
+    if (!record(value) || !record(value.facets) || value.facets.schema_version !== 'catalog-facets.v1'
+      || !integer(value.facets.total) || !Array.isArray(value.facets.domains) || value.facets.domains.length > 200
+      || !Array.isArray(value.facets.brands) || value.facets.brands.length > 200 || !value.facets.brands.every(brand => text(brand) && brand.length > 0 && brand.length <= 128)
+      || value.facets.count_scope !== 'all_catalog_skus_before_query_filters' || value.facets.brand_scope !== 'selected_domain_before_query_filters') return invalid()
+    const domains = value.facets.domains.map(item => {
+      if (!record(item) || !validId(item.id) || !text(item.name) || !integer(item.count) || !Array.isArray(item.category_ids)
+        || !item.category_ids.length || item.category_ids.some(id => !categories.some(category => category.id === id))) return invalid()
+      return item as unknown as CatalogDomain
     })
+    const categoryIds = domains.flatMap(item => item.category_ids)
+    if (new Set(domains.map(item => item.id)).size !== domains.length || new Set(categoryIds).size !== categoryIds.length
+      || domains.reduce((sum, item) => sum + item.count, 0) !== value.facets.total) return invalid()
+    return { items: categories, domains, brands: value.facets.brands as string[], total: Number(value.facets.total) }
+  },
+  async categories(signal: AbortSignal): Promise<CatalogCategory[]> {
+    return parseCategories(await api.getCatalogCategories(signal))
   },
   async list(query: CatalogQuery, signal: AbortSignal): Promise<CatalogPage> {
     const value = await api.getCatalogSkus(catalogParams(query), signal)
@@ -89,4 +128,16 @@ export const catalogClient = {
       return value as unknown as CatalogDocument
     })
   },
+}
+
+function parseCategories(value: unknown): CatalogCategory[] {
+    const result = items(value)
+    if (result.length > 200) return invalid()
+    return result.map(value => {
+      if (!record(value) || !validId(value.id) || !text(value.name) || !validId(value.slug) || value.parent_id !== null && !validId(value.parent_id)
+        || !Array.isArray(value.attributes) || value.attributes.length > 50) return invalid()
+      const attributes = value.attributes.map(attribute)
+      if (attributes.some(item => item.category_id !== value.id)) return invalid()
+      return { ...value, attributes } as unknown as CatalogCategory
+    })
 }

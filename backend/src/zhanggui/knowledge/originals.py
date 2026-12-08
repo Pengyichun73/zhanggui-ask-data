@@ -61,6 +61,12 @@ async def authorize_original(settings: Any, sessions: Any, customer_sessions: An
             raise PlatformError("ORIGINAL_REVISION_CHANGED", "资料发布状态已变化，请重新查询。", 409)
     if run.capability_id != "orchestration.auto":
         return
+    if isinstance(run.input_json, dict) and "catalog_snapshot" in run.input_json:
+        from zhanggui.catalog.validation import validate_result
+
+        async with sessions() as session, session.begin():
+            await validate_result(session, run.input_json["catalog_snapshot"], value)
+        return
     case = value.get("service_case") or {}
     customer_id = (case.get("customer_ref") or {}).get("source_id")
     order_id = (case.get("order_ref") or {}).get("source_id")

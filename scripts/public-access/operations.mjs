@@ -35,7 +35,7 @@ export async function sourceFingerprint() {
     }
   }
   for (const directory of ['backend/src', 'backend/resources', 'backend/migrations', 'deploy/ssh']) await collect(path.join(root, directory));
-  for (const file of ['backend/pyproject.toml', 'backend/Dockerfile', 'backend/Dockerfile.application-update', 'docker-compose.local.yml', 'docker-compose.public.yml']) hash.update(file).update(await fs.readFile(path.join(root, file)));
+  for (const file of ['backend/pyproject.toml', 'backend/Dockerfile', 'backend/Dockerfile.application-update', 'backend/Dockerfile.catalog-update', 'docker-compose.local.yml', 'docker-compose.public.yml']) hash.update(file).update(await fs.readFile(path.join(root, file)));
   return hash.digest('hex');
 }
 

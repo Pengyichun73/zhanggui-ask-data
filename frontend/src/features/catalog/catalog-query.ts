@@ -4,10 +4,13 @@ export const catalogId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 const decimal = /^-?\d{1,16}(?:\.\d{1,8})?$/
 export function parseCatalogQuery(params: URLSearchParams): CatalogQuery {
   if (params.toString().length > 8000) throw new Error('筛选地址过长，请精简条件后重试。')
-  const allowed = new Set(['q', 'category_id', 'limit', 'offset', 'sort', 'filters'])
+  const allowed = new Set(['q', 'category_id', 'domain', 'brand', 'doc_status', 'limit', 'offset', 'sort', 'filters', 'page', 'pageSize'])
   for (const key of params.keys()) if (!allowed.has(key) || params.getAll(key).length !== 1) throw new Error('目录地址包含未知或重复条件，请清空后重新选择。')
   const q = params.get('q')?.trim() ?? ''
   const category_id = params.get('category_id') || null
+  const domain = params.get('domain') || null
+  const brand = params.get('brand') || null
+  const doc_status = params.get('doc_status') ?? 'all'
   const sort = params.get('sort') ?? 'name_asc'
   function integer(key: string, fallback: number, minimum: number, maximum: number) {
     const raw = params.get(key)
@@ -16,7 +19,9 @@ export function parseCatalogQuery(params: URLSearchParams): CatalogQuery {
     if (!/^(0|[1-9]\d*)$/.test(raw) || !Number.isSafeInteger(value) || value < minimum || value > maximum) throw new Error('分页条件无效。')
     return value
   }
-  if (q.length > 200 || category_id !== null && !catalogId.test(category_id) || !['name_asc', 'model_asc'].includes(sort)) throw new Error('目录搜索或排序条件无效。')
+  if (q.length > 200 || category_id !== null && !catalogId.test(category_id) || domain !== null && !catalogId.test(domain)
+    || brand !== null && brand.length > 128 || !['all', 'archived', 'kb_manual', 'source_only'].includes(doc_status)
+    || !['name_asc', 'model_asc', 'brand_asc', 'completeness_desc'].includes(sort)) throw new Error('目录搜索或排序条件无效。')
   const raw = params.get('filters') ?? '[]'
   if (raw.length > 8000) throw new Error('规格筛选过长。')
   let filters: unknown
@@ -38,12 +43,20 @@ export function parseCatalogQuery(params: URLSearchParams): CatalogQuery {
     seen.add(key)
   }
   if (filters.length && !category_id) throw new Error('规格筛选需要先选择类目。')
-  return { q, category_id, sort: sort as CatalogQuery['sort'], limit: integer('limit', 20, 1, 100), offset: integer('offset', 0, 0, 1000000), filters: filters as SpecFilter[] }
+  if ((params.has('page') || params.has('pageSize')) && (params.has('limit') || params.has('offset'))) throw new Error('不能混用两套分页参数。')
+  const aliases = params.has('page') || params.has('pageSize')
+  const limit = aliases ? integer('pageSize', 20, 1, 100) : integer('limit', 20, 1, 100)
+  const offset = aliases ? (integer('page', 1, 1, 1000001) - 1) * limit : integer('offset', 0, 0, 1000000)
+  if (offset > 1000000) throw new Error('分页超出当前目录读取范围。')
+  return { q, category_id, domain, brand, doc_status: doc_status as CatalogQuery['doc_status'], sort: sort as CatalogQuery['sort'], limit, offset, filters: filters as SpecFilter[] }
 }
 export function catalogParams(query: CatalogQuery): URLSearchParams {
   const params = new URLSearchParams()
   if (query.q) params.set('q', query.q.trim())
   if (query.category_id) params.set('category_id', query.category_id)
+  if (query.domain) params.set('domain', query.domain)
+  if (query.brand) params.set('brand', query.brand)
+  if (query.doc_status && query.doc_status !== 'all') params.set('doc_status', query.doc_status)
   if (query.limit !== 20) params.set('limit', String(query.limit))
   if (query.offset) params.set('offset', String(query.offset))
   if (query.sort !== 'name_asc') params.set('sort', query.sort)

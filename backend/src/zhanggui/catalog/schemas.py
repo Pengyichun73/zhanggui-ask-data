@@ -210,7 +210,10 @@ class SpecFilter(StrictModel):
 class CatalogQuery(StrictModel):
     q: str = Field("", max_length=200)
     category_id: Identifier | None = None
+    domain: Identifier | None = None
+    brand: str | None = Field(None, min_length=1, max_length=128)
+    doc_status: Literal["all", "archived", "kb_manual", "source_only"] = "all"
     limit: int = Field(20, ge=1, le=100)
     offset: int = Field(0, ge=0, le=1000000)
-    sort: Literal["name_asc", "model_asc"] = "name_asc"
+    sort: Literal["name_asc", "model_asc", "brand_asc", "completeness_desc"] = "name_asc"
     filters: str = Field("[]", max_length=8000)

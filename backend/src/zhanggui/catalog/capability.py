@@ -81,10 +81,11 @@ class CatalogExecutor:
                 "contextId": binding["context_id"], "contextVersion": binding["context_version"],
                 "action": {"kind": "open_comparison", "skuIds": [item["sku_id"] for item in items]},
                 "fallbackText": "打开确定性规格对比；跨类或资料未齐时不生成优劣或兼容性结论"}))
-        if binding["binding"] == "pinned" and (binding["category_id"] or binding["q"] or binding["filters"]):
+        if binding["binding"] == "pinned" and (binding["category_id"] or binding["q"] or binding["filters"] or binding.get("domain") or binding.get("brand") or binding.get("doc_status", "all") != "all"):
             blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1", "actionId": uuid.uuid4().hex,
                 "contextId": binding["context_id"], "contextVersion": binding["context_version"],
-                "action": {"kind": "apply_filters", "filters": {key: binding[key] for key in ("category_id", "q", "filters")}},
+                "action": {"kind": "apply_filters", "filters": {**{key: binding[key] for key in ("category_id", "q", "filters")},
+                    "domain": binding.get("domain"), "brand": binding.get("brand"), "doc_status": binding.get("doc_status", "all")}},
                 "fallbackText": "在货架重新应用本次咨询的目录筛选；保留当前固定绑定，不修改商品数据"}))
         await guard()
         blocks = stable_blocks("catalog-result", blocks)

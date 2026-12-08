@@ -1,6 +1,6 @@
 {
   "schema_version": "catalog-import.v1",
-  "batch_id": "m4-ac8-v5-reference-v1",
+  "batch_id": "m4-ac8-v5-published-reference-v1",
   "categories": [{ "id": "routers", "name": "路由器", "slug": "routers" }],
   "products": [{ "id": "tenda-ac8", "category_id": "routers", "brand": "Tenda 腾达", "name": "Tenda AC8 V5.0", "series": "AC8", "description": "依据腾达官方AC8 V5.0规格书整理的参考型号，硬件版本以PDF封面为准。AC1200为厂商无线等级，不代表单终端实际速率。没有历史订单映射，不推断MU-MIMO或其他版本配置。" }],
   "skus": [{ "id": "tenda-ac8-v5", "product_id": "tenda-ac8", "model_code": "AC8 V5.0", "catalog_version": 1, "source_title": "Tenda AC8 V5.0 Datasheet", "source_url": "https://www.tendacn.com/prod/api/download/5344", "source_note": "2026-12-08读取厂商下载接口并核对6页PDF，封面明确AC8 V5.0；SHA-256 a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941。仅登记明确来源事实，不上传PDF，不新增交易映射或图片。" }],
@@ -16,6 +16,6 @@
     { "sku_id": "tenda-ac8-v5", "attribute_id": "router-mu-mimo", "quality": "unknown" },
     { "sku_id": "tenda-ac8-v5", "attribute_id": "router-wired", "quality": "known", "text_value": "Gigabit Wireless Router", "raw_value": "Gigabit Wireless Router", "source_title": "Tenda AC8 V5.0 Datasheet", "source_url": "https://www.tendacn.com/prod/api/download/5344", "source_document_sha256": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941", "source_excerpt": "AC1200 Dual-band Gigabit Wireless Router", "page_start": 1 }
   ],
-  "documents": [{ "id": "datasheet-tenda-ac8-v5", "sku_id": "tenda-ac8-v5", "title": "Tenda AC8 V5.0 Datasheet", "source_url": "https://www.tendacn.com/prod/api/download/5344", "source_document_sha256": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941", "basis": "官方6页规格书，已核对封面及规格页；仅作目录来源，尚未接入平台知识归档或向量索引。", "confirmed": false }],
+  "documents": [{ "id": "datasheet-tenda-ac8-v5", "sku_id": "tenda-ac8-v5", "title": "Tenda AC8 V5.0 Datasheet", "document_id": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941", "revision_id": "4fd3353db8c69f86fd2d54b795225f462f85d8b2c6fe2ebc1ec1fa3a9ae02af6", "source_url": "https://www.tendacn.com/prod/api/download/5344", "source_document_sha256": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941", "basis": "官方6页规格书已核对封面及规格页；2026-12-08经本机PDF解析、向量化与发布，原件仍仅保留本机。显式导入时重新核对当前发布修订，不授予其他文档或旧订单权限。", "confirmed": true }],
   "legacy_links": []
 }

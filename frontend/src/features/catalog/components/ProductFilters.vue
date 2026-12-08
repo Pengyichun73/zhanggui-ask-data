@@ -1,13 +1,37 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { CatalogCategory, CatalogQuery, SpecFilter } from '../types'
+import type { CatalogCategory, CatalogMetadata, CatalogQuery, SpecFilter } from '../types'
 import { catalogHref } from '../catalog-query'
 
-const props = defineProps<{ query: CatalogQuery; categories: CatalogCategory[]; metadataReady: boolean }>()
+const props = defineProps<{ query: CatalogQuery; categories: CatalogCategory[]; metadataReady: boolean; metadata?: CatalogMetadata | null }>()
 const draft = ref<CatalogQuery>({ ...props.query, filters: props.query.filters.map(item => ({ ...item })) })
 const error = ref('')
 watch(() => props.query, value => { draft.value = { ...value, filters: value.filters.map(item => ({ ...item })) }; error.value = '' })
 const attributes = computed(() => props.categories.find(item => item.id === draft.value.category_id)?.attributes.filter(item => item.filterable) ?? [])
+const availableCategories = computed(() => {
+  if (!draft.value.domain) return props.categories
+  const ids = props.metadata?.domains.find(item => item.id === draft.value.domain)?.category_ids ?? []
+  return props.categories.filter(item => ids.includes(item.id))
+})
+const statusLabels = { all: '全部资料', archived: '当前归档', kb_manual: '已确认发布', source_only: '仅来源' }
+const chips = computed(() => [
+  ...(props.query.domain ? [{ id: 'domain', label: props.metadata?.domains.find(item => item.id === props.query.domain)?.name ?? '领域待核对' }] : []),
+  ...(props.query.category_id ? [{ id: 'category_id', label: props.categories.find(item => item.id === props.query.category_id)?.name ?? '类目待核对' }] : []),
+  ...(props.query.brand ? [{ id: 'brand', label: props.query.brand }] : []),
+  ...(props.query.q ? [{ id: 'q', label: `关键词：${props.query.q}` }] : []),
+  ...(props.query.doc_status && props.query.doc_status !== 'all' ? [{ id: 'doc_status', label: statusLabels[props.query.doc_status] }] : []),
+  ...props.query.filters.map((filter, index) => ({ id: `spec-${index}`, label: `${props.categories.flatMap(item => item.attributes).find(item => item.id === filter.attribute_id)?.label ?? '原规格'} ${filter.operator === 'eq' ? '=' : filter.operator === 'gte' ? '≥' : '≤'} ${typeof filter.value === 'boolean' ? filter.value ? '是' : '否' : filter.value}${filter.unit ?? ''}` })),
+])
+function removeChip(id: string) {
+  const query = { ...props.query, filters: [...props.query.filters], offset: 0 }
+  if (id === 'domain') Object.assign(query, { domain: null, category_id: null, brand: null, filters: [] })
+  else if (id === 'category_id') Object.assign(query, { category_id: null, filters: [] })
+  else if (id === 'brand') query.brand = null
+  else if (id === 'q') query.q = ''
+  else if (id === 'doc_status') query.doc_status = 'all'
+  else query.filters.splice(Number(id.slice(5)), 1)
+  window.location.hash = catalogHref(query).slice(1)
+}
 function meta(filter: SpecFilter) { return attributes.value.find(item => item.id === filter.attribute_id) }
 function changeCategory() { draft.value.filters = [] }
 function changeAttribute(filter: SpecFilter) {
@@ -33,6 +57,8 @@ function submit() {
       if (item.value_type !== 'number' && filter.operator !== 'eq') throw new Error('文本和布尔属性只接受等值筛选。')
       if (item.value_type === 'number' && (typeof filter.value !== 'string' || !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(filter.value))) throw new Error('数值条件需要填写十进制数字。')
     }
+    if (draft.value.domain && !props.metadata?.domains.some(item => item.id === draft.value.domain)) throw new Error('当前领域元信息不可读，请先重新读取。')
+    if (draft.value.category_id && !availableCategories.value.some(item => item.id === draft.value.category_id)) throw new Error('细分类目不属于当前可读取领域。')
     window.location.hash = catalogHref({ ...draft.value, offset: 0 }).slice(1)
   } catch (failure) { error.value = failure instanceof Error ? failure.message : '筛选条件无效。' }
 }
@@ -40,10 +66,13 @@ function submit() {
 <template>
   <form class="catalog-filters" aria-label="商品搜索与筛选" @submit.prevent="submit">
     <div class="catalog-filter-fields">
-      <label>类目<select v-model="draft.category_id" :disabled="!metadataReady" @change="changeCategory"><option :value="null">全部类目</option><option v-if="draft.category_id && !categories.some(item => item.id === draft.category_id)" :value="draft.category_id">所选类目待核对</option><option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option></select></label>
-      <label>关键词<input v-model="draft.q" type="search" maxlength="200" placeholder="输入品牌或型号" /></label>
-      <label>排序<select v-model="draft.sort"><option value="name_asc">名称排序</option><option value="model_asc">型号排序</option></select></label>
+      <label>细分类目<select v-model="draft.category_id" :disabled="!metadataReady" @change="changeCategory"><option :value="null">全部类目</option><option v-if="draft.category_id && !availableCategories.some(item => item.id === draft.category_id)" :value="draft.category_id">所选类目待核对</option><option v-for="category in availableCategories" :key="category.id" :value="category.id">{{ category.name }}</option></select></label>
+      <label>品牌厂商<select v-model="draft.brand" :disabled="!metadataReady"><option :value="null">全部品牌</option><option v-if="draft.brand && !metadata?.brands.includes(draft.brand)" :value="draft.brand">{{ draft.brand }}（待核对）</option><option v-for="brand in metadata?.brands ?? []" :key="brand" :value="brand">{{ brand }}</option></select></label>
+      <label>资料状态<select v-model="draft.doc_status"><option value="all">全部资料</option><option value="archived">当前归档</option><option value="kb_manual">已确认发布</option><option value="source_only">仅来源</option></select></label>
+      <label>排序<select v-model="draft.sort"><option value="name_asc">名称排序</option><option value="model_asc">型号排序</option><option value="brand_asc">品牌排序</option><option value="completeness_desc">已知规格占比</option></select></label>
     </div>
+    <label class="catalog-query-search">关键词<input v-model="draft.q" type="search" maxlength="200" placeholder="确定性检索品牌、名称或型号，不调用模型" /></label>
+    <p class="catalog-reading-note">“已确认发布”是适用关联已确认且资料当前发布，不保证模型可回答所有问题；规格占比仅作排序，不代表技术优劣。</p>
     <details class="catalog-spec-filters" :open="draft.filters.length > 0"><summary>规格筛选 <span v-if="draft.filters.length">· {{ draft.filters.length }} 项</span></summary>
       <p class="catalog-reading-note">先选择具体类目；仅筛选资料已提供的规格，数值使用标注的规范单位。</p>
       <div v-for="(filter, index) in draft.filters" :key="index" class="catalog-filter-row">
@@ -54,7 +83,8 @@ function submit() {
       </div>
       <button type="button" class="catalog-text-button" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">添加规格条件</button>
     </details>
-    <div class="catalog-filter-actions"><button type="submit" class="button primary">应用筛选</button><a class="catalog-text-button" href="#/catalog">清空条件</a><label>每页<select v-model="draft.limit"><option v-if="![20, 50, 100].includes(draft.limit)" :value="draft.limit">{{ draft.limit }}</option><option :value="20">20</option><option :value="50">50</option><option :value="100">100</option></select></label></div>
+    <div class="catalog-filter-actions"><button type="submit" class="button primary">应用筛选</button><a class="catalog-text-button" href="#/catalog">清空条件</a></div>
+    <div v-if="chips.length" class="catalog-filter-chips" role="group" aria-label="已生效筛选条件"><button v-for="chip in chips" :key="chip.id" type="button" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">{{ chip.label }} <span aria-hidden="true">×</span></button></div>
     <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p>
   </form>
 </template>

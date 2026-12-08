@@ -1,0 +1,180 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { catalogClient, catalogMediaUrl, readGallery } from '../../../services/catalog'
+import { catalogWriting, loadCatalogCommand, managementApi, pendingCatalogCommand, readCatalogAccess, recoverCatalogCommand, retryCatalogCommand, runCatalogCommand } from '../../../services/catalog-management'
+import { useCatalogRead } from '../useCatalogRead'
+import type { CatalogGallery } from '../types'
+const props = defineProps<{ skuId: string | null }>()
+const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
+const metadata = useCatalogRead(signal => catalogClient.metadata(null, signal), () => access.data.value?.can_manage ? 'admin-categories' : null)
+const read = useCatalogRead(async signal => {
+  const detail = await catalogClient.detail(props.skuId!, signal)
+  const gallery = access.data.value?.media_enabled ? readGallery(await managementApi.getCatalogGallery(props.skuId!, signal))
+    : { sku_id: detail.sku_id, catalog_version: detail.catalog_version, images: [] }
+  if (detail.catalog_version !== gallery.catalog_version) throw new Error('读取期间目录版本已变化，请重新读取后编辑。')
+  return { detail, gallery }
+}, () => access.data.value?.can_manage && props.skuId ? props.skuId : null)
+const empty = () => ({ name: '', brand: '', model_code: '', series: '', variant_label: '', description: '', source_title: '', source_url: '', source_note: '', category_id: '' })
+const form = ref(empty())
+const expectedVersion = ref(0)
+const gallery = ref<CatalogGallery | null>(null)
+const ordered = ref<string[]>([])
+const defaultId = ref('')
+const review = ref<Record<string, unknown> | null>(null)
+const error = ref('')
+const notice = ref('')
+const queued = ref<{ file: File; status: string; message: string }[]>([])
+const imageNote = ref('')
+const imageLicense = ref('')
+const imageSource = ref('')
+const rights = ref(false)
+const uploading = ref(false)
+const deleting = ref('')
+const galleryStale = ref(false)
+let active = true
+const blocked = computed(() => catalogWriting.value || uploading.value || !!pendingCatalogCommand.value || galleryStale.value)
+const images = computed(() => ordered.value.flatMap(id => gallery.value?.images.filter(image => image.id === id) ?? []))
+const dirtyGallery = computed(() => gallery.value && (defaultId.value !== gallery.value.images.find(image => image.isDefault)?.id || ordered.value.join(',') !== gallery.value.images.map(image => image.id).join(',')))
+watch(() => read.data.value, value => {
+  if (!value) return
+  const item = value.detail
+  form.value = { name: item.name, brand: item.brand, model_code: item.model_code, series: item.series ?? '', variant_label: item.variant_label ?? '', description: item.description,
+    source_title: item.source_title, source_url: item.source_url ?? '', source_note: item.source_note, category_id: item.category_id }
+  expectedVersion.value = item.catalog_version
+  setGallery(value.gallery)
+  review.value = null
+})
+watch(() => props.skuId, () => { form.value = empty(); review.value = null; gallery.value = null; queued.value = []; error.value = ''; notice.value = '' })
+function setGallery(value: CatalogGallery) { gallery.value = value; galleryStale.value = false; expectedVersion.value = value.catalog_version; ordered.value = value.images.map(image => image.id); defaultId.value = value.images.find(image => image.isDefault)?.id ?? '' }
+async function refreshGallery() {
+  if (!props.skuId) return
+  galleryStale.value = true
+  try { const value = readGallery(await managementApi.getCatalogGallery(props.skuId)); if (active) setGallery(value) }
+  catch (failure) { if (active) error.value = failure instanceof Error ? failure.message : '图库展示刷新失败，已确认的写入不会重新发送。'; throw failure }
+}
+function failedImage(event: Event) { if (event.target instanceof HTMLImageElement) event.target.classList.add('failed') }
+function prepare() {
+  error.value = ''
+  const { category_id, ...fields } = form.value
+  review.value = { ...fields, series: fields.series || null, variant_label: fields.variant_label || null, source_url: fields.source_url || null,
+    ...(props.skuId ? { expected_version: expectedVersion.value } : { category_id }) }
+}
+async function saved(value: { sku_id: string; catalog_version: number }) {
+  notice.value = `服务器已确认目录版本 ${value.catalog_version}；未写入订单或知识库。`
+  review.value = null
+  if (props.skuId !== value.sku_id) window.location.hash = `/catalog/manage?sku_id=${encodeURIComponent(value.sku_id)}`
+  else await read.refresh()
+}
+async function save() {
+  if (!review.value || blocked.value) return
+  const payload = { ...review.value }
+  const identifier = props.skuId
+  error.value = ''
+  try { await saved(await runCatalogCommand(identifier ? 'update' : 'create', payload, input => identifier ? managementApi.updateCatalogProduct(identifier, input) : managementApi.createCatalogProduct(input))) }
+  catch (failure) { error.value = failure instanceof Error ? failure.message : '管理请求未完成，请核对。' }
+}
+function files(values: FileList | File[]) {
+  error.value = ''
+  if (blocked.value) return
+  const list = Array.from(values)
+  if (list.length + (gallery.value?.images.length ?? 0) > 12 || list.some(file => file.size > 2 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))) { error.value = '每张图片最多2MiB，仅PNG/JPEG/WebP，图库合计最多12张。'; return }
+  queued.value = list.map(file => ({ file, status: '待上传', message: '' }))
+}
+function picked(event: Event) { if (event.target instanceof HTMLInputElement && event.target.files) files(event.target.files) }
+function dropped(event: DragEvent) { if (event.dataTransfer?.files) files(event.dataTransfer.files) }
+async function upload() {
+  if (!props.skuId || blocked.value || !queued.value.length || !rights.value || !imageNote.value.trim() || !imageLicense.value.trim()) return
+  const id = props.skuId
+  const source = { source_url: imageSource.value || null, source_note: imageNote.value, license: imageLicense.value }
+  uploading.value = true; error.value = ''; notice.value = ''
+  try {
+    for (const item of queued.value) {
+      if (!active) break
+      if (item.status === '已上传') continue
+      item.status = '上传中'
+      try {
+        const result = await runCatalogCommand('upload', { ...source, expected_version: expectedVersion.value, alt: form.value.name.slice(0, 230) + ' 商品图片' }, input => managementApi.uploadCatalogImage(id, item.file, input))
+        item.status = '已上传'
+        expectedVersion.value = result.catalog_version
+        if (!active) break
+        await refreshGallery()
+      } catch (failure) { if (item.status !== '已上传') item.status = '待核对'; item.message = failure instanceof Error ? failure.message : '上传未确认。'; throw failure }
+    }
+    if (active) notice.value = '本批已确认图片处理完毕，请核对默认图与顺序；尚未确认的项目不会自动重试。'
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : '上传已暂停。' }
+  finally { uploading.value = false }
+}
+function move(index: number, step: number) {
+  if (blocked.value || index + step < 0 || index + step >= ordered.value.length) return
+  const value = ordered.value.splice(index, 1)[0]!
+  ordered.value.splice(index + step, 0, value)
+}
+async function saveGallery() {
+  if (!props.skuId || blocked.value || !gallery.value?.images.length) return
+  const id = props.skuId
+  error.value = ''
+  try {
+    await runCatalogCommand('gallery', { expected_version: expectedVersion.value, ordered_image_ids: [...ordered.value], default_image_id: defaultId.value }, input => managementApi.updateCatalogGallery(id, input))
+    notice.value = '服务器已确认图片顺序与默认预览。'; await refreshGallery()
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : '图库变更未确认。' }
+}
+async function remove() {
+  if (!props.skuId || !deleting.value || blocked.value) return
+  const id = props.skuId, imageId = deleting.value
+  error.value = ''
+  try {
+    await runCatalogCommand('delete-image', { expected_version: expectedVersion.value }, input => managementApi.deleteCatalogImage(id, imageId, input))
+    deleting.value = ''; notice.value = '服务器已移除此图片关联，原图片读取入口失效。'; await refreshGallery()
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : '删除未确认。' }
+}
+async function recover(retry = false) {
+  error.value = ''
+  try { const result = await (retry ? retryCatalogCommand() : recoverCatalogCommand()); queued.value = []; await saved(result) }
+  catch (failure) { error.value = failure instanceof Error ? failure.message : '原请求状态暂不可确认。' }
+}
+onMounted(loadCatalogCommand)
+onBeforeUnmount(() => { active = false })
+</script>
+<template>
+  <section v-if="access.loading.value" class="catalog-read-state" role="status">正在读取管理权限…</section>
+  <section v-else-if="access.error.value || !access.data.value?.can_manage" class="catalog-read-state"><h1>商品管理未开放或没有权限</h1><p>普通选型用户不显示商品写入入口。页面不以本地开关替代服务端权限。</p><button type="button" class="button secondary" @click="access.refresh">重新读取权限</button><a href="#/catalog">返回目录</a></section>
+  <section v-else class="catalog-management" @error.capture="failedImage">
+    <div class="catalog-heading"><div><span class="catalog-demo-label">管理员专用</span><h1>{{ skuId ? '维护商品与图库' : '新建商品' }}</h1><p>只维护目录资料，不变更订单、技术规格或自动导入知识库。</p></div><a href="#/catalog/manage">新建独立商品</a></div>
+    <section v-if="pendingCatalogCommand" class="catalog-read-state" role="status"><h2>原管理请求回执待核对</h2><p>请先读取原请求或使用当前页面保留的原请求重试，不会自动创建另一笔。</p><button class="button secondary" type="button" :disabled="catalogWriting" @click="recover()">读取原请求回执</button><button class="catalog-text-button" type="button" :disabled="catalogWriting" @click="recover(true)">使用原请求重试</button></section>
+    <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p><p v-if="notice" class="catalog-reading-note" role="status">{{ notice }}</p>
+    <section v-if="galleryStale" class="catalog-read-state" role="status"><p>写入回执已确认，但图库展示尚未刷新。请先读取最新图库，不要重复上传。</p><button type="button" class="button secondary" :disabled="catalogWriting || uploading" @click="refreshGallery().catch(() => {})">重新读取图库</button></section>
+    <section v-if="read.loading.value || metadata.loading.value" class="catalog-read-state" role="status">正在读取当前目录和版本…</section>
+    <section v-if="read.error.value || metadata.error.value" class="catalog-read-state" role="alert"><p>{{ read.error.value?.message ?? metadata.error.value?.message }}</p><button class="button secondary" type="button" :disabled="blocked" @click="read.refresh(); metadata.refresh()">重新读取，不覆盖服务器</button></section>
+    <form v-if="metadata.data.value && (!skuId || read.data.value)" class="catalog-management-form" @submit.prevent="prepare"><fieldset :disabled="blocked || !!review"><legend>商品基本资料{{ skuId ? ` · 当前目录版本 ${expectedVersion}` : '' }}</legend><div class="management-fields"><label>细分类目<select v-model="form.category_id" required :disabled="!!skuId"><option disabled value="">选择已登记类目</option><option v-for="category in metadata.data.value.items" :key="category.id" :value="category.id">{{ category.name }}</option></select></label><label>名称<input v-model="form.name" required maxlength="255" /></label><label>品牌<input v-model="form.brand" required maxlength="128" /></label><label>型号<input v-model="form.model_code" required maxlength="191" /></label><label>系列<input v-model="form.series" maxlength="128" /></label><label>型号说明<input v-model="form.variant_label" maxlength="128" /></label><label>资料标题<input v-model="form.source_title" required maxlength="255" /></label><label>厂商来源URL<input v-model="form.source_url" type="url" maxlength="2048" placeholder="可留空；仅允许已配置厂商HTTPS域名" /></label></div><label>基本说明<textarea v-model="form.description" maxlength="8000" rows="3"></textarea></label><label>来源说明<textarea v-model="form.source_note" required maxlength="8000" rows="3"></textarea></label><p class="catalog-reading-note">技术参数未登记时保持未知，不根据名称自动补齐。现有商品不在此更改类目。</p><button class="button primary" type="submit">核对保存内容</button></fieldset><section v-if="review" class="catalog-read-state"><h2>确认目录变更</h2><dl class="management-review"><div v-for="(value, field) in review" :key="field"><dt>{{ ({name:'名称',brand:'品牌',model_code:'型号',series:'系列',variant_label:'型号说明',description:'基本说明',source_title:'资料标题',source_url:'厂商链接',source_note:'来源说明',category_id:'类目',expected_version:'基准版本'} as Record<string,string>)[field] ?? '目录字段' }}</dt><dd>{{ value ?? '未填写' }}</dd></div></dl><button class="button primary" type="button" :disabled="blocked" @click="save">确认保存到目录</button><button class="button secondary" type="button" :disabled="blocked" @click="review = null">返回修改</button></section></form>
+    <section v-if="skuId && read.data.value" class="catalog-management-gallery">
+      <h2>商品图库</h2>
+      <p v-if="!access.data.value.media_enabled" class="catalog-reading-note">图库未开放，请维护者准备图库表、服务器MinIO私有桶和专用凭据。</p>
+      <template v-else>
+        <p class="catalog-reading-note">最多12张，每张2MiB；只接受PNG、JPEG、WebP。本机处理并移除EXIF后保存到服务器MinIO，不另存上传原件。</p>
+        <div class="management-drop" @dragover.prevent @drop.prevent="dropped"><label>拖入图片或多选文件<input type="file" multiple accept="image/png,image/jpeg,image/webp" :disabled="blocked" @change="picked" /></label></div>
+        <div class="management-fields">
+          <label>图片来源说明<textarea v-model="imageNote" maxlength="1024" :disabled="blocked" placeholder="例如本人拍摄或厂商授权出处"></textarea></label>
+          <label>展示许可<textarea v-model="imageLicense" maxlength="512" :disabled="blocked"></textarea></label>
+          <label>可选厂商来源URL<input v-model="imageSource" type="url" maxlength="2048" :disabled="blocked" /></label>
+          <label class="management-checkbox"><input v-model="rights" type="checkbox" :disabled="blocked" />我已确认拥有这些图片的展示许可</label>
+        </div>
+        <ul><li v-for="(item, index) in queued" :key="index">{{ item.file.name }} · {{ item.status }} <span v-if="item.message">{{ item.message }}</span></li></ul>
+        <button class="button primary" type="button" :disabled="blocked || !rights || !imageNote.trim() || !imageLicense.trim() || !queued.length" @click="upload">逐个上传所选图片</button>
+        <p v-if="!gallery?.images.length" class="catalog-reading-note">暂无管理图片，货架仍使用原授权单图或品类示意。</p>
+        <div class="management-images"><article v-for="(image, index) in images" :key="image.id">
+          <img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="160" height="120" loading="lazy" />
+          <p>{{ image.sourceNote }}</p>
+          <label class="management-checkbox"><input v-model="defaultId" type="radio" :value="image.id" name="catalog-default-image" :disabled="blocked" />{{ image.isDefault ? '当前默认预览' : '设为默认（待保存）' }}</label>
+          <div class="selection-buttons">
+            <button type="button" class="catalog-text-button" :disabled="blocked || index === 0" @click="move(index, -1)">上移</button>
+            <button type="button" class="catalog-text-button" :disabled="blocked || index === images.length - 1" @click="move(index, 1)">下移</button>
+            <button type="button" class="catalog-text-button" :disabled="blocked" @click="deleting = image.id">移除图片</button>
+          </div>
+        </article></div>
+        <p v-if="dirtyGallery" role="status">默认图或顺序尚未保存，货架仍以服务器数据为准。</p>
+        <button v-if="images.length" class="button primary" type="button" :disabled="blocked || !dirtyGallery" @click="saveGallery">保存顺序与默认预览</button>
+        <section v-if="deleting" class="catalog-read-state"><h3>确认移除此图片？</h3><p>从图库移除后，该图片入口失效；删除默认图时使用剩余第一张，无剩余时恢复原授权单图或品类示意。</p><button type="button" class="button secondary" :disabled="blocked" @click="remove">确认移除</button><button type="button" class="catalog-text-button" :disabled="blocked" @click="deleting = ''">取消</button></section>
+      </template>
+    </section>
+  </section>
+</template>

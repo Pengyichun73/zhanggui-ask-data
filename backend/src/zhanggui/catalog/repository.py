@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from zhanggui.catalog.models import Category, DocumentLink, LegacySkuLink, Product, Sku, SpecAttribute, SpecValue
 from zhanggui.catalog.schemas import CatalogQuery, SpecFilter
 from zhanggui.core.errors import PlatformError
+from zhanggui.catalog.domains import catalog_domains
+from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 
 
 class CatalogRepository:
@@ -23,6 +25,35 @@ class CatalogRepository:
 
     async def list_skus(self, query: CatalogQuery, filters: list[SpecFilter]):
         conditions = []
+        if query.domain:
+            categories, _ = await self.categories()
+            domain = next((item for item in catalog_domains(categories) if item["id"] == query.domain), None)
+            if domain is None:
+                raise PlatformError("INVALID_CATALOG_FILTER", "指定领域不存在或尚无类目。", 422)
+            if query.category_id and query.category_id not in domain["category_ids"]:
+                raise PlatformError("INVALID_CATALOG_FILTER", "细分类目不属于所选领域。", 422)
+            conditions.append(Product.category_id.in_(domain["category_ids"]))
+        if query.brand:
+            conditions.append(Product.brand == query.brand)
+        published = exists(select(DocumentLink.id).join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id).join(
+            KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id
+        ).where(DocumentLink.sku_id == Sku.id, KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+                KnowledgeRevision.document_id == KnowledgeDocument.id, KnowledgeRevision.status == "published",
+                exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)))
+        if query.doc_status == "archived":
+            conditions.append(published)
+        elif query.doc_status == "kb_manual":
+            confirmed = exists(select(DocumentLink.id).join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id).join(
+                KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id
+            ).where(DocumentLink.sku_id == Sku.id, DocumentLink.confirmed.is_(True),
+                    KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+                    KnowledgeRevision.document_id == KnowledgeDocument.id, KnowledgeRevision.status == "published",
+                    exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)))
+            conditions.append(confirmed)
+        elif query.doc_status == "source_only":
+            source = exists(select(DocumentLink.id).where(DocumentLink.sku_id == Sku.id,
+                or_(DocumentLink.source_url.is_not(None), DocumentLink.source_document_sha256.is_not(None))))
+            conditions.extend([~published, or_(Sku.source_url.is_not(None), source)])
         if query.category_id is not None:
             if await self.session.get(Category, query.category_id) is None:
                 raise PlatformError("INVALID_CATALOG_FILTER", "指定类目不存在。", 422)
@@ -63,9 +94,35 @@ class CatalogRepository:
             )))
         statement = select(Sku, Product, Category).select_from(Sku).join(Product, Product.id == Sku.product_id).join(Category, Category.id == Product.category_id)
         total = await self.session.scalar(select(func.count()).select_from(Sku).join(Product).where(*conditions))
-        order = (Product.name, Sku.id) if query.sort == "name_asc" else (Sku.model_code, Sku.id)
+        if query.sort == "completeness_desc":
+            known = select(func.count()).select_from(SpecValue).join(SpecAttribute).where(
+                SpecValue.sku_id == Sku.id, SpecAttribute.category_id == Product.category_id,
+                SpecValue.quality == "known").correlate(Sku, Product).scalar_subquery()
+            expected = select(func.count()).select_from(SpecAttribute).where(
+                SpecAttribute.category_id == Product.category_id).correlate(Product).scalar_subquery()
+            completeness = func.coalesce(known / func.nullif(expected, 0), 0)
+            order = (completeness.desc(), Product.name, Sku.id)
+        else:
+            order = {"name_asc": (Product.name, Sku.id), "model_asc": (Sku.model_code, Sku.id), "brand_asc": (Product.brand, Product.name, Sku.id)}[query.sort]
         rows = (await self.session.execute(statement.where(*conditions).order_by(*order).offset(query.offset).limit(query.limit))).all()
         return rows, int(total or 0)
+
+    async def facets(self, categories, domain_id: str | None):
+        domains = catalog_domains(categories)
+        counts = dict((await self.session.execute(select(Product.category_id, func.count(Sku.id)).join(
+            Sku, Sku.product_id == Product.id).group_by(Product.category_id))).all())
+        domain = next((item for item in domains if item["id"] == domain_id), None)
+        if domain_id and domain is None:
+            raise PlatformError("INVALID_CATALOG_FILTER", "指定领域不存在或尚无类目。", 422)
+        brands = select(Product.brand).join(Sku, Sku.product_id == Product.id)
+        if domain:
+            brands = brands.where(Product.category_id.in_(domain["category_ids"]))
+        values = list((await self.session.scalars(brands.distinct().order_by(Product.brand).limit(201))).all())
+        if len(values) > 200:
+            raise PlatformError("CATALOG_DATA_LIMIT", "品牌数量超过当前筛选读取上限。", 503)
+        return {"schema_version": "catalog-facets.v1", "domains": [{**item, "count": sum(counts.get(identifier, 0) for identifier in item["category_ids"])} for item in domains],
+                "brands": values, "total": sum(counts.values()), "count_scope": "all_catalog_skus_before_query_filters",
+                "brand_scope": "selected_domain_before_query_filters"}
 
     async def get_sku(self, identifier: str):
         return (await self.session.execute(select(Sku, Product, Category).select_from(Sku).join(

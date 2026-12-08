@@ -51,7 +51,7 @@ function changed() {
 }
 export async function detailFingerprint(detail: CatalogDetail): Promise<string> {
   const { sku_id, name, model_code, catalog_version, brand, category_id, category_name, variant_label, specifications, source_title, source_url, source_note, legacy_links } = detail
-  const bytes = new TextEncoder().encode(JSON.stringify({ sku_id, name, model_code, catalog_version, brand, category_id, category_name, variant_label, specifications, source_title, source_url, source_note, legacy_links }))
+  const bytes = new TextEncoder().encode(JSON.stringify({ sku_id, name, model_code, catalog_version, brand, category_id, category_name, variant_label, specifications, source_title, source_url, source_note, legacy_links, ...(detail.images?.length ? { images: detail.images } : {}) }))
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), value => value.toString(16).padStart(2, '0')).join('')
 }
 export async function addSelection(detail: CatalogDetail) {

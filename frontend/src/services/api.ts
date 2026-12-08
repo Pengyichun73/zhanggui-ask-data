@@ -94,10 +94,24 @@ export class PlatformApi {
   }
 
   getCapabilities(signal?: AbortSignal) { return this.request<{ items: CapabilityInfo[] }>('/capabilities', { signal }) }
-  getCatalogCategories(signal?: AbortSignal) { return this.request<unknown>('/catalog/categories', { signal }) }
+  getCatalogCategories(signal?: AbortSignal, domain?: string | null) { return this.request<unknown>(`/catalog/categories${domain ? '?domain=' + encodeURIComponent(domain) : ''}`, { signal }) }
   getCatalogSkus(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus?${query}`, { signal }) }
   getCatalogSku(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}`, { signal }) }
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
+  getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
+  getCatalogCommand(key: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/commands/${encodeURIComponent(key)}`, { signal }) }
+  getCatalogGallery(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(id)}/gallery`, { signal }) }
+  createCatalogProduct(input: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>('/catalog/admin/products', { method: 'POST', body: JSON.stringify(input), headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) }) }
+  updateCatalogProduct(id: string, input: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input), headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) }) }
+  updateCatalogGallery(id: string, input: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(id)}/gallery`, { method: 'PUT', body: JSON.stringify(input), headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) }) }
+  deleteCatalogImage(id: string, imageId: string, input: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(id)}/images/${encodeURIComponent(imageId)}`, { method: 'DELETE', body: JSON.stringify(input), headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) }) }
+  uploadCatalogImage(id: string, file: File, metadata: Record<string, unknown>, signal?: AbortSignal) {
+    const bytes = new TextEncoder().encode(JSON.stringify(metadata))
+    const header = btoa(Array.from(bytes, value => String.fromCharCode(value)).join(''))
+    if (header.length > 8192) throw new RequestNotSentError('图片来源和许可说明合计过长，请精简后提交。')
+    return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(id)}/images`, { method: 'POST', body: file,
+      headers: { 'Content-Type': file.type, 'X-Catalog-Intent': 'catalog-admin.v1', 'X-Catalog-Image-Metadata': header }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) })
+  }
   getKnowledgeDocuments(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents?${query}`, { signal }) }
   getKnowledgeDocument(documentId: string, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}`, { signal }) }
   getKnowledgeIngestion(signal?: AbortSignal) { return this.request<unknown>('/knowledge/ingestion', { signal }) }

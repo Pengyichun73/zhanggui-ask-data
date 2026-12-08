@@ -27,8 +27,10 @@ try{
   assert.equal(published.at(-1),'');
   tick();
   assert.ok(published.at(-1).length>0&&published.at(-1).length<text.length);
-  for(let frame=0;frame<10;frame++)tick();
+  const revealStarted=clock;
+  for(let frame=0;frame<60&&published.at(-1)!==text;frame++)tick();
   assert.equal(published.at(-1),text);
+  assert.ok(clock-revealStarted<=960,'Received short text must finish within the bounded catch-up window');
   for(const visible of published){
     if(!text.startsWith(visible))continue;
     const boundaries=[0,...Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text),item=>item.index+item.segment.length)];

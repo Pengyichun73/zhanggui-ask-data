@@ -13,7 +13,10 @@ export interface CatalogSku {
   image_path: string | null; image_source_url: string | null; image_license: string | null
   source_title: string; source_url: string | null; source_note: string; specifications: CatalogSpecification[]
   document_count: number; data_kind: 'curated_reference'
+  images?: ProductImage[]
 }
+export interface ProductImage { id: string; url: string; alt: string; sortOrder: number; isDefault: boolean; width: number; height: number; sourceUrl: string | null; sourceNote: string; license: string }
+export interface CatalogGallery { sku_id: string; catalog_version: number; images: ProductImage[] }
 export interface CatalogDetail extends CatalogSku {
   description: string; series: string | null; variant_label: string | null
   legacy_links: { source_system: string; source_sku_id: string; basis: string; demo_mapping: boolean }[]
@@ -23,7 +26,9 @@ export interface CatalogDocument {
   archive_state: 'linked_unchecked' | 'unlinked'; original_available: false; confirmed: boolean
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
-export interface CatalogQuery { q: string; category_id: string | null; limit: number; offset: number; sort: 'name_asc' | 'model_asc'; filters: SpecFilter[] }
+export interface CatalogQuery { q: string; category_id: string | null; domain?: string | null; brand?: string | null; doc_status?: 'all' | 'archived' | 'kb_manual' | 'source_only'; limit: number; offset: number; sort: 'name_asc' | 'model_asc' | 'brand_asc' | 'completeness_desc'; filters: SpecFilter[] }
+export interface CatalogDomain { id: string; name: string; category_ids: string[]; count: number }
+export interface CatalogMetadata { items: CatalogCategory[]; domains: CatalogDomain[]; brands: string[]; total: number }
 export interface CatalogPage { items: CatalogSku[]; total: number; limit: number; offset: number }
 
 export function specLabel(item: CatalogSpecification): string {

@@ -1,0 +1,43 @@
+{
+  "phase": "Visual Step 1",
+  "updatedOn": "2026-12-08",
+  "sourceCommit": "1247357d61c8b62cff58362403b926b74cb7391d",
+  "status": "design_and_code_complete_static_validation_only",
+  "report": "../../deploy/visual-step1.md",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "designSystem": "assets/17658321430592225279",
+    "readOnlyProjectBeforeGeneration": true,
+    "screenId": "fe93feba952a4743883f4dc9dedfafa2",
+    "htmlResource": "projects/820785472956709728/files/fdd1f29563b04d65b6a7da9bb452258a",
+    "localArchive": "Private .deploy/visual-step1/stitch.html and stitch.png",
+    "htmlSha256": "492eac42ffbed429df84683f12114b0da37c7011b44cb964bd960a7258f45fd7",
+    "pngSha256": "0b853266c4f974d9d852528151de46680eaeddd4a9c0c3f4aa977b0a3cb7e492",
+    "htmlAndImageInspected": true,
+    "rejected": ["Placeholder replacing existing logo", "Additional reduced-motion setting", "Network fonts and utility framework runtime", "Treating specification board as live product data"]
+  },
+  "figma": {
+    "fileBinding": "../m1-workspace/manifest.json#figma.fileKey",
+    "pageId": "99:24",
+    "themeFrames": { "light": "99:43", "dark": "99:60", "nordic": "99:77", "emerald": "99:94", "alabaster": "99:111" },
+    "themeModes": 5,
+    "cardComponentId": "99:35",
+    "galleryFrameId": "100:66",
+    "blueprintComponents": { "router": "100:72", "laptop": "100:79", "desktop": "100:89", "monitor": "100:99", "printer": "100:109", "server": "100:121", "motor": "100:132", "inverter": "100:144", "sensor": "100:156", "power": "100:165", "unknown": "100:175" },
+    "editable": true,
+    "originalLogoRetained": true,
+    "oldPagesPreserved": true,
+    "darkReferenceScreenshotInspected": true,
+    "pageAndComponentReadback": "verified_same_page_5_modes_11_blueprint_components",
+    "themeFrameDimensions": [360, 616],
+    "galleryDimensions": [400, 1072],
+    "emeraldReferenceScreenshotInspected": true
+  },
+  "runtimeContract": { "imageField": "existing image_path only", "newApiFields": false, "adminOrUpload": false, "queryProtocolChanged": false, "fakeTyping": false, "unknownCategory": "neutral_unknown_blueprint" },
+  "validation": { "typeCheckAndBuild": "passed", "jsonAndTokenReferences": "passed_no_unresolved_css_variables", "stylesheetOrder": ["design-tokens.css", "styles.css", "themes.css"], "diffCheck": "passed", "backendAndPublicAuthChanged": false, "browserAcceptance": "not_performed", "testsCreatedOrRun": false },
+  "servicesStarted": false,
+  "realModelOrVectorCalls": false,
+  "migrationOrImportExecuted": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

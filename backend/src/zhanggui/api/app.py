@@ -12,6 +12,7 @@ from zhanggui.api.routes.platform import router as platform_router
 from zhanggui.api.routes.analytics import router as analytics_router
 from zhanggui.api.routes.knowledge import router as knowledge_router
 from zhanggui.api.routes.catalog import router as catalog_router
+from zhanggui.api.routes.catalog_management import router as catalog_management_router
 from zhanggui.api.middleware import RequestLoggingMiddleware
 from zhanggui.analytics.repository import MetaCatalog
 from zhanggui.capabilities.registry import CapabilityRegistry
@@ -93,6 +94,8 @@ def create_app(
     app.state.customer_session_factory = customer_session_factory
     app.state.repository = repository
     app.state.original_gate = asyncio.Semaphore(resolved_settings.knowledge_original_concurrency)
+    app.state.catalog_media_gate = asyncio.Semaphore(2)
+    app.state.catalog_image_read_gate = asyncio.Semaphore(8)
 
     @app.exception_handler(PlatformError)
     async def platform_error_handler(_: Request, error: PlatformError) -> JSONResponse:
@@ -122,4 +125,5 @@ def create_app(
     app.include_router(analytics_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
     app.include_router(catalog_router, prefix="/api/v1")
+    app.include_router(catalog_management_router, prefix="/api/v1")
     return app

@@ -24,3 +24,9 @@
 .copilot-composer { margin-top: var(--space-12); }
 .copilot-composer textarea { max-height: 160px; overflow: auto; color: var(--color-text); }
 .catalog-spec-highlight { background: var(--color-selected); outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.catalog-copilot .catalog-copilot-content { padding-inline: var(--space-copilot-inset); }
+.catalog-copilot .copilot-message :is(p, .answer-text) { font-size: var(--font-fluid-copilot); line-height: var(--line-table); }
+.copilot-messages.has-scroll-above { --fade-top: 14px; }
+.copilot-messages.has-scroll-below { --fade-bottom: 18px; }
+.copilot-messages:is(.has-scroll-above, .has-scroll-below):not(:focus-within) { mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%); }
+@media (forced-colors: active) { .copilot-messages { mask-image: none !important; } }

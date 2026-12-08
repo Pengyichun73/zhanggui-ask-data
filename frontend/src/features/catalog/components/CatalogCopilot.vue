@@ -15,11 +15,19 @@ const viewport = ref<HTMLElement>()
 const back = ref<HTMLButtonElement>()
 let sourceTrigger: HTMLElement | undefined
 const atBottom = ref(true)
+const scrollAbove = ref(false)
+const scrollBelow = ref(false)
 const currentRun = computed(() => copilot.runs[copilot.currentRunId])
 const outstanding = computed(() => !!currentRun.value && !currentRun.value.readDenied && ['queued', 'running', 'cancelling'].includes(currentRun.value.status))
-function trackScroll() { const node = viewport.value; if (node) atBottom.value = node.scrollHeight - node.scrollTop - node.clientHeight < 64 }
-function scrollBottom() { const node = viewport.value; if (node) { node.scrollTop = node.scrollHeight; atBottom.value = true } }
-watch(() => copilot.messages.map(message => message.blocks), async () => { if (atBottom.value) { await nextTick(); scrollBottom() } }, { deep: true, flush: 'post' })
+function trackScroll() { const node = viewport.value; if (node) { atBottom.value = node.scrollHeight - node.scrollTop - node.clientHeight < 64; scrollAbove.value = node.scrollTop > 2; scrollBelow.value = node.scrollHeight - node.scrollTop - node.clientHeight > 2 } }
+function scrollBottom() { const node = viewport.value; if (node) { node.scrollTop = node.scrollHeight; trackScroll() } }
+watch(viewport, (node, _, onCleanup) => {
+  if (!node) return
+  const observer = new ResizeObserver(trackScroll)
+  observer.observe(node)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+watch(() => copilot.messages.map(message => message.blocks), async () => { const following = atBottom.value; await nextTick(); if (following) scrollBottom(); else trackScroll() }, { deep: true, flush: 'post' })
 async function showSource(citation: Citation) {
   sourceTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   source.value = citation
@@ -41,7 +49,7 @@ onBeforeUnmount(stopCatalogObservation)
     </template>
     <template v-else>
       <section class="copilot-context"><p>{{ catalogContext.label.value }}</p><div class="copilot-context-actions"><button type="button" @click="catalogContext.follow">跟随页面</button><button type="button" :disabled="!catalogContext.state.sku_ids.length || catalogContext.state.stale" @click="catalogContext.pin">固定商品</button><button type="button" @click="catalogContext.unbind">解除绑定</button></div><small>提交时保存快照，切换页面不会改变已运行的问题。</small></section>
-      <div ref="viewport" class="catalog-copilot-content copilot-messages" tabindex="0" role="region" aria-label="商品咨询消息，可滚动" @scroll.passive="trackScroll">
+      <div ref="viewport" :class="['catalog-copilot-content', 'copilot-messages', { 'has-scroll-above': scrollAbove, 'has-scroll-below': scrollBelow }]" tabindex="0" role="region" aria-label="商品咨询消息，可滚动" @scroll.passive="trackScroll">
         <p v-if="!catalogCopilotEnabled" class="catalog-scope-note">商品咨询尚未启用。请先显式准备目录数据并配置前后端开关；不会自动启动或导入。</p>
         <p v-else-if="!copilot.messages.length" class="catalog-reading-note">可询问当前型号的规格与适用手册。未绑定具体型号时只列目录候选；本轮不会办理订单或推断兼容性。</p>
         <article v-for="message in copilot.messages" :key="message.id" :class="['copilot-message', message.role]">

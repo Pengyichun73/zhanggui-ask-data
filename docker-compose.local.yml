@@ -36,6 +36,8 @@ x-local-common: &local-common
     KNOWLEDGE_INGEST_ENABLED: "false"
     KNOWLEDGE_SOURCE_DIR: /data/knowledge-source
     KNOWLEDGE_ARTIFACTS_DIR: /data/knowledge-artifacts
+    CATALOG_MINIO_ENDPOINT: tunnel:19000
+    CATALOG_MINIO_SECURE: "false"
   networks:
     - offline
   depends_on:
@@ -107,6 +109,7 @@ services:
       SERVER_MYSQL_PORT: ${SERVER_MYSQL_PORT:-3308}
       SERVER_MILVUS_PORT: ${SERVER_MILVUS_PORT:-19530}
       SERVER_ELASTICSEARCH_PORT: ${SERVER_ELASTICSEARCH_PORT:-19200}
+      SERVER_MINIO_PORT: ${SERVER_MINIO_PORT:-9000}
     volumes:
       - type: bind
         source: ${SERVER_SSH_KEY_FILE:-./deploy/ssh/id_ed25519}

@@ -14,6 +14,14 @@ const routes = [
   ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
   ['GET', '/catalog/categories'], ['GET', '/catalog/skus'],
+  ['GET', '/catalog/access'], ['POST', '/catalog/admin/products'],
+  ['GET', '/catalog/admin/commands/[A-Za-z0-9_-]{1,128}'],
+  ['PUT', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'],
+  ['GET', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/gallery'],
+  ['PUT', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/gallery'],
+  ['POST', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/images'],
+  ['DELETE', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/images/[0-9a-f]{32}'],
+  ['GET', '/catalog/images/[0-9a-f]{32}'],
   ['GET', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'], ['GET', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/documents'],
 ].map(([method, pattern]) => ({ method, pattern: new RegExp(`^/api/v1${pattern}$`) }));
 
@@ -27,12 +35,13 @@ export function classifyRequest(method, pathname, external = false) {
   if (external && !pathname.startsWith('/backend/api/v1/')) return null;
   const upstreamPath = pathname.startsWith('/backend/') ? pathname.slice('/backend'.length) : pathname;
   if (!routes.some(route => route.method === method && route.pattern.test(upstreamPath))) return null;
-  return { upstreamPath };
+  const upload = method === 'POST' && /^\/api\/v1\/catalog\/admin\/skus\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/images$/.test(upstreamPath);
+  return { upstreamPath, maximumRequestBytes: upload ? 2 * 1024 * 1024 : maximumRequestBytes };
 }
 
 export function businessHeaders(incoming) {
   const headers = new Headers();
-  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range']) {
+  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range', 'origin', 'sec-fetch-site', 'x-catalog-intent', 'x-catalog-image-metadata']) {
     const value = incoming.get(name);
     if (value !== null) headers.set(name, value);
   }

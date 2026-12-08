@@ -19,8 +19,11 @@ class CatalogContext(StrictModel):
     view: Literal["catalog", "product", "comparison"]
     sku_ids: list[Identifier] = Field(default_factory=list, max_length=4)
     category_id: Identifier | None = None
+    domain: Identifier | None = None
+    brand: str | None = Field(None, min_length=1, max_length=128)
+    doc_status: Literal["all", "archived", "kb_manual", "source_only"] = "all"
     q: str = Field("", max_length=200)
-    sort: Literal["name_asc", "model_asc"] = "name_asc"
+    sort: Literal["name_asc", "model_asc", "brand_asc", "completeness_desc"] = "name_asc"
     offset: int = Field(0, ge=0, le=1000000)
     limit: int = Field(20, ge=1, le=100)
     filters: list[SpecFilter] = Field(default_factory=list, max_length=10)
@@ -41,11 +44,19 @@ class CatalogContext(StrictModel):
             raise ValueError("规格摘录上下文至少需要两个型号")
         return self
 
+    def request_value(self) -> dict:
+        value = self.model_dump(mode="json")
+        for field, default in (("domain", None), ("brand", None), ("doc_status", "all")):
+            if value[field] == default:
+                value.pop(field)
+        return value
+
 
 async def resolve_snapshot(session, context: CatalogContext) -> dict:
     try:
         service = CatalogService(session)
-        query = CatalogQuery(q=context.q, category_id=context.category_id, sort=context.sort, offset=context.offset,
+        query = CatalogQuery(q=context.q, category_id=context.category_id, domain=context.domain, brand=context.brand,
+                             doc_status=context.doc_status, sort=context.sort, offset=context.offset,
                              filters=json.dumps([item.model_dump() for item in context.filters]), limit=min(6, context.limit))
         candidates, _ = await service.repository.list_skus(query, context.filters)
         identifiers = context.sku_ids or [row[0].id for row in candidates]
@@ -71,7 +82,7 @@ async def resolve_snapshot(session, context: CatalogContext) -> dict:
                           "model_code": detail["model_code"], "catalog_version": detail["catalog_version"],
                           "category_id": detail["category_id"], "specifications": detail["specifications"],
                           "documents": documents[identifier]})
-        value = {"schema_version": "catalog-snapshot.v1", "request": context.model_dump(mode="json"), "items": items}
+        value = {"schema_version": "catalog-snapshot.v1", "request": context.request_value(), "items": items}
         return {**value, "fingerprint": request_hash("catalog.snapshot", value)}
     except (SQLAlchemyError, ValueError) as error:
         raise translate_catalog_error(error) from None

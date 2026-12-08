@@ -1,0 +1,43 @@
+{
+  "phase": "Visual Step 2 · Deterministic Catalog Facets",
+  "updatedOn": "2026-12-08",
+  "status": "code_and_editable_design_complete_static_validation_only",
+  "report": "../../deploy/catalog-facets-step2.md",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "readOnlyBeforeGeneration": true,
+    "screenId": "6fd75c5574aa4228848b3a71a9baa688",
+    "htmlResource": "projects/820785472956709728/files/d4df74f0707e45cd91cc95c6b0184a36",
+    "imageResource": "projects/820785472956709728/files/40a9c8a1ae474c49ad050b5ce2c8920e",
+    "localArchive": "Private .deploy/catalog-facets/stitch.html and stitch.png",
+    "archiveSha256": { "html": "aab26f97874b14e98c93d15787762156c5281408894c34ccfaff4d1ee48f8a79", "png": "cdb762e9ab783136f2c3b1d4577e177baf5894449886277262dc1ffd4b30eb30" },
+    "htmlAndImageReviewed": true,
+    "rejected": ["Added legacy left sidebar", "Invented industrial product examples", "Unregistered temperature/protection/interface filter fields", "Fake page counts or domain totals", "Logo placeholder replacing original image"]
+  },
+  "figma": {
+    "fileBinding": "../m1-workspace/manifest.json#figma.fileKey",
+    "pageId": "103:24",
+    "frames": { "desktop": "103:25", "mobile": "103:91" },
+    "dimensions": { "desktop": [1440, 900], "mobile": [390, 844] },
+    "reusedFieldComponent": "89:24",
+    "readback": { "desktopInstances": 12, "mobileInstances": 5, "parentPageVerified": true, "originalLogoInstancesRetained": true },
+    "mobileScreenshotInspected": true,
+    "editable": true,
+    "oldPagesPreserved": true
+  },
+  "queryExtensions": ["domain", "brand", "doc_status", "brand_asc", "completeness_desc"],
+  "domainCountScope": "all_catalog_skus_before_query_filters",
+  "brandScope": "selected_domain_before_query_filters",
+  "oldLimitOffsetAndDefault20Retained": true,
+  "browserPageAliases": ["page", "pageSize"],
+  "databaseSchemaChanged": false,
+  "newRestPaths": false,
+  "adminOrUploadImplemented": false,
+  "validation": { "pythonAst": "passed_13_files", "jsonSchemas": "passed_3_models", "openApi": "passed_4_paths_without_requests", "domainConfiguration": "passed_3_definitions", "typeCheckAndBuild": "passed", "jsonAndDiff": "passed", "runtimeSqlAndBrowserAcceptance": "not_performed" },
+  "testsGeneratedModifiedOrRun": false,
+  "servicesStarted": false,
+  "migrationOrImportExecuted": false,
+  "realModelOrVectorCalls": false,
+  "gitCommitOrPushPerformed": false,
+  "deploymentPerformed": false
+}

@@ -12,8 +12,33 @@ from zhanggui.core.errors import PlatformError
 
 
 class CatalogService:
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, media_enabled: bool = False):
         self.repository = CatalogRepository(session)
+        self.media_enabled = media_enabled
+
+    async def images(self, identifiers):
+        if not self.media_enabled or not identifiers:
+            return {}
+        from zhanggui.catalog.media import public_image
+        from zhanggui.catalog.media_models import CatalogGallery, CatalogImage
+        from sqlalchemy import select
+
+        session = self.repository.session
+        defaults = {gallery.sku_id: gallery.default_image_id for gallery in (await session.scalars(select(CatalogGallery).where(CatalogGallery.sku_id.in_(identifiers)))).all()}
+        rows = (await session.scalars(select(CatalogImage).where(CatalogImage.sku_id.in_(identifiers)).order_by(CatalogImage.sort_order, CatalogImage.id).limit(1201))).all()
+        result = defaultdict(list)
+        for image in rows:
+            result[image.sku_id].append(public_image(image, defaults.get(image.sku_id, "")))
+        if len(rows) > 1200 or any(len(values) > 12 or sum(image["isDefault"] for image in values) != 1 for values in result.values()) or set(defaults) != set(result):
+            raise ValueError("Stored gallery default or size is invalid")
+        return result
+
+    @staticmethod
+    def with_images(card, images):
+        default = next((image for image in images if image["isDefault"]), None)
+        if default:
+            card = {**card, "image_path": default["url"], "image_source_url": default["sourceUrl"], "image_license": default["license"]}
+        return {**card, "images": images}
 
     @staticmethod
     def attribute(item: SpecAttribute):
@@ -46,11 +71,11 @@ class CatalogService:
                 "source_title": checked.source_title, "source_url": checked.source_url, "source_note": checked.source_note,
                 "specifications": specifications, "document_count": document_count, "data_kind": "curated_reference"}
 
-    async def categories(self):
+    async def categories(self, domain: str | None = None):
         categories, attributes = await self.repository.categories()
         return {"items": [{"id": item.id, "name": item.name, "slug": item.slug, "parent_id": item.parent_id,
                            "attributes": [self.attribute(attribute) for attribute in attributes if attribute.category_id == item.id]}
-                          for item in categories]}
+                          for item in categories], "facets": await self.repository.facets(categories, domain)}
 
     async def list_skus(self, query: CatalogQuery):
         try:
@@ -70,7 +95,8 @@ class CatalogService:
         documents = defaultdict(int)
         for document in await self.repository.documents(identifiers):
             documents[document.sku_id] += 1
-        return {"items": [self.card(row, specifications[row[0].id][:4], documents[row[0].id]) for row in rows],
+        images = await self.images(identifiers)
+        return {"items": [self.with_images(self.card(row, specifications[row[0].id][:4], documents[row[0].id]), images.get(row[0].id, [])) for row in rows],
                 "total": total, "limit": query.limit, "offset": query.offset}
 
     async def get_sku(self, identifier: str):
@@ -81,7 +107,8 @@ class CatalogService:
         if set(values) - {attribute.id for attribute in attributes}:
             raise ValueError("Stored detail specification category mismatch")
         specifications = [self.specification(attribute, values.get(attribute.id)) for attribute in attributes]
-        return {**self.card(row, specifications, len(await self.repository.documents([identifier]))),
+        card = self.with_images(self.card(row, specifications, len(await self.repository.documents([identifier]))), (await self.images([identifier])).get(identifier, []))
+        return {**card,
                 "description": row[1].description, "series": row[1].series, "variant_label": row[0].variant_label,
                 "legacy_links": [{"source_system": item.source_system, "source_sku_id": item.source_sku_id,
                                   "basis": item.basis, "demo_mapping": item.demo_mapping} for item in legacy]}

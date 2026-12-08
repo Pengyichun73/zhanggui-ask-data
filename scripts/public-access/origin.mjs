@@ -32,7 +32,8 @@ export const server = http.createServer(async (request, response) => {
   const leaseMs = leasedStream ? streamLeaseMs(claims) : null;
   if (leaseMs === 0) { reject(401); return; }
   const length = request.headers['content-length'];
-  if (length && (!/^\d+$/.test(length) || Number(length) > maximumRequestBytes)) { reject(413); return; }
+  const requestBytes = route.maximumRequestBytes ?? maximumRequestBytes;
+  if (length && (!/^\d+$/.test(length) || Number(length) > requestBytes)) { reject(413); return; }
   const incomingHeaders = new Headers(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, Array.isArray(value) ? value.join(', ') : value]]));
   const headers = businessHeaders(incomingHeaders);
   headers.set('X-Zhanggui-Gateway-Key', configuration.gatewaySecret);
@@ -65,7 +66,7 @@ export const server = http.createServer(async (request, response) => {
   let received = 0;
   const limiter = new Transform({ transform(chunk, encoding, callback) {
     received += chunk.length;
-    if (received > maximumRequestBytes) { if (!response.headersSent) reject(413); callback(new Error('Request too large')); }
+    if (received > requestBytes) { if (!response.headersSent) reject(413); callback(new Error('Request too large')); }
     else callback(null, chunk);
   } });
   limiter.on('error', () => upstream.destroy());

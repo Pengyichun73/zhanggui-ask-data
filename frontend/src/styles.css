@@ -39,6 +39,9 @@ h2 { font-size: var(--font-section); line-height: var(--line-section); font-weig
 p { font-size: var(--font-body); line-height: var(--line-body); }
 small { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); }
 strong { font-weight: 500; }
+.is-streaming-text::after { content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -.1em; background: var(--color-primary); animation: text-caret-breathe var(--duration-indeterminate) var(--ease-micro) infinite alternate; }
+@keyframes text-caret-breathe { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .is-streaming-text::after { animation: none; } }
 
 .muted { color: var(--color-secondary); }
 .small { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); }

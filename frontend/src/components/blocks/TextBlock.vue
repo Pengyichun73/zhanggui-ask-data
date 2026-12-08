@@ -44,5 +44,5 @@ function selected(citation: Citation) {
 </script>
 
 <template>
-  <div class="answer-text"><template v-for="segment in segments" :key="segment.offset"><InlineCitation v-if="segment.citation && segment.number" :citation="segment.citation" :number="segment.number" :selected="selected(segment.citation)" @citation="$emit('citation', $event)" /><template v-else>{{ segment.text }}</template></template></div>
+  <div :class="['answer-text', { 'is-streaming-text': streaming && block.deliveryState === 'streaming' && !displayFrozen }]" :aria-busy="streaming && block.deliveryState === 'streaming' && !displayFrozen ? true : undefined"><template v-for="segment in segments" :key="segment.offset"><InlineCitation v-if="segment.citation && segment.number" :citation="segment.citation" :number="segment.number" :selected="selected(segment.citation)" @citation="$emit('citation', $event)" /><template v-else>{{ segment.text }}</template></template></div>
 </template>

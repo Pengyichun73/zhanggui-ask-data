@@ -1,0 +1,8 @@
+{
+  "schema_version": "catalog-domains.v1",
+  "domains": [
+    { "id": "network", "name": "网络与通信", "category_ids": ["routers"] },
+    { "id": "compute", "name": "计算与终端", "category_ids": ["laptops"] },
+    { "id": "display", "name": "显示与视觉", "category_ids": ["monitors"] }
+  ]
+}

@@ -1,0 +1,35 @@
+.catalog-image-gallery { position: relative; min-width: 0; max-width: 100%; }
+.gallery-count { position: absolute; bottom: var(--space-8); right: var(--space-8); padding: var(--space-4) var(--space-8); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-pill); font-size: var(--font-auxiliary); }
+.detail-gallery-track { position: relative; display: flex; width: 100%; max-width: 560px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-gutter: stable; padding: var(--space-6); }
+.detail-gallery-slide { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
+.gallery-controls, .gallery-thumbnails { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-8); }
+.gallery-controls button, .gallery-thumbnails button { min-height: var(--layout-touch-target); border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); padding: var(--space-6); background: var(--color-surface); color: var(--color-text); }
+.gallery-controls button:disabled { color: var(--color-disabled); background: var(--color-disabled-bg); }
+.gallery-thumbnails button { width: 80px; overflow: hidden; }
+.gallery-thumbnails button:focus-visible { overflow: visible; }
+.gallery-thumbnails button[aria-pressed="true"] { border-color: var(--color-primary); background: var(--color-selected); }
+.gallery-thumbnails img { display: block; object-fit: contain; max-width: 100%; }
+.gallery-thumbnails img.failed { visibility: hidden; }
+.gallery-thumbnails button[data-unavailable]::after { content: attr(data-unavailable); display: block; font-size: var(--font-auxiliary); }
+.gallery-thumbnails span { display: block; font-size: var(--font-auxiliary); font-variant-numeric: tabular-nums; }
+.catalog-management-form, .catalog-management-gallery { min-width: 0; margin-top: var(--space-20); padding: var(--space-20); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); overflow-wrap: anywhere; }
+.catalog-management-form fieldset { min-width: 0; border: 0; padding: 0; display: grid; gap: var(--space-16); }
+.catalog-management-form legend { padding: 0; margin-bottom: var(--space-16); font-weight: 600; }
+.management-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); }
+.catalog-management-form label, .catalog-management-gallery label { min-width: 0; display: grid; gap: var(--space-6); font-size: var(--font-table); }
+.catalog-management-form input, .catalog-management-form select, .catalog-management-form textarea, .catalog-management-gallery input:not([type="radio"]):not([type="checkbox"]), .catalog-management-gallery textarea { width: 100%; min-width: 0; max-width: 100%; padding: var(--space-8); border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); background: var(--color-surface); color: var(--color-text); font: inherit; box-sizing: border-box; }
+.catalog-management-form textarea, .catalog-management-gallery textarea { resize: vertical; }
+.catalog-management-form :disabled, .catalog-management-gallery :disabled { cursor: not-allowed; color: var(--color-disabled); }
+.catalog-management-gallery .management-checkbox { display: flex; flex-direction: row; align-items: center; gap: var(--space-8); min-height: var(--layout-touch-target); }
+.management-drop { padding: var(--space-20); margin-block: var(--space-16); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface-subtle); }
+.management-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-16); margin-block: var(--space-16); }
+.management-images article { min-width: 0; padding: var(--space-12); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
+.management-images img { display: block; max-width: 100%; object-fit: contain; background: var(--color-surface-subtle); }
+.management-images img.failed { visibility: hidden; }
+.management-images p { margin-block: var(--space-8); font-size: var(--font-auxiliary); }
+.management-review { display: grid; gap: var(--space-12); width: 100%; }
+.management-review div { display: grid; grid-template-columns: minmax(80px, 1fr) minmax(0, 3fr); gap: var(--space-12); }
+.management-review dt { color: var(--color-secondary); }
+.management-review dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@container catalog-canvas (max-width: 600px) { .management-fields, .management-review div { grid-template-columns: minmax(0, 1fr); } .catalog-management-form, .catalog-management-gallery { padding: var(--space-12); } }
+@media (prefers-reduced-motion: reduce) { .detail-gallery-track { scroll-behavior: auto; } }

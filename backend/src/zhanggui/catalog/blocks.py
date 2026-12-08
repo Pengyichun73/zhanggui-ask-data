@@ -53,6 +53,9 @@ class OpenComparison(StrictModel):
 class CatalogFilters(StrictModel):
     category_id: Identifier | None = None
     q: str = Field("", max_length=200)
+    domain: Identifier | None = None
+    brand: str | None = Field(None, min_length=1, max_length=128)
+    doc_status: Literal["all", "archived", "kb_manual", "source_only"] = "all"
     filters: list[SpecFilter] = Field(default_factory=list, max_length=10)
 
 

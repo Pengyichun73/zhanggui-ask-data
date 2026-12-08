@@ -7,7 +7,7 @@
   --catalog-panel-min: 360px;
   --catalog-panel-max: 420px;
   --catalog-side-width: 400px;
-  --catalog-content-padding: var(--space-24);
+  --catalog-content-padding: var(--space-canvas-inset);
   --catalog-sheet-height: min(720px, calc(100dvh - var(--catalog-header-height) - var(--space-64) - var(--space-4)));
   height: 100dvh;
   min-height: 0;
@@ -34,10 +34,10 @@
 .catalog-assistant-label { font-size: var(--font-table); }
 .catalog-mobile-navigation { display: none; }
 .catalog-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--catalog-side-width); height: calc(100% - var(--catalog-header-height)); min-width: 0; min-height: 0; position: relative; overflow: hidden; }
-.catalog-main { min-width: 0; min-height: 0; padding: var(--catalog-content-padding); overflow: auto; scrollbar-gutter: stable; container-type: inline-size; scroll-padding: var(--layout-focus-inset); }
+.catalog-main { min-width: 0; min-height: 0; padding: var(--catalog-content-padding); overflow: auto; scrollbar-gutter: stable; container-type: inline-size; container-name: catalog-canvas; scroll-padding: var(--layout-focus-inset); }
 .catalog-main:focus-visible, .catalog-copilot:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: calc(-1 * var(--layout-focus-inset)); }
 .catalog-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-16); margin-bottom: var(--space-20); }
-.catalog-heading h1 { margin-top: var(--space-12); }
+.catalog-heading h1 { margin-top: var(--space-12); font-size: var(--font-fluid-title); }
 .catalog-heading p { color: var(--color-secondary); margin-top: var(--space-8); font-size: var(--font-table); line-height: var(--line-table); }
 .catalog-search { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-10) var(--space-12); border: 1px solid var(--color-disabled-border); border-radius: var(--radius-control); background: var(--color-disabled-bg); color: var(--color-disabled); max-width: 100%; min-width: 0; }
 .catalog-search input { min-width: 0; width: 180px; border: 0; background: transparent; font-size: var(--font-table); color: var(--color-disabled); opacity: 1; }
@@ -106,10 +106,19 @@
 @media (max-width: 760px) { .m1-workspace { --catalog-content-padding: var(--space-18); } .catalog-search { width: 100%; } .catalog-search input { flex: 1; width: 0; } }
 @media (max-width: 480px) {
   .m1-workspace { --catalog-content-padding: var(--space-16); }
-  .catalog-topbar { gap: var(--space-4); padding-inline: var(--space-8); }
-  .catalog-topbar-actions { gap: var(--space-4); }
+  .catalog-topbar { gap: var(--space-6); padding-inline: var(--space-8); }
+  .catalog-topbar-actions { gap: var(--space-6); }
   .catalog-assistant-label { display: none; }
   .catalog-brand strong { font-size: var(--font-table); }
   .catalog-empty-example { padding: var(--space-32) var(--space-16); }
+  .catalog-legacy-link { display: none; }
+  .theme-select select { max-width: 104px; padding-inline: var(--space-4); }
 }
+.catalog-copilot { container-type: inline-size; container-name: catalog-copilot; }
+.m1-workspace, .m1-workspace * { scrollbar-width: auto; }
+.m1-workspace :is(button, .button):not(.catalog-resize-handle) { transition-property: color, background-color, border-color, opacity, transform; transition-duration: var(--duration-micro), var(--duration-micro), var(--duration-micro), var(--duration-micro), var(--duration-press); transition-timing-function: var(--ease-micro); }
+.m1-workspace :is(button, .button):active:not(:disabled):not(.catalog-resize-handle) { transform: scale(var(--press-scale)); }
+.m1-workspace.is-resizing .catalog-body, .m1-workspace.is-resizing .catalog-copilot { transition: none; }
+.catalog-product-card, .copilot-product-card { box-shadow: var(--rim-light); }
+@media (max-width: 360px) { .catalog-brand strong { display: none; } }
 @media (prefers-reduced-motion: reduce) { .m1-workspace *, .m1-workspace *::before, .m1-workspace *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

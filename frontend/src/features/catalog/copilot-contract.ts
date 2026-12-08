@@ -5,6 +5,7 @@ export interface CatalogContext {
   schema_version: 'catalog-context.v1'; context_id: string; context_version: number
   binding: 'unbound' | 'following' | 'pinned'; view: 'catalog' | 'product' | 'comparison'
   sku_ids: string[]; category_id: string | null; q: string; filters: SpecFilter[]
+  domain?: string | null; brand?: string | null; doc_status?: CatalogQuery['doc_status']
   sort: CatalogQuery['sort']; offset: number; limit: number
 }
 export interface ProductCardItem {
@@ -14,7 +15,7 @@ export interface ProductCardItem {
 export type StorefrontAction =
   | { kind: 'open_product'; skuId: string }
   | { kind: 'highlight_spec'; skuId: string; attributeId: string }
-  | { kind: 'apply_filters'; filters: Pick<CatalogQuery, 'category_id' | 'q' | 'filters'> }
+  | { kind: 'apply_filters'; filters: Pick<CatalogQuery, 'category_id' | 'q' | 'filters' | 'domain' | 'brand' | 'doc_status'> }
   | { kind: 'open_comparison'; skuIds: string[] }
 export interface ProductCardsBlock { type: 'product_cards'; schemaVersion: 'catalog-blocks.v1'; items: ProductCardItem[]; fallbackText: string }
 export interface UiActionBlock {
@@ -34,13 +35,16 @@ export function readStorefrontAction(value: unknown): StorefrontAction | undefin
   if (value.kind === 'open_product' && id(value.skuId) && exact(value, ['kind', 'skuId'])) return value as unknown as StorefrontAction
   if (value.kind === 'highlight_spec' && id(value.skuId) && id(value.attributeId) && exact(value, ['kind', 'skuId', 'attributeId'])) return value as unknown as StorefrontAction
   if (value.kind === 'open_comparison' && identifiers(value.skuIds, 2, 4) && exact(value, ['kind', 'skuIds'])) return value as unknown as StorefrontAction
-  if (value.kind === 'apply_filters' && object(value.filters) && exact(value, ['kind', 'filters']) && exact(value.filters, ['category_id', 'q', 'filters'])) {
+  if (value.kind === 'apply_filters' && object(value.filters) && exact(value, ['kind', 'filters']) && exact(value.filters, ['category_id', 'q', 'filters', 'domain', 'brand', 'doc_status'])) {
     try {
       const candidate = value.filters
       if (typeof candidate.q !== 'string' || candidate.category_id !== null && !id(candidate.category_id) || !Array.isArray(candidate.filters)) return
+      if (candidate.domain !== undefined && candidate.domain !== null && !id(candidate.domain)
+        || candidate.brand !== undefined && candidate.brand !== null && (typeof candidate.brand !== 'string' || !candidate.brand.length || candidate.brand.length > 128)
+        || candidate.doc_status !== undefined && !['all', 'archived', 'kb_manual', 'source_only'].includes(String(candidate.doc_status))) return
       const query = { ...candidate, limit: 20, offset: 0, sort: 'name_asc' } as CatalogQuery
       const parsed = parseCatalogQuery(catalogParams(query))
-      return { kind: 'apply_filters', filters: { category_id: parsed.category_id, q: parsed.q, filters: parsed.filters } }
+      return { kind: 'apply_filters', filters: { category_id: parsed.category_id, q: parsed.q, filters: parsed.filters, domain: parsed.domain, brand: parsed.brand, doc_status: parsed.doc_status } }
     } catch { return }
   }
 }
@@ -51,7 +55,7 @@ export function readCatalogContext(value: unknown): CatalogContext | undefined {
     || !['unbound', 'following', 'pinned'].includes(String(value.binding)) || !['catalog', 'product', 'comparison'].includes(String(value.view))
     || !identifiers(value.sku_ids, 0, 4) || value.binding === 'unbound' && value.sku_ids.length || value.binding === 'pinned' && !value.sku_ids.length) return
   if (value.view === 'product' && value.binding !== 'unbound' && value.sku_ids.length !== 1 || value.view === 'comparison' && value.sku_ids.length < 2) return
-  const action = readStorefrontAction({ kind: 'apply_filters', filters: { category_id: value.category_id, q: value.q, filters: value.filters } })
+  const action = readStorefrontAction({ kind: 'apply_filters', filters: { category_id: value.category_id, q: value.q, filters: value.filters, domain: value.domain, brand: value.brand, doc_status: value.doc_status } })
   if (!action || action.kind !== 'apply_filters') return
   let pagination: CatalogQuery
   try { pagination = parseCatalogQuery(catalogParams({ ...action.filters, sort: value.sort as CatalogQuery['sort'], offset: Number(value.offset), limit: Number(value.limit) })) } catch { return }

@@ -1,0 +1,23 @@
+{
+  "updatedOn": "2026-12-08",
+  "status": "limited_runtime_smoke_passed_public_release_pending",
+  "scope": ["explicit owner allowlist", "existing-category product create and basic edit", "authenticated server-MinIO image gallery with local Pillow", "receipt recovery", "default preview and ordering", "detail carousel"],
+  "decisions": [
+    "No account, category, specification, order or knowledge-write administration",
+    "No automatic admin in local mode",
+    "Origin allowlist and explicit intent required for all management writes",
+    "At most 12 images, 2MiB each, PNG/JPEG/WebP only; validated locally and stored in server private MinIO",
+    "Source and license are admin declarations, not platform-verified copyright claims",
+    "Confirmed upload is never retried merely because the display refresh failed",
+    "Uncertain commit retains files rather than risking removal of committed references",
+    "Gallery default references the same SKU through a composite foreign key",
+    "Managed image URLs use the current same-origin API base",
+    "Empty gallery preserves previous selection fingerprint encoding",
+    "Existing logo, themes and reduced-motion behavior preserved"
+  ],
+  "environmentCompleted": ["Pillow and MinIO SDK dependency image", "explicit 0009 prerequisite and 0010 migration", "admin owner and exact Origin configuration", "private bucket and dedicated MinIO policy", "SSH S3 forwarding permission", "read-only database and bucket diagnostics"],
+  "runtimeReport": "../../deploy/catalog-minio.md",
+  "runtimeVerified": ["upload and idempotent receipt replay", "same-key changed request rejected", "image reorder and default", "default deletion and fallback", "catalog filters and counts", "real model and scoped citations", "PDF HEAD and Range with owner isolation"],
+  "runtimePending": ["MySQL concurrency and commit-loss fault injection", "orphan maintenance", "390/760/1280/1440 browser inspection", "public gateway route publication"],
+  "ready": false
+}

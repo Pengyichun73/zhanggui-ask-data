@@ -75,7 +75,8 @@ export default {
       } catch { return failure(503, 'Rate protection unavailable'); }
     }
     const length = request.headers.get('content-length');
-    if (length && (!/^\d+$/.test(length) || Number(length) > maximumRequestBytes)) return failure(413, 'Request too large');
+    const requestBytes = route?.maximumRequestBytes ?? maximumRequestBytes;
+    if (length && (!/^\d+$/.test(length) || Number(length) > requestBytes)) return failure(413, 'Request too large');
     let body;
     if (!['GET', 'HEAD'].includes(request.method) && request.body) {
       const reader = request.body.getReader();
@@ -86,7 +87,7 @@ export default {
           const chunk = await reader.read();
           if (chunk.done) break;
           received += chunk.value.byteLength;
-          if (received > maximumRequestBytes) { await reader.cancel(); return failure(413, 'Request too large'); }
+          if (received > requestBytes) { await reader.cancel(); return failure(413, 'Request too large'); }
           chunks.push(chunk.value);
         }
       } catch { return failure(400, 'Invalid request body'); }

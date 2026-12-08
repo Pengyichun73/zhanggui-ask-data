@@ -5,17 +5,20 @@ import ProductGallery from './ProductGallery.vue'
 import SpecificationTable from './SpecificationTable.vue'
 import RelatedDocuments from './RelatedDocuments.vue'
 import SelectionButtons from './SelectionButtons.vue'
+import { readCatalogAccess } from '../../../services/catalog-management'
 
 const props = defineProps<{ skuId: string; backHref: string }>()
 const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => props.skuId)
 const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => props.skuId)
+const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
 </script>
 <template>
   <a class="catalog-back-link" :href="backHref">← 返回商品目录</a>
   <div v-if="detail.loading.value" class="catalog-read-skeleton detail" role="status" aria-label="正在读取商品详情"></div>
   <section v-else-if="detail.error.value" class="catalog-read-state" role="status"><h1>{{ detail.error.value.status === 404 ? '未找到该商品' : '商品详情暂不可读取' }}</h1><p>{{ detail.error.value.message }}</p><button type="button" class="button secondary" @click="detail.refresh">重新读取</button></section>
   <template v-else-if="detail.data.value">
-    <section class="catalog-product-hero"><ProductGallery :path="detail.data.value.image_path" :name="detail.data.value.name" detail /><span class="catalog-demo-label">厂商资料整理 · 非实时交易</span><h1>{{ detail.data.value.name }}</h1><p class="catalog-product-model">{{ detail.data.value.brand }} · {{ detail.data.value.model_code }} · 目录版本 {{ detail.data.value.catalog_version }}</p><p>{{ detail.data.value.description }}</p><p class="catalog-reading-note">{{ detail.data.value.source_note }}</p><a v-if="detail.data.value.source_url" :href="detail.data.value.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a></section>
+    <section class="catalog-product-hero"><ProductGallery :path="detail.data.value.image_path" :images="detail.data.value.images" :name="detail.data.value.name" :category-id="detail.data.value.category_id" :category-name="detail.data.value.category_name" detail /><span class="catalog-demo-label">厂商资料整理 · 非实时交易</span><h1>{{ detail.data.value.name }}</h1><p class="catalog-product-model">{{ detail.data.value.brand }} · {{ detail.data.value.model_code }} · 目录版本 {{ detail.data.value.catalog_version }}</p><p>{{ detail.data.value.description }}</p><p class="catalog-reading-note">{{ detail.data.value.source_note }}</p><a v-if="detail.data.value.source_url" :href="detail.data.value.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a></section>
+    <a v-if="access.data.value?.can_manage" class="catalog-back-link" :href="`#/catalog/manage?sku_id=${encodeURIComponent(skuId)}`">维护此商品与图库</a>
     <SelectionButtons :sku-id="skuId" />
     <SpecificationTable :specifications="detail.data.value.specifications" :sku-id="skuId" />
     <section v-if="documents.loading.value" class="catalog-read-skeleton" role="status" aria-label="正在读取资料元信息"></section>

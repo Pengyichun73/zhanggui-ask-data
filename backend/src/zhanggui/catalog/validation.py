@@ -33,7 +33,9 @@ async def validate_result(session, snapshot: dict, result: dict) -> None:
                     actions.add(checked["actionId"])
                     action = checked["action"]
                     if action["kind"] == "apply_filters":
-                        if action["filters"] != {key: snapshot["request"][key] for key in ("category_id", "q", "filters")}:
+                        expected_filters = {key: snapshot["request"][key] for key in ("category_id", "q", "filters")}
+                        expected_filters.update({"domain": snapshot["request"].get("domain"), "brand": snapshot["request"].get("brand"), "doc_status": snapshot["request"].get("doc_status", "all")})
+                        if action["filters"] != expected_filters:
                             raise ValueError("Filters differ from accepted snapshot")
                     else:
                         sku_ids = action["skuIds"] if action["kind"] == "open_comparison" else [action["skuId"]]

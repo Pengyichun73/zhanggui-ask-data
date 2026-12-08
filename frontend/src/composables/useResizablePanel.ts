@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
 export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
   const storageKey = 'zhanggui.v2.layout.v1'
@@ -65,8 +65,8 @@ export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
     const previousWidth = savedWidth
     function move(next: PointerEvent) {
       if (next.pointerId !== pointer) return
-      pending = clamp(startWidth + startX - next.clientX)
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; width.value = pending })
+      pending = startWidth + startX - next.clientX
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; width.value = clamp(pending) })
     }
     function finish(cancelled: boolean) {
       cancelAnimationFrame(frame)
@@ -77,12 +77,15 @@ export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
       finishDrag = undefined
       dragging.value = false
       if (cancelled) { savedWidth = previousWidth; width.value = startWidth }
-      else setWidth(pending)
+      else if (pending < 290) {
+        setOpen(false)
+        void nextTick(() => document.getElementById('catalog-copilot-trigger')?.focus({ preventScroll: true }))
+      } else setWidth(pending)
       if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer)
     }
     function release(next: PointerEvent) {
       if (next.pointerId !== pointer) return
-      pending = clamp(startWidth + startX - next.clientX)
+      pending = startWidth + startX - next.clientX
       finish(false)
     }
     function cancel(next: PointerEvent) { if (next.pointerId === pointer) finish(true) }

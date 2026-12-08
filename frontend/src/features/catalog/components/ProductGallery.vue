@@ -1,14 +1,35 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import Icon from '../../../components/Icon.vue'
-const props = defineProps<{ path: string | null; name: string; detail?: boolean }>()
-const ready = ref(false)
-const failed = ref(false)
-watch(() => props.path, () => { ready.value = false; failed.value = false })
+import { computed, nextTick, ref, watch } from 'vue'
+import type { ProductImage } from '../types'
+import { catalogMediaUrl } from '../../../services/catalog'
+import ProductVisual from './ProductVisual.vue'
+const props = defineProps<{ path: string | null; name: string; detail?: boolean; categoryId?: string; categoryName?: string; images?: ProductImage[] }>()
+const track = ref<HTMLElement>()
+const active = ref(0)
+function failedThumbnail(event: Event) { if (event.target instanceof HTMLImageElement) { event.target.classList.add('failed'); event.target.parentElement?.setAttribute('data-unavailable', '图片不可用') } }
+const images = computed(() => [...(props.images ?? [])].sort((first, second) => first.sortOrder - second.sortOrder))
+const defaultImage = computed(() => images.value.find(image => image.isDefault))
+const multiple = computed(() => !!props.detail && images.value.length > 1)
+function choose(index: number) {
+  const node = track.value
+  if (!node) return
+  const slide = node.children[index] as HTMLElement | undefined
+  const first = node.children[0] as HTMLElement | undefined
+  if (slide && first) node.scrollTo({ left: slide.offsetLeft - first.offsetLeft, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+function scrolled() { const node = track.value; const first = node?.children[0] as HTMLElement | undefined; if (node && first?.clientWidth) active.value = Math.max(0, Math.min(images.value.length - 1, Math.round(node.scrollLeft / first.clientWidth))) }
+watch(() => images.value.map(image => image.id + ':' + image.isDefault).join(','), async () => {
+  active.value = Math.max(0, images.value.findIndex(image => image.isDefault))
+  await nextTick()
+  const node = track.value
+  const slide = node?.children[active.value] as HTMLElement | undefined
+  const first = node?.children[0] as HTMLElement | undefined
+  if (node && slide && first) node.scrollLeft = slide.offsetLeft - first.offsetLeft
+}, { immediate: true })
 </script>
 <template>
-  <div :class="['catalog-product-gallery', { 'is-detail': detail }]">
-    <img v-if="path && !failed" :key="path" :src="path" :alt="name" :class="{ ready }" width="640" height="320" loading="lazy" decoding="async" @load="ready = true" @error="failed = true" />
-    <div v-else><Icon name="book-open" :size="24" /><span>{{ failed ? '图片暂不可用' : '暂无已授权图片' }}</span></div>
+  <div class="catalog-image-gallery" @error.capture="failedThumbnail">
+    <template v-if="multiple"><div ref="track" class="detail-gallery-track" tabindex="0" role="region" :aria-label="`${name}商品图片，可横向滚动`" @scroll.passive="scrolled" @keydown.left.prevent="choose(Math.max(0, active - 1))" @keydown.right.prevent="choose(Math.min(images.length - 1, active + 1))"><div v-for="image in images" :key="image.id" class="detail-gallery-slide"><ProductVisual :path="image.url" :name="image.alt" :category-id="categoryId" :category-name="categoryName" detail /></div></div><div class="gallery-controls"><button type="button" :disabled="active === 0" @click="choose(active - 1)">上一张</button><span>{{ active + 1 }} / {{ images.length }}</span><button type="button" :disabled="active === images.length - 1" @click="choose(active + 1)">下一张</button></div><div class="gallery-thumbnails" aria-label="商品图片缩略图"><button v-for="(image, index) in images" :key="image.id" type="button" :aria-label="`查看第${index + 1}张：${image.alt}`" :aria-pressed="active === index" @click="choose(index)"><img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="64" height="48" loading="lazy" /></button></div><p class="catalog-reading-note">{{ images[active]?.sourceNote }} · 展示许可：{{ images[active]?.license }}</p></template>
+    <template v-else><ProductVisual :path="defaultImage?.url ?? path" :name="defaultImage?.alt ?? name" :category-id="categoryId" :category-name="categoryName" :detail="detail" /><span v-if="!detail && images.length > 1" class="gallery-count">{{ images.length }} 张图片</span></template>
   </div>
 </template>
