@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { CatalogCategory, CatalogMetadata, CatalogQuery, SpecFilter } from '../types'
 import { catalogHref } from '../catalog-query'
+import DomainStrip from './DomainStrip.vue'
 
 const props = defineProps<{ query: CatalogQuery; categories: CatalogCategory[]; metadataReady: boolean; metadata?: CatalogMetadata | null }>()
 const draft = ref<CatalogQuery>({ ...props.query, filters: props.query.filters.map(item => ({ ...item })) })
@@ -64,16 +65,16 @@ function submit() {
 }
 </script>
 <template>
-  <form class="catalog-filters" aria-label="商品搜索与筛选" @submit.prevent="submit">
-    <div class="catalog-filter-fields">
-      <label>细分类目<select v-model="draft.category_id" :disabled="!metadataReady" @change="changeCategory"><option :value="null">全部类目</option><option v-if="draft.category_id && !availableCategories.some(item => item.id === draft.category_id)" :value="draft.category_id">所选类目待核对</option><option v-for="category in availableCategories" :key="category.id" :value="category.id">{{ category.name }}</option></select></label>
-      <label>品牌厂商<select v-model="draft.brand" :disabled="!metadataReady"><option :value="null">全部品牌</option><option v-if="draft.brand && !metadata?.brands.includes(draft.brand)" :value="draft.brand">{{ draft.brand }}（待核对）</option><option v-for="brand in metadata?.brands ?? []" :key="brand" :value="brand">{{ brand }}</option></select></label>
-      <label>资料状态<select v-model="draft.doc_status"><option value="all">全部资料</option><option value="archived">当前归档</option><option value="kb_manual">已确认发布</option><option value="source_only">仅来源</option></select></label>
-      <label>排序<select v-model="draft.sort"><option value="name_asc">名称排序</option><option value="model_asc">型号排序</option><option value="brand_asc">品牌排序</option><option value="completeness_desc">已知规格占比</option></select></label>
+  <form class="faceted-panel" aria-label="商品搜索与筛选" @submit.prevent="submit">
+    <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
+    <div class="facet-controls">
+      <label class="facet-field">细分类目<select v-model="draft.category_id" class="facet-select" :disabled="!metadataReady" @change="changeCategory"><option :value="null">全部类目</option><option v-if="draft.category_id && !availableCategories.some(item => item.id === draft.category_id)" :value="draft.category_id">所选类目待核对</option><option v-for="category in availableCategories" :key="category.id" :value="category.id">{{ category.name }}</option></select></label>
+      <label class="facet-field">品牌厂商<select v-model="draft.brand" class="facet-select" :disabled="!metadataReady"><option :value="null">全部品牌</option><option v-if="draft.brand && !metadata?.brands.includes(draft.brand)" :value="draft.brand">{{ draft.brand }}（待核对）</option><option v-for="brand in metadata?.brands ?? []" :key="brand" :value="brand">{{ brand }}</option></select></label>
+      <label class="facet-field">资料状态<select v-model="draft.doc_status" class="facet-select"><option value="all">全部资料</option><option value="archived">当前归档</option><option value="kb_manual">已确认发布</option><option value="source_only">仅来源</option></select></label>
+      <label class="facet-field">排序<select v-model="draft.sort" class="facet-select"><option value="name_asc">名称排序</option><option value="model_asc">型号排序</option><option value="brand_asc">品牌排序</option><option value="completeness_desc">已知规格占比</option></select></label>
     </div>
-    <label class="catalog-query-search">关键词<input v-model="draft.q" type="search" maxlength="200" placeholder="确定性检索品牌、名称或型号，不调用模型" /></label>
-    <p class="catalog-reading-note">“已确认发布”是适用关联已确认且资料当前发布，不保证模型可回答所有问题；规格占比仅作排序，不代表技术优劣。</p>
-    <details class="catalog-spec-filters" :open="draft.filters.length > 0"><summary>规格筛选 <span v-if="draft.filters.length">· {{ draft.filters.length }} 项</span></summary>
+    <details class="catalog-spec-filters" :open="draft.filters.length > 0"><summary>关键词与规格筛选 <span v-if="draft.filters.length">· {{ draft.filters.length }} 项</span></summary>
+      <label class="facet-field">关键词<input v-model="draft.q" class="admin-input" type="search" maxlength="200" placeholder="检索品牌、名称或型号，不调用模型" /></label>
       <p class="catalog-reading-note">先选择具体类目；仅筛选资料已提供的规格，数值使用标注的规范单位。</p>
       <div v-for="(filter, index) in draft.filters" :key="index" class="catalog-filter-row">
         <label><span class="sr-only">属性</span><select v-model="filter.attribute_id" :disabled="!metadataReady" @change="changeAttribute(filter)"><option v-if="!meta(filter)" :value="filter.attribute_id">原属性已不可用</option><option v-for="item in attributes" :key="item.id" :value="item.id">{{ item.label }}{{ item.canonical_unit ? `（${item.canonical_unit}）` : '' }}</option></select></label>
@@ -83,8 +84,8 @@ function submit() {
       </div>
       <button type="button" class="catalog-text-button" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">添加规格条件</button>
     </details>
-    <div class="catalog-filter-actions"><button type="submit" class="button primary">应用筛选</button><a class="catalog-text-button" href="#/catalog">清空条件</a></div>
-    <div v-if="chips.length" class="catalog-filter-chips" role="group" aria-label="已生效筛选条件"><button v-for="chip in chips" :key="chip.id" type="button" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">{{ chip.label }} <span aria-hidden="true">×</span></button></div>
+    <div class="facet-footer"><div class="active-chips" role="group" aria-label="已生效筛选条件"><span v-for="chip in chips" :key="chip.id" class="filter-chip">{{ chip.label }}<button type="button" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">×</button></span><a class="reset-link tactile" href="#/catalog">清空条件</a></div><button type="submit" class="btn-primary tactile">应用筛选</button></div>
+    <p class="catalog-reading-note facet-explanation">领域计数为未筛选的全库型号数；“已确认发布”不保证能回答所有问题，规格占比不代表技术优劣。</p>
     <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p>
   </form>
 </template>

@@ -66,7 +66,7 @@ export class PlatformApi {
 
   private async request<Result>(path: string, init: RequestInit = {}): Promise<Result> {
     const headers = new Headers(init.headers)
-    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+    if (!headers.has('Content-Type') && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
     const method = (init.method ?? 'GET').toUpperCase()
     try {
       init.signal?.throwIfAborted()
@@ -115,6 +115,28 @@ export class PlatformApi {
   getKnowledgeDocuments(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents?${query}`, { signal }) }
   getKnowledgeDocument(documentId: string, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}`, { signal }) }
   getKnowledgeIngestion(signal?: AbortSignal) { return this.request<unknown>('/knowledge/ingestion', { signal }) }
+  knowledgeAccess(signal: AbortSignal) { return this.request<{can_manage: boolean; can_read_governance: boolean}>('/knowledge/access', { signal }) }
+  knowledgeGovernance(id: string, signal: AbortSignal) {
+    return this.request<import('./knowledge-management').Governance>(`/knowledge/documents/${encodeURIComponent(id)}/governance`, { signal })
+  }
+  knowledgeReceipts(signal: AbortSignal) { return this.request<{items: import('./knowledge-management').Receipt[]}>('/admin/knowledge/uploads', { signal }) }
+  knowledgePreflight(input: Record<string, unknown>, signal: AbortSignal) {
+    return this.request<{deduplicated: boolean}>('/admin/knowledge/uploads/preflight', { method: 'POST',
+      body: JSON.stringify(input), headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })
+  }
+  knowledgeUpload(form: FormData, signal: AbortSignal) {
+    return this.request<{job_id: string; status: string}>('/admin/knowledge/uploads', { method: 'POST', body: form,
+      headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })
+  }
+  revokeKnowledgeRelation(id: string, signal: AbortSignal) {
+    return this.request<{status: string}>(`/admin/knowledge/relations/${encodeURIComponent(id)}`, { method: 'PATCH',
+      body: JSON.stringify({status: 'revoked'}), headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })
+  }
+  presignKnowledgeFigure(figureId: string, runId: string, signal?: AbortSignal) {
+    return this.request<unknown>(`/knowledge/figures/${encodeURIComponent(figureId)}/presign?${new URLSearchParams({ run_id: runId })}`, {
+      method: 'POST', body: '{}', signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]),
+    })
+  }
   createSession(mode?: Mode, signal?: AbortSignal) { return this.request<{ session_id: string; version: number }>('/sessions', { method: 'POST', body: JSON.stringify(mode ? { mode } : {}), signal }) }
   getSession(sessionId: string, signal?: AbortSignal) { return this.request<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`, { signal }) }
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }

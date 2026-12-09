@@ -13,12 +13,22 @@ import ArtifactBlock from './blocks/ArtifactBlock.vue'
 import OptionsBlock from './blocks/OptionsBlock.vue'
 import AnalyticsResult from './AnalyticsResult.vue'
 import CatalogBlock from './blocks/CatalogBlock.vue'
+import FigureGalleryBlock from './blocks/FigureGalleryBlock.vue'
+import { figureReferences, orderFigureBlocks } from '../services/figures'
 
 const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null; streaming?: boolean; displayFrozen?: boolean }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 function showCitation(citation: Citation) { emit('citation', { ...citation, originRunId: props.originRunId ?? undefined }) }
-const displayBlocks = computed(() => normalizeResultBlocks(props.blocks))
-const renderedBlocks = computed(() => displayBlocks.value.filter(block => !['chart', 'metric', 'citation'].includes(block.type)))
+const displayBlocks = computed(() => {
+  const blocks = normalizeResultBlocks(props.blocks)
+  const figures = blocks.flatMap(block => block.type === 'figure_gallery' ? block.figures : [])
+  return blocks.map(block => block.type === 'text' && figures.length ? { ...block, text: figureReferences(block.text, figures) } : block)
+})
+const renderedBlocks = computed(() => orderFigureBlocks(displayBlocks.value.filter(block => !['chart', 'metric', 'citation'].includes(block.type)
+  && (block.type !== 'figure_gallery' || (!props.displayFrozen && (block.figures.length > 0 || block.status === 'loading' || block.status === 'fallback'))))))
+function figureOffset(index: number) {
+  return renderedBlocks.value.slice(0, index).reduce((total, block) => total + (block.type === 'figure_gallery' ? block.figures.length : 0), 0)
+}
 const extensionIndex = computed(() => renderedBlocks.value.findIndex(block => block.type === 'unsupported'))
 const presentations = computed(() => {
   const grouped = new Map<string, { metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
@@ -57,6 +67,7 @@ function copyAnswer(blocks: Block[]) {
     if (block.type === 'text') return block.text
     if (block.type === 'table') return [block.columns.map(column => column.label).join('\t'), ...block.rows.map(row => block.columns.map(column => row[column.key] ?? '').join('\t'))].join('\n')
     if (block.type === 'citation') return `[来源] ${block.citation.title} / ${block.citation.section}`
+    if (block.type === 'figure_gallery') return block.figures.map(figure => `[图示 · P.${figure.page}] ${figure.caption}`).join('\n')
     return ''
   }).filter(Boolean).join('\n\n')
   void copy(content)
@@ -67,6 +78,7 @@ function copyAnswer(blocks: Block[]) {
   <div class="result-blocks">
     <template v-for="{ block, index, key } in keyedBlocks" :key="key">
       <TextBlock v-if="block.type === 'text'" :block="block" :citations="citations" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" :streaming="streaming" :display-frozen="displayFrozen" @citation="showCitation" />
+      <FigureGalleryBlock v-else-if="block.type === 'figure_gallery'" :block="block" :origin-run-id="originRunId" :number-offset="figureOffset(index)" />
       <AnalyticsResult v-else-if="block.type === 'table' && block.dataset && presentations.has(block.id ?? '')" :table="block" :metrics="presentations.get(block.id ?? '')?.metrics ?? []" :charts="presentations.get(block.id ?? '')?.charts ?? []" />
       <TableBlock v-else-if="block.type === 'table'" :block="block" />
       <SqlBlock v-else-if="block.type === 'sql'" :block="block" />

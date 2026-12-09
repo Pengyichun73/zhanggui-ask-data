@@ -11,6 +11,7 @@ export interface CatalogContext {
 export interface ProductCardItem {
   skuId: string; name: string; brand: string; modelCode: string; catalogVersion: number
   specificationSummary: string[]; documentCount: number
+  categoryId?: string; coverStatus?: 'loading' | 'ready' | 'fallback'; coverUrl?: string | null
 }
 export type StorefrontAction =
   | { kind: 'open_product'; skuId: string }
@@ -70,7 +71,9 @@ export function readCatalogBlock(value: Record<string, unknown>): CatalogBlock |
   if (!exact(value, [...metadata, ...(value.type === 'product_cards' ? ['type', 'schemaVersion', 'items', 'fallbackText']
     : ['type', 'schemaVersion', 'actionId', 'contextId', 'contextVersion', 'action', 'fallbackText'])])) return
   if (value.type === 'product_cards' && value.schemaVersion === 'catalog-blocks.v1' && Array.isArray(value.items)
-    && value.items.length >= 1 && value.items.length <= 6 && value.items.every(item => object(item) && exact(item, ['skuId', 'name', 'brand', 'modelCode', 'catalogVersion', 'specificationSummary', 'documentCount']) && id(item.skuId)
+    && value.items.length >= 1 && value.items.length <= 6 && value.items.every(item => object(item) && exact(item, ['skuId', 'name', 'brand', 'modelCode', 'catalogVersion', 'specificationSummary', 'documentCount', 'categoryId', 'coverStatus', 'coverUrl']) && id(item.skuId)
+      && (item.categoryId == null || id(item.categoryId)) && (item.coverStatus === undefined || ['loading','ready','fallback'].includes(String(item.coverStatus)))
+      && (item.coverStatus === 'ready' ? typeof item.coverUrl === 'string' && item.coverUrl.startsWith(`/media/catalog/skus/${item.skuId}/cover?v=`) && /^[a-f0-9]{8}$/.test(item.coverUrl.split('/cover?v=')[1]) && item.coverUrl.length === `/media/catalog/skus/${item.skuId}/cover?v=`.length + 8 : item.coverUrl == null)
       && bounded(item.name, 255) && bounded(item.brand, 128) && bounded(item.modelCode, 191)
       && Number.isSafeInteger(item.catalogVersion) && Number(item.catalogVersion) >= 1
       && Number.isInteger(item.documentCount) && Number(item.documentCount) >= 0 && Number(item.documentCount) <= 50

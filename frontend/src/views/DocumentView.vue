@@ -4,8 +4,9 @@ import { navigate } from '../platform'
 import { knowledgeStatusDescription, knowledgeStatusLabel } from '../services/knowledge'
 import { useKnowledgeDocument } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
+import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 
-const props = defineProps<{ documentId: string }>()
+const props = defineProps<{ documentId: string; page?: number }>()
 const read = useKnowledgeDocument(() => props.documentId)
 const doc = computed(() => read.data.value)
 
@@ -78,6 +79,7 @@ function vectorModeLabel(mode: string): string {
     </div>
 
     <template v-else-if="doc">
+      <p v-if="page" class="panel" role="status">图示来源：物理第 {{ page }} 页。当前页面显示文档登记信息，不等同于 PDF 原页预览。</p>
       <div class="page-heading">
         <div>
           <span class="eyebrow plain">文档入库详情</span>
@@ -90,6 +92,7 @@ function vectorModeLabel(mode: string): string {
         </div>
       </div>
 
+      <KnowledgeManagement :key="documentId" :document-id="documentId" />
       <div v-if="doc.error" class="panel error-panel">
         <h2>处理异常说明</h2>
         <p>{{ doc.error.message }}</p>

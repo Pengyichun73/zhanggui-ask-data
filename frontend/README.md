@@ -75,3 +75,36 @@ npm run build
 ## P02 读取与缓存复核
 
 保留统一服务版本读取/SSE 收尾、知识页 10/60/30 秒轮询及只读恢复。共用业务 fetch 明确 no-store；本机 HTML/API 不存储，哈希资源和品牌图只私有缓存成功响应，原件保持 no-transform。没有改变 Access、模型/Worker 预算或自动部署。静态证据、实际配置与运行未验收边界见 [P02 性能记录](../deploy/loading-performance.md)。
+
+## AI 回复中的原手册图示
+
+新会话和历史回放使用已鉴权的同源 `/media/` 地址。回答正文不等待缩略图下载；查图超时只降级媒体块。商品卡片保留当时的名称、规格、版本，只刷新默认封面；图示归档后可定位原手册，不自动换成其他证据。下方签名及续签说明仅适用于旧客户端协议。
+
+S4 已接入知识库首页的管理员上传面板和文档详情中的治理操作；普通用户只能查看已发布资料的关系与图示元信息。当前图示经任务绑定的同源接口读取，续签须携带 `run_id`。实际发布顺序、独立回滚开关及浏览器联调命令见[入库契约的 S4 章节](../backend/src/zhanggui/knowledge/ingestion/CONTRACT.md#s4-管理入口与发布准备)。下方 79 项验收记录属于早期前端组件快照。
+
+共享 `ResultBlocks.vue` 支持 `figure_gallery`，使用该渲染器的 Copilot、会话及客服结果自动复用。字段使用 camelCase：
+
+```json
+{
+  "type": "figure_gallery",
+  "figures": [{
+    "figureId": "figure-id",
+    "documentId": "document-id",
+    "page": 4,
+    "caption": "接口接线图",
+    "documentName": "设备手册.pdf",
+    "url": "https://minio.example.invalid/bucket/figure.webp?temporary-signature=example",
+    "expiresAt": "2026-12-09T16:00:00Z"
+  }]
+}
+```
+
+上例仅是历史格式。当前后端使用 `documentTitle`、`revisionId` 和 `/media/kb/figures/{figureId}?v={sha8}&run_id={runId}`。读取含图的会话时按当前发布版本重新生成链接，不从历史消息沿用旧签名。`ready` 图片有地址；`loading` 和 `fallback` 可以没有地址，不发空图片请求。启用渐进交付时独立知识和商品咨询可在回答完成前收到图集；涉及订单授权的统一服务在最终业务复核后交付。
+
+仅旧签名图片最多自动续签一次：`POST /api/v1/knowledge/figures/{figureId}/presign?run_id={runId}`，公网 API 使用 `/backend` 前缀。新 `/media/` 路径不加该前缀，不续签，也不触发 AI 任务。读取失败保留手册定位；没有有效链接时不提供无效的原图操作。
+
+定位手册使用 `#/knowledge/documents/{documentId}?page={page}`，文档详情保留物理页码提示；当前文档页不是 PDF 阅读器，因此不宣称已经定位到原 PDF 页面。来源文件名缺失时明确标注未提供，不从 MinIO 对象路径推测。
+
+早期 79 项检查覆盖的是隔离的前端布局与交互，不是生产 MinIO 验收。当前源码已包含图集输出、续签/内容端点和公网 Worker/源站共用的精确路由白名单。真实链路的通过标准是：从本人任务的图集读取已发布页图，公网返回正确图片字节与 ETag，刷新历史仍可读取；仅页面 200、签发链接或桶可连接都不足以判定通过。
+
+2026-12-09 已完成本机 API/Nginx、服务器 MySQL/MinIO 与浏览器的真实合成图联调，覆盖 10 项 HTTP 检查、Lightbox 和刷新历史。桶保持私有，临时验收入口及合成记录已清理；没有发布 Cloudflare/Vercel，因此不代表公网同版本已验收。详见[真实媒体联调记录](../deploy/knowledge-media-live-20261209.md)。

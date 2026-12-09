@@ -19,7 +19,15 @@ export interface AnalyticsDataset {
 }
 export type OptionTarget = { kind: 'service'; actionId: string; serviceVersion: number } | { kind: 'input'; interactionId: string; interactionVersion: number }
 export interface DeliveryMetadata { id?: string; order?: number; deliveryVersion?: number; deliveryState?: 'streaming' | 'completed' }
+export interface FigureAsset {
+  mediaStatus?: 'loading' | 'ready' | 'fallback'
+  figureId: string; documentId: string; page: number; caption: string; url: string
+  expiresAt?: string; documentName?: string; revisionId?: string
+}
+export interface FigureGalleryBlock { type: 'figure_gallery'; figures: FigureAsset[]; status?: 'loading' | 'ready' | 'fallback' | 'empty'; sourcePage?: {documentId: string; page: number} }
+export type ResultBlock = Block
 export type Block = DeliveryMetadata & (
+  | FigureGalleryBlock
   | import('./features/catalog/copilot-contract').CatalogBlock
   | { type: 'text'; text: string; citations?: CitationReference[] }
   | { type: 'table'; columns: Column[]; rows: Record<string, string>[]; truncated: boolean; rowCount?: number; id?: string; dataset?: AnalyticsDataset }

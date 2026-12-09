@@ -13,6 +13,7 @@ import {
 import { useKnowledgeDocuments, useKnowledgeIngestion } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
+import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -143,6 +144,7 @@ function ask() {
       </div>
     </div>
 
+    <KnowledgeManagement />
     <div class="panel stage-legend-card">
       <h2>处理阶段说明</h2>
       <div class="stage-pill-row" aria-label="文档处理阶段顺序">

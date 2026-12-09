@@ -4,6 +4,7 @@ import { catalogClient, catalogMediaUrl, readGallery } from '../../../services/c
 import { catalogWriting, loadCatalogCommand, managementApi, pendingCatalogCommand, readCatalogAccess, recoverCatalogCommand, retryCatalogCommand, runCatalogCommand } from '../../../services/catalog-management'
 import { useCatalogRead } from '../useCatalogRead'
 import type { CatalogGallery } from '../types'
+import { DEFAULT_BLUEPRINT_PRESETS, getSchematicSvg, resolveBlueprintKey } from '../blueprints'
 const props = defineProps<{ skuId: string | null }>()
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
 const metadata = useCatalogRead(signal => catalogClient.metadata(null, signal), () => access.data.value?.can_manage ? 'admin-categories' : null)
@@ -34,6 +35,7 @@ const galleryStale = ref(false)
 let active = true
 const blocked = computed(() => catalogWriting.value || uploading.value || !!pendingCatalogCommand.value || galleryStale.value)
 const images = computed(() => ordered.value.flatMap(id => gallery.value?.images.filter(image => image.id === id) ?? []))
+const blueprint = computed(() => form.value.category_id ? resolveBlueprintKey(form.value.category_id, metadata.data.value?.items.find(item => item.id === form.value.category_id)?.name ?? '') : null)
 const dirtyGallery = computed(() => gallery.value && (defaultId.value !== gallery.value.images.find(image => image.isDefault)?.id || ordered.value.join(',') !== gallery.value.images.map(image => image.id).join(',')))
 watch(() => read.data.value, value => {
   if (!value) return
@@ -138,43 +140,52 @@ onBeforeUnmount(() => { active = false })
 <template>
   <section v-if="access.loading.value" class="catalog-read-state" role="status">正在读取管理权限…</section>
   <section v-else-if="access.error.value || !access.data.value?.can_manage" class="catalog-read-state"><h1>商品管理未开放或没有权限</h1><p>普通选型用户不显示商品写入入口。页面不以本地开关替代服务端权限。</p><button type="button" class="button secondary" @click="access.refresh">重新读取权限</button><a href="#/catalog">返回目录</a></section>
-  <section v-else class="catalog-management" @error.capture="failedImage">
-    <div class="catalog-heading"><div><span class="catalog-demo-label">管理员专用</span><h1>{{ skuId ? '维护商品与图库' : '新建商品' }}</h1><p>只维护目录资料，不变更订单、技术规格或自动导入知识库。</p></div><a href="#/catalog/manage">新建独立商品</a></div>
+  <section v-else class="catalog-admin" @error.capture="failedImage">
+    <div class="view-header"><div><h1>{{ skuId ? '维护商品与图库' : '新建商品' }}</h1><p class="view-subtitle">管理员专用 · 只维护目录资料，不变更订单、技术规格或自动导入知识库。</p></div><a class="btn-secondary tactile" href="#/catalog/manage">新建独立商品</a></div>
     <section v-if="pendingCatalogCommand" class="catalog-read-state" role="status"><h2>原管理请求回执待核对</h2><p>请先读取原请求或使用当前页面保留的原请求重试，不会自动创建另一笔。</p><button class="button secondary" type="button" :disabled="catalogWriting" @click="recover()">读取原请求回执</button><button class="catalog-text-button" type="button" :disabled="catalogWriting" @click="recover(true)">使用原请求重试</button></section>
     <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p><p v-if="notice" class="catalog-reading-note" role="status">{{ notice }}</p>
     <section v-if="galleryStale" class="catalog-read-state" role="status"><p>写入回执已确认，但图库展示尚未刷新。请先读取最新图库，不要重复上传。</p><button type="button" class="button secondary" :disabled="catalogWriting || uploading" @click="refreshGallery().catch(() => {})">重新读取图库</button></section>
     <section v-if="read.loading.value || metadata.loading.value" class="catalog-read-state" role="status">正在读取当前目录和版本…</section>
     <section v-if="read.error.value || metadata.error.value" class="catalog-read-state" role="alert"><p>{{ read.error.value?.message ?? metadata.error.value?.message }}</p><button class="button secondary" type="button" :disabled="blocked" @click="read.refresh(); metadata.refresh()">重新读取，不覆盖服务器</button></section>
-    <form v-if="metadata.data.value && (!skuId || read.data.value)" class="catalog-management-form" @submit.prevent="prepare"><fieldset :disabled="blocked || !!review"><legend>商品基本资料{{ skuId ? ` · 当前目录版本 ${expectedVersion}` : '' }}</legend><div class="management-fields"><label>细分类目<select v-model="form.category_id" required :disabled="!!skuId"><option disabled value="">选择已登记类目</option><option v-for="category in metadata.data.value.items" :key="category.id" :value="category.id">{{ category.name }}</option></select></label><label>名称<input v-model="form.name" required maxlength="255" /></label><label>品牌<input v-model="form.brand" required maxlength="128" /></label><label>型号<input v-model="form.model_code" required maxlength="191" /></label><label>系列<input v-model="form.series" maxlength="128" /></label><label>型号说明<input v-model="form.variant_label" maxlength="128" /></label><label>资料标题<input v-model="form.source_title" required maxlength="255" /></label><label>厂商来源URL<input v-model="form.source_url" type="url" maxlength="2048" placeholder="可留空；仅允许已配置厂商HTTPS域名" /></label></div><label>基本说明<textarea v-model="form.description" maxlength="8000" rows="3"></textarea></label><label>来源说明<textarea v-model="form.source_note" required maxlength="8000" rows="3"></textarea></label><p class="catalog-reading-note">技术参数未登记时保持未知，不根据名称自动补齐。现有商品不在此更改类目。</p><button class="button primary" type="submit">核对保存内容</button></fieldset><section v-if="review" class="catalog-read-state"><h2>确认目录变更</h2><dl class="management-review"><div v-for="(value, field) in review" :key="field"><dt>{{ ({name:'名称',brand:'品牌',model_code:'型号',series:'系列',variant_label:'型号说明',description:'基本说明',source_title:'资料标题',source_url:'厂商链接',source_note:'来源说明',category_id:'类目',expected_version:'基准版本'} as Record<string,string>)[field] ?? '目录字段' }}</dt><dd>{{ value ?? '未填写' }}</dd></div></dl><button class="button primary" type="button" :disabled="blocked" @click="save">确认保存到目录</button><button class="button secondary" type="button" :disabled="blocked" @click="review = null">返回修改</button></section></form>
-    <section v-if="skuId && read.data.value" class="catalog-management-gallery">
+    <div class="admin-layout">
+    <section class="section-card">
       <h2>商品图库</h2>
-      <p v-if="!access.data.value.media_enabled" class="catalog-reading-note">图库未开放，请维护者准备图库表、服务器MinIO私有桶和专用凭据。</p>
-      <template v-else>
+      <p v-if="!skuId" class="catalog-reading-note">先创建商品，再上传有展示许可的图片；未保存前不会上传文件。</p>
+      <p v-else-if="!access.data.value.media_enabled" class="catalog-reading-note">图库未开放，请维护者准备图库表、服务器MinIO私有桶和专用凭据。</p>
+      <template v-else-if="read.data.value">
         <p class="catalog-reading-note">最多12张，每张2MiB；只接受PNG、JPEG、WebP。本机处理并移除EXIF后保存到服务器MinIO，不另存上传原件。</p>
-        <div class="management-drop" @dragover.prevent @drop.prevent="dropped"><label>拖入图片或多选文件<input type="file" multiple accept="image/png,image/jpeg,image/webp" :disabled="blocked" @change="picked" /></label></div>
-        <div class="management-fields">
-          <label>图片来源说明<textarea v-model="imageNote" maxlength="1024" :disabled="blocked" placeholder="例如本人拍摄或厂商授权出处"></textarea></label>
-          <label>展示许可<textarea v-model="imageLicense" maxlength="512" :disabled="blocked"></textarea></label>
-          <label>可选厂商来源URL<input v-model="imageSource" type="url" maxlength="2048" :disabled="blocked" /></label>
+        <div class="upload-dropzone" @dragover.prevent @drop.prevent="dropped"><label>拖入图片或多选文件<input type="file" multiple accept="image/png,image/jpeg,image/webp" :disabled="blocked" @change="picked" /></label><p>PNG / JPEG / WebP · 最多12张 · 单张2MiB</p></div>
+        <div class="admin-form-grid">
+          <label class="facet-field">图片来源说明<textarea v-model="imageNote" class="admin-textarea" maxlength="1024" :disabled="blocked" placeholder="例如本人拍摄或厂商授权出处"></textarea></label>
+          <label class="facet-field">展示许可<textarea v-model="imageLicense" class="admin-textarea" maxlength="512" :disabled="blocked"></textarea></label>
+          <label class="facet-field full-span">可选厂商来源URL<input v-model="imageSource" class="admin-input" type="url" maxlength="2048" :disabled="blocked" /></label>
           <label class="management-checkbox"><input v-model="rights" type="checkbox" :disabled="blocked" />我已确认拥有这些图片的展示许可</label>
         </div>
         <ul><li v-for="(item, index) in queued" :key="index">{{ item.file.name }} · {{ item.status }} <span v-if="item.message">{{ item.message }}</span></li></ul>
-        <button class="button primary" type="button" :disabled="blocked || !rights || !imageNote.trim() || !imageLicense.trim() || !queued.length" @click="upload">逐个上传所选图片</button>
+        <button class="btn-primary tactile" type="button" :disabled="blocked || !rights || !imageNote.trim() || !imageLicense.trim() || !queued.length" @click="upload">逐个上传所选图片</button>
         <p v-if="!gallery?.images.length" class="catalog-reading-note">暂无管理图片，货架仍使用原授权单图或品类示意。</p>
-        <div class="management-images"><article v-for="(image, index) in images" :key="image.id">
-          <img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="160" height="120" loading="lazy" />
+        <div class="admin-img-grid"><article v-for="(image, index) in images" :key="image.id" :class="['admin-img-card', { 'is-default': image.id === defaultId }]">
+          <div class="admin-img-thumb"><img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="160" height="120" loading="lazy" /><span v-if="image.id === defaultId" class="admin-default-tag">{{ image.isDefault ? '当前默认' : '默认待保存' }}</span></div>
           <p>{{ image.sourceNote }}</p>
           <label class="management-checkbox"><input v-model="defaultId" type="radio" :value="image.id" name="catalog-default-image" :disabled="blocked" />{{ image.isDefault ? '当前默认预览' : '设为默认（待保存）' }}</label>
-          <div class="selection-buttons">
+          <div class="admin-img-actions">
             <button type="button" class="catalog-text-button" :disabled="blocked || index === 0" @click="move(index, -1)">上移</button>
             <button type="button" class="catalog-text-button" :disabled="blocked || index === images.length - 1" @click="move(index, 1)">下移</button>
             <button type="button" class="catalog-text-button" :disabled="blocked" @click="deleting = image.id">移除图片</button>
           </div>
         </article></div>
         <p v-if="dirtyGallery" role="status">默认图或顺序尚未保存，货架仍以服务器数据为准。</p>
-        <button v-if="images.length" class="button primary" type="button" :disabled="blocked || !dirtyGallery" @click="saveGallery">保存顺序与默认预览</button>
+        <button v-if="images.length" class="btn-primary tactile" type="button" :disabled="blocked || !dirtyGallery" @click="saveGallery">保存顺序与默认预览</button>
         <section v-if="deleting" class="catalog-read-state"><h3>确认移除此图片？</h3><p>从图库移除后，该图片入口失效；删除默认图时使用剩余第一张，无剩余时恢复原授权单图或品类示意。</p><button type="button" class="button secondary" :disabled="blocked" @click="remove">确认移除</button><button type="button" class="catalog-text-button" :disabled="blocked" @click="deleting = ''">取消</button></section>
       </template>
     </section>
+    <form v-if="metadata.data.value && (!skuId || read.data.value)" class="section-card admin-product-form" @submit.prevent="prepare">
+      <h2>商品基本资料</h2><fieldset :disabled="blocked || !!review"><legend>{{ skuId ? `当前目录版本 ${expectedVersion}` : '在现有类目中创建独立商品' }}</legend>
+      <div class="admin-form-grid"><label class="facet-field">细分类目<select v-model="form.category_id" class="facet-select" required :disabled="!!skuId"><option disabled value="">选择已登记类目</option><option v-for="category in metadata.data.value.items" :key="category.id" :value="category.id">{{ category.name }}</option></select></label><label class="facet-field">名称<input v-model="form.name" class="admin-input" required maxlength="255" /></label><label class="facet-field">品牌<input v-model="form.brand" class="admin-input" required maxlength="128" /></label><label class="facet-field">型号<input v-model="form.model_code" class="admin-input" required maxlength="191" /></label><label class="facet-field">系列<input v-model="form.series" class="admin-input" maxlength="128" /></label><label class="facet-field">型号说明<input v-model="form.variant_label" class="admin-input" maxlength="128" /></label><label class="facet-field">资料标题<input v-model="form.source_title" class="admin-input" required maxlength="255" /></label><label class="facet-field">厂商来源URL<input v-model="form.source_url" class="admin-input" type="url" maxlength="2048" placeholder="可留空；仅允许厂商HTTPS域名" /></label><label class="facet-field full-span">基本说明<textarea v-model="form.description" class="admin-textarea" maxlength="8000" rows="3"></textarea></label><label class="facet-field full-span">来源说明<textarea v-model="form.source_note" class="admin-textarea" required maxlength="8000" rows="3"></textarea></label>
+      <div class="full-span"><p class="catalog-reading-note">无图片时按类目自动选择蓝图，以下为静态示意，不写入技术规格。</p><div class="blueprint-picker" role="list" aria-label="按类目自动匹配的蓝图库"><div v-for="preset in DEFAULT_BLUEPRINT_PRESETS" :key="preset.id" :class="['blueprint-opt', { 'is-selected': blueprint === preset.id }]" role="listitem"><span aria-hidden="true" v-html="getSchematicSvg(preset.id)"></span><span>{{ preset.label }}{{ blueprint === preset.id ? ' · 自动' : '' }}</span></div></div></div></div>
+      <p class="catalog-reading-note">技术参数未登记时保持未知，不根据名称自动补齐。现有商品不在此更改类目。</p><button class="btn-primary tactile" type="submit">核对保存内容</button></fieldset>
+      <section v-if="review" class="catalog-read-state"><h2>确认目录变更</h2><dl class="management-review"><div v-for="(value, field) in review" :key="field"><dt>{{ ({name:'名称',brand:'品牌',model_code:'型号',series:'系列',variant_label:'型号说明',description:'基本说明',source_title:'资料标题',source_url:'厂商链接',source_note:'来源说明',category_id:'类目',expected_version:'基准版本'} as Record<string,string>)[field] ?? '目录字段' }}</dt><dd>{{ value ?? '未填写' }}</dd></div></dl><button class="btn-primary tactile" type="button" :disabled="blocked" @click="save">确认保存到目录</button><button class="btn-secondary tactile" type="button" :disabled="blocked" @click="review = null">返回修改</button></section>
+    </form>
+    </div>
   </section>
 </template>

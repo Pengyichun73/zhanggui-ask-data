@@ -75,6 +75,7 @@ export function readGallery(value: unknown): CatalogGallery {
   return { sku_id: String(value.sku_id), catalog_version: Number(value.catalog_version), images: readProductImages(value.images) }
 }
 export function catalogMediaUrl(value: string): string {
+  if (/^\/media\/catalog\/skus\/[A-Za-z0-9_-]{1,64}\/cover\?v=[a-f0-9]{8}$/.test(value)) return value
   if (/^\/api\/v1\/catalog\/images\/[0-9a-f]{32}$/.test(value)) return resolveBaseUrl() + value
   if (/^\/catalog-media\/[A-Za-z0-9_/-]+\.(png|jpg|jpeg|webp|avif)$/.test(value) && !value.includes('//')) return value
   return ''

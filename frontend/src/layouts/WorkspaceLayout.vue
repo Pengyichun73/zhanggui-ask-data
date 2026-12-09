@@ -14,7 +14,7 @@ const panel = ref<InstanceType<typeof CopilotPanel>>()
 const main = ref<HTMLElement>()
 const { mode, width, minimum, maximum, opened, dragging, setOpen, resize, keyboard, resetWidth } = useResizablePanel(root)
 const modal = computed(() => mode.value !== 'docked' && opened.value)
-const layoutStyle = computed(() => ({ '--copilot-width': `${width.value}px`, '--catalog-side-width': mode.value === 'docked' ? `${opened.value ? width.value : 48}px` : '0px' }) as CSSProperties)
+const layoutStyle = computed(() => ({ '--copilot-w': `${width.value}px` }) as CSSProperties)
 let trigger: HTMLElement | undefined
 function returnFocus() {
   void nextTick(() => {
@@ -54,18 +54,28 @@ watch(mode, (value, previous) => {
   if (previous === 'docked' && value !== 'docked' && panelElement.value?.contains(document.activeElement)) returnFocus()
 })
 onBeforeUnmount(() => { trigger = undefined })
-defineExpose({ revealMain() { if (modal.value) { setOpen(false); void nextTick(() => main.value?.focus({ preventScroll: true })) } } })
+defineExpose({
+  revealMain() { if (modal.value) { setOpen(false); void nextTick(() => main.value?.focus({ preventScroll: true })) } },
+  revealCopilot() {
+    if (document.activeElement instanceof HTMLElement) trigger = document.activeElement
+    setOpen(true)
+    void nextTick(() => (panelElement.value?.querySelector<HTMLElement>('textarea:not(:disabled)') ?? panelElement.value?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({ preventScroll: true }))
+  },
+})
 </script>
 
 <template>
-  <div ref="root" :class="['m1-workspace', `catalog-mode-${mode}`, { 'is-resizing': dragging }]" :style="layoutStyle" @keydown="onKey">
+  <div ref="root" :class="['workspace', { 'is-dragging': dragging }]" :style="layoutStyle" @keydown="onKey">
     <button class="catalog-skip" type="button" :inert="modal" @click="main?.focus()">跳至商品布局</button>
     <TopNavigation :opened="opened" :modal="modal" @toggle="toggle" />
-    <div class="catalog-body">
-      <main id="catalog-main" ref="main" class="catalog-main" tabindex="-1" :inert="modal"><slot /></main>
-      <CopilotRail v-if="mode === 'docked' && !opened" @open="toggle" />
-      <Transition name="catalog-scrim"><button v-if="modal" type="button" class="catalog-scrim" tabindex="-1" aria-label="关闭伴随助手覆层" @click="close"></button></Transition>
-      <Transition name="catalog-panel"><aside v-if="opened" id="catalog-copilot" ref="panelElement" class="catalog-copilot" :role="modal ? 'dialog' : 'complementary'" :aria-modal="modal ? true : undefined" aria-labelledby="catalog-copilot-heading" tabindex="-1"><ResizeHandle v-if="mode === 'docked'" :width="width" :minimum="minimum" :maximum="maximum" @resize="resize" @keyboard="keyboard" @reset="resetWidth" /><slot name="copilot" :close="close"><CopilotPanel ref="panel" @close="close" /></slot></aside></Transition>
+    <button :class="['mobile-scrim', { 'is-open': modal }]" type="button" tabindex="-1" aria-label="关闭伴随助手覆层" :hidden="!modal" @click="close"></button>
+    <div class="body-shell">
+      <main id="catalog-main" ref="main" class="catalog-canvas" tabindex="-1" :inert="modal"><div class="canvas-inner"><slot /></div></main>
+      <ResizeHandle v-if="mode === 'docked' && opened" :class="{ 'is-dragging': dragging }" :width="width" :minimum="minimum" :maximum="maximum" @resize="resize" @keyboard="keyboard" @reset="resetWidth" />
+      <aside id="catalog-copilot" ref="panelElement" :class="['copilot-panel', { 'is-collapsed': !opened, 'is-mobile-open': modal, 'is-dragging': dragging }]" :inert="mode !== 'docked' && !opened" :role="modal ? 'dialog' : 'complementary'" :aria-modal="modal ? true : undefined" aria-labelledby="catalog-copilot-heading" tabindex="-1">
+        <CopilotRail @open="toggle" />
+        <div class="copilot-full"><slot name="copilot" :close="close"><CopilotPanel ref="panel" @close="close" /></slot></div>
+      </aside>
     </div>
   </div>
 </template>

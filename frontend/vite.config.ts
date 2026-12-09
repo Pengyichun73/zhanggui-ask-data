@@ -8,6 +8,7 @@ export default defineConfig({
     port: 5190,
     strictPort: true,
     proxy: {
+      '/media': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },

@@ -8,15 +8,15 @@ export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     if (saved && typeof saved === 'object') {
       const value = saved as Record<string, unknown>
-      if (typeof value.width === 'number' && Number.isFinite(value.width) && value.width >= 360 && value.width <= 420) savedWidth = value.width
+      if (typeof value.width === 'number' && Number.isFinite(value.width) && value.width >= 340 && value.width <= 440) savedWidth = value.width
       savedCollapsed = value.collapsed === true
     }
   } catch {}
   const available = ref(window.innerWidth)
-  const mode = computed(() => available.value >= 1100 ? 'docked' : available.value <= 480 ? 'sheet' : 'overlay')
-  const maximum = computed(() => Math.max(360, Math.min(420, available.value - 512)))
-  const minimum = 360
-  const defaultWidth = () => available.value >= 1440 ? 400 : 360
+  const mode = computed(() => available.value > 920 ? 'docked' : 'overlay')
+  const maximum = computed(() => Math.max(340, Math.min(440, available.value - 480)))
+  const minimum = 340
+  const defaultWidth = () => Math.min(maximum.value, 396)
   const width = ref(savedWidth ?? defaultWidth())
   const opened = ref(mode.value === 'docked' && !savedCollapsed)
   const dragging = ref(false)

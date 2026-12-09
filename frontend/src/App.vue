@@ -109,7 +109,11 @@ onBeforeUnmount(() => {
 const navigation = [{ path: '/workspace', title: '工作台', icon: 'layout-dashboard' }, { path: '/knowledge', title: '知识库', icon: 'book-open' }, { path: '/analytics', title: '智能问数', icon: 'chart-column' }, { path: '/service', title: '客服办理', icon: 'headset' }, { path: '/tasks', title: '任务记录', icon: 'list-checks' }]
 const active = computed(() => route.value.startsWith('/sessions/') ? '/workspace' : navigation.find(item => route.value.startsWith(item.path))?.path ?? '/workspace')
 const title = computed(() => route.value.startsWith('/sessions/') ? '会话详情' : route.value.startsWith('/knowledge/documents/') ? '文档详情' : route.value.startsWith('/tasks/') ? '任务详情' : navigation.find(item => item.path === active.value)?.title)
-const documentId = computed(() => route.value.split('/')[3] ?? '')
+const documentId = computed(() => route.value.split('?')[0]?.split('/')[3] ?? '')
+const documentPage = computed(() => {
+  const page = Number(new URLSearchParams(route.value.split('?')[1] ?? '').get('page'))
+  return Number.isSafeInteger(page) && page > 0 ? page : undefined
+})
 const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.split('/')[2] : undefined)
 const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
 watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
@@ -160,7 +164,7 @@ function showContext() {
         <section v-if="missingSession" class="page-view empty-state"><h1>当前浏览器没有这段会话的恢复引用</h1><p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p><button class="button secondary" @click="navigate('/workspace')">返回工作台</button></section>
         <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status"><h1>正在读取服务端会话</h1><p>仅恢复消息、任务和当前交互，不会重新提交任务。</p></section>
         <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state" role="status"><h1>会话状态待核对</h1><p>{{ sessionRecovery[state.sessionId]?.message }}</p><button class="button secondary" @click="restoreSession(state.sessionId, true)">重新读取状态</button><button class="button secondary" @click="createSession()">新建独立会话</button></section>
-        <AsyncPage v-else-if="route.startsWith('/knowledge/documents/')" key="document" :loader="pages.document" :document-id="documentId" />
+        <AsyncPage v-else-if="route.startsWith('/knowledge/documents/')" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" />
         <AsyncPage v-else-if="active === '/knowledge'" key="knowledge" :loader="pages.knowledge" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
         <AsyncPage v-else-if="active === '/service'" key="service" :loader="pages.service" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
         <AsyncPage v-else-if="active === '/tasks'" key="tasks" :loader="pages.tasks" :run-id="runId" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />

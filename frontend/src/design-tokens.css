@@ -161,6 +161,13 @@
   --border: var(--color-border);
   --canvas: var(--color-canvas);
   --surface: var(--color-surface);
+  --bg-surface: var(--color-surface);
+  --bg-subtle: var(--color-surface-subtle);
+  --accent: var(--color-primary);
+  --ink-primary: var(--color-text);
+  --ink-secondary: var(--color-secondary);
+  --ink-muted: var(--color-text-muted);
+  --r-md: var(--radius-control);
   --warning: var(--color-warning);
   --danger: var(--color-danger);
 }

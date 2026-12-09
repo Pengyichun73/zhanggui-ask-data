@@ -10,7 +10,11 @@ const current = ref<Theme>('light')
 export const currentTheme = readonly(current)
 export const themeNotice = ref('')
 function valid(value: unknown): value is Theme { return themes.some(theme => theme.id === value) }
-function apply(value: Theme) { current.value = value; document.documentElement.dataset.theme = value }
+function apply(value: Theme) {
+  current.value = value
+  if (value === 'light') delete document.documentElement.dataset.theme
+  else document.documentElement.dataset.theme = value
+}
 export function initializeTheme() {
   try { const saved = localStorage.getItem(key); apply(valid(saved) ? saved : 'light') }
   catch { apply('light') }
