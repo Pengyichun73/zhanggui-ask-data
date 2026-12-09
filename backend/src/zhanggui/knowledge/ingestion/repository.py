@@ -14,6 +14,8 @@ from zhanggui.knowledge.ingestion.models import (
     ACTIVE_STATUSES,
     STATUSES,
     KnowledgeDocument,
+    KnowledgeDocumentRelation,
+    KnowledgeFigureAsset,
     KnowledgeRevision,
     KnowledgeScan,
     KnowledgeSource,
@@ -65,6 +67,16 @@ class Source:
     size_bytes: int
     mtime_ns: int
     ready: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SupplementLink:
+    target_doc_id: str
+    source_doc_id: str
+    revision_id: str
+    relation_type: str
+    priority: int
+    effective_scope: str | None
 
 
 async def _now(session: AsyncSession) -> datetime:
@@ -130,6 +142,10 @@ class Repository:
             scan = await self._scan(session, owner, generation)
             now = await _now(session)
             source = await session.get(KnowledgeSource, source_id, with_for_update=True)
+            if source is not None and source.seen == 0 and source.relative_path.startswith('objects/'):
+                return Source(source_id, relative_path, size_bytes, mtime_ns, False)
+            if source is not None and source.relative_path != relative_path:
+                raise IngestionError("SOURCE_CHANGED")
             if source is None:
                 source = KnowledgeSource(
                     id=source_id, relative_path=relative_path, size_bytes=size_bytes, mtime_ns=mtime_ns,
@@ -153,7 +169,7 @@ class Repository:
         async with self._sessions() as session, session.begin():
             scan = await self._scan(session, owner, generation)
             source = await session.get(KnowledgeSource, source_id, with_for_update=True)
-            if source is not None:
+            if source is not None and source.seen == generation:
                 source.error_code = _error(code)["code"]
                 source.ready = False
             scan.failed_files += 1
@@ -195,7 +211,7 @@ class Repository:
             now = await _now(session)
             if error_code is None and not partial:
                 await session.execute(update(KnowledgeSource).where(
-                    KnowledgeSource.seen != generation, KnowledgeSource.missing_since.is_(None),
+                    KnowledgeSource.seen != generation, KnowledgeSource.seen != 0, KnowledgeSource.missing_since.is_(None),
                 ).values(missing_since=now, ready=False))
             scan.error_code = _error(error_code)["code"] if error_code else None
             scan.completed_at = now
@@ -228,7 +244,7 @@ class Repository:
     async def sources(self, document_id: str) -> list[Source]:
         async with self._sessions() as session:
             rows = await session.scalars(select(KnowledgeSource).where(
-                KnowledgeSource.sha256 == document_id, KnowledgeSource.ready.is_(True),
+                KnowledgeSource.sha256 == document_id, KnowledgeSource.seen != 0, KnowledgeSource.ready.is_(True),
                 KnowledgeSource.missing_since.is_(None),
             ).order_by(KnowledgeSource.relative_path))
             return [Source(row.id, row.relative_path, row.size_bytes, row.mtime_ns, True) for row in rows]
@@ -244,7 +260,7 @@ class Repository:
             ).values(status="failed", error_code="ATTEMPTS_EXHAUSTED", lease_owner=None, lease_expires_at=None))
             available_source = exists().where(
                 KnowledgeSource.sha256 == KnowledgeRevision.document_id,
-                KnowledgeSource.ready.is_(True), KnowledgeSource.missing_since.is_(None),
+                KnowledgeSource.seen != 0, KnowledgeSource.ready.is_(True), KnowledgeSource.missing_since.is_(None),
             )
             latest = exists().where(KnowledgeDocument.latest_revision_id == KnowledgeRevision.id)
             revision = await session.scalar(select(KnowledgeRevision).where(
@@ -317,31 +333,144 @@ class Repository:
         confirm_content: Callable[[], Awaitable[str]],
     ) -> None:
         async with self._sessions() as session, session.begin():
-            document = await session.get(KnowledgeDocument, lease.document_id, with_for_update=True)
-            revision = await self._leased(session, lease)
-            record = await session.get(KnowledgeSource, source.id, with_for_update=True)
-            if document.latest_revision_id != revision.id:
-                raise IngestionError("REVISION_SUPERSEDED")
-            if (record is None or not record.ready or record.missing_since is not None
-                    or record.sha256 != document.id or record.size_bytes != source.size_bytes
-                    or record.mtime_ns != source.mtime_ns):
-                raise IngestionError("SOURCE_CHANGED")
-            if (not chunk_count or revision.chunk_count != chunk_count or revision.indexed_chunks != chunk_count
-                    or revision.embedded_chunks != chunk_count):
-                raise IngestionError("INDEXING_FAILED")
-            if await confirm_content() != document.id:
-                raise IngestionError("SOURCE_CHANGED")
-            await self._leased(session, lease)
-            revision.status = "published"
-            revision.published_at = await _now(session)
-            revision.error_code = None
-            revision.lease_owner = None
-            revision.lease_expires_at = None
-            document.published_revision_id = revision.id
-            document.updated_at = revision.published_at
-            record.published_sha256 = document.id
+            await self._publish(session, lease, source, chunk_count, confirm_content)
 
-    async def published_catalog(self, *, collection_name: str, embedding_model: str) -> list[dict[str, str]]:
+    async def _publish(
+        self, session: AsyncSession, lease: Lease, source: Source, chunk_count: int,
+        confirm_content: Callable[[], Awaitable[str]], *, expected_previous: tuple[str | None, ...] | None = None,
+    ) -> None:
+        document = await session.get(KnowledgeDocument, lease.document_id, with_for_update=True)
+        revision = await self._leased(session, lease)
+        record = await session.get(KnowledgeSource, source.id, with_for_update=True)
+        if document is None or revision.document_id != document.id or document.latest_revision_id != revision.id:
+            raise IngestionError("REVISION_SUPERSEDED")
+        if (record is None or not record.ready or record.missing_since is not None
+                or record.sha256 != document.id or record.size_bytes != source.size_bytes
+                or record.mtime_ns != source.mtime_ns
+                or expected_previous is not None and record.published_sha256 not in expected_previous):
+            raise IngestionError("SOURCE_CHANGED")
+        if (not chunk_count or revision.chunk_count != chunk_count or revision.indexed_chunks != chunk_count
+                or revision.embedded_chunks != chunk_count):
+            raise IngestionError("INDEXING_FAILED")
+        if await confirm_content() != document.id:
+            raise IngestionError("SOURCE_CHANGED")
+        await self._leased(session, lease)
+        revision.status = "published"
+        revision.published_at = await _now(session)
+        revision.error_code = None
+        revision.lease_owner = None
+        revision.lease_expires_at = None
+        document.published_revision_id = revision.id
+        document.updated_at = revision.published_at
+        record.published_sha256 = document.id
+
+    async def publish_with_governance(
+        self, session: AsyncSession, lease: Lease, source: Source, chunk_count: int,
+        confirm_content: Callable[[], Awaitable[str]], *, target_doc_id: str, relation_type: str,
+        created_by: str, effective_scope: str | None = None, summary: str | None = None,
+    ) -> None:
+        await self.activate_relation(session, lease.document_id, target_doc_id, relation_type, created_by, effective_scope, summary)
+        await self._publish(session, lease, source, chunk_count, confirm_content,
+                            expected_previous=(target_doc_id,) if relation_type == "supersedes" else (None, lease.document_id))
+
+    @staticmethod
+    async def activate_relation(session: AsyncSession, document_id: str, target_doc_id: str, relation_type: str,
+                                created_by: str, effective_scope: str | None, summary: str | None) -> None:
+        if not session.in_transaction():
+            raise ValueError("治理发布必须在调用方的事务内执行")
+        if relation_type not in ("supplements", "errata", "supersedes") or document_id == target_doc_id:
+            raise ValueError("治理关系类型或目标无效")
+        frontier = {target_doc_id, document_id}
+        visited: set[str] = set()
+        while frontier:
+            locked = set(await session.scalars(select(KnowledgeDocument.id).where(
+                KnowledgeDocument.id.in_(frontier)).order_by(KnowledgeDocument.id).with_for_update()))
+            if locked != frontier:
+                raise ValueError("治理关系引用的文档不存在")
+            if relation_type != "supersedes":
+                break
+            origins = frontier - {document_id}
+            descendants = set(await session.scalars(select(KnowledgeDocumentRelation.target_doc_id).where(
+                KnowledgeDocumentRelation.source_doc_id.in_(origins),
+                KnowledgeDocumentRelation.relation_type == "supersedes",
+                KnowledgeDocumentRelation.status == "active").with_for_update()))
+            if document_id in descendants:
+                raise ValueError("替代关系不能形成循环")
+            visited.update(frontier)
+            frontier = descendants - visited
+
+        target_revision = await session.scalar(select(KnowledgeRevision.id).join(
+            KnowledgeDocument, KnowledgeDocument.published_revision_id == KnowledgeRevision.id).where(
+            KnowledgeDocument.id == target_doc_id, KnowledgeRevision.document_id == target_doc_id,
+            KnowledgeRevision.status == "published",
+            exists().where(KnowledgeSource.published_sha256 == target_doc_id)).with_for_update())
+        if target_revision is None:
+            raise ValueError("治理目标不是当前发布文档")
+        relation = await session.scalar(select(KnowledgeDocumentRelation).where(
+            KnowledgeDocumentRelation.source_doc_id == document_id,
+            KnowledgeDocumentRelation.target_doc_id == target_doc_id,
+            KnowledgeDocumentRelation.relation_type == relation_type).with_for_update())
+        if relation is None:
+            relation_id = sha256(f"{document_id}:{target_doc_id}:{relation_type}".encode()).hexdigest()
+            session.add(KnowledgeDocumentRelation(id=relation_id, source_doc_id=document_id,
+                target_doc_id=target_doc_id, relation_type=relation_type, priority=200 if relation_type == "errata" else 100,
+                effective_scope=effective_scope, summary=summary, status="active", created_by=created_by))
+        elif relation.status != "active" or relation.effective_scope != effective_scope or relation.summary != summary:
+            raise ValueError("已存在的关系已撤销或适用范围不同，不自动覆盖")
+
+    async def find_by_sha256(self, sha256: str) -> KnowledgeDocument | None:
+        async with self._sessions() as session:
+            return await session.scalar(select(KnowledgeDocument).where(KnowledgeDocument.sha256 == sha256))
+
+    async def list_active_supplements(
+        self, target_doc_ids: list[str], *, collection_name: str, embedding_model: str,
+    ) -> list[SupplementLink]:
+        if not target_doc_ids:
+            return []
+        relation = KnowledgeDocumentRelation
+        statement = select(relation.target_doc_id, relation.source_doc_id, KnowledgeRevision.id.label("revision_id"),
+            relation.relation_type, relation.priority, relation.effective_scope).join_from(
+            relation, KnowledgeDocument, relation.source_doc_id == KnowledgeDocument.id).join(
+            KnowledgeRevision, KnowledgeDocument.published_revision_id == KnowledgeRevision.id).where(
+            relation.target_doc_id.in_(set(target_doc_ids)), relation.status == "active",
+            relation.relation_type.in_(("supplements", "errata")), KnowledgeRevision.document_id == relation.source_doc_id,
+            KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection_name,
+            KnowledgeRevision.embedding_model == embedding_model,
+            exists().where(KnowledgeSource.published_sha256 == relation.source_doc_id),
+        ).order_by(relation.target_doc_id, relation.priority.desc(), relation.source_doc_id, relation.id)
+        async with self._sessions() as session:
+            return [SupplementLink(**row) for row in (await session.execute(statement)).mappings()]
+
+    @staticmethod
+    async def register_figure(session: AsyncSession, asset: KnowledgeFigureAsset) -> None:
+        revision = await session.get(KnowledgeRevision, asset.revision_id, with_for_update=True)
+        if (revision is None or revision.document_id != asset.document_id
+                or not 1 <= asset.page_number <= revision.page_count):
+            raise ValueError("图示与修订文档或物理页码不匹配")
+        session.add(asset)
+        await session.flush()
+
+    async def list_figures_for_ranges(self, ranges: list[tuple[str, str, int, int]]) -> list[KnowledgeFigureAsset]:
+        if not ranges:
+            return []
+        figure = KnowledgeFigureAsset
+        predicates = []
+        for document_id, revision_id, start, end in sorted(set(ranges)):
+            if start < 1 or end < start:
+                raise ValueError("图示范围须为有效的物理页码闭区间")
+            predicates.append(and_(figure.document_id == document_id, figure.revision_id == revision_id,
+                                   figure.page_number.between(start, end)))
+        statement = select(figure).join(KnowledgeRevision, and_(KnowledgeRevision.id == figure.revision_id,
+            KnowledgeRevision.document_id == figure.document_id)).join(KnowledgeDocument, and_(
+            KnowledgeDocument.id == figure.document_id, KnowledgeDocument.published_revision_id == figure.revision_id
+        )).where(figure.status == "active", KnowledgeRevision.status == "published",
+                 figure.page_number <= KnowledgeRevision.page_count, or_(*predicates),
+                 exists().where(KnowledgeSource.published_sha256 == figure.document_id)
+        ).order_by(figure.document_id, figure.revision_id, figure.page_number, figure.figure_index)
+        async with self._sessions() as session:
+            return list(await session.scalars(statement))
+
+    async def published_catalog(self, *, collection_name: str, embedding_model: str, primary_only: bool = False) -> list[dict[str, str]]:
         statement = select(
             KnowledgeDocument.id.label("document_id"), KnowledgeDocument.title,
             KnowledgeRevision.id.label("revision_id"),
@@ -350,6 +479,9 @@ class Repository:
             KnowledgeRevision.collection_name == collection_name, KnowledgeRevision.embedding_model == embedding_model,
             exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
         ).order_by(KnowledgeDocument.id)
+        if primary_only:
+            statement = statement.where(~exists().where(KnowledgeDocumentRelation.source_doc_id == KnowledgeDocument.id,
+                KnowledgeDocumentRelation.relation_type.in_(("errata", "supplements"))))
         async with self._sessions() as session:
             return [dict(row) for row in (await session.execute(statement)).mappings()]
 

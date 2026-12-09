@@ -17,8 +17,8 @@ COPY migrations /app/backend/migrations
 
 RUN pip install --no-cache-dir --no-deps -e "/app/backend" \
     && useradd --create-home --shell /bin/sh zhanggui \
-    && mkdir -p /data/knowledge-artifacts \
-    && chown -R zhanggui:zhanggui /app /data/knowledge-artifacts
+    && mkdir -p /data/knowledge-artifacts /data/knowledge-uploads \
+    && chown -R zhanggui:zhanggui /app /data/knowledge-artifacts /data/knowledge-uploads
 
 USER zhanggui
 

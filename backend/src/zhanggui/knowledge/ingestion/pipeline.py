@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,24 @@ from zhanggui.knowledge.ingestion.vector_writer import VectorWriter, valid_vecto
 
 
 ENGINE_VERSION = "knowledge-pdf-v3"
+MARKDOWN_VERSION = "markdown-utf8-v1"
+
+
+def pipeline_version(settings: Settings, parser_version: str) -> str:
+    packages = {}
+    for package in ("pypdf", "fonttools"):
+        try:
+            packages[package] = version(package)
+        except PackageNotFoundError:
+            packages[package] = "unavailable"
+    contract = {
+        "engine": ENGINE_VERSION, "parser": parser_version, **packages,
+        "chunker": "hierarchical-paragraph-v1", "chars": min(settings.knowledge_chunk_chars, 1400),
+        "overlap": settings.knowledge_chunk_overlap, "model": settings.knowledge_embedding_model,
+        "dimensions": 1024, "vector_mode": "dense-only", "collection": settings.knowledge_ingest_collection,
+        "batch_size": settings.embedding_batch_size,
+    }
+    return ENGINE_VERSION + ":" + hashlib.sha256(json.dumps(contract, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 class Pipeline:
@@ -56,20 +74,7 @@ class Pipeline:
         artifact_root = Path(self.settings.knowledge_artifacts_dir).resolve()
         if artifact_root.is_relative_to(source_root) or source_root.is_relative_to(artifact_root):
             raise ValueError("来源目录与产物目录不能相互包含")
-        parser_versions = {}
-        for package in ("pypdf", "fonttools"):
-            try:
-                parser_versions[package] = version(package)
-            except PackageNotFoundError:
-                parser_versions[package] = "unavailable"
-        contract = {
-            "engine": ENGINE_VERSION, "parser": self.parser_version, **parser_versions,
-            "chunker": "hierarchical-paragraph-v1", "chars": self.chars, "overlap": self.overlap,
-            "model": self.settings.knowledge_embedding_model, "dimensions": 1024,
-            "vector_mode": "dense-only", "collection": collection, "batch_size": self.batch_size,
-        }
-        fingerprint = hashlib.sha256(json.dumps(contract, sort_keys=True).encode("utf-8")).hexdigest()
-        self.version = ENGINE_VERSION + ":" + fingerprint
+        self.version = pipeline_version(self.settings, self.parser_version)
         self.artifacts = Artifacts(artifact_root)
         self.embeddings = SiliconFlowEmbeddings(self.settings.model_copy(
             update={"embedding_model": self.settings.knowledge_embedding_model},
@@ -104,13 +109,16 @@ class Pipeline:
                 error = exc.code
         raise IngestionError(error)
 
-    async def process(self, lease: Lease) -> None:
+    async def process(self, lease: Lease, *, source: Source | None = None, original: Path | None = None,
+                      publish: Callable[[Lease, Source, int, Callable[[], Awaitable[str]]], Awaitable[None]] | None = None) -> None:
         document = await self.repository.get_document(lease.document_id)
         if document["revision_id"] != lease.revision_id:
             raise IngestionError("REVISION_SUPERSEDED")
         await self.repository.advance(lease, "parsing", page_count=0, chunk_count=0, embedded_chunks=0, indexed_chunks=0)
-        source = await self._snapshot(lease)
-        original = self.artifacts.original(lease.document_id)
+        if source is None:
+            source = await self._snapshot(lease)
+        if original is None:
+            original = self.artifacts.original(lease.document_id)
         parsed = await self._read(lease, "parsed.json")
         if not self._valid_parsed(parsed, lease):
             parsed = (await self.parser.parse_async(original) if isinstance(self.parser, LocalOcrParser)
@@ -173,7 +181,7 @@ class Pipeline:
                 read_source, Path(self.settings.knowledge_source_dir), source, self.max_pdf_bytes,
             )
 
-        await self.repository.publish(lease, source, len(chunks), confirm_content)
+        await (publish or self.repository.publish)(lease, source, len(chunks), confirm_content)
 
     def _valid_parsed(self, value: Any, lease: Lease) -> bool:
         if (not isinstance(value, dict) or value.get("document_id") != lease.document_id

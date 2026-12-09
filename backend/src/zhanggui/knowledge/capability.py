@@ -19,7 +19,10 @@ from zhanggui.core.performance import measurement
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, resolve_scope, scoped_catalog, semantic_query
+from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, resolve_scope, scoped_catalog, semantic_query
+from zhanggui.knowledge.governance import relation_fields, validate_relations
+from zhanggui.knowledge.media_resolver import media_patch
+from zhanggui.knowledge.ingestion.repository import IngestionRepository
 from zhanggui.orchestration.harness import invocation_config, observation_span, publish_progress
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
@@ -30,9 +33,22 @@ def _truncate_context(chunks: list[KnowledgeChunk], max_chars: int) -> list[Know
     """按顺序累加，超预算即停止，保证进入模型的上下文可预期。"""
     selected: list[KnowledgeChunk] = []
     used = 0
+    if any(chunk.relation_type for chunk in chunks):
+        reserved = [chunk for chunk in chunks if chunk.relation_type][:2]
+        ordinary = [chunk for chunk in chunks if chunk not in reserved]
+        budget = max_chars // (len(reserved) + int(bool(ordinary)))
+        for chunk in reserved:
+            content = chunk.content[:max(0, budget - 2)]
+            if content:
+                selected.append(replace(chunk, content=content, evidence_excerpt=chunk.evidence_excerpt if chunk.evidence_excerpt in content else ''))
+                used += len(content) + 2
+        chunks = ordinary
     for chunk in chunks:
         cost = len(chunk.content) + 2
         if selected and used + cost > max_chars:
+            if used < max_chars - 2 and all(item.relation_type for item in selected) and not chunk.relation_type:
+                content = chunk.content[:max_chars - used - 2]
+                selected.append(replace(chunk, content=content, evidence_excerpt=chunk.evidence_excerpt if chunk.evidence_excerpt in content else ''))
             break
         selected.append(chunk)
         used += cost
@@ -43,7 +59,9 @@ def build_context(chunks: list[KnowledgeChunk]) -> str:
     parts: list[str] = []
     for index, chunk in enumerate(chunks, start=1):
         title = chunk.title or chunk.item_name or "未命名片段"
-        parts.append(f"[{index}] [title={title}] [chunk_id={chunk.chunk_id}]\n{chunk.content}")
+        governance = (f" [TYPE={chunk.relation_type.upper()} · 目标手册={chunk.target_document_id}] [生效范围={chunk.effective_scope or '资料未限定'}]" if chunk.relation_type else '')
+        directory = '\n'.join(chunk.figure_directory)
+        parts.append(f"[{index}]{governance} [title={title}] [chunk_id={chunk.chunk_id}]\n{chunk.content}" + ('\n' + directory if directory else ''))
     return "\n\n".join(parts) if parts else "无参考资料"
 
 
@@ -59,11 +77,13 @@ def rerank_windows(chunks: list[KnowledgeChunk]) -> list[tuple[int, str]]:
     return windows
 
 
-def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]:
+def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     text = (answer or "").strip()
     if text:
         blocks.append({"type": "text", "text": text})
+    if figures:
+        blocks.append({'type': 'figure_gallery', 'figures': list(figures)})
     references: list[dict[str, Any]] = []
     for index, chunk in enumerate(chunks, start=1):
         blocks.append(
@@ -77,6 +97,7 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk]) -> list[dict[str, Any]]
                     "text": (chunk.evidence_excerpt or chunk.content)[:800],
                     "documentId": chunk.document_id or chunk.item_name or chunk.title or "unknown",
                     **({"revisionId": chunk.revision_id} if chunk.revision_id else {}),
+                    **relation_fields(chunk),
                     **({"pageStart": chunk.page_start, "pageEnd": chunk.page_end} if chunk.page_start else {}),
                 },
             }
@@ -141,8 +162,8 @@ class KnowledgeExecutor:
         if not selected:
             return {"blocks": to_blocks("", [])}
         versioned = [chunk for chunk in selected if chunk.revision_id]
-        if (scope.status == "specific" and not evidence_in_scope(selected, scope.documents)) or (
-            versioned and not evidence_in_scope(versioned, catalog)
+        if (scope.status == "specific" and not evidence_targets_in_scope(selected, scope.documents)) or (
+            versioned and not evidence_targets_in_scope(versioned, catalog)
         ):
             raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "检索片段未对应本次文档和处理版本，未生成答复。", 409)
         answer_query = query
@@ -153,17 +174,18 @@ class KnowledgeExecutor:
         async def validate_publication() -> None:
             if versioned or scope.status == "specific":
                 current = await self.catalog()
-                if (versioned and not evidence_in_scope(versioned, current)) or any(document not in current for document in scope.documents):
+                if (versioned and not evidence_targets_in_scope(versioned, current)) or any(document not in current for document in scope.documents):
                     raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料或处理版本关联已变化，本次答复未发布。", 409)
+                await self.check_relations(selected)
 
         versioned_scope = bool(versioned) and len(versioned) == len(selected)
         await publish_progress({"step_id": "knowledge_answer", "step": "依据资料生成答复", "status": "running"})
-        answer, fallback = await self.answer_with_fallback(answer_query, selected, guard=validate_publication if versioned_scope else None)
+        answer_blocks, fallback = await self.answer_blocks(answer_query, selected, context, guard=validate_publication if versioned_scope else None)
         await validate_publication()
-        blocks = stable_blocks("knowledge", to_blocks(answer, selected))
+        blocks = stable_blocks("knowledge", answer_blocks)
         if self._settings.progressive_delivery_enabled and versioned_scope:
             for index, block in enumerate(blocks):
-                if block["type"] == "citation":
+                if block["type"] in {"citation", "figure_gallery"}:
                     continue
                 await publish("content.completed" if index == 0 else "block.upsert", {
                     "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
@@ -179,7 +201,49 @@ class KnowledgeExecutor:
 
         return await IngestionRepository(self._platform_sessions).published_catalog(
             collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model,
+            **({'primary_only': True} if self._settings.knowledge_governance_read_enabled else {}),
         )
+
+    async def check_relations(self, chunks):
+        citations = [{'documentId': chunk.document_id, 'revisionId': chunk.revision_id, **relation_fields(chunk)}
+                     for chunk in chunks if chunk.relation_type]
+        if citations:
+            async with self._platform_sessions() as session:
+                await validate_relations(session, citations)
+
+    async def with_figures(self, chunks, context):
+        if not (self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled and self._settings.knowledge_figures_access_key and self._settings.knowledge_figures_secret_key):
+            return chunks, []
+        from zhanggui.knowledge.figures import gallery
+        return await gallery(self._settings, IngestionRepository(self._platform_sessions), chunks, context)
+
+    async def answer_blocks(self, query, chunks, context, *, guard, order=0, allow_token_delivery=True, progressive_figures=True):
+        kwargs = dict(guard=guard, order=order, allow_token_delivery=allow_token_delivery)
+        if not (context and guard and self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled
+                and self._settings.knowledge_figures_secret_key and any(chunk.page_start for chunk in chunks)):
+            answer, fallback = await self.answer_with_fallback(query, chunks, **kwargs)
+            return to_blocks(answer, chunks), fallback
+        loading = {'type': 'figure_gallery', 'id': 'knowledge:figures', 'order': order + 1, 'status': 'loading', 'figures': []}
+        source = next((chunk for chunk in chunks if chunk.document_id and chunk.page_start), None)
+        if source:
+            loading['sourcePage'] = {'documentId': source.document_id, 'page': source.page_start}
+        async def resolve():
+            annotated, figures = await self.with_figures(chunks, context)
+            if not self._settings.knowledge_async_media_patch_enabled:
+                chunks[:] = annotated
+            return {**loading, 'figures': figures, 'status': 'ready' if figures else 'empty'}
+
+        enabled = self._settings.knowledge_async_media_patch_enabled
+        async with media_patch(loading, resolve, {**loading, 'status': 'fallback'}, guard,
+                              progressive=enabled and progressive_figures and self._settings.progressive_delivery_enabled) as media:
+            if not enabled:
+                await media
+            answer, fallback = await self.answer_with_fallback(query, chunks, **kwargs)
+            block = await media
+        blocks = to_blocks(answer, chunks)
+        if block['status'] != 'empty':
+            blocks.insert(1, block)
+        return blocks, fallback
 
     async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0,
                      allow_token_delivery: bool = True, first_text_timeout: float | None = None) -> str:
@@ -255,7 +319,8 @@ class KnowledgeExecutor:
             for index, chunk in enumerate(selected[:3], 1):
                 original = chunk.evidence_excerpt if chunk.evidence_excerpt and chunk.evidence_excerpt in chunk.content else chunk.content
                 suffix = "（摘录已截断，请查看原文）" if len(original) > 800 else ""
-                excerpts.append(f"{index}. {chunk.title or '资料'}\n{original[:800]}{suffix} [{index}]")
+                scope_label = f"（{'勘误' if chunk.relation_type == 'errata' else '补充'}，适用范围：{chunk.effective_scope or '资料未限定'}）" if chunk.relation_type else ''
+                excerpts.append(f"{index}. {chunk.title or '资料'}{scope_label}\n{original[:800]}{suffix} [{index}]")
             return "回答生成暂不可用。以下仅为已发布资料的原文摘录，不是完整排查结论；请核对底部来源，不据此推断未给出的参数或业务资格。\n\n" + "\n\n".join(excerpts), True
 
     async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None) -> list[KnowledgeChunk]:
@@ -287,6 +352,8 @@ class KnowledgeExecutor:
         ingested = KnowledgeVectorStore(self._settings, ingestion=True)
         try:
             revisions = sorted({document["revision_id"] for document in catalog})
+            if self._settings.knowledge_governance_read_enabled and not revisions:
+                return []
             if revision_ids is not None:
                 revisions = [revision for revision in revisions if revision in revision_ids]
                 if not revisions:
@@ -297,7 +364,7 @@ class KnowledgeExecutor:
             with measurement("knowledge_preparation_ms"):
                 try:
                     async with asyncio.TaskGroup() as group:
-                        legacy_ready = group.create_task(available(store, revision_ids is None))
+                        legacy_ready = group.create_task(available(store, revision_ids is None and not self._settings.knowledge_governance_read_enabled))
                         ingested_ready = group.create_task(available(ingested, bool(revisions)))
                         embedding = group.create_task(self._embed(search_query))
                 except* PlatformError as errors:
@@ -338,6 +405,19 @@ class KnowledgeExecutor:
                 if len(chunk.content) >= self._settings.knowledge_min_chunk_chars
                 and chunk.score >= self._settings.knowledge_min_score
             ]
+            if self._settings.knowledge_governance_read_enabled and self._settings.knowledge_relations_enabled and candidates:
+                parents = {chunk.document_id: chunk.revision_id for chunk in candidates}
+                links = await IngestionRepository(self._platform_sessions).list_active_supplements(list(parents),
+                    collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model)
+                if links:
+                    hits = await search(ingested, True, revision_ids=sorted({link.revision_id for link in links}))
+                    seen = set()
+                    for link in sorted(links, key=lambda item: -item.priority):
+                        for chunk in hits:
+                            if (chunk.document_id, chunk.revision_id) == (link.source_doc_id, link.revision_id) and chunk.content.strip() and chunk.chunk_id not in seen:
+                                candidates.append(replace(chunk, relation_type=link.relation_type, target_document_id=link.target_doc_id,
+                                    target_revision_id=parents[link.target_doc_id], effective_scope=link.effective_scope))
+                                seen.add(chunk.chunk_id)
             filtered = await self._rerank(search_query, candidates)
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
@@ -389,7 +469,21 @@ class KnowledgeExecutor:
             logger.warning("knowledge.rerank.fallback", extra={
                 "error_code": error.code, "fallback": "vector_order", "candidate_count": len(chunks),
             })
-            return chunks[:self._settings.knowledge_top_k]
+            return self.select_ranked(chunks, [chunk.score for chunk in chunks])
+
+    def select_ranked(self, chunks, scores):
+        boosts = {'errata': .18, 'supplements': .12}
+        ordered = sorted(zip(chunks, scores, strict=True), key=lambda pair: -(pair[1] + boosts.get(pair[0].relation_type, 0)))
+        ranked = [chunk for chunk, _ in ordered]
+        limit = self._settings.knowledge_top_k
+        supplements = [chunk for chunk in ranked if chunk.relation_type]
+        if not supplements:
+            return ranked[:limit]
+        primaries = [chunk for chunk in ranked if not chunk.relation_type]
+        reserved = supplements[:min(2, max(1, limit - int(bool(primaries))))]
+        if primaries and len(reserved) < limit:
+            reserved.append(primaries[0])
+        return (reserved + [chunk for chunk in ranked if chunk not in reserved])[:limit]
 
     async def _rank_chunks(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
         if len(chunks) <= 1:
@@ -421,5 +515,5 @@ class KnowledgeExecutor:
                     scores[parent] = score
                     excerpts[parent] = batch[index][1]
         ordered = sorted(scores, key=lambda index: (-scores[index], index))
-        return [replace(chunks[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else chunks[index]
-                for index in ordered[:self._settings.knowledge_top_k]]
+        return self.select_ranked([replace(chunks[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else chunks[index]
+                                  for index in ordered], [scores[index] for index in ordered])

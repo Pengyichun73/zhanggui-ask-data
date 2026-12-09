@@ -54,7 +54,7 @@ export default {
       }
       const cancelling = request.method === 'POST' && /^\/backend\/api\/v1\/runs\/[A-Za-z0-9_-]{1,128}\/cancel$/.test(url.pathname);
       if (!cancelling && !await hasEntryClearance(request, env, assertion, claims)) {
-        if (['GET', 'HEAD'].includes(request.method) && !url.pathname.startsWith('/backend/')) return entryPage(env, request.method === 'HEAD');
+        if (['GET', 'HEAD'].includes(request.method) && !url.pathname.startsWith('/backend/') && !url.pathname.startsWith('/media/')) return entryPage(env, request.method === 'HEAD');
         return Response.json({ error: { code: 'ENTRY_VERIFICATION_REQUIRED', message: '登录安全验证尚未完成或已失效，请刷新页面完成入站验证。' } }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
       }
     }
@@ -78,7 +78,17 @@ export default {
     const requestBytes = route?.maximumRequestBytes ?? maximumRequestBytes;
     if (length && (!/^\d+$/.test(length) || Number(length) > requestBytes)) return failure(413, 'Request too large');
     let body;
-    if (!['GET', 'HEAD'].includes(request.method) && request.body) {
+    let oversizedUpload = false;
+    if (route?.upstreamPath === '/api/v1/admin/knowledge/uploads' && request.method === 'POST' && request.body) {
+      let received = 0;
+      body = request.body.pipeThrough(new TransformStream({ transform(chunk, controller) {
+        received += chunk.byteLength;
+        if (received > requestBytes) {
+          oversizedUpload = true;
+          controller.error(new RangeError('Request too large'));
+        } else controller.enqueue(chunk);
+      } }));
+    } else if (!['GET', 'HEAD'].includes(request.method) && request.body) {
       const reader = request.body.getReader();
       const chunks = [];
       let received = 0;
@@ -124,6 +134,7 @@ export default {
       outgoing.set('Cache-Control', versionedAsset
         ? 'private, max-age=31536000, immutable' : brandAsset ? 'private, max-age=3600' : originalFile ? 'private, no-store, no-transform' : 'private, no-store');
       outgoing.set('X-Content-Type-Options', 'nosniff');
+      if (route?.media && [200, 304].includes(response.status)) outgoing.set('Cache-Control', response.headers.get('Cache-Control') || 'private, no-store');
       outgoing.set('Referrer-Policy', 'strict-origin-when-cross-origin');
       for (const name of ['server', 'set-cookie', 'cf-access-jwt-assertion', 'cf-access-client-id', 'cf-access-client-secret', 'x-zhanggui-origin-key']) outgoing.delete(name);
       if (route) {
@@ -140,6 +151,6 @@ export default {
         outgoing.set('location', redirect.toString());
       }
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers: outgoing });
-    } catch { return failure(503, 'Backend unavailable'); }
+    } catch { return oversizedUpload ? failure(413, 'Request too large') : failure(503, 'Backend unavailable'); }
   },
 };

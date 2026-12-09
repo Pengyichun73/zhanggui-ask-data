@@ -31,7 +31,7 @@ async def publish_blocks(blocks: list[dict[str, Any]], guard: Guard) -> None:
     sink = _sink.get()
     if sink is None:
         return
-    visible = [block for block in blocks if block.get("type") != "citation"]
+    visible = [block for block in blocks if block.get("type") not in {"citation", "figure_gallery"}]
     for index, block in enumerate(visible):
         await sink.emit("block.upsert", {"block_id": block["id"], "version": 1_000_000,
                         "order": block.get("order", index), "block": block}, guard=guard, wait=index == len(visible) - 1)

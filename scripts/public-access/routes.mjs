@@ -11,6 +11,11 @@ const routes = [
   ['GET', '/runs'], ['GET', `/runs/${identifier}`],
   ['GET', `/runs/${identifier}/events`], ['POST', `/runs/${identifier}/cancel`],
   ['GET', '/knowledge/documents'], ['GET', `/knowledge/documents/${identifier}`], ['GET', '/knowledge/ingestion'],
+  ['POST', '/admin/knowledge/uploads/preflight'], ['POST', '/admin/knowledge/uploads'],
+  ['GET', '/knowledge/access'], ['GET', '/admin/knowledge/uploads'],
+  ['GET', '/admin/knowledge/uploads/[0-9a-f]{32}'], ['PATCH', '/admin/knowledge/relations/[0-9a-f]{64}'],
+  ['GET', '/knowledge/documents/[0-9a-f]{64}/governance'],
+  ['POST', '/knowledge/figures/[0-9a-f]{64}/presign'], ['GET', '/knowledge/figures/[0-9a-f]{64}/content'],
   ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
   ['GET', '/catalog/categories'], ['GET', '/catalog/skus'],
@@ -32,16 +37,19 @@ export function safePath(pathname) {
 
 export function classifyRequest(method, pathname, external = false) {
   if (!safePath(pathname)) return null;
+  if (method === 'GET' && /^\/media\/(kb\/figures\/[a-f0-9]{64}|catalog\/skus\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/cover)$/.test(pathname)) return { upstreamPath: pathname, maximumRequestBytes, media: true };
   if (external && !pathname.startsWith('/backend/api/v1/')) return null;
   const upstreamPath = pathname.startsWith('/backend/') ? pathname.slice('/backend'.length) : pathname;
   if (!routes.some(route => route.method === method && route.pattern.test(upstreamPath))) return null;
+  if (method === 'POST' && upstreamPath === '/api/v1/admin/knowledge/uploads') return { upstreamPath, maximumRequestBytes: 32 * 1024 * 1024 };
   const upload = method === 'POST' && /^\/api\/v1\/catalog\/admin\/skus\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/images$/.test(upstreamPath);
   return { upstreamPath, maximumRequestBytes: upload ? 2 * 1024 * 1024 : maximumRequestBytes };
 }
 
 export function businessHeaders(incoming) {
   const headers = new Headers();
-  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range', 'origin', 'sec-fetch-site', 'x-catalog-intent', 'x-catalog-image-metadata']) {
+  if (incoming.has('if-none-match')) headers.set('if-none-match', incoming.get('if-none-match'));
+  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range', 'origin', 'sec-fetch-site', 'x-catalog-intent', 'x-catalog-image-metadata', 'x-knowledge-intent']) {
     const value = incoming.get(name);
     if (value !== null) headers.set(name, value);
   }

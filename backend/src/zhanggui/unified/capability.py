@@ -10,7 +10,8 @@ from langgraph.runtime import Runtime
 
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
-from zhanggui.knowledge.scope import evidence_in_scope, model_version_matches, resolve_scope, scoped_catalog
+from zhanggui.knowledge.scope import evidence_targets_in_scope, model_version_matches, resolve_scope, scoped_catalog
+from zhanggui.knowledge.governance import validate_relations
 from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.unified.contracts import CapabilityResult, demo_mapping, evaluate_eligibility, explicit_order_id, query_goals, technical_question
@@ -173,7 +174,7 @@ class UnifiedServiceExecutor:
         async def execute_goal(goal: str) -> tuple[CapabilityResult, list[dict[str, Any]]]:
             await publish_progress({"step_id": goal, "step": {"order": "查询订单", "logistics": "查询物流", "troubleshooting": "检索适用资料", "eligibility": "检查售后资格"}[goal], "status": "running"})
             try:
-                result, goal_blocks = await self.read_goal(goal, plan, detail, line, observed_at)
+                result, goal_blocks = await self.read_goal(goal, plan, detail, line, observed_at, context=context)
             except PlatformError as error:
                 result = CapabilityResult(capability_id=goal, step_id=goal, status="unavailable", error={
                     "code": error.code, "message": error.message, "retryable": False,
@@ -185,6 +186,10 @@ class UnifiedServiceExecutor:
                 async def validate_branch() -> None:
                     await self.check_publication(plan, detail, line,
                         scope=(result.data or {}).get("knowledge_scope") if result.capability_id == "knowledge.retrieve" else None)
+                    citations = [block['citation'] for block in goal_blocks if block.get('type') == 'citation' and block['citation'].get('relationType')]
+                    if citations:
+                        async with self.platform_sessions() as session:
+                            await validate_relations(session, citations)
 
                 await publish_blocks(goal_blocks, validate_branch)
             await publish_progress({"step_id": goal, "step": goal, "status": "success" if result.status == "succeeded" else "error"})
@@ -272,7 +277,7 @@ class UnifiedServiceExecutor:
                         + [result.error["message"] for result in results if result.error and result.error.get("message")],
         }
 
-    async def read_goal(self, goal: str, plan: dict[str, Any], detail: Any, line: Any, observed_at: str) -> tuple[CapabilityResult, list[dict[str, Any]]]:
+    async def read_goal(self, goal: str, plan: dict[str, Any], detail: Any, line: Any, observed_at: str, *, context=None) -> tuple[CapabilityResult, list[dict[str, Any]]]:
         source = {"source_system": "ecs", "entity_type": "order_info", "source_id": detail.order_id}
         fact = {"fact_id": str(uuid.uuid4()), "kind": "order_status", "value": detail.order_status, "source_ref": source, "observed_at": observed_at}
         result = CapabilityResult(capability_id="business." + goal, step_id=goal, status="succeeded", facts=[fact])
@@ -328,7 +333,7 @@ class UnifiedServiceExecutor:
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "商品型号或资料适用关联已变化，未使用原检索结果。")
         if not chunks:
             return self.insufficient(result, "KNOWLEDGE_NO_EVIDENCE", "适用资料中未找到足够依据，未生成排查结论。")
-        if not evidence_in_scope(chunks, allowed_documents):
+        if not evidence_targets_in_scope(chunks, allowed_documents):
             return self.insufficient(result, "KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "检索片段与已确认的文档及处理版本不一致，未生成排查结论。")
         result.evidence = [{"evidence_id": chunk.chunk_id, "document_id": chunk.document_id,
                             "revision_id": chunk.revision_id, "chunk_id": chunk.chunk_id, "title": chunk.title,
@@ -336,14 +341,20 @@ class UnifiedServiceExecutor:
                             "page_end": chunk.page_end} for chunk in chunks]
         async def validate_text() -> None:
             await self.check_publication(plan, detail, line, scope=scope)
+            if any(chunk.relation_type for chunk in chunks):
+                await self.knowledge.check_relations(chunks)
 
-        answer, fallback = await self.knowledge.answer_with_fallback(
+        question = (
             "仅依据以下资料回答当前技术问题，不讨论订单、物流或售后资格。"
             "手册中的示例网络名称、密码、地址和参数只用于演示，不要当作用户必须设置的值；应说明由用户自行设置。"
-            "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question, chunks,
-            guard=validate_text, order=300 + len(result.warnings),
-            allow_token_delivery=False,
-        )
+            "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question)
+        kwargs = dict(guard=validate_text, order=300 + len(result.warnings), allow_token_delivery=False)
+        if self.settings.knowledge_governance_read_enabled and context:
+            answer_blocks, fallback = await self.knowledge.answer_blocks(question, chunks, context, **kwargs,
+                progressive_figures=False)
+        else:
+            answer, fallback = await self.knowledge.answer_with_fallback(question, chunks, **kwargs)
+            answer_blocks = to_blocks(answer, chunks)
         if fallback:
             result.warnings.append({"code": "KNOWLEDGE_EXTRACTIVE_FALLBACK", "message": "仅提供适用资料摘录，未形成完整排查答复。"})
         if await self.knowledge_scope(line["sku_id"]) != scope:
@@ -351,7 +362,7 @@ class UnifiedServiceExecutor:
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。")
         result.data = {"product": product, "technical_query": question, "knowledge_scope": scope, "mapping_demo": demo_mapping(scope),
                        "answer_kind": "extractive_fallback" if fallback else "model"}
-        return result, [{"type": "text", "text": warning["message"]} for warning in result.warnings] + stable_blocks("knowledge", to_blocks(answer, chunks))
+        return result, [{"type": "text", "text": warning["message"]} for warning in result.warnings] + stable_blocks("knowledge", answer_blocks)
 
     async def knowledge_scope(self, sku_id: str) -> dict[str, Any]:
         return await self.scopes.knowledge_scope(sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model)

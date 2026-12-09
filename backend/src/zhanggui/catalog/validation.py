@@ -23,7 +23,13 @@ async def validate_result(session, snapshot: dict, result: dict) -> None:
             identifiers.add(block["id"])
             kind = block.get("type")
             if kind in {"product_cards", "ui_action"}:
-                checked = validate_block({key: value for key, value in block.items() if key not in {"id", "order", "deliveryVersion", "deliveryState"}})
+                facts = {key: value for key, value in block.items() if key not in {"id", "order", "deliveryVersion", "deliveryState"}}
+                if kind == 'product_cards':
+                    for item in facts['items']:
+                        if 'categoryId' in item and item['categoryId'] != items[item['skuId']]['category_id']:
+                            raise ValueError('Product category mismatch')
+                    facts['items'] = [{key: value for key, value in item.items() if key not in {'coverUrl', 'coverStatus', 'categoryId'}} for item in facts['items']]
+                checked = validate_block(facts)
                 if kind == "product_cards":
                     if checked["items"] != [card_item(item) for item in snapshot["items"]]:
                         raise ValueError("Product facts differ from accepted snapshot")
@@ -46,14 +52,26 @@ async def validate_result(session, snapshot: dict, result: dict) -> None:
             elif kind == "citation":
                 value = block["citation"]
                 pair = (value["documentId"], value["revisionId"])
-                if not any(link["confirmed"] and (link["document_id"], link["revision_id"]) == pair for item in items.values() for link in item["documents"]):
+                target = (value['targetDocumentId'], value['targetRevisionId']) if value.get('relationType') else pair
+                if not any(link["confirmed"] and (link["document_id"], link["revision_id"]) == target for item in items.values() for link in item["documents"]):
                     raise ValueError("Citation outside approved product documents")
                 citations.add(pair)
+            elif kind == 'figure_gallery':
+                figures = block['figures']
+                if not figures and block.get('status') == 'fallback':
+                    continue
+                if not 1 <= len(figures) <= 4 or any(not any(
+                        citation.get('documentId') == figure['documentId'] and citation.get('revisionId') == figure['revisionId']
+                        and (citation.get('pageStart') or 0) <= figure['page'] <= (citation.get('pageEnd') or 0)
+                        for entry in blocks if entry.get('type') == 'citation' for citation in [entry['citation']]) for figure in figures):
+                    raise ValueError('Figure outside cited pages')
             elif kind != "text" or not isinstance(block.get("text"), str):
                 raise ValueError("Unexpected product result block")
     except (ValueError, TypeError, KeyError, ValidationError):
         raise PlatformError("CATALOG_RESULT_INVALID", "商品事实、引用或界面建议未通过快照复核。", 500) from None
     if citations:
+        from zhanggui.knowledge.governance import validate_relations
+        await validate_relations(session, [block['citation'] for block in blocks if block['type'] == 'citation'], lock=True)
         rows = (await session.execute(select(KnowledgeDocument.id, KnowledgeRevision.id).join(
             KnowledgeRevision, KnowledgeRevision.id == KnowledgeDocument.published_revision_id,
         ).where(tuple_(KnowledgeDocument.id, KnowledgeRevision.id).in_(sorted(citations)),

@@ -93,7 +93,9 @@ async def get_session(
     request: Request,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    return await _repository(request).get_session_detail(owner_id, session_id)
+    value = await _repository(request).get_session_detail(owner_id, session_id)
+    await _hydrate(request, value['messages'])
+    return value
 
 
 @router.get("/sessions/{session_id}/messages")
@@ -104,7 +106,31 @@ async def list_session_messages(
     cursor: str | None = None,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    return await _repository(request).list_messages(owner_id, session_id, limit, cursor)
+    value = await _repository(request).list_messages(owner_id, session_id, limit, cursor)
+    await _hydrate(request, value['items'])
+    return value
+
+
+async def _hydrate(request, messages):
+    from zhanggui.knowledge.media_resolver import MediaResolverService
+    await MediaResolverService(request.app.state.session_factory, request.app.state.settings).rehydrate(messages)
+
+
+async def _hydrate_runs(request, runs):
+    from zhanggui.knowledge.media_resolver import live_event
+    pairs = []
+    for run in runs:
+        result = run.get('result')
+        if not isinstance(result, dict) or not isinstance(result.get('blocks'), list):
+            continue
+        run['result'] = result = dict(result)
+        if run.get('status') == 'running':
+            result['blocks'] = [live_event({'block': block, 'version': block.get('deliveryVersion')}, run['run_id'])['block'] for block in result['blocks']]
+        else:
+            pairs.append((result, {'blocks': result['blocks'], 'run_id': run['run_id']}))
+    await _hydrate(request, [message for _, message in pairs])
+    for result, message in pairs:
+        result['blocks'] = message['blocks']
 
 
 @router.post("/sessions/{session_id}/runs")
@@ -151,7 +177,9 @@ async def list_runs(
     session_id: str | None = None,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    return await _repository(request).list_runs(owner_id, limit, cursor, session_id)
+    value = await _repository(request).list_runs(owner_id, limit, cursor, session_id)
+    await _hydrate_runs(request, value['items'])
+    return value
 
 
 @router.get("/runs/{run_id}")
@@ -160,7 +188,9 @@ async def get_run(
     request: Request,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    return encode_run(await _repository(request).get_run(owner_id, run_id))
+    value = encode_run(await _repository(request).get_run(owner_id, run_id))
+    await _hydrate_runs(request, [value])
+    return value
 
 
 @router.post("/runs/{run_id}/cancel")
@@ -203,6 +233,13 @@ async def stream_run_events(
                         "step_id": event.step_id,
                         "payload": event.payload_json,
                     }
+                    if event.event_type == 'block.upsert':
+                        from zhanggui.knowledge.media_resolver import live_event
+                        packet['payload'] = live_event(event.payload_json, run_id)
+                    elif event.event_type == 'run.completed':
+                        terminal = {'run_id': run_id, 'result': packet['payload'].get('result')}
+                        await _hydrate_runs(request, [terminal])
+                        packet['payload'] = {**packet['payload'], 'result': terminal['result']}
                     published = event.payload_json.get("published_at_ms")
                     if isinstance(published, int):
                         delivery_ms = int(time.time() * 1000) - published

@@ -3,9 +3,10 @@ FROM ${BASE_IMAGE}
 
 USER root
 COPY pyproject.toml /app/backend/pyproject.toml
-RUN --mount=type=cache,target=/root/.cache/pip python -c "import pathlib,tomllib; deps=tomllib.loads(pathlib.Path('/app/backend/pyproject.toml').read_text())['project']['dependencies']; pathlib.Path('/tmp/catalog-dependencies.txt').write_text('\n'.join(dep for dep in deps if dep.lower().startswith(('pillow','minio'))))" \
+RUN --mount=type=cache,target=/root/.cache/pip python -c "import pathlib,tomllib; deps=tomllib.loads(pathlib.Path('/app/backend/pyproject.toml').read_text())['project']['dependencies']; pathlib.Path('/tmp/catalog-dependencies.txt').write_text('\n'.join(dep for dep in deps if dep.lower().startswith(('pillow','minio','python-multipart'))))" \
     && pip install -r /tmp/catalog-dependencies.txt \
-    && pip check
+    && pip check \
+    && install -d -o zhanggui -g zhanggui /data/knowledge-uploads
 
 COPY --chown=zhanggui:zhanggui src /app/backend/src
 COPY --chown=zhanggui:zhanggui resources /app/backend/resources

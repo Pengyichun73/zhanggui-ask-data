@@ -165,7 +165,8 @@ class UsageStreamingChatModel(GenericFakeChatModel):
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("reports_usage", [False, True])
 async def test_knowledge_executor_uses_shared_model_observation(recorded_logs, logging_settings, monkeypatch, streaming, reports_usage):
-    chunk = SimpleNamespace(
+    from zhanggui.knowledge.repository import KnowledgeChunk
+    chunk = KnowledgeChunk(
         content="synthetic-private-document " * 3, score=0.9, title="合成资料", chunk_id="chunk-1",
         item_name="item", parent_title="", document_id="", revision_id="", evidence_excerpt="", page_start=1, page_end=1,
     )

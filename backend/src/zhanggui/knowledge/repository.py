@@ -25,6 +25,11 @@ class KnowledgeChunk:
     page_end: int | None = None
     revision_id: str = ""
     evidence_excerpt: str = ""
+    relation_type: str = ""
+    target_document_id: str = ""
+    target_revision_id: str = ""
+    effective_scope: str | None = None
+    figure_directory: tuple[str, ...] = ()
 
 
 class KnowledgeVectorStore:

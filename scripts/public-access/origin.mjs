@@ -44,6 +44,7 @@ export const server = http.createServer(async (request, response) => {
     path: route.upstreamPath + target.search, headers: Object.fromEntries(headers) }, incoming => {
     incomingStream = incoming;
     const outgoing = { ...incoming.headers, 'cache-control': route.upstreamPath.endsWith('/original') ? 'private, no-store, no-transform' : 'private, no-store', 'x-content-type-options': 'nosniff' };
+    if (route.media && [200, 304].includes(incoming.statusCode)) outgoing['cache-control'] = incoming.headers['cache-control'] || 'private, no-store';
     if (leaseMs !== null) outgoing['x-zhanggui-stream-lease-ms'] = String(leaseMs);
     for (const name of ['server', 'x-zhanggui-gateway-key', 'x-zhanggui-subject']) delete outgoing[name];
     incoming.on('error', () => { if (!leaseEnded) response.destroy(); });

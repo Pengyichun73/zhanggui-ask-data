@@ -39,6 +39,13 @@ def evidence_in_scope(chunks: list["KnowledgeChunk"], documents: list[dict[str, 
     return bool(chunks) and all(chunk.chunk_id and (chunk.document_id, chunk.revision_id) in pairs for chunk in chunks)
 
 
+def evidence_targets_in_scope(chunks, documents) -> bool:
+    pairs = {(doc['document_id'], doc['revision_id']) for doc in documents}
+    return bool(chunks) and all(chunk.chunk_id and (
+        (chunk.target_document_id, chunk.target_revision_id) if chunk.relation_type else
+        (chunk.document_id, chunk.revision_id)) in pairs for chunk in chunks)
+
+
 def scoped_catalog(catalog: list[dict[str, str]], documents: list[dict[str, str]], model_code: str) -> list[dict[str, str]]:
     pairs = {(document["document_id"], document["revision_id"]) for document in documents}
     return [{**document, "model_code": model_code} if (document["document_id"], document["revision_id"]) in pairs else document for document in catalog]

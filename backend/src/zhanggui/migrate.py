@@ -9,7 +9,7 @@ from zhanggui.core.database import create_database_engine
 from zhanggui.core.errors import PlatformError
 
 
-MIGRATIONS = ("0001_platform_core.sql", "0006_service_checkpoints.sql", "0007_knowledge_ingestion.sql", "0008_unified_service.sql", "0009_catalog.sql", "0010_catalog_management.sql")
+MIGRATIONS = ("0001_platform_core.sql", "0006_service_checkpoints.sql", "0007_knowledge_ingestion.sql", "0008_unified_service.sql", "0009_catalog.sql", "0010_catalog_management.sql", "0011_knowledge_governance_and_figures.sql")
 
 
 async def main(only: str | None = None) -> None:

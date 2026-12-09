@@ -1,10 +1,12 @@
 import uuid
+from contextlib import AsyncExitStack
+from zhanggui.knowledge.media_resolver import media_patch, MediaResolverService
 
 from zhanggui.catalog.blocks import card_item, validate_block
 from zhanggui.catalog.context import check_snapshot
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
-from zhanggui.knowledge.scope import evidence_in_scope
+from zhanggui.knowledge.scope import evidence_targets_in_scope
 from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
 from zhanggui.orchestration.harness import publish_progress
 
@@ -15,6 +17,10 @@ class CatalogExecutor:
         self.knowledge = KnowledgeExecutor(settings, sessions)
 
     async def execute(self, payload, context):
+        async with AsyncExitStack() as stack:
+            return await self._execute(payload, context, stack)
+
+    async def _execute(self, payload, context, stack):
         snapshot = payload.get("catalog_snapshot")
         await publish_progress({"step_id": "catalog_snapshot", "step": "核对提交时的目录快照", "status": "running"})
         await check_snapshot(self.sessions, snapshot)
@@ -32,7 +38,22 @@ class CatalogExecutor:
 
         result_guard = guard
         blocks = stable_blocks("catalog-result", blocks)
-        await publish_blocks(blocks, guard)
+        covers = None
+        if items:
+            card = blocks[0]
+            loading = {**card, 'items': [{**value, 'categoryId': item['category_id'], 'coverStatus': 'loading'} for value, item in zip(card['items'], items)]}
+            async def resolve():
+                message = {'blocks': [loading]}
+                await MediaResolverService(self.sessions, self.settings).rehydrate([message])
+                return message['blocks'][0]
+            missing = {**loading, 'items': [{**item, 'coverStatus': 'fallback'} for item in loading['items']]}
+            covers = await stack.enter_async_context(media_patch(loading, resolve, missing, guard,
+                progressive=self.settings.knowledge_async_media_patch_enabled and self.settings.progressive_delivery_enabled))
+            if not self.settings.knowledge_async_media_patch_enabled:
+                blocks[0] = await covers
+                await publish_blocks(blocks, guard)
+        else:
+            await publish_blocks(blocks, guard)
         if len(items) == 1:
             item = items[0]
             await publish_progress({"step_id": "catalog_manual", "step": "核对当前型号适用资料", "status": "running"})
@@ -41,18 +62,23 @@ class CatalogExecutor:
             documents = [document for document in catalog if (document["document_id"], document["revision_id"]) in linked]
             selected = await self.knowledge.retrieve(payload["query"], revision_ids=[doc["revision_id"] for doc in documents],
                                                      model_code=item["model_code"], catalog=documents) if documents else []
-            if selected and not evidence_in_scope(selected, documents):
+            if selected and not evidence_targets_in_scope(selected, documents):
                 raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
             if selected:
                 async def publication_guard():
                     await guard()
-                    if not evidence_in_scope(selected, await self.knowledge.catalog()):
+                    if not evidence_targets_in_scope(selected, await self.knowledge.catalog()):
                         raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "手册版本已变化，请重新咨询。", 409)
+                    if any(chunk.relation_type for chunk in selected):
+                        await self.knowledge.check_relations(selected)
                 result_guard = publication_guard
                 query = f'本次仅咨询目录型号 {item["brand"]} {item["model_code"]}。资料为适用范围依据，不证明未记载的功能或兼容性。\n用户问题：{payload["query"]}'
-                answer, fallback = await self.knowledge.answer_with_fallback(query, selected, guard=publication_guard, order=len(blocks))
+                if self.settings.knowledge_governance_read_enabled:
+                    answer_blocks, fallback = await self.knowledge.answer_blocks(query, selected, context, guard=publication_guard, order=len(blocks))
+                else:
+                    answer, fallback = await self.knowledge.answer_with_fallback(query, selected, guard=publication_guard, order=len(blocks))
+                    answer_blocks = to_blocks(answer, selected)
                 await publication_guard()
-                answer_blocks = to_blocks(answer, selected)
                 if answer_blocks and answer_blocks[0]["type"] == "text":
                     answer_blocks[0]["id"] = "knowledge:0"
                 blocks.extend(answer_blocks)
@@ -88,8 +114,10 @@ class CatalogExecutor:
                     "domain": binding.get("domain"), "brand": binding.get("brand"), "doc_status": binding.get("doc_status", "all")}},
                 "fallbackText": "在货架重新应用本次咨询的目录筛选；保留当前固定绑定，不修改商品数据"}))
         await guard()
+        if covers is not None:
+            blocks[0] = await covers
         blocks = stable_blocks("catalog-result", blocks)
-        await publish_blocks(blocks, result_guard)
+        await publish_blocks([block for block in blocks if block['type'] != 'product_cards'], result_guard)
         return {"blocks": blocks, "catalog_context": binding,
                 "catalog_snapshot_fingerprint": snapshot["fingerprint"], "answer_kind": answer_kind}
 

@@ -745,6 +745,8 @@ class PlatformRepository:
             if run.status != "running":
                 raise PlatformError("WORKER_LEASE_LOST", "任务已取消，停止增量发布。", 409)
             allowed = {"progress", "content.delta", "content.completed", "block.upsert", "block.invalidated"}
+            from zhanggui.knowledge.media_resolver import stored_event
+            events = [(kind, stored_event(payload) if kind == 'block.upsert' else payload) for kind, payload in events]
             for event_type, payload in events:
                 if event_type not in allowed:
                     raise PlatformError("DELIVERY_INVALID", "未知增量事件。", 500)
@@ -772,6 +774,10 @@ class PlatformRepository:
                 from zhanggui.catalog.validation import validate_result
 
                 await validate_result(session, run.input_json["catalog_snapshot"], result_value)
+            else:
+                from zhanggui.knowledge.governance import validate_relations
+                await validate_relations(session, [block['citation'] for block in result_value.get('blocks', [])
+                                                   if block.get('type') == 'citation'], lock=True)
             run.status = "completed"
             requested_status = result_value.get("case_status", "answered")
             if run.capability_id == "orchestration.auto" and "catalog_context" not in run.input_json:
@@ -783,6 +789,9 @@ class PlatformRepository:
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "服务状态与目标处理结果不一致。", 500)
             result_value = await finish_case(session, run, requested_status, result_value)
             result_value.pop("case_status", None)
+            from zhanggui.knowledge.media_resolver import strip_transient_media
+            if 'blocks' in result_value:
+                result_value = {**result_value, 'blocks': strip_transient_media(result_value['blocks'])}
             run.result_json = result_value
             if run.mode == "service":
                 session_record = await session.scalar(

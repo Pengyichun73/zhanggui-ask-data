@@ -35,21 +35,37 @@ async def authorize_original(settings: Any, sessions: Any, customer_sessions: An
     owners = {value.strip() for value in settings.knowledge_original_allowed_owners.split(",") if value.strip()}
     if not settings.knowledge_original_allow_authenticated and owner_id not in owners:
         raise PlatformError("ORIGINAL_FORBIDDEN", "当前身份没有原件读取权限。", 403)
+    await authorize_evidence(settings, sessions, customer_sessions, owner_id, document_id, revision_id, run_id)
+
+
+async def authorize_evidence(settings, sessions, customer_sessions, owner_id, document_id, revision_id, run_id, *, figure=None, live=False):
     if sessions is None:
         raise PlatformError("DEPENDENCY_UNAVAILABLE", "原件访问需要平台数据服务。", 503)
     async with sessions() as session:
         run = await session.scalar(select(PlatformRun).where(
-            PlatformRun.id == run_id, PlatformRun.owner_id == owner_id, PlatformRun.status == "completed",
+            PlatformRun.id == run_id, PlatformRun.owner_id == owner_id, PlatformRun.status.in_(("completed", "running") if live and figure is not None else ("completed",)),
             PlatformRun.capability_id.in_(("knowledge.query", "orchestration.auto")),
         ))
         value = run.result_json if run else None
         blocks = value.get("blocks", []) if isinstance(value, dict) else []
-        referenced = any(isinstance(block, dict) and block.get("type") == "citation"
-                         and isinstance(citation := block.get("citation"), dict)
-                         and citation.get("documentId") == document_id and citation.get("revisionId") == revision_id
-                         and citation.get("id") for block in blocks)
-        if not referenced:
+        citations = [citation for block in blocks if isinstance(block, dict) and block.get('type') == 'citation'
+                     and isinstance(citation := block.get('citation'), dict) and citation.get('id')
+                     and (citation.get('documentId'), citation.get('revisionId')) == (document_id, revision_id)]
+        if figure is not None:
+            if run and run.status == 'running':
+                citations = [item['citation'] for block in blocks if block.get('type') == 'figure_gallery'
+                             for item in block.get('figures', []) if item.get('figureId') == figure.id and isinstance(item.get('citation'), dict)
+                             and (item['citation'].get('documentId'), item['citation'].get('revisionId')) == (document_id, revision_id)]
+            citations = [item for item in citations if (item.get('pageStart') or 0) <= figure.page_number <= (item.get('pageEnd') or 0)]
+            if not any(item.get('figureId') == figure.id and item.get('page') == figure.page_number
+                       and item.get('documentId') == document_id and item.get('revisionId') == revision_id
+                       for block in blocks if block.get('type') == 'figure_gallery' for item in block.get('figures', [])):
+                citations = []
+        if not citations:
             raise PlatformError("RESOURCE_NOT_FOUND", "当前任务没有可读取的原件引用。", 404)
+        from zhanggui.knowledge.governance import validate_relations
+        await validate_relations(session, citations)
+        applicable = {(item.get('targetDocumentId', document_id), item.get('targetRevisionId', revision_id)) for item in citations}
         published = await session.scalar(select(KnowledgeRevision.id).select_from(KnowledgeRevision).join(
             KnowledgeDocument, KnowledgeDocument.id == KnowledgeRevision.document_id,
         ).where(KnowledgeDocument.id == document_id, KnowledgeRevision.id == revision_id,
@@ -65,6 +81,13 @@ async def authorize_original(settings: Any, sessions: Any, customer_sessions: An
         from zhanggui.catalog.validation import validate_result
 
         async with sessions() as session, session.begin():
+            if live and figure is not None and run.status == 'running':
+                from zhanggui.catalog.context import validate_snapshot
+                snapshot = run.input_json['catalog_snapshot']
+                await validate_snapshot(session, snapshot)
+                if not applicable.issubset({(link['document_id'], link['revision_id']) for item in snapshot['items'] for link in item['documents'] if link['confirmed']}):
+                    raise PlatformError('RESOURCE_NOT_FOUND', '当前商品未绑定该资料。', 404)
+                return
             await validate_result(session, run.input_json["catalog_snapshot"], value)
         return
     case = value.get("service_case") or {}
@@ -83,8 +106,7 @@ async def authorize_original(settings: Any, sessions: Any, customer_sessions: An
                      if result.get("capability_id") == "knowledge.retrieve" and result.get("status") == "succeeded"
                      and result.get("data")), None)
     current = await scopes.knowledge_scope(line["sku_id"], settings.knowledge_ingest_collection, settings.knowledge_embedding_model)
-    if expected is None or current != expected or not any(document["document_id"] == document_id
-            and document["revision_id"] == revision_id for document in current["documents"]):
+    if expected is None or current != expected or not applicable.issubset({(doc['document_id'], doc['revision_id']) for doc in current['documents']}):
         raise PlatformError("ORIGINAL_REVISION_CHANGED", "商品与资料适用关系已变化，请重新查询。", 409)
 
 

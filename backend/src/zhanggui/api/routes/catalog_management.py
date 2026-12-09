@@ -33,6 +33,12 @@ def administrator(request: Request, owner: str = Depends(get_owner_id)) -> str:
     settings = request.app.state.settings
     if not can_manage(settings, owner):
         raise PlatformError("CATALOG_ADMIN_REQUIRED", "当前身份没有商品管理权限，或管理能力尚未开放。", 403)
+    check_admin_origin(request, "x-catalog-intent", "catalog-admin.v1")
+    return owner
+
+
+def check_admin_origin(request: Request, header: str, intent: str) -> None:
+    settings = request.app.state.settings
     if request.method not in {"GET", "HEAD"}:
         origins = {value.strip() for value in settings.catalog_admin_origins.split(",") if value.strip()}
         for origin in origins:
@@ -46,9 +52,8 @@ def administrator(request: Request, owner: str = Depends(get_owner_id)) -> str:
                 valid = False
             if not valid:
                 raise PlatformError("CATALOG_ADMIN_CONFIG_INVALID", "商品管理来源白名单配置无效，请维护者核对。", 503)
-        if request.headers.get("origin") not in origins or request.headers.get("x-catalog-intent") != "catalog-admin.v1":
+        if request.headers.get("origin") not in origins or request.headers.get(header) != intent:
             raise PlatformError("CATALOG_ORIGIN_FORBIDDEN", "管理请求来源未通过校验。", 403)
-    return owner
 
 
 def manager(request, owner):
