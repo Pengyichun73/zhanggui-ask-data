@@ -20,11 +20,14 @@ dist/
 .ruff_cache/
 .mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
 
 # Node / Frontend
 node_modules/
 .vite/
+.vercel/
+*.tsbuildinfo
 *.local
 
 # OS & IDE
@@ -44,6 +47,16 @@ Thumbs.db
 # Large raw MCP / Stitch response & discovery caches
 design/stitch/responses/
 design/tools/discovery/
+
+# Generated design exports and local generation records
+/design/**/*.png
+/design/**/*.html
+/design/**/*-request.json
+/design/**/*-response.json
+/design/**/*-screens-before.json
+/design/**/screen-readback.json
+/design/round2-layout/first-proposals.json
+/design/brand/
 
 # Existing workspace ignores
 docs/
