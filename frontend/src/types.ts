@@ -42,7 +42,7 @@ export type Block = DeliveryMetadata & (
 export interface Step { id?: string; title: string; status: 'pending' | 'running' | 'completed' | 'failed' }
 export interface Message { id: string; role: 'user' | 'assistant'; blocks: Block[]; runId?: string }
 export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string; lastEventSequence?: number; deliveryAttempt?: number; deliveryVersions?: Record<string, number>; displayFrozen?: boolean; cancelControl?: CancelControlState; contentResetSequence?: number; readDenied?: boolean }
-export interface Session { id: string; title: string; messages: Message[]; draft: string; mode: Mode; attachments: { id: string; name: string; size: number }[] }
+export interface Session { id: string; title: string; messages: Message[]; draft: string; mode: Mode; catalogSkuHint?: string; attachments: { id: string; name: string; size: number }[] }
 export interface Revision { id: string; status: DocumentStatus; stage: string; outline?: string[]; error?: string }
 export interface KnowledgeDocument { id: string; name: string; size: number; activeRevision?: string; revisions: Revision[] }
 export interface ServiceDraft { receiver_name: string; receiver_phone: string; receive_province: string; receive_city: string; receive_district: string; receive_street_address: string; postsale_type: string; postsale_reason: string }

@@ -21,7 +21,10 @@ const pages = {
   catalogPreview: () => import('./views/CatalogSkeletonView.vue'),
 }
 
-const route = ref(window.location.hash.slice(1) || '/workspace')
+function readRoute() {
+  return window.location.hash.slice(1) || (catalogEnabled ? '/catalog' : '/workspace')
+}
+const route = ref(readRoute())
 const catalogPreview = computed(() => route.value.split('?')[0] === '/catalog-preview')
 const catalogMode = computed(() => catalogPreview.value || ['/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
 const menuOpen = ref(false)
@@ -92,7 +95,7 @@ watch(() => (panelOpen.value && overlayMode.value) || (menuOpen.value && mobileM
 const onRoute = () => {
   const hadSource = panelOpen.value
   const hadMenu = menuOpen.value && mobileMode.value
-  route.value = window.location.hash.slice(1) || '/workspace'
+  route.value = readRoute()
   menuOpen.value = false
   source.value = undefined
   contextOpen.value = false

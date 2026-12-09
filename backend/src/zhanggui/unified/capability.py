@@ -121,6 +121,9 @@ class UnifiedServiceExecutor:
                 if selected_order:
                     plan["order_id"] = selected_order
         plan["owner_id"] = context.owner_id
+        hint = case.get('catalog_sku_hint')
+        if hint:
+            plan['catalog_sku_hint'] = hint
         if not plan["goals"]:
             return {"result": self.waiting(plan, "collect_detail", "请说明需要查询订单、物流、设备资料还是售后资格。", [], "query")}
         grants = await self.scopes.grants(context.owner_id)
@@ -138,31 +141,42 @@ class UnifiedServiceExecutor:
         if grant is None:
             raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "业务客户授权已变化，无法继续原查询。", 403)
         plan["demo"] = grant["demo"]
+        links = await self.scopes.catalog_order_links(hint) if hint else None
+        if links == {}:
+            return {'result': self.unavailable(plan, 'CATALOG_ORDER_UNLINKED', '此型号尚无历史订单商品对应，可返回型号资料继续咨询。')}
         if self.customer_sessions is None:
             return {"result": self.unavailable(plan, "DEPENDENCY_UNAVAILABLE", "客服交易数据源尚未配置。")}
         async with self.customer_sessions() as session:
             repository = CustomerRepository(session)
             if not plan.get("order_id"):
-                orders = await repository.list_orders(plan["customer_id"], limit=11)
+                orders = await repository.list_orders(plan["customer_id"], limit=11, **({'sku_ids': tuple(links)} if links else {}))
                 if not orders:
-                    return {"result": self.unavailable(plan, "ORDER_NOT_FOUND", "已授权客户范围内没有可选订单。")}
-                return {"result": self.waiting(plan, "select_order", "请选择订单（最多展示最近 10 笔，不代表全部订单）。", [
+                    return {"result": self.unavailable(plan, "ORDER_NOT_FOUND", '当前客户没有此型号可选的订单，可返回型号资料继续咨询。' if hint else "已授权客户范围内没有可选订单。")}
+                prompt = '请选择此型号对应的订单。' if hint else '请选择订单。'
+                if links and any(links.values()):
+                    prompt += '目录含演示映射，未核验实物型号。'
+                return {"result": self.waiting(plan, "select_order", prompt + '最多展示最近 10 笔。', [
                     (order.order_id, f"{order.order_status} · {order.order_id} · {order.item_summary}") for order in orders[:10]
                 ], "order_id")}
             detail = await repository.get_order(plan["customer_id"], plan["order_id"])
         if detail is None:
             return {"result": self.unavailable(plan, "ORDER_NOT_FOUND", "当前范围内无法读取所选订单，请重新开始选择。")}
-        needs_product = "troubleshooting" in plan["goals"]
+        matching = [item for item in detail.items if links is None or item['sku_id'] in links]
+        if hint and not matching:
+            return {'result': self.unavailable(plan, 'ORDER_NOT_FOUND', '该订单与当前型号的对应无法确认，可返回型号资料继续咨询。')}
+        needs_product = bool(hint) or "troubleshooting" in plan["goals"]
         if needs_product and not plan.get("line_id"):
-            if len(detail.items) == 1:
-                plan["line_id"] = detail.items[0]["order_detail_id"]
-            elif detail.items:
+            if len(matching) == 1:
+                plan["line_id"] = matching[0]["order_detail_id"]
+            elif matching:
                 return {"result": self.waiting(plan, "select_order_line", "请选择本次咨询的具体商品。", [
-                    (item["order_detail_id"], item["sku_name"]) for item in detail.items
+                    (item["order_detail_id"], item["sku_name"]) for item in matching
                 ], "line_id")}
-        line = next((item for item in detail.items if item["order_detail_id"] == plan.get("line_id")), None)
+        line = next((item for item in matching if item["order_detail_id"] == plan.get("line_id")), None)
         if needs_product and line is None:
             return {"result": self.unavailable(plan, "ORDER_LINE_REQUIRED", "所选订单商品不可用，请重新选择。")}
+        if links and line:
+            plan['catalog_demo_mapping'] = links[line['sku_id']]
         return {"plan": plan, "detail": detail, "line": line}
 
     async def read_and_respond(self, state: ServiceState, context: Any) -> dict[str, Any]:
@@ -170,6 +184,8 @@ class UnifiedServiceExecutor:
         results: list[CapabilityResult] = []
         result_blocks: list[list[dict[str, Any]]] = []
         blocks: list[dict[str, Any]] = [{"type": "text", "text": f"订单 {detail.order_id} · 当前记录状态：{detail.order_status}"}]
+        if plan.get('catalog_demo_mapping'):
+            blocks.append({'type': 'text', 'text': '目录型号与订单商品为演示映射，未核验实物型号。'})
         observed_at = datetime.now(UTC).isoformat()
         async def execute_goal(goal: str) -> tuple[CapabilityResult, list[dict[str, Any]]]:
             await publish_progress({"step_id": goal, "step": {"order": "查询订单", "logistics": "查询物流", "troubleshooting": "检索适用资料", "eligibility": "检查售后资格"}[goal], "status": "running"})
@@ -212,6 +228,7 @@ class UnifiedServiceExecutor:
             latest_order = await CustomerRepository(session).get_order(plan["customer_id"], detail.order_id)
             if latest_order is None:
                 raise PlatformError("ORDER_NOT_FOUND", "订单访问范围已变化，本轮结果未发布。", 404)
+        await self.check_catalog_line(plan, latest_order, line)
         for index, result in enumerate(results):
             if result.capability_id == "knowledge.retrieve" and result.status == "succeeded":
                 current = await self.knowledge_scope(line["sku_id"])
@@ -234,6 +251,14 @@ class UnifiedServiceExecutor:
             "case_status": "needs_review" if unresolved else "answered",
         }
 
+    async def check_catalog_line(self, plan, order, line):
+        hint = plan.get('catalog_sku_hint')
+        if hint:
+            links = await self.scopes.catalog_order_links(hint)
+            current = next((item for item in order.items if item['order_detail_id'] == plan.get('line_id')), None)
+            if not current or not line or current['sku_id'] != line['sku_id'] or links.get(current['sku_id']) != plan['catalog_demo_mapping']:
+                raise PlatformError('CATALOG_ORDER_SCOPE_CHANGED', '订单商品或目录映射已变化，请重新选择。', 409)
+
     async def check_publication(self, plan: dict[str, Any], detail: Any, line: Any, *, scope: Any = None) -> None:
         grants = await self.scopes.grants(plan["owner_id"])
         if not any(grant["customer_id"] == plan["customer_id"] for grant in grants):
@@ -242,6 +267,7 @@ class UnifiedServiceExecutor:
             latest = await CustomerRepository(session).get_order(plan["customer_id"], detail.order_id)
         if latest is None:
             raise PlatformError("ORDER_NOT_FOUND", "订单归属已变化，结果未发布。", 404)
+        await self.check_catalog_line(plan, latest, line)
         if scope is not None:
             selected = next((item for item in latest.items if item["order_detail_id"] == line["order_detail_id"]), None)
             if selected is None or selected["sku_id"] != line["sku_id"] or await self.knowledge_scope(line["sku_id"]) != scope:
@@ -281,6 +307,11 @@ class UnifiedServiceExecutor:
         source = {"source_system": "ecs", "entity_type": "order_info", "source_id": detail.order_id}
         fact = {"fact_id": str(uuid.uuid4()), "kind": "order_status", "value": detail.order_status, "source_ref": source, "observed_at": observed_at}
         result = CapabilityResult(capability_id="business." + goal, step_id=goal, status="succeeded", facts=[fact])
+        if goal == 'troubleshooting' and plan.get('catalog_sku_hint'):
+            message = '请通过「返回此型号的资料与支持」咨询目录适用手册。历史订单对应关系不能证明手册适用性。'
+            result.status = 'insufficient_evidence'
+            result.warnings = [{'code': 'CATALOG_MANUAL_CONTEXT_REQUIRED', 'message': message}]
+            return result, [{'type': 'text', 'text': message}]
         if goal == "order":
             result.capability_id = "business.order.get"
             result.data = {"order_id": detail.order_id, "order_status": detail.order_status, "items": detail.items}

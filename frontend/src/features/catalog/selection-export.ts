@@ -22,7 +22,7 @@ export async function exportSelection(items: SelectionEntry[], signal: AbortSign
   const details = await readSelectionDetails(copy.map(item => item.skuId), signal)
   for (const [index, detail] of details.entries()) {
     const saved = copy[index]!
-    if (saved.version !== detail.catalog_version || saved.fingerprint !== await detailFingerprint(detail)) throw new Error(`${saved.model} 的目录资料已变化；请刷新并明确确认当前版本，再导出。`)
+    if (saved.fingerprint !== await detailFingerprint(detail)) throw new Error(`${saved.model} 的选型依据待复核，请刷新清单并核对后再导出。`)
   }
   signal.throwIfAborted()
   if (revision !== selection.revision) throw new Error('导出期间清单发生变化，请重新导出。')

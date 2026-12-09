@@ -3,10 +3,20 @@ import { computed, ref, watch } from 'vue'
 import type { CatalogCategory, CatalogMetadata, CatalogQuery, SpecFilter } from '../types'
 import { catalogHref } from '../catalog-query'
 import DomainStrip from './DomainStrip.vue'
+import RequirementDraft from './RequirementDraft.vue'
 
 const props = defineProps<{ query: CatalogQuery; categories: CatalogCategory[]; metadataReady: boolean; metadata?: CatalogMetadata | null }>()
+const requirementsEnabled = import.meta.env.VITE_CATALOG_COPILOT_ENABLED === 'true'
+const requirementCategories = computed(() => {
+  if (!props.query.domain) return props.categories
+  const ids = props.metadata?.domains.find(domain => domain.id === props.query.domain)?.category_ids ?? []
+  return props.categories.filter(category => ids.includes(category.id))
+})
 const draft = ref<CatalogQuery>({ ...props.query, filters: props.query.filters.map(item => ({ ...item })) })
 const error = ref('')
+function searchKeyword() {
+  window.location.hash = catalogHref({ ...props.query, q: draft.value.q.trim(), offset: 0 }).slice(1)
+}
 watch(() => props.query, value => { draft.value = { ...value, filters: value.filters.map(item => ({ ...item })) }; error.value = '' })
 const attributes = computed(() => props.categories.find(item => item.id === draft.value.category_id)?.attributes.filter(item => item.filterable) ?? [])
 const availableCategories = computed(() => {
@@ -65,6 +75,11 @@ function submit() {
 }
 </script>
 <template>
+  <form class="catalog-mobile-keyword" role="search" aria-label="货架商品搜索" @submit.prevent="searchKeyword">
+    <input v-model="draft.q" type="search" class="admin-input" aria-label="商品、品牌或型号" maxlength="200" placeholder="搜索商品、品牌或型号" />
+    <button class="btn-secondary tactile" type="submit">搜索</button>
+  </form>
+  <RequirementDraft v-if="metadataReady && requirementsEnabled" :query="query" :categories="requirementCategories" />
   <form class="faceted-panel" aria-label="商品搜索与筛选" @submit.prevent="submit">
     <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
     <div class="facet-controls">
@@ -73,8 +88,8 @@ function submit() {
       <label class="facet-field">资料状态<select v-model="draft.doc_status" class="facet-select"><option value="all">全部资料</option><option value="archived">当前归档</option><option value="kb_manual">已确认发布</option><option value="source_only">仅来源</option></select></label>
       <label class="facet-field">排序<select v-model="draft.sort" class="facet-select"><option value="name_asc">名称排序</option><option value="model_asc">型号排序</option><option value="brand_asc">品牌排序</option><option value="completeness_desc">已知规格占比</option></select></label>
     </div>
-    <details class="catalog-spec-filters" :open="draft.filters.length > 0"><summary>关键词与规格筛选 <span v-if="draft.filters.length">· {{ draft.filters.length }} 项</span></summary>
-      <label class="facet-field">关键词<input v-model="draft.q" class="admin-input" type="search" maxlength="200" placeholder="检索品牌、名称或型号，不调用模型" /></label>
+    <details class="catalog-spec-filters" :open="draft.filters.length > 0"><summary><span class="catalog-desktop-keyword">关键词与</span>规格筛选 <span v-if="draft.filters.length">· {{ draft.filters.length }} 项</span></summary>
+      <label class="facet-field catalog-desktop-keyword">关键词<input v-model="draft.q" class="admin-input" type="search" maxlength="200" placeholder="检索品牌、名称或型号，不调用模型" /></label>
       <p class="catalog-reading-note">先选择具体类目；仅筛选资料已提供的规格，数值使用标注的规范单位。</p>
       <div v-for="(filter, index) in draft.filters" :key="index" class="catalog-filter-row">
         <label><span class="sr-only">属性</span><select v-model="filter.attribute_id" :disabled="!metadataReady" @change="changeAttribute(filter)"><option v-if="!meta(filter)" :value="filter.attribute_id">原属性已不可用</option><option v-for="item in attributes" :key="item.id" :value="item.id">{{ item.label }}{{ item.canonical_unit ? `（${item.canonical_unit}）` : '' }}</option></select></label>

@@ -5,6 +5,7 @@ import { readSelectionDetails } from '../selection-export'
 import { compareSpecifications } from '../comparison'
 import { comparisonHref, selection } from '../selection-store'
 import SelectionButtons from './SelectionButtons.vue'
+import RequirementComparison from './RequirementComparison.vue'
 const props = defineProps<{ ids: string[] }>()
 const onlyDifferences = ref(false)
 const read = useCatalogRead(signal => readSelectionDetails(props.ids, signal), () => props.ids.length >= 2 ? props.ids.join(',') : null)
@@ -24,6 +25,7 @@ function remove(id: string) {
   <template v-else-if="read.data.value">
     <section v-if="comparison.reason" class="catalog-read-state"><h2>暂不能生成规格对比</h2><p>{{ comparison.reason }}</p></section>
     <div class="selection-models"><article v-for="item in read.data.value" :key="item.sku_id"><a :href="`#/catalog/sku/${item.sku_id}`">{{ item.brand }} · {{ item.model_code }}</a><p>目录版本 {{ item.catalog_version }}</p><SelectionButtons :sku-id="item.sku_id" /><button type="button" class="catalog-text-button" @click="remove(item.sku_id)">从本次对比移除</button></article></div>
+    <RequirementComparison :models="read.data.value" />
     <template v-if="comparison.rows.length">
       <section class="section-card"><div class="compare-toolbar"><button type="button" class="toggle-chip tactile" :aria-pressed="onlyDifferences" @click="onlyDifferences = !onlyDifferences">仅看不同及未确认项</button><button type="button" class="btn-secondary tactile" @click="read.refresh">重新读取当前目录</button></div>
       <div class="table-wrap" role="region" aria-label="商品规格对比表，可横向滚动" tabindex="0"><table class="spec-table compare-table"><caption class="sr-only">仅使用厂商资料整理的同类规格，不给出优劣或兼容性保证</caption><thead><tr><th scope="col">规格与状态</th><th v-for="item in read.data.value" :key="item.sku_id" scope="col">{{ item.model_code }}</th></tr></thead><tbody><tr v-for="row in rows" :key="row.id" :class="{ 'is-diff': row.status !== 'same' }"><th scope="row">{{ row.label }}<small :class="['comparison-status', row.status]">{{ row.statusLabel }}</small></th><td v-for="(value, index) in row.values" :key="index"><span>{{ value.text }}</span><details v-if="value.spec?.source_title" class="excerpt-details"><summary>资料依据</summary><p>{{ value.spec.source_title }}<span v-if="value.spec.page_start"> · PDF第{{ value.spec.page_start }}<template v-if="value.spec.page_end && value.spec.page_end !== value.spec.page_start">–{{ value.spec.page_end }}</template>页</span></p><blockquote>{{ value.spec.source_excerpt }}</blockquote><a v-if="value.spec.source_url" :href="value.spec.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a></details><small v-else>暂无确定来源</small></td></tr></tbody></table></div>

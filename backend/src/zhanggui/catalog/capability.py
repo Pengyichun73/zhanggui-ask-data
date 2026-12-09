@@ -1,3 +1,5 @@
+import re
+import unicodedata
 import uuid
 from contextlib import AsyncExitStack
 from zhanggui.knowledge.media_resolver import media_patch, MediaResolverService
@@ -9,6 +11,53 @@ from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
 from zhanggui.knowledge.scope import evidence_targets_in_scope
 from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
 from zhanggui.orchestration.harness import publish_progress
+
+
+def mentioned_specifications(question, specifications):
+    def normalize(text):
+        text = unicodedata.normalize('NFKC', text).casefold()
+        return re.sub(r'[\s_‐‑‒–—−-]+', ' ', text).strip()
+
+    query = normalize(question)
+    matches = []
+    for spec in specifications:
+        aliases = {normalize(spec['label']), normalize(spec.get('key') or '')} - {''}
+        for alias in aliases:
+            left = r'(?<![a-z0-9])' if alias[0].isascii() and alias[0].isalnum() else ''
+            right = r'(?![a-z0-9])' if alias[-1].isascii() and alias[-1].isalnum() else ''
+            if re.search(left + re.escape(alias) + right, query):
+                matches.append(spec)
+                break
+    return matches
+
+
+def mentioned_specification(question, specifications):
+    matches = mentioned_specifications(question, specifications)
+    if len(matches) == 1 and matches[0]['quality'] == 'known':
+        return matches[0]
+    return None
+
+
+def comparison_answer(question, items):
+    if len({item['category_id'] for item in items}) != 1:
+        return '请选择同类设备进行规格对比。'
+    groups = []
+    for item in items:
+        lines = []
+        for spec in mentioned_specifications(question, item['specifications']):
+            if not spec['comparable'] or spec['quality'] != 'known' or not spec.get('source_title'):
+                value = '不适用' if spec['quality'] == 'not_applicable' else '待核对'
+            else:
+                actual = spec['value']
+                value = ('是' if actual else '否') if isinstance(actual, bool) else f"{actual}{spec['canonical_unit'] or ''}"
+                source = spec['source_title']
+                if spec.get('page_start'):
+                    source += f"，PDF 第 {spec['page_start']} 页"
+                value += f'（{source}）'
+            lines.append(f"{spec['label']}：{value}")
+        if lines:
+            groups.append(item['model_code'] + '\n' + '\n'.join(lines))
+    return '\n\n'.join(groups) or '已绑定所选型号。请指出想核对的规格，或在规格对比页查看已登记的差异和依据。'
 
 
 class CatalogExecutor:
@@ -88,7 +137,9 @@ class CatalogExecutor:
                 answer_kind = "catalog_facts"
             await publish_progress({"step_id": "catalog_manual", "step": "核对当前型号适用资料", "status": "success"})
         else:
-            blocks.append({"type": "text", "text": "请先确认要咨询的具体型号。以下商品由当前筛选条件确定，未进行优劣推荐，也未推断您的用途。"})
+            text = (comparison_answer(payload['query'], items) if binding['view'] == 'comparison' and len(items) >= 2
+                    else '请先确认要咨询的具体型号。以下商品由当前筛选条件确定，未进行优劣推荐，也未推断您的用途。')
+            blocks.append({"type": "text", "text": text})
             answer_kind = "catalog_facts"
         for item in items[:4]:
             blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1",
@@ -96,7 +147,7 @@ class CatalogExecutor:
                 "action": {"kind": "open_product", "skuId": item["sku_id"]},
                 "fallbackText": f'查看 {item["model_code"]} 商品详情（仅改变当前页面）'}))
         if len(items) == 1:
-            known = next((spec for spec in items[0]["specifications"] if spec["quality"] == "known"), None)
+            known = mentioned_specification(payload['query'], items[0]['specifications'])
             if known:
                 blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1", "actionId": uuid.uuid4().hex,
                     "contextId": binding["context_id"], "contextVersion": binding["context_version"],
@@ -118,7 +169,12 @@ class CatalogExecutor:
             blocks[0] = await covers
         blocks = stable_blocks("catalog-result", blocks)
         await publish_blocks([block for block in blocks if block['type'] != 'product_cards'], result_guard)
-        return {"blocks": blocks, "catalog_context": binding,
+        governance = {}
+        if len(items) == 1:
+            unknown = [spec['id'] for spec in mentioned_specifications(payload['query'], items[0]['specifications']) if spec['quality'] == 'unknown']
+            governance = {'selection_observation': {'sku_id': items[0]['sku_id'], 'missing_attributes': unknown,
+                                                  'manual_evidence_missing': not bool(selected)}}
+        return {"blocks": blocks, "catalog_context": binding, **governance,
                 "catalog_snapshot_fingerprint": snapshot["fingerprint"], "answer_kind": answer_kind}
 
 

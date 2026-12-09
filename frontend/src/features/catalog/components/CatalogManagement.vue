@@ -5,6 +5,8 @@ import { catalogWriting, loadCatalogCommand, managementApi, pendingCatalogComman
 import { useCatalogRead } from '../useCatalogRead'
 import type { CatalogGallery } from '../types'
 import { DEFAULT_BLUEPRINT_PRESETS, getSchematicSvg, resolveBlueprintKey } from '../blueprints'
+import CatalogGovernance from './CatalogGovernance.vue'
+import SpecReview from './SpecReview.vue'
 const props = defineProps<{ skuId: string | null }>()
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
 const metadata = useCatalogRead(signal => catalogClient.metadata(null, signal), () => access.data.value?.can_manage ? 'admin-categories' : null)
@@ -141,7 +143,9 @@ onBeforeUnmount(() => { active = false })
   <section v-if="access.loading.value" class="catalog-read-state" role="status">正在读取管理权限…</section>
   <section v-else-if="access.error.value || !access.data.value?.can_manage" class="catalog-read-state"><h1>商品管理未开放或没有权限</h1><p>普通选型用户不显示商品写入入口。页面不以本地开关替代服务端权限。</p><button type="button" class="button secondary" @click="access.refresh">重新读取权限</button><a href="#/catalog">返回目录</a></section>
   <section v-else class="catalog-admin" @error.capture="failedImage">
-    <div class="view-header"><div><h1>{{ skuId ? '维护商品与图库' : '新建商品' }}</h1><p class="view-subtitle">管理员专用 · 只维护目录资料，不变更订单、技术规格或自动导入知识库。</p></div><a class="btn-secondary tactile" href="#/catalog/manage">新建独立商品</a></div>
+    <div class="view-header"><div><h1>{{ skuId ? '维护商品与图库' : '商品管理' }}</h1><p class="view-subtitle">管理员可维护目录、图库及有厂商依据的规格。</p></div><a class="btn-secondary tactile" href="#/catalog/manage">返回待办与新建商品</a></div>
+    <CatalogGovernance v-if="!skuId" :blocked="blocked" />
+    <SpecReview v-if="read.data.value" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
     <section v-if="pendingCatalogCommand" class="catalog-read-state" role="status"><h2>原管理请求回执待核对</h2><p>请先读取原请求或使用当前页面保留的原请求重试，不会自动创建另一笔。</p><button class="button secondary" type="button" :disabled="catalogWriting" @click="recover()">读取原请求回执</button><button class="catalog-text-button" type="button" :disabled="catalogWriting" @click="recover(true)">使用原请求重试</button></section>
     <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p><p v-if="notice" class="catalog-reading-note" role="status">{{ notice }}</p>
     <section v-if="galleryStale" class="catalog-read-state" role="status"><p>写入回执已确认，但图库展示尚未刷新。请先读取最新图库，不要重复上传。</p><button type="button" class="button secondary" :disabled="catalogWriting || uploading" @click="refreshGallery().catch(() => {})">重新读取图库</button></section>

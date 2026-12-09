@@ -1,4 +1,25 @@
-import { specLabel, type CatalogDetail, type CatalogSpecification } from './types'
+import { specLabel, type CatalogDetail, type CatalogSpecification, type SpecFilter } from './types'
+
+export function scaledDecimal(value: unknown) {
+  if (typeof value !== 'string' || !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  return BigInt(whole + fraction.padEnd(8, '0'))
+}
+
+export function requirementVerdict(condition: SpecFilter, spec?: CatalogSpecification) {
+  if (!spec || !spec.filterable || !spec.comparable || spec.quality !== 'known' || !spec.source_title || !spec.source_excerpt || condition.unit !== spec.canonical_unit) return '待核对'
+  let matches: boolean
+  if (spec.value_type === 'number') {
+    const actual = scaledDecimal(spec.value)
+    const expected = scaledDecimal(condition.value)
+    if (actual === null || expected === null) return '待核对'
+    matches = condition.operator === 'gte' ? actual >= expected : condition.operator === 'lte' ? actual <= expected : actual === expected
+  } else {
+    if (condition.operator !== 'eq' || spec.value === null || typeof spec.value !== typeof condition.value) return '待核对'
+    matches = spec.value === condition.value
+  }
+  return matches ? '满足' : '不满足'
+}
 
 const units: Record<string, { dimension: string; multiplier: bigint; scale: number }> = {
   mm: { dimension: 'length', multiplier: 1n, scale: 3 }, cm: { dimension: 'length', multiplier: 1n, scale: 2 },

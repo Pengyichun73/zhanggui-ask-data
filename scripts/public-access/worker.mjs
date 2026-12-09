@@ -68,7 +68,7 @@ export default {
       try {
         const requestLimit = await env.API_RATE_LIMITER.limit({ key: 'api:' + claims.sub });
         if (!requestLimit.success) return failure(429, 'Too many requests');
-        if (request.method === 'POST' && /\/(runs|actions|inputs)$/.test(route.upstreamPath)) {
+        if (request.method === 'POST' && (/\/(runs|actions|inputs)$/.test(route.upstreamPath) || route.upstreamPath === '/api/v1/catalog/requirements/draft')) {
           const runLimit = await env.RUN_RATE_LIMITER.limit({ key: 'run:' + claims.sub });
           if (!runLimit.success) return failure(429, 'Too many task submissions');
         }

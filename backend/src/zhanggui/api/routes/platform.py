@@ -37,7 +37,7 @@ def _cases(request: Request) -> CaseRepository:
 
 @router.post("/service-cases")
 async def create_case(payload: CreateCaseRequest, request: Request, owner_id: str = Depends(get_owner_id)) -> dict:
-    return await _cases(request).create(owner_id, payload.session_id, payload.idempotency_key)
+    return await _cases(request).create(owner_id, payload.session_id, payload.idempotency_key, payload.catalog_sku_hint)
 
 
 @router.get("/service-cases/{case_id}")

@@ -1,6 +1,8 @@
-from pydantic import Field, field_validator, model_validator
+from typing import Literal
 
-from zhanggui.catalog.schemas import Identifier, StrictModel, vendor_url
+from pydantic import Field, StrictBool, StrictStr, field_validator, model_validator
+
+from zhanggui.catalog.schemas import Fingerprint, Identifier, StrictModel, vendor_url
 
 
 class Command(StrictModel):
@@ -30,6 +32,22 @@ class UpdateProduct(ProductFields):
 
 class VersionCommand(Command):
     expected_version: int = Field(ge=1)
+
+
+class ReviewSpec(VersionCommand):
+    value: StrictStr | StrictBool
+    unit: str | None = Field(None, max_length=32)
+    source_title: str = Field(min_length=1, max_length=255, pattern=r'\S')
+    source_url: str
+    page: int = Field(ge=1, le=100000)
+    excerpt: str = Field(min_length=1, max_length=2048, pattern=r'\S')
+    reviewed: Literal[True]
+    _url = field_validator('source_url')(vendor_url)
+
+
+class ReviewDocument(VersionCommand):
+    revision_id: Fingerprint
+    reviewed: Literal[True]
 
 
 class UploadImage(VersionCommand):

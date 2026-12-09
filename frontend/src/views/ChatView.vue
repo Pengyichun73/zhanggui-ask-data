@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Citation, Message, Mode, Run } from '../types'
-import { activeRun, askService, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, session, state } from '../platform'
+import { activeRun, askService, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, serviceCases, session, state } from '../platform'
 import Icon from '../components/Icon.vue'
 import Composer from '../components/Composer.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
@@ -9,6 +9,7 @@ import RunSteps from '../components/RunSteps.vue'
 import ServiceCaseCard from '../components/ServiceCaseCard.vue'
 
 const props = defineProps<{ analytics?: boolean; selectedCitationId?: string; selectedCitationKey?: string }>()
+const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 function messageRun(message: Message) { return message.runId ? runsById.value.get(message.runId) : undefined }
@@ -85,6 +86,7 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
   <section :class="['chat-page', { 'is-landing': landing }]">
     <div ref="scrollRegion" class="chat-scroll-region" @scroll.passive="trackScroll">
     <div ref="scrollContent" class="chat-scroll-content">
+    <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">← 返回此型号的资料与支持</a>
     <ServiceCaseCard />
     <template v-if="landing">
       <div class="welcome"><span class="eyebrow plain">工作台</span><h1>让知识与业务，<br class="title-break" />在同一处开始。</h1><p>从知识检索、数据问答和只读客服查询开始，结果来自实际服务返回。</p></div>

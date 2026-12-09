@@ -3,7 +3,7 @@ import binascii
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Header, Path, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import Response
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -16,6 +16,8 @@ from zhanggui.catalog.management import CatalogManagement, gallery_value
 from zhanggui.catalog.media import MAX_IMAGE_BYTES, read_media
 from zhanggui.catalog.media_models import CatalogAdminCommand, CatalogImage
 from zhanggui.catalog.models import Sku
+from zhanggui.catalog.admin_schemas import ReviewDocument, ReviewSpec
+from zhanggui.catalog.governance import governance_page
 from zhanggui.catalog.service import translate_catalog_error
 from zhanggui.core.async_io import blocking_io
 from zhanggui.core.errors import PlatformError
@@ -88,6 +90,24 @@ async def command_receipt(key: CommandKey, request: Request, owner: str = Depend
 @router.post("/admin/products")
 async def create_product(payload: CreateProduct, request: Request, owner: str = Depends(administrator)):
     return await write_operation(manager(request, owner).create(payload))
+
+
+@router.get('/admin/governance')
+async def governance(request: Request, offset: int = Query(0, ge=0, le=1000000), owner: str = Depends(administrator)):
+    async def read():
+        async with manager(request, owner).sessions() as session, session.begin():
+            return await governance_page(session, request.app.state.settings, offset)
+    return await write_operation(read())
+
+
+@router.put('/admin/skus/{sku_id}/specifications/{attribute_id}')
+async def review_specification(sku_id: SkuId, attribute_id: SkuId, payload: ReviewSpec, request: Request, owner: str = Depends(administrator)):
+    return await write_operation(manager(request, owner).review_spec(sku_id, attribute_id, payload))
+
+
+@router.put('/admin/skus/{sku_id}/documents/{link_id}')
+async def review_document(sku_id: SkuId, link_id: SkuId, payload: ReviewDocument, request: Request, owner: str = Depends(administrator)):
+    return await write_operation(manager(request, owner).review_document(sku_id, link_id, payload))
 
 
 @router.put("/admin/skus/{sku_id}")

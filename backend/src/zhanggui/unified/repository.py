@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
+from zhanggui.catalog.models import LegacySkuLink
 
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.performance import timed
@@ -17,6 +18,7 @@ from zhanggui.unified.models import (
 def public_case(record: ServiceCase, close_reason: str | None = None) -> dict[str, Any]:
     scope = record.context_json
     return {
+        **({'catalog_sku_hint': scope['catalog_sku_hint']} if scope.get('catalog_sku_hint') else {}),
         "case_id": record.id, "session_id": record.session_id, "version": record.version,
         "status": record.status, "answer_run_id": record.answer_run_id,
         "close_reason": close_reason if record.status == "closed" else None,
@@ -87,7 +89,8 @@ async def finish_case(
     internal_context = value.pop("_case_context", None)
     service_context = value.pop("_service_context", None)
     if isinstance(internal_context, dict):
-        record.context_json = internal_context
+        scope = record.context_json.get('catalog_sku_hint')
+        record.context_json = {**internal_context, **({'catalog_sku_hint': scope} if scope else {})}
     transition(session, record, status, "run_" + status, run.id)
     if status == "answered":
         record.answer_run_id = run.id
@@ -104,8 +107,9 @@ class CaseRepository:
     def __init__(self, sessions: Any) -> None:
         self.sessions = sessions
 
-    async def create(self, owner_id: str, session_id: str, idempotency_key: str) -> dict[str, Any]:
-        digest = request_hash("case.create", {"session_id": session_id})
+    async def create(self, owner_id: str, session_id: str, idempotency_key: str, catalog_sku_hint: str | None = None) -> dict[str, Any]:
+        hint = {'catalog_sku_hint': catalog_sku_hint} if catalog_sku_hint else {}
+        digest = request_hash("case.create", {"session_id": session_id, **hint})
         try:
             async with self.sessions() as session, session.begin():
                 session_record = await session.scalar(select(PlatformSession).where(
@@ -126,7 +130,7 @@ class CaseRepository:
                     raise PlatformError("CASE_SESSION_REQUIRED", "请使用新会话创建服务问题，原会话记录保持不变。", 409)
                 record = ServiceCase(
                     id=str(uuid.uuid4()), session_id=session_id, owner_id=owner_id,
-                    status="open", version=1, context_json={},
+                    status="open", version=1, context_json=hint,
                 )
                 session.add(record)
                 await session.flush()
@@ -239,6 +243,15 @@ class CaseRepository:
 
 
 class ScopeRepository:
+    async def catalog_order_links(self, sku_id: str) -> dict[str, bool]:
+        async with self.sessions() as session:
+            rows = await session.execute(select(LegacySkuLink.source_sku_id, LegacySkuLink.demo_mapping).where(
+                LegacySkuLink.source_system == 'ecs', LegacySkuLink.sku_id == sku_id).limit(101))
+            links = dict(rows.all())
+            if len(links) > 100:
+                raise PlatformError('CATALOG_DATA_LIMIT', '历史商品对应过多，请先核对目录映射。', 503)
+            return links
+
     def __init__(self, sessions: Any) -> None:
         self.sessions = sessions
 

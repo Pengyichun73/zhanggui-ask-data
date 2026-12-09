@@ -1,6 +1,7 @@
 import { PlatformApi, PlatformApiError } from './api'
 import { resolveBaseUrl } from './analytics'
 import { catalogParams, catalogId } from '../features/catalog/catalog-query'
+import type { RequirementItem } from '../features/catalog/types'
 import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification, CatalogMetadata, CatalogDomain } from '../features/catalog/types'
 import type { CatalogGallery, ProductImage } from '../features/catalog/types'
 
@@ -30,6 +31,7 @@ function attribute(value: unknown): CatalogAttribute {
 function specification(value: unknown): CatalogSpecification {
   const meta = attribute(value)
   if (!record(value) || !['known', 'unknown', 'not_applicable'].includes(String(value.quality))) return invalid()
+  if (value.source_document_sha256 !== undefined && (typeof value.source_document_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(value.source_document_sha256))) return invalid()
   if (value.quality === 'known') {
     if (meta.value_type === 'boolean' ? typeof value.value !== 'boolean' : !text(value.value)) return invalid()
     if (meta.value_type === 'number' && !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(String(value.value))) return invalid()
@@ -85,6 +87,23 @@ function items(value: unknown): unknown[] {
   return value.items
 }
 export const catalogClient = {
+  async draftRequirements(category: CatalogCategory, description: string, signal: AbortSignal): Promise<RequirementItem[]> {
+    const data = await api.draftCatalogRequirements(category.id, description, signal)
+    if (!record(data) || !Array.isArray(data.items) || !data.items.length || data.items.length > 49) return invalid()
+    return data.items.map(item => {
+      if (!record(item) || typeof item.quote !== 'string' || !item.quote || !description.includes(item.quote)) return invalid()
+      if (item.priority === 'review' && item.condition === null) return { quote: item.quote, priority: 'review', condition: null }
+      const value = item.condition
+      if ((item.priority !== 'required' && item.priority !== 'preferred') || !record(value)) return invalid()
+      const attribute = category.attributes.find(attr => attr.filterable && attr.id === value.attribute_id)
+      if (!attribute || value.unit !== attribute.canonical_unit || (value.operator !== 'eq' && value.operator !== 'gte' && value.operator !== 'lte')) return invalid()
+      if (attribute.value_type !== 'number' && value.operator !== 'eq') return invalid()
+      if (typeof value.value !== 'string' && typeof value.value !== 'boolean') return invalid()
+      if (attribute.value_type === 'boolean' ? typeof value.value !== 'boolean' : typeof value.value !== 'string' || !value.value.trim() || value.value.length > 255) return invalid()
+      if (attribute.value_type === 'number' && !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(String(value.value))) return invalid()
+      return { quote: item.quote, priority: item.priority, condition: { attribute_id: attribute.id, operator: value.operator, value: value.value, unit: attribute.canonical_unit } }
+    })
+  },
   async metadata(domain: string | null | undefined, signal: AbortSignal): Promise<CatalogMetadata> {
     const value = await api.getCatalogCategories(signal, domain)
     const categories = parseCategories(value)
@@ -105,8 +124,10 @@ export const catalogClient = {
   async categories(signal: AbortSignal): Promise<CatalogCategory[]> {
     return parseCategories(await api.getCatalogCategories(signal))
   },
-  async list(query: CatalogQuery, signal: AbortSignal): Promise<CatalogPage> {
-    const value = await api.getCatalogSkus(catalogParams(query), signal)
+  async list(query: CatalogQuery, signal: AbortSignal, summaryAttributes: string[] = []): Promise<CatalogPage> {
+    const params = catalogParams(query)
+    for (const id of summaryAttributes) params.append('summary_attributes', id)
+    const value = await api.getCatalogSkus(params, signal)
     if (!record(value) || !integer(value.total) || value.limit !== query.limit || value.offset !== query.offset) return invalid()
     const rows = items(value)
     if (rows.length > query.limit || rows.length > Number(value.total)) return invalid()
@@ -115,6 +136,7 @@ export const catalogClient = {
   async detail(id: string, signal: AbortSignal): Promise<CatalogDetail> {
     const value = await api.getCatalogSku(id, signal)
     const base = sku(value)
+    if (record(value) && value.decision_evidence !== undefined && (!Array.isArray(value.decision_evidence) || value.decision_evidence.length !== base.document_count || !value.decision_evidence.every(item => record(item) && validId(item.id) && text(item.title) && nullableText(item.revision) && typeof item.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(item.fingerprint)))) return invalid()
     if (!record(value) || base.sku_id !== id || !text(value.description) || !nullableText(value.series) || !nullableText(value.variant_label)
       || !Array.isArray(value.legacy_links) || !value.legacy_links.every(item => record(item) && text(item.source_system) && text(item.source_sku_id) && text(item.basis) && typeof item.demo_mapping === 'boolean')) return invalid()
     return { ...value, ...base } as unknown as CatalogDetail

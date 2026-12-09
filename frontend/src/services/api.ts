@@ -94,11 +94,27 @@ export class PlatformApi {
   }
 
   getCapabilities(signal?: AbortSignal) { return this.request<{ items: CapabilityInfo[] }>('/capabilities', { signal }) }
+  draftCatalogRequirements(category_id: string, description: string, signal: AbortSignal) {
+    return this.request<unknown>('/catalog/requirements/draft', { method: 'POST', body: JSON.stringify({ category_id, description }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]) })
+  }
   getCatalogCategories(signal?: AbortSignal, domain?: string | null) { return this.request<unknown>(`/catalog/categories${domain ? '?domain=' + encodeURIComponent(domain) : ''}`, { signal }) }
   getCatalogSkus(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus?${query}`, { signal }) }
   getCatalogSku(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}`, { signal }) }
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
+  getCatalogGovernance(offset: number, signal: AbortSignal) {
+    return this.request<{ items: { sku_id: string; model: string; version: number; known: number; applicable: number; observations: number; unresolved: number; manual_misses: number;
+      missing: { id: string; label: string; reports: number }[]; documents: { id: string; title: string; document_id: string | null; usable: boolean; current: string | null; revision_id: string | null; basis: string }[] }[]; more: boolean }>(`/catalog/admin/governance?offset=${offset}`, { signal })
+  }
+  reviewCatalogSpec(sku: string, attribute: string, input: Record<string, unknown>) {
+    return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(sku)}/specifications/${encodeURIComponent(attribute)}`, {
+      method: 'PUT', headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, body: JSON.stringify(input), signal: AbortSignal.timeout(60_000) })
+  }
+  reviewCatalogDocument(sku: string, link: string, input: Record<string, unknown>) {
+    return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(sku)}/documents/${encodeURIComponent(link)}`, {
+      method: 'PUT', headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, body: JSON.stringify(input), signal: AbortSignal.timeout(60_000) })
+  }
   getCatalogCommand(key: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/commands/${encodeURIComponent(key)}`, { signal }) }
   getCatalogGallery(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/admin/skus/${encodeURIComponent(id)}/gallery`, { signal }) }
   createCatalogProduct(input: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>('/catalog/admin/products', { method: 'POST', body: JSON.stringify(input), headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) }) }
@@ -142,7 +158,7 @@ export class PlatformApi {
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }
   cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) }) }
   getRun(runId: string, signal?: AbortSignal) { return this.request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { signal }) }
-  createCase(sessionId: string, key: string) { return this.request<unknown>('/service-cases', { method: 'POST', body: JSON.stringify({ session_id: sessionId, idempotency_key: key }) }) }
+  createCase(sessionId: string, key: string, catalogSkuHint?: string) { return this.request<unknown>('/service-cases', { method: 'POST', body: JSON.stringify({ session_id: sessionId, idempotency_key: key, catalog_sku_hint: catalogSkuHint }) }) }
   getCase(caseId: string, signal?: AbortSignal) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}`, { signal }) }
   caseCommand(caseId: string, operation: 'confirm-resolution' | 'close', payload: Record<string, unknown>, signal?: AbortSignal) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}/${operation}`, { method: 'POST', body: JSON.stringify(payload), signal }) }
   submitCaseInput(sessionId: string, payload: Record<string, unknown>) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify(payload) }) }

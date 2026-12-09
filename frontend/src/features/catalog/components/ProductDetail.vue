@@ -6,8 +6,11 @@ import SpecificationTable from './SpecificationTable.vue'
 import RelatedDocuments from './RelatedDocuments.vue'
 import SelectionButtons from './SelectionButtons.vue'
 import { readCatalogAccess } from '../../../services/catalog-management'
+import { catalogCopilotEnabled } from '../copilot-store'
+import { preparePurchasedSupport } from '../../../platform'
 
 const props = defineProps<{ skuId: string; backHref: string }>()
+defineEmits<{ manual: [] }>()
 const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => props.skuId)
 const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => props.skuId)
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
@@ -19,6 +22,11 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
   <template v-else-if="detail.data.value">
     <section class="detail-hero"><ProductGallery :path="detail.data.value.image_path" :images="detail.data.value.images" :name="detail.data.value.name" :category-id="detail.data.value.category_id" :category-name="detail.data.value.category_name" detail /><div class="detail-info"><div class="card-brand">{{ detail.data.value.category_name }} · {{ detail.data.value.brand }} · 厂商资料整理</div><h1>{{ detail.data.value.name }}</h1><p class="card-model">{{ detail.data.value.model_code }} · 目录版本 {{ detail.data.value.catalog_version }}</p><p class="detail-desc">{{ detail.data.value.description }}</p><p class="catalog-reading-note">{{ detail.data.value.source_note }}</p><a v-if="detail.data.value.source_url" :href="detail.data.value.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a><SelectionButtons :sku-id="skuId" /><a v-if="access.data.value?.can_manage" class="detail-back tactile" :href="`#/catalog/manage?sku_id=${encodeURIComponent(skuId)}`">维护此商品与图库</a></div></section>
     <SpecificationTable :specifications="detail.data.value.specifications" :sku-id="skuId" />
+    <section class="section-card"><h2>资料与支持</h2><p>{{ detail.data.value.brand }} · {{ detail.data.value.model_code }}</p>
+      <button v-if="catalogCopilotEnabled" class="btn-secondary tactile" type="button" @click="$emit('manual')">咨询此型号手册</button>
+      <button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">我已购买，查询订单服务</button>
+      <p class="catalog-reading-note">订单查询会打开独立会话；发送后按本人可访问的客户及历史商品对应查找。厂商资料见下方。</p>
+    </section>
     <section v-if="documents.loading.value" class="catalog-read-skeleton" role="status" aria-label="正在读取资料元信息"></section>
     <section v-else-if="documents.error.value" class="catalog-read-state" role="status"><h2>资料元信息暂不可读</h2><p>{{ documents.error.value.message }}</p><button type="button" class="button secondary" @click="documents.refresh">重新读取资料</button></section>
     <RelatedDocuments v-else :documents="documents.data.value ?? []" />

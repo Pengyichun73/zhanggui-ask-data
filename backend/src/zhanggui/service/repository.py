@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -60,6 +60,7 @@ class CustomerRepository:
         status_names: tuple[str, ...] | None = None,
         completed_within_days: int | None = None,
         limit: int = 10,
+        sku_ids: tuple[str, ...] | None = None,
     ) -> list[OrderSummary]:
         status_clause = "AND COALESCE(s.status_code, 0) >= :min_status_code"
         params: dict[str, Any] = {
@@ -80,8 +81,12 @@ class CustomerRepository:
         if completed_within_days is not None:
             status_clause += " AND (o.order_status <> '已完成' OR o.complete_time > :completed_after)"
             params["completed_after"] = datetime.now() - timedelta(days=completed_within_days)
-        rows = await self._session.execute(
-            text(
+        if sku_ids is not None:
+            if not sku_ids:
+                return []
+            status_clause += ' AND EXISTS (SELECT 1 FROM order_detail match_line WHERE match_line.order_id = o.order_id AND match_line.sku_id IN :sku_ids)'
+            params['sku_ids'] = sku_ids
+        statement = text(
                 f"""
                 SELECT o.order_id, o.create_time, o.delivered_time, o.order_status,
                        s.status_code,
@@ -97,9 +102,10 @@ class CustomerRepository:
                 ORDER BY o.create_time DESC
                 LIMIT :limit
                 """
-            ),
-            params,
-        )
+            )
+        if sku_ids is not None:
+            statement = statement.bindparams(bindparam('sku_ids', expanding=True))
+        rows = await self._session.execute(statement, params)
         return [
             OrderSummary(
                 order_id=row["order_id"],

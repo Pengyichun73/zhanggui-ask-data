@@ -1,13 +1,16 @@
 import hashlib
 import logging
 import uuid
+import re
+from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 
 from zhanggui.catalog.media import public_image, remove_media, transcode, write_media
 from zhanggui.catalog.media_models import CatalogAdminCommand, CatalogGallery, CatalogImage
-from zhanggui.catalog.models import Category, Product, Sku
+from zhanggui.catalog.models import Category, DocumentLink, Product, Sku, SpecAttribute, SpecValue
+from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.core.async_io import blocking_io
 from zhanggui.core.errors import PlatformError
 from zhanggui.unified.contracts import check_idempotency, request_hash
@@ -68,6 +71,55 @@ class CatalogManagement:
         if sku.catalog_version != version:
             raise PlatformError("CATALOG_VERSION_CONFLICT", "目录已被更新，请刷新后重新核对。", 409)
         return sku
+
+    async def review_spec(self, identifier, attribute_id, payload):
+        async def mutate(session, created, removed):
+            sku = await self.locked_sku(session, identifier, payload.expected_version)
+            product = await session.get(Product, sku.product_id)
+            attribute = await session.get(SpecAttribute, attribute_id)
+            if not attribute or attribute.category_id != product.category_id or attribute.canonical_unit != payload.unit:
+                raise PlatformError('CATALOG_SPEC_CHANGED', '规格定义或单位已变化，请重新核对。', 409)
+            value = payload.value
+            valid = (attribute.value_type == 'boolean' and isinstance(value, bool)
+                     or attribute.value_type == 'text' and isinstance(value, str) and 0 < len(value.strip()) <= 255
+                     or attribute.value_type == 'number' and isinstance(value, str) and re.fullmatch(r'-?[0-9]{1,16}(?:\.[0-9]{1,8})?', value))
+            if not valid:
+                raise PlatformError('CATALOG_SPEC_INVALID', '规格值与类目定义不符。', 422)
+            record = await session.get(SpecValue, (identifier, attribute_id))
+            if record is None:
+                record = SpecValue(sku_id=identifier, attribute_id=attribute_id)
+                session.add(record)
+            record.quality = 'known'
+            record.numeric_value = Decimal(value) if attribute.value_type == 'number' else None
+            record.text_value = value.strip() if attribute.value_type == 'text' else None
+            record.boolean_value = value if attribute.value_type == 'boolean' else None
+            record.raw_value = str(value)
+            record.raw_unit = payload.unit
+            record.source_title, record.source_url = payload.source_title.strip(), payload.source_url
+            record.source_excerpt, record.source_document_sha256 = payload.excerpt.strip(), None
+            record.page_start = record.page_end = payload.page
+            sku.catalog_version += 1
+            return {'sku_id': sku.id, 'catalog_version': sku.catalog_version}
+        return await self.command('catalog.spec.review', payload, mutate, {'sku_id': identifier, 'attribute_id': attribute_id})
+
+    async def review_document(self, identifier, link_id, payload):
+        async def mutate(session, created, removed):
+            sku = await self.locked_sku(session, identifier, payload.expected_version)
+            link = await session.scalar(select(DocumentLink).where(DocumentLink.id == link_id, DocumentLink.sku_id == identifier).with_for_update())
+            if not link or not link.document_id:
+                raise PlatformError('CATALOG_DOCUMENT_NOT_LINKED', '请先核对该型号与归档文档的对应。', 409)
+            revision = await session.scalar(select(KnowledgeRevision.id).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeRevision.document_id).where(
+                KnowledgeDocument.id == link.document_id, KnowledgeDocument.published_revision_id == payload.revision_id,
+                KnowledgeRevision.id == payload.revision_id, KnowledgeRevision.status == 'published',
+                KnowledgeRevision.collection_name == self.settings.knowledge_ingest_collection,
+                KnowledgeRevision.embedding_model == self.settings.knowledge_embedding_model,
+                exists().where(KnowledgeSource.published_sha256 == link.document_id)).with_for_update())
+            if not revision:
+                raise PlatformError('CATALOG_EVIDENCE_CHANGED', '当前发布版本或可用来源已变化，请刷新后核对。', 409)
+            link.revision_id, link.confirmed = revision, True
+            sku.catalog_version += 1
+            return {'sku_id': identifier, 'catalog_version': sku.catalog_version}
+        return await self.command('catalog.document.review', payload, mutate, {'sku_id': identifier, 'link_id': link_id})
 
     async def create(self, payload):
         async def mutate(session, created, removed):

@@ -8,6 +8,7 @@ import { listSessionReferences, type ReferenceOptions } from './session-referenc
 import { readServiceContext, type ServiceContext } from './service-context'
 
 export interface ServiceCase {
+  catalog_sku_hint?: string
   case_id: string
   session_id: string
   version: number
@@ -22,6 +23,7 @@ export function readServiceCase(value: unknown, caseId?: string, sessionId?: str
   const current = eventRecord(value)
   const states = ['open', 'waiting_input', 'answered', 'needs_review', 'resolved', 'closed']
   if (!current || typeof current.case_id !== 'string' || !current.case_id || typeof current.session_id !== 'string' || !current.session_id
+    || (current.catalog_sku_hint !== undefined && (typeof current.catalog_sku_hint !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(current.catalog_sku_hint)))
     || !Number.isSafeInteger(current.version) || Number(current.version) < 1 || !states.includes(String(current.status))
     || typeof current.demo !== 'boolean' || !(current.answer_run_id === null || typeof current.answer_run_id === 'string')
     || (caseId !== undefined && current.case_id !== caseId) || (sessionId !== undefined && current.session_id !== sessionId)
@@ -95,7 +97,7 @@ export class UnifiedClient {
 
   unbind(localId: string): void { this.sessions.delete(localId) }
 
-  async run(localId: string, query: string, onEvent: (event: StreamEvent) => void, options: ReferenceOptions = {}): Promise<UnifiedResult & { runId: string; status: RunStatus }> {
+  async run(localId: string, query: string, onEvent: (event: StreamEvent) => void, options: ReferenceOptions = {}, catalogSkuHint?: string): Promise<UnifiedResult & { runId: string; status: RunStatus }> {
     options.signal?.throwIfAborted()
     let binding = this.sessions.get(localId)
     if (!binding) {
@@ -107,7 +109,7 @@ export class UnifiedClient {
     options.signal?.throwIfAborted()
     let current: ServiceCase
     if (!binding.caseId) {
-      current = readServiceCase(await this.api.createCase(binding.sessionId, binding.createKey), undefined, binding.sessionId)
+      current = readServiceCase(await this.api.createCase(binding.sessionId, binding.createKey, catalogSkuHint), undefined, binding.sessionId)
       binding.caseId = current.case_id
       options.onReference?.(binding.sessionId, undefined, current.case_id)
     } else {

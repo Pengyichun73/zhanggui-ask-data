@@ -1,3 +1,4 @@
+import hashlib
 import json
 from collections import defaultdict
 
@@ -77,7 +78,7 @@ class CatalogService:
                            "attributes": [self.attribute(attribute) for attribute in attributes if attribute.category_id == item.id]}
                           for item in categories], "facets": await self.repository.facets(categories, domain)}
 
-    async def list_skus(self, query: CatalogQuery):
+    async def list_skus(self, query: CatalogQuery, summary_attributes=()):
         try:
             filters = TypeAdapter(list[SpecFilter]).validate_python(json.loads(query.filters))
         except (ValueError, ValidationError):
@@ -96,10 +97,14 @@ class CatalogService:
         for document in await self.repository.documents(identifiers):
             documents[document.sku_id] += 1
         images = await self.images(identifiers)
+        if summary_attributes:
+            rank = {key: index for index, key in enumerate(summary_attributes)}
+            for specs in specifications.values():
+                specs.sort(key=lambda spec: rank.get(spec['id'], len(rank)))
         return {"items": [self.with_images(self.card(row, specifications[row[0].id][:4], documents[row[0].id]), images.get(row[0].id, [])) for row in rows],
                 "total": total, "limit": query.limit, "offset": query.offset}
 
-    async def get_sku(self, identifier: str):
+    async def get_sku(self, identifier: str, governance_enabled: bool = False):
         row = await self.repository.get_sku(identifier)
         if row is None:
             raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
@@ -107,11 +112,46 @@ class CatalogService:
         if set(values) - {attribute.id for attribute in attributes}:
             raise ValueError("Stored detail specification category mismatch")
         specifications = [self.specification(attribute, values.get(attribute.id)) for attribute in attributes]
-        card = self.with_images(self.card(row, specifications, len(await self.repository.documents([identifier]))), (await self.images([identifier])).get(identifier, []))
+        for spec in specifications:
+            value = values.get(spec["id"])
+            if value is not None and value.source_document_sha256:
+                spec["source_document_sha256"] = value.source_document_sha256
+        documents = await self.repository.documents([identifier])
+        card = self.with_images(self.card(row, specifications, len(documents)), (await self.images([identifier])).get(identifier, []))
+        evidence = await self.decision_evidence(documents, governance_enabled)
         return {**card,
+                'decision_evidence': evidence,
                 "description": row[1].description, "series": row[1].series, "variant_label": row[0].variant_label,
                 "legacy_links": [{"source_system": item.source_system, "source_sku_id": item.source_sku_id,
                                   "basis": item.basis, "demo_mapping": item.demo_mapping} for item in legacy]}
+
+    async def decision_evidence(self, links, governance_enabled):
+        from sqlalchemy import select
+        from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeDocumentRelation, KnowledgeSource
+
+        targets = {link.document_id for link in links if link.document_id}
+        session = self.repository.session
+        related = defaultdict(list)
+        ids = set(targets)
+        if targets and governance_enabled:
+            edges = (await session.scalars(select(KnowledgeDocumentRelation).where(
+                KnowledgeDocumentRelation.target_doc_id.in_(targets), KnowledgeDocumentRelation.status == 'active'
+            ).order_by(KnowledgeDocumentRelation.id))).all()
+            for edge in edges:
+                ids.add(edge.source_doc_id)
+                related[edge.target_doc_id].append((edge.source_doc_id, edge.relation_type, edge.effective_scope, edge.summary, edge.priority))
+        revisions = dict((await session.execute(select(KnowledgeDocument.id, KnowledgeDocument.published_revision_id)
+            .where(KnowledgeDocument.id.in_(ids)))).all()) if ids else {}
+        available = set(await session.scalars(select(KnowledgeSource.published_sha256).distinct()
+            .where(KnowledgeSource.published_sha256.in_(ids)))) if ids else set()
+        result = []
+        for link in links:
+            evidence = [link.title, link.document_id, link.revision_id, link.source_url, link.source_document_sha256,
+                        link.basis, link.confirmed, revisions.get(link.document_id), link.document_id in available,
+                        [(edge, revisions.get(edge[0]), edge[0] in available) for edge in related[link.document_id]]]
+            digest = hashlib.sha256(json.dumps(evidence, ensure_ascii=False).encode()).hexdigest()
+            result.append({'id': link.id, 'title': link.title, 'revision': link.revision_id, 'fingerprint': digest})
+        return result
 
     async def documents(self, identifier: str):
         if await self.repository.get_sku(identifier) is None:

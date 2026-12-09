@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from zhanggui.capabilities.registry import RunMode
 from zhanggui.catalog.context import CatalogContext
+from zhanggui.catalog.schemas import Identifier
 
 
 class ApiModel(BaseModel):
@@ -42,6 +43,7 @@ class CreateRunRequest(ApiModel):
 
 
 class CreateCaseRequest(ApiModel):
+    catalog_sku_hint: Identifier | None = None
     session_id: str = Field(min_length=1, max_length=36)
     idempotency_key: str = Field(min_length=1, max_length=128)
 

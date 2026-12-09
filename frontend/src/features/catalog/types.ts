@@ -4,6 +4,7 @@ export interface CatalogAttribute {
 }
 export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; attributes: CatalogAttribute[] }
 export interface CatalogSpecification extends CatalogAttribute {
+  source_document_sha256?: string
   quality: 'known' | 'unknown' | 'not_applicable'; value: string | boolean | null
   raw_value: string | null; raw_unit: string | null; source_title: string | null; source_url: string | null
   source_excerpt: string | null; page_start: number | null; page_end: number | null
@@ -18,6 +19,7 @@ export interface CatalogSku {
 export interface ProductImage { id: string; url: string; alt: string; sortOrder: number; isDefault: boolean; width: number; height: number; sourceUrl: string | null; sourceNote: string; license: string }
 export interface CatalogGallery { sku_id: string; catalog_version: number; images: ProductImage[] }
 export interface CatalogDetail extends CatalogSku {
+  decision_evidence?: { id: string; title: string; revision: string | null; fingerprint: string }[]
   description: string; series: string | null; variant_label: string | null
   legacy_links: { source_system: string; source_sku_id: string; basis: string; demo_mapping: boolean }[]
 }
@@ -26,6 +28,7 @@ export interface CatalogDocument {
   archive_state: 'linked_unchecked' | 'unlinked'; original_available: false; confirmed: boolean
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
+export interface RequirementItem { quote: string; priority: 'required' | 'preferred' | 'review'; condition: SpecFilter | null }
 export interface CatalogQuery { q: string; category_id: string | null; domain?: string | null; brand?: string | null; doc_status?: 'all' | 'archived' | 'kb_manual' | 'source_only'; limit: number; offset: number; sort: 'name_asc' | 'model_asc' | 'brand_asc' | 'completeness_desc'; filters: SpecFilter[] }
 export interface CatalogDomain { id: string; name: string; category_ids: string[]; count: number }
 export interface CatalogMetadata { items: CatalogCategory[]; domains: CatalogDomain[]; brands: string[]; total: number }

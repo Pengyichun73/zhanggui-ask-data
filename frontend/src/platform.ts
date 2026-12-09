@@ -91,6 +91,12 @@ export function createSession() {
   state.sessionId = created.id
   navigate('/workspace')
 }
+export function preparePurchasedSupport(skuId: string, model: string) {
+  createSession()
+  session.value.catalogSkuHint = skuId
+  session.value.title = `${model} · 已购设备服务`
+  session.value.draft = '查询已购设备订单的物流和售后资格'
+}
 export async function askKnowledge(question: string) {
   if (!requireRecovered(state.sessionId)) return
   if (serviceCases[session.value.id]) { notify('当前会话已绑定服务问题，请新建会话使用独立知识问答。'); return }
@@ -200,6 +206,9 @@ export async function send(text?: string, forcedMode?: Mode) {
   const target = session.value
   const question = (text ?? target.draft).trim()
   if (!question) return
+  if ((target.catalogSkuHint || serviceCases[target.id]?.catalog_sku_hint) && (forcedMode ?? target.mode) !== 'auto') {
+    notify('已购设备查询请使用统一服务模式；咨询手册可返回型号资料。'); return
+  }
   if (state.inputs[target.id]) { await answerInput(question); return }
   if ((forcedMode ?? target.mode) === 'service') { await askService(question); return }
   const mode = forcedMode ?? target.mode
@@ -349,7 +358,7 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
       onReference: (sessionId: string, runId?: string, caseId?: string) => rememberReference(target.id, 'auto', sessionId, runId, caseId) }
     const result = input && current
       ? await unifiedClient.input(current, input.id, input.version, question, onEvent, options)
-      : await unifiedClient.run(target.id, question, onEvent, options)
+      : await unifiedClient.run(target.id, question, onEvent, options, target.catalogSkuHint)
     if (!ownsRead(target.id, controller)) return
     applyUnified(target, tracked, result)
   } catch (error) {
