@@ -7,6 +7,8 @@ from decimal import Decimal
 from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 
+from zhanggui.admin.audit import append_audit
+from zhanggui.admin.authorization import require_transaction_permission
 from zhanggui.catalog.media import public_image, remove_media, transcode, write_media
 from zhanggui.catalog.media_models import CatalogAdminCommand, CatalogGallery, CatalogImage
 from zhanggui.catalog.models import Category, DocumentLink, Product, Sku, SpecAttribute, SpecValue
@@ -38,6 +40,7 @@ class CatalogManagement:
         committed = False
         try:
             async with self.sessions() as session, session.begin():
+                await require_transaction_permission(session, self.settings, self.owner, "catalog.manage")
                 prior = await session.get(CatalogAdminCommand, (self.owner, payload.idempotency_key))
                 if prior:
                     check_idempotency(prior.request_hash, digest)
@@ -45,6 +48,10 @@ class CatalogManagement:
                 result = await mutate(session, created, removed)
                 session.add(CatalogAdminCommand(owner_id=self.owner, idempotency_key=payload.idempotency_key,
                     operation=operation, request_hash=digest, result_json=result))
+                if self.settings.admin_governance_enabled:
+                    append_audit(session, actor=self.owner, action=operation, target_type="catalog_sku",
+                        target_id=result["sku_id"], command_ref=payload.idempotency_key, request_hash=digest,
+                        summary={"catalog_version": result["catalog_version"]})
             committed = True
             for key in removed:
                 try:
@@ -54,6 +61,7 @@ class CatalogManagement:
             return result
         except IntegrityError:
             async with self.sessions() as session:
+                await require_transaction_permission(session, self.settings, self.owner, "catalog.manage")
                 prior = await session.get(CatalogAdminCommand, (self.owner, payload.idempotency_key))
                 if prior:
                     check_idempotency(prior.request_hash, digest)

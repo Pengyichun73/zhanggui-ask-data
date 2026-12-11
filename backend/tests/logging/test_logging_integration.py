@@ -176,7 +176,8 @@ async def test_knowledge_executor_uses_shared_model_observation(recorded_logs, l
         content="synthetic-private-answer [1]", usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10} if reports_usage else None,
     )]))
     monkeypatch.setattr("zhanggui.knowledge.capability._build_llm", Mock(return_value=model))
-    executor = KnowledgeExecutor(logging_settings.model_copy(update={"knowledge_model_streaming_enabled": streaming}))
+    executor = KnowledgeExecutor(logging_settings.model_copy(update={"knowledge_model_streaming_enabled": streaming,
+        "knowledge_governance_read_enabled": False}))
     executor._embed = AsyncMock(return_value=[1.0])
     context = WorkerRunContext("run-1", "session-1", "owner-1", 1, "worker-1")
     result = await execute_capability(executor, {"query": "synthetic-private-query"}, context, logging_settings, AsyncMock())

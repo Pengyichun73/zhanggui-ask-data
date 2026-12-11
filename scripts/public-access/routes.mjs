@@ -1,6 +1,12 @@
 export const maximumRequestBytes = 1024 * 1024;
 const identifier = '[A-Za-z0-9_-]{1,128}';
 const routes = [
+  ['GET', '/admin/access'], ['GET', '/admin/audit-logs'],
+  ['GET', '/admin/ai/proposals'], ['POST', '/admin/ai/proposals'],
+  ['GET', '/admin/ai/proposals/access'],
+  ['GET', '/admin/ai/proposals/[a-f0-9]{32}'], ['POST', '/admin/ai/proposals/[a-f0-9]{32}/(confirm|reject)'],
+  ['GET', '/admin/(express|users|products)'], ['GET', '/me/order-lines'],
+  ['GET', '/me/orders/[A-Za-z0-9_-]{1,50}/logistics'],
   ['GET', '/capabilities'],
   ['GET', '/sessions'], ['POST', '/sessions'],
   ['POST', '/service-cases'], ['GET', `/service-cases/${identifier}`],

@@ -88,7 +88,7 @@ async def test_preparation_and_two_retrieval_sources_overlap_without_changing_sc
         return [1.0]
 
     monkeypatch.setattr("zhanggui.knowledge.capability.KnowledgeVectorStore", Store)
-    executor = KnowledgeExecutor(Settings(SILICONFLOW_API_KEY="synthetic-key"))
+    executor = KnowledgeExecutor(Settings(SILICONFLOW_API_KEY="synthetic-key", KNOWLEDGE_GOVERNANCE_READ_ENABLED=False))
     executor._embed = embed
     executor._rerank = AsyncMock(side_effect=lambda query, chunks: chunks)
     result = await executor.retrieve("如何连接网络", catalog=[{"document_id": "document", "revision_id": "revision", "title": "用户手册"}])
@@ -108,7 +108,7 @@ async def test_preparation_failure_retains_public_error_code(monkeypatch):
             pass
 
     monkeypatch.setattr("zhanggui.knowledge.capability.KnowledgeVectorStore", Store)
-    executor = KnowledgeExecutor(Settings(SILICONFLOW_API_KEY="synthetic-key"))
+    executor = KnowledgeExecutor(Settings(SILICONFLOW_API_KEY="synthetic-key", KNOWLEDGE_GOVERNANCE_READ_ENABLED=False))
     executor._embed = AsyncMock(return_value=[1.0])
     with pytest.raises(PlatformError) as caught:
         await executor.retrieve("如何使用", catalog=[])

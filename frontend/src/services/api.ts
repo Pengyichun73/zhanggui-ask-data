@@ -103,6 +103,31 @@ export class PlatformApi {
   getCatalogSku(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}`, { signal }) }
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
+  getAdminAccess(signal?: AbortSignal) { return this.request<unknown>('/admin/access', { signal }) }
+  getProposalAccess(signal: AbortSignal) { return this.request<unknown>('/admin/ai/proposals/access', { signal }) }
+  getAdminProposal(reference: string, byKey = false, signal?: AbortSignal) {
+    return this.request<unknown>(`/admin/ai/proposals${byKey ? '?key=' : '/'}${encodeURIComponent(reference)}`, { signal })
+  }
+  createAdminProposal(input: Record<string, unknown>) {
+    return this.request<unknown>('/admin/ai/proposals', { method: 'POST', headers: { 'X-Catalog-Intent': 'catalog-admin.v1' },
+      body: JSON.stringify(input), signal: AbortSignal.timeout(40_000) })
+  }
+  resolveAdminProposal(id: string, action: 'confirm' | 'reject', input: Record<string, unknown>) {
+    return this.request<unknown>(`/admin/ai/proposals/${encodeURIComponent(id)}/${action}`, { method: 'POST',
+      headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, body: JSON.stringify(input), signal: AbortSignal.timeout(40_000) })
+  }
+  getWorkbenchPage(kind: 'express' | 'users' | 'products' | 'orders' | 'logistics', cursor: string | null, exact: string, signal: AbortSignal) {
+    const query = new URLSearchParams({ limit: '50' })
+    if (cursor) query.set('cursor', cursor)
+    if (exact && kind !== 'logistics') query.set('exact', exact)
+    const path = kind === 'orders' ? '/me/order-lines' : kind === 'logistics' ? `/me/orders/${encodeURIComponent(exact)}/logistics` : `/admin/${kind}`
+    return this.request<unknown>(`${path}?${query}`, { signal })
+  }
+  getAdminAudit(cursor: string | null, signal: AbortSignal) {
+    const query = new URLSearchParams({ limit: '50' })
+    if (cursor) query.set('cursor', cursor)
+    return this.request<unknown>(`/admin/audit-logs?${query}`, { signal })
+  }
   getCatalogGovernance(offset: number, signal: AbortSignal) {
     return this.request<{ items: { sku_id: string; model: string; version: number; known: number; applicable: number; observations: number; unresolved: number; manual_misses: number;
       missing: { id: string; label: string; reports: number }[]; documents: { id: string; title: string; document_id: string | null; usable: boolean; current: string | null; revision_id: string | null; basis: string }[] }[]; more: boolean }>(`/catalog/admin/governance?offset=${offset}`, { signal })

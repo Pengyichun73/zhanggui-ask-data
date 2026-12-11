@@ -6,6 +6,7 @@ import { comparisonHref, selection } from '../../features/catalog/selection-stor
 import { catalogHref, parseCatalogQuery } from '../../features/catalog/catalog-query'
 import { useCatalogRead } from '../../features/catalog/useCatalogRead'
 import { readCatalogAccess } from '../../services/catalog-management'
+import { readAdminAccess } from '../../services/admin'
 
 const props = defineProps<{ opened: boolean; modal: boolean }>()
 defineEmits<{ toggle: [event: MouseEvent] }>()
@@ -15,12 +16,15 @@ const query = ref('')
 const track = ref<HTMLElement>()
 const pill = ref({ width: '0px', transform: 'translate3d(0,0,0)' })
 const access = useCatalogRead(readCatalogAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-access')
-const active = computed(() => route.value.startsWith('/catalog/compare') ? 'compare' : route.value.startsWith('/catalog/selection') ? 'selection' : route.value.startsWith('/catalog/manage') ? 'manage' : 'catalog')
+const admin = useCatalogRead(readAdminAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-admin')
+const active = computed(() => route.value.split('?')[0]?.startsWith('/admin') ? 'admin' : route.value.startsWith('/orders') ? 'orders' : route.value.startsWith('/catalog/compare') ? 'compare' : route.value.startsWith('/catalog/selection') ? 'selection' : route.value.startsWith('/catalog/manage') ? 'manage' : 'catalog')
 const tabs = computed(() => [
   { id: 'catalog', label: '商品货架', href: '#/catalog', count: null },
   { id: 'compare', label: '规格对比', href: comparisonHref(), count: selection.compareIds.length },
   { id: 'selection', label: '选型清单', href: '#/catalog/selection', count: selection.items.length },
+  { id: 'orders', label: '本人订单', href: '#/orders', count: null },
   ...(access.data.value?.can_manage ? [{ id: 'manage', label: '商品管理', href: '#/catalog/manage', count: null }] : []),
+  ...(admin.data.value?.can_access_admin ? [{ id: 'admin', label: '管理后台', href: '#/admin', count: null }] : []),
 ])
 let observer: ResizeObserver | undefined
 function measure() {

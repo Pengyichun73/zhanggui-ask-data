@@ -26,7 +26,8 @@ function readRoute() {
 }
 const route = ref(readRoute())
 const catalogPreview = computed(() => route.value.split('?')[0] === '/catalog-preview')
-const catalogMode = computed(() => catalogPreview.value || ['/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
+const adminMode = computed(() => ['/admin', '/admin/express', '/admin/users', '/admin/products', '/admin/proposals'].includes(route.value.split('?')[0]!))
+const catalogMode = computed(() => adminMode.value || catalogPreview.value || ['/orders', '/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
 const menuOpen = ref(false)
 const source = ref<Citation>()
 const contextOpen = ref(false)
@@ -149,7 +150,7 @@ function showContext() {
 </script>
 
 <template>
-  <section v-if="catalogMode && !catalogEnabled" class="page-view empty-state" role="status"><h1>商品选型入口暂未开放</h1><p>本机选型记录和已有任务未被删除。请返回原工作台读取已有任务。</p><a class="button secondary" href="#/workspace">返回原工作台</a></section>
+  <section v-if="catalogMode && !catalogEnabled && !adminMode && route.split('?')[0] !== '/orders'" class="page-view empty-state" role="status"><h1>商品选型入口暂未开放</h1><p>本机选型记录和已有任务未被删除。请返回原工作台读取已有任务。</p><a class="button secondary" href="#/workspace">返回原工作台</a></section>
   <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
   <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
   <div v-else :class="['app-shell', { 'reference-docked': panelOpen && !overlayMode }]">

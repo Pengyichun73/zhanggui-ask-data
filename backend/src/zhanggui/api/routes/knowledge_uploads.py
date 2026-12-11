@@ -13,11 +13,14 @@ from sqlalchemy import select
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
+from zhanggui.admin.audit import append_audit
+from zhanggui.admin.authorization import management_allowed, require_transaction_permission
 from zhanggui.api.dependencies import get_owner_id
 from zhanggui.api.routes.catalog_management import check_admin_origin
 from zhanggui.catalog.models import Sku
 from zhanggui.core.async_io import blocking_io
 from zhanggui.core.errors import PlatformError
+from zhanggui.unified.contracts import request_hash
 from zhanggui.knowledge.ingestion.artifacts import file_hash
 from zhanggui.knowledge.ingestion.ocr import LocalOcrParser
 from zhanggui.knowledge.ingestion.parser import PARSER_VERSION
@@ -67,8 +70,13 @@ def is_admin(settings, owner):
     return settings.knowledge_uploads_enabled and owner in {value.strip() for value in settings.catalog_admin_owner_ids.split(',') if value.strip()}
 
 
-def administrator(request: Request, owner: str = Depends(get_owner_id)) -> str:
-    if not is_admin(request.app.state.settings, owner):
+async def can_manage_knowledge(request, owner):
+    settings = request.app.state.settings
+    return settings.knowledge_uploads_enabled and await management_allowed(request, owner, "knowledge.manage", is_admin(settings, owner))
+
+
+async def administrator(request: Request, owner: str = Depends(get_owner_id)) -> str:
+    if not await can_manage_knowledge(request, owner):
         raise PlatformError('FORBIDDEN', '未授予知识治理权限。', 403)
     check_admin_origin(request, 'x-knowledge-intent', 'knowledge-admin.v1')
     return owner
@@ -90,7 +98,8 @@ def invalid(message):
 @router.get('/knowledge/access')
 async def access(request: Request, owner: str = Depends(get_owner_id)):
     settings = request.app.state.settings
-    return {'can_manage': is_admin(settings, owner), 'can_read_governance': bool(settings.knowledge_governance_read_enabled or is_admin(settings, owner))}
+    managing = await can_manage_knowledge(request, owner)
+    return {'can_manage': bool(managing), 'can_read_governance': bool(settings.knowledge_governance_read_enabled or managing)}
 
 
 @router.get('/admin/knowledge/uploads')
@@ -246,6 +255,7 @@ async def upload(request: Request, owner: str = Depends(administrator)):
             destination, digest, size = await blocking_io(store, folder, file, text, filename, figures, pages, pdf_images, settings.knowledge_max_pdf_mb * 1024**2)
             duplicate = False
             async with factory() as session, session.begin():
+                await require_transaction_permission(session, settings, owner, "knowledge.manage")
                 if intent.target_doc_id:
                     if intent.target_doc_id == digest:
                         raise invalid("不能以相同内容补充或替代自身。")
@@ -266,6 +276,11 @@ async def upload(request: Request, owner: str = Depends(administrator)):
                     content_sha256=digest, size_bytes=size, created_by=owner, status=status, deduplicated=duplicate,
                     result_doc_id=digest if duplicate else None, **intent.model_dump()))
                 await session.flush()
+                if settings.admin_governance_enabled:
+                    append_audit(session, actor=owner, action="knowledge.upload.accept", target_type="knowledge_upload",
+                        target_id=job_id, command_ref=job_id,
+                        request_hash=request_hash("knowledge.upload.accept", {"sha256": digest, **intent.model_dump()}),
+                        summary={"status": status, "sha256": digest})
                 commit_started = not duplicate
             return JSONResponse({"job_id": job_id, "status": status, "sha256": digest,
                                  "deduplicated": duplicate}, status_code=200 if duplicate else 202)
@@ -290,18 +305,26 @@ async def receipt(job_id: str, request: Request, owner: str = Depends(administra
 @router.patch('/admin/knowledge/relations/{relation_id}')
 async def revoke(relation_id: str, payload: Revocation, request: Request, owner: str = Depends(administrator)):
     async with sessions(request)() as session, session.begin():
+        settings = request.app.state.settings
+        await require_transaction_permission(session, settings, owner, "knowledge.manage")
         relation = await session.get(KnowledgeDocumentRelation, relation_id, with_for_update=True)
         if not relation:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到资料关系。", 404)
         if relation.relation_type == 'supersedes':
             raise invalid("不能通过撤销补充关系回滚整本换代。")
-        relation.status = payload.status
+        if relation.status != payload.status:
+            relation.status = payload.status
+            if settings.admin_governance_enabled:
+                append_audit(session, actor=owner, action="knowledge.relation.revoke", target_type="knowledge_relation",
+                    target_id=relation.id, command_ref=uuid.uuid4().hex,
+                    request_hash=request_hash("knowledge.relation.revoke", {"id": relation.id, "status": payload.status}),
+                    summary={"status": payload.status})
         return {"id": relation.id, "status": relation.status}
 
 
 @router.get('/knowledge/documents/{document_id}/governance')
 async def governance(document_id: str, request: Request, owner: str = Depends(get_owner_id)):
-    managing = is_admin(request.app.state.settings, owner)
+    managing = await can_manage_knowledge(request, owner)
     if not managing and not request.app.state.settings.knowledge_governance_read_enabled:
         raise PlatformError('RESOURCE_NOT_FOUND', '知识治理未开放。', 404)
     async with sessions(request)() as session:

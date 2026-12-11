@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import re
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.core.errors import PlatformError
@@ -38,6 +38,23 @@ async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
         raise PlatformError("DEPENDENCY_UNAVAILABLE", "请配置 PLATFORM_DATABASE_URL 并准备平台数据库。", 503)
     async with factory() as session:
         yield session
+
+
+def require_admin_permission(permission: str):
+    from zhanggui.admin.authorization import ROLE_PERMISSIONS, request_access
+
+    if permission not in {item for permissions in ROLE_PERMISSIONS.values() for item in permissions}:
+        raise ValueError("Unknown administrator permission")
+
+    async def dependency(request: Request, owner: str = Depends(get_owner_id)) -> str:
+        access = await request_access(request, owner)
+        if not access["enabled"]:
+            raise PlatformError("ADMIN_GOVERNANCE_DISABLED", "管理后台尚未开放。", 404)
+        if permission not in access["permissions"]:
+            raise PlatformError("ADMIN_PERMISSION_REQUIRED", "当前身份未获此管理权限，请联系维护者。", 403)
+        return owner
+
+    return dependency
 
 
 def _analytics_factory(request: Request, name: str):

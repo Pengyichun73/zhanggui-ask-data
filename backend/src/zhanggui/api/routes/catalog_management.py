@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from zhanggui.admin.authorization import management_allowed
 from zhanggui.api.dependencies import get_owner_id
 from zhanggui.api.routes.catalog import SkuId
 from zhanggui.catalog.admin_schemas import CreateProduct, UpdateGallery, UpdateProduct, UploadImage, VersionCommand
@@ -31,9 +32,9 @@ def can_manage(settings, owner) -> bool:
     return settings.catalog_management_enabled and owner in {value.strip() for value in settings.catalog_admin_owner_ids.split(",") if value.strip()}
 
 
-def administrator(request: Request, owner: str = Depends(get_owner_id)) -> str:
+async def administrator(request: Request, owner: str = Depends(get_owner_id)) -> str:
     settings = request.app.state.settings
-    if not can_manage(settings, owner):
+    if not settings.catalog_management_enabled or not await management_allowed(request, owner, "catalog.manage", can_manage(settings, owner)):
         raise PlatformError("CATALOG_ADMIN_REQUIRED", "当前身份没有商品管理权限，或管理能力尚未开放。", 403)
     check_admin_origin(request, "x-catalog-intent", "catalog-admin.v1")
     return owner
@@ -75,7 +76,9 @@ async def write_operation(operation):
 
 @router.get("/access")
 async def access(request: Request, owner: str = Depends(get_owner_id)):
-    return {"can_manage": can_manage(request.app.state.settings, owner), "media_enabled": request.app.state.settings.catalog_media_enabled}
+    settings = request.app.state.settings
+    permitted = settings.catalog_management_enabled and await management_allowed(request, owner, "catalog.manage", can_manage(settings, owner))
+    return {"can_manage": bool(permitted), "media_enabled": settings.catalog_media_enabled}
 
 
 @router.get("/admin/commands/{key}")

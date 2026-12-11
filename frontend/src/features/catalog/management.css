@@ -32,4 +32,13 @@
 .management-review dt { color: var(--color-secondary); }
 .management-review dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @container catalog-canvas (max-width: 600px) { .management-fields, .management-review div { grid-template-columns: minmax(0, 1fr); } .catalog-management-form, .catalog-management-gallery { padding: var(--space-12); } }
+.admin-audit-scroll { overflow-x: auto; scrollbar-gutter: stable; padding: var(--space-6); }
+.admin-audit-table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: var(--font-table); font-variant-numeric: tabular-nums; }
+.admin-audit-table th, .admin-audit-table td { text-align: left; padding: var(--space-12); border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.admin-audit-table td:last-child { max-width: 260px; }
 @media (prefers-reduced-motion: reduce) { .detail-gallery-track { scroll-behavior: auto; } }
+.workbench-record-filter { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: end; margin-block: var(--space-16); }
+.workbench-record-filter label { display: grid; gap: var(--space-8); min-width: 0; flex: 1 1 220px; }
+.workbench-record-filter input { width: 100%; min-width: 0; }
+.catalog-management-form .proposal-review-check { display: flex; align-items: start; gap: var(--space-8); margin-block: var(--space-16); }
+.catalog-management-form .proposal-review-check input { width: auto; flex: 0 0 auto; }

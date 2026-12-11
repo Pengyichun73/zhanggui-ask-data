@@ -4,6 +4,8 @@ Vue 3 + TypeScript + Vite，页面来自本项目 Stitch 布局与 Figma 可编�
 
 ## 启动
 
+`#/admin` 为权限与审计只读入口；`#/admin/express`、`#/admin/users`、`#/admin/products` 为独立授权台账，`#/orders` 为本人授权客户的订单行与订单关联物流。导航按权限显示，直接访问仍受后端授权；关闭、无角色、空结果或依赖失败时不使用原型数据。D2复用现有工作台，Figma连接要求重新授权，新侧栏骨架尚未同步；AI调数留待D3。详见[只读台账实施记录](../docs/redesign-v2/13-dual-workbench-d2-reading.md)，原商品/知识管理与旧工作台保留。
+
 在本目录执行：
 
 ```powershell
@@ -77,6 +79,8 @@ npm run build
 保留统一服务版本读取/SSE 收尾、知识页 10/60/30 秒轮询及只读恢复。共用业务 fetch 明确 no-store；本机 HTML/API 不存储，哈希资源和品牌图只私有缓存成功响应，原件保持 no-transform。没有改变 Access、模型/Worker 预算或自动部署。静态证据、实际配置与运行未验收边界见 [P02 性能记录](../deploy/loading-performance.md)。
 
 ## AI 回复中的原手册图示
+
+D3管理入口 `#/admin/proposals` 复用工作台，按角色和独立开关显示本人商品标签提案。真实Diff、人工确认、到期/版本冲突及原确认键恢复均等待服务端回执；不提供任意AI写数。sessionStorage不保存标签或认证。源码与静态边界见 [D3提案说明](../docs/redesign-v2/14-dual-workbench-d3-proposals.md)，尚未进行本轮浏览器或真实事务验收。
 
 新会话和历史回放使用已鉴权的同源 `/media/` 地址。回答正文不等待缩略图下载；查图超时只降级媒体块。商品卡片保留当时的名称、规格、版本，只刷新默认封面；图示归档后可定位原手册，不自动换成其他证据。下方签名及续签说明仅适用于旧客户端协议。
 

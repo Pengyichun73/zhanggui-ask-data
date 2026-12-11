@@ -19,6 +19,8 @@
 
 ## 环境与启动
 
+双端管理与前后端联调计划见 [D1–D4 实施计划](../docs/redesign-v2/12-dual-workbench-integration-plan.md)。`ADMIN_GOVERNANCE_ENABLED` 默认关闭；启用前需显式执行 `0012`、维护角色并核对数据库审计保护。商品与知识的原功能开关、管理 Origin、intent 校验继续生效。角色 CLI 不会在启动时执行，AI 调数提案表目前没有执行接口。
+
 日志配置、AI Harness 边界、维护计划和本地诊断摘要操作见 [LOGGING.md](LOGGING.md)。默认仅记录本地结构化日志，不启用云端追踪或自动模型评估。
 
 复制根目录 `.env.example` 为 `.env`，只填写本机或部署环境自己的配置。数据库密码含 URL 特殊字符时需按 URL 规则编码。合并旧的问数/客服 YAML 时，仅迁移业务定义；数据库地址、密码、API Key 等运行机密应由配置负责人重新配置，不能盲目将旧值复制到新文件。
@@ -414,6 +416,10 @@ API 默认只绑定宿主机 `127.0.0.1`。Vercel 静态部署不包含此目录
    若通过公网 HTTPS 暴露后端给 Vercel 前端（`VITE_API_BASE_URL`），在环境文件中设置 `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>` 即可按需开启 CORS。
 
 ## 数据库连接与最小权限
+
+D3新增受限 `catalog.variant_label.set` 提案：先保存本人提案，5分钟内人工核对后确认，最多50个SKU。平台事务内重查角色/行版本并写审计，回执不明按原键恢复。独立 `ADMIN_AI_MUTATIONS_ENABLED` 默认关闭，不改真实配置、不自动执行0012。接口、命令边界和未运行验收项见 [D3提案说明](../docs/redesign-v2/14-dual-workbench-d3-proposals.md)。
+
+D2新增三类管理只读Keyset列表与本人订单行/订单关联物流接口，沿用现有连接池、owner客户授权与数据库角色。独立读取权限及字段边界见[双端只读接口契约](../docs/redesign-v2/13-dual-workbench-d2-reading.md)。未授角色或后台关闭时不自动启用管理读取；本轮不修改交易库、不执行迁移。
 
 - 平台库、meta 库、dw 库、客服库各自独立连接池，按进程求和预算连接数。
 - `dw` 账号必须是 **SELECT-only**；应用层 `sql_guard` 不是安全边界。

@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     cors_allow_origins: str = Field("", validation_alias="CORS_ALLOW_ORIGINS")
     platform_database_url: SecretStr | None = Field(None, validation_alias="PLATFORM_DATABASE_URL")
     catalog_copilot_enabled: bool = Field(False, validation_alias="CATALOG_COPILOT_ENABLED")
+    admin_governance_enabled: bool = Field(False, validation_alias="ADMIN_GOVERNANCE_ENABLED")
+    admin_ai_mutations_enabled: bool = Field(False, validation_alias="ADMIN_AI_MUTATIONS_ENABLED")
     catalog_management_enabled: bool = Field(False, validation_alias="CATALOG_MANAGEMENT_ENABLED")
     catalog_media_enabled: bool = Field(False, validation_alias="CATALOG_MEDIA_ENABLED")
     catalog_admin_owner_ids: str = Field("", validation_alias="CATALOG_ADMIN_OWNER_IDS")

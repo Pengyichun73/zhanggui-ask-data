@@ -16,6 +16,9 @@ import SelectionPlanDetail from '../features/catalog/components/SelectionPlanDet
 import { planId } from '../features/catalog/selection-plans'
 import CatalogPagination from '../features/catalog/components/CatalogPagination.vue'
 import CatalogAdminView from './CatalogAdminView.vue'
+import AdminOverview from './AdminOverview.vue'
+import AdminProposals from './AdminProposals.vue'
+import WorkbenchRecords from './WorkbenchRecords.vue'
 import { comparisonHref, loadSelection, parseComparisonIds, selection } from '../features/catalog/selection-store'
 import { prioritized, requirementsForQuery } from '../features/catalog/requirement-selection'
 import '../features/catalog/catalog.css'
@@ -44,6 +47,24 @@ const route = computed(() => {
   const path = separator < 0 ? props.hashRoute : props.hashRoute.slice(0, separator)
   const search = separator < 0 ? '' : props.hashRoute.slice(separator + 1)
   try {
+    if (path === '/admin/proposals') {
+      if (search) throw new Error('商品提案地址不接受查询参数。')
+      return { kind: 'proposals', query: null, id: null, ids: [], error: '' }
+    }
+    if (path === '/orders') {
+      const params = new URLSearchParams(search)
+      const order = params.get('order')
+      if ([...params.keys()].some(key => key !== 'order') || params.getAll('order').length > 1 || order !== null && !/^[A-Za-z0-9_-]{1,50}$/.test(order)) throw new Error('本人订单地址无效。')
+      return { kind: 'orders', query: null, id: order, ids: [], error: '' }
+    }
+    if (['/admin/express', '/admin/users', '/admin/products'].includes(path)) {
+      if (search) throw new Error('管理列表地址不接受查询参数。')
+      return { kind: path.slice('/admin/'.length), query: null, id: null, ids: [], error: '' }
+    }
+    if (path === '/admin') {
+      if (search) throw new Error('管理后台地址不接受查询参数。')
+      return { kind: 'administration', query: null, id: null, ids: [], error: '' }
+    }
     if (path === '/catalog/manage') {
       const params = new URLSearchParams(search)
       const id = params.get('sku_id')
@@ -70,7 +91,7 @@ const listKey = computed(() => route.value.kind === 'catalog' && route.value.que
 watch(route, value => {
   if (value.kind === 'comparison') selection.compareIds = [...value.ids]
   if (value.kind === 'comparison' && value.ids.length >= 2) catalogContext.navigateComparison(value.ids)
-  else catalogContext.navigate(value.kind === 'plan' ? null : value.id, value.query)
+  else catalogContext.navigate(value.kind === 'product' || value.kind === 'management' ? value.id : null, value.query)
   if ((questionSku && value.kind === 'product' && value.id === questionSku) || (value.kind === 'comparison' && consultComparison === props.hashRoute)) {
     questionSku = undefined
     catalogContext.follow()
@@ -94,10 +115,14 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 </script>
 <template>
   <WorkspaceLayout ref="workspace">
-    <template #copilot="{ close }"><CatalogCopilot ref="assistant" @close="close" /></template>
+    <template #copilot="{ close }"><section v-if="['administration', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form"><h2>{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2><p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p><button class="button secondary" type="button" @click="close">收起助手</button></section><CatalogCopilot v-else ref="assistant" @close="close" /></template>
     <p v-if="selection.notice" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
     <section v-if="route.error" class="catalog-read-state" role="status"><h1>目录地址待核对</h1><p>{{ route.error }}</p><a class="button secondary" href="#/catalog">清空地址条件</a></section>
     <CatalogAdminView v-else-if="route.kind === 'management'" :key="route.id ?? 'create'" :sku-id="route.id" />
+    <AdminOverview v-else-if="route.kind === 'administration'" />
+    <AdminProposals v-else-if="route.kind === 'proposals'" />
+    <WorkbenchRecords v-else-if="route.kind === 'express' || route.kind === 'users' || route.kind === 'products'" :key="route.kind" :kind="route.kind" />
+    <WorkbenchRecords v-else-if="route.kind === 'orders'" :key="route.id ?? 'orders'" :kind="route.id ? 'logistics' : 'orders'" :order-id="route.id ?? undefined" />
     <ProductComparison v-else-if="route.kind === 'comparison'" :ids="route.ids" />
     <SelectionList v-else-if="route.kind === 'selection'" @consult="askSelection" />
     <SelectionPlanDetail v-else-if="route.kind === 'plan' && route.id" :key="route.id" :id="route.id" />
