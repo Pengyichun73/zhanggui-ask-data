@@ -1,0 +1,29 @@
+{
+  "phase": "D2",
+  "updatedOn": "2026-12-10",
+  "status": "stitch_reviewed_figma_reauthentication_required",
+  "sourceHtml": "C:/Users/ASUS/Downloads/掌柜智元 V2.0 · 双端智选与管理员 AI 治理工作台.html",
+  "sourceSha256": "4adba42db3427f2c67c6e8601d01a406391a7f6c0a406cc29f9792a047415df5",
+  "stitch": {
+    "projectId": "820785472956709728",
+    "desktop": "2a57976d91c84d3a8f2db691af17e5e4",
+    "mobile": "8a0b01287e844214a720bb2179a1b583",
+    "htmlReviewed": true,
+    "desktopPngInspected": true,
+    "mobilePngInspected": false,
+    "localArtifacts": ".deploy/dual-d2"
+  },
+  "figma": {
+    "destinationBinding": "design/m1-workspace/manifest.json#figma",
+    "existingManagementPage": "106:24",
+    "readAttempt": "UNAUTHORIZED_requires_reauthentication",
+    "newNodesCreated": [],
+    "editableSyncComplete": false
+  },
+  "adoption": {
+    "currentVueLayout": "reuse_existing_WorkspaceLayout_no_new_sidebar",
+    "preserved": ["original purple logo", "five existing themes", "legacy workspace", "SSE cancellation and text reveal"],
+    "rejected": ["unsupported logistics-ID filter", "invented logistics categories", "prototype business rows", "blank AI input and send button", "new sidebar before Figma approval"],
+    "pending": ["reconnect Figma", "editable desktop and mobile synchronization", "readback and layout approval", "browser acceptance"]
+  }
+}

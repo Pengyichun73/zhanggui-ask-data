@@ -46,7 +46,7 @@ try {
             $manifestText = [IO.File]::ReadAllText((Join-Path $script:ZhangguiRoot 'backend/pyproject.toml')).Replace("`r`n", "`n")
             $expectedHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($manifestText))).ToLowerInvariant()
             if ($manifestHash -ne $expectedHash) { throw '依赖清单已变化；需要审查后显式 -Build -RebuildDependencies，未自动重新安装。' }
-            $baseTag = 'zhanggui-backend:public-base-' + $baseImageId.Substring(7, 12)
+            $baseTag = 'zhanggui-backend:dependency-base'
             & docker tag $baseImageId $baseTag
             if ($LASTEXITCODE -ne 0) { throw '无法固定本次依赖镜像。' }
             & docker build --network none --build-arg "BASE_IMAGE=$baseTag" --build-arg "APP_REVISION=source:$($fingerprints.backend)" -t zhanggui-backend:local `
@@ -61,6 +61,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw '无法记录本次构建镜像。' }
         }
         @{ fingerprint = $fingerprints.backend; images = $images } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $script:ZhangguiRuntime 'backend-build.json') -Encoding UTF8
+        & (Join-Path $PSScriptRoot 'clean-application-images.ps1') -Apply
     }
     $connection = Invoke-ZhangguiOperation -Action resolve -Options @('--start-if-stopped')
     $middlewareAttempted = $true

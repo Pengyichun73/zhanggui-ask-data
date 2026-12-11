@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-10",
+  "phase": "D1",
+  "baselineCommit": "a40fba131bab0f64e4b227041bb4e07ab92c9dfa",
+  "status": "implemented_static_checks_passed_runtime_pending",
+  "plan": "docs/redesign-v2/12-dual-workbench-integration-plan.md",
+  "inputHtmlSha256": "4adba42db3427f2c67c6e8601d01a406391a7f6c0a406cc29f9792a047415df5",
+  "implemented": [
+    "Default-off database RBAC with no automatic role bootstrap or environment fallback when enabled",
+    "Permission dependencies and integration with existing catalog and knowledge administrators",
+    "Write-transaction role locks and successful mutation audit inserts in the same platform transaction",
+    "Explicit role-maintenance CLI with version checks, command replay and audit",
+    "Migration 0012 with three tables and two append-only audit triggers; migration not executed",
+    "AI proposal model and storage schema only; no proposal creation or execution API",
+    "Typed administrator access and keyset audit APIs plus exact public GET allowlist",
+    "Permission-controlled admin route reusing the current workspace and themes"
+  ],
+  "staticChecks": {
+    "pythonAst": {"status": "passed", "files": 14},
+    "openapiGeneration": {"status": "passed", "pathsAcrossAdminCatalogManagementKnowledgeUploadRouters": 19},
+    "mysqlModelDdlCompilation": {"status": "passed", "models": 3},
+    "migrationTableSqlParsingAndOrmColumnAlignment": {"status": "passed", "tables": 3},
+    "migrationStatementCount": 5,
+    "nodeRoutesSyntax": "passed",
+    "vueTypeCheck": "passed",
+    "viteProductionBuild": "passed",
+    "frontendEntryAsset": "index-D7fFOukQ.js",
+    "gitDiffWhitespace": "passed"
+  },
+  "notPerformed": [
+    "Tests generated, changed or run",
+    "Browser or actual HTTP acceptance",
+    "Container, server or additional service startup",
+    "Database connection, migration execution or role assignment",
+    "Trigger execution and runtime account privilege verification",
+    "Real concurrency, revoke race, rollback or command replay verification",
+    "Model calls, ingestion or vector/index rebuilding",
+    "Commit, push or deployment"
+  ],
+  "runtimePrerequisites": [
+    "Prepare migration 0012 explicitly with an authorized maintenance connection",
+    "Verify audit triggers and deny runtime DDL privileges including TRUNCATE/DROP",
+    "Assign explicit roles through the maintenance CLI before enabling RBAC",
+    "Retain module feature gates, Origin allowlist, write intent headers and existing Access authentication",
+    "Publish updated API, frontend and public route modules only when authorized"
+  ],
+  "remainingPhases": {
+    "D2": "Real-schema express/customer/catalog read pagination and dual-portal navigation/layout",
+    "D3": "Whitelisted AI proposals, five-minute TTL, bounded batch confirmation, atomic audit and projection outbox",
+    "D4": "Authorized runtime permission/concurrency/fault/browser acceptance and release"
+  },
+  "ready": false
+}
