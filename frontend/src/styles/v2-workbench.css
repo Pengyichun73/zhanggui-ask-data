@@ -1389,7 +1389,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   background: var(--color-canvas);
   font-size: 12.5px;
 }
-.bom-note-input:focus { border-color: var(--color-primary); outline: none; }
+.bom-note-input:focus-visible { border-color: var(--color-primary); outline: 2px solid var(--color-primary); outline-offset: 1px; box-shadow: 0 0 0 3px var(--color-selected); }
 
 /* ========== 右侧伴随式 Copilot 侧栏 ========== */
 .resize-handle {
@@ -1654,7 +1654,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   transform: translate3d(-50%, 14px, 0);
   opacity: 0;
   pointer-events: none;

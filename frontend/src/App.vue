@@ -4,6 +4,7 @@ import type { Citation } from './types'
 import { activeRun, createSession, currentServiceContext, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationKey, citationPages } from './services/citations'
+import { runViewTransition } from './services/view-transition'
 import Icon from './components/Icon.vue'
 import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
@@ -96,10 +97,14 @@ watch(() => (panelOpen.value && overlayMode.value) || (menuOpen.value && mobileM
 const onRoute = () => {
   const hadSource = panelOpen.value
   const hadMenu = menuOpen.value && mobileMode.value
-  route.value = readRoute()
-  menuOpen.value = false
-  source.value = undefined
-  contextOpen.value = false
+  const previous = route.value
+  const next = readRoute()
+  runViewTransition(previous, next, () => {
+    route.value = next
+    menuOpen.value = false
+    source.value = undefined
+    contextOpen.value = false
+  })
   if (hadSource || hadMenu) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
 }
 window.addEventListener('hashchange', onRoute)

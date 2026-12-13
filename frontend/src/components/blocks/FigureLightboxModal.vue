@@ -73,7 +73,7 @@ async function copyUrl() {
 </template>
 
 <style scoped>
-.figure-lightbox { box-sizing: border-box; width: min(760px, 94vw); max-width: 94vw; max-height: 90vh; padding: 16px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--ink-primary); }
+.figure-lightbox { box-sizing: border-box; width: min(760px, 94vw); max-width: 94vw; max-height: 90vh; padding: 16px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--ink-primary); }
 .figure-lightbox::backdrop { background: rgba(15, 23, 42, 0.78); }
 header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 header > div { min-width: 0; }
@@ -84,7 +84,7 @@ header p, .signature-note { margin: 6px 0 10px; color: var(--ink-muted); font-si
 .figure-stage img { display: block; max-width: 100%; max-height: 54vh; object-fit: contain; }
 .figure-degraded { width: 100%; padding: 20px; text-align: center; box-sizing: border-box; background: repeating-linear-gradient(135deg, var(--bg-subtle) 0 8px, var(--bg-surface) 8px 16px); }
 .figure-degraded p { color: var(--ink-secondary); }
-.figure-url { max-height: 72px; overflow: auto; padding: 8px; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--r-md); color: var(--ink-secondary); font: 11px/1.5 var(--font-mono); word-break: break-all; user-select: text; }
+.figure-url { max-height: 72px; overflow: auto; overscroll-behavior: contain; padding: 8px; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--r-md); color: var(--ink-secondary); font: 11px/1.5 var(--font-mono); word-break: break-all; user-select: text; }
 footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 button { padding: 6px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 140ms; }
 button:hover, button:focus-visible { border-color: var(--accent); }

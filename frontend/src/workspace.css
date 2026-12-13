@@ -34,7 +34,7 @@
 .catalog-assistant-label { font-size: var(--font-table); }
 .catalog-mobile-navigation { display: none; }
 .catalog-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--catalog-side-width); height: calc(100% - var(--catalog-header-height)); min-width: 0; min-height: 0; position: relative; overflow: hidden; }
-.catalog-main { min-width: 0; min-height: 0; padding: var(--catalog-content-padding); overflow: auto; scrollbar-gutter: stable; container-type: inline-size; container-name: catalog-canvas; scroll-padding: var(--layout-focus-inset); }
+.catalog-main { min-width: 0; min-height: 0; padding: var(--catalog-content-padding); overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; container-type: inline-size; container-name: catalog-canvas; scroll-padding: var(--layout-focus-inset); }
 .catalog-main:focus-visible, .catalog-copilot:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: calc(-1 * var(--layout-focus-inset)); }
 .catalog-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-16); margin-bottom: var(--space-20); }
 .catalog-heading h1 { margin-top: var(--space-12); font-size: var(--font-fluid-title); }
@@ -60,7 +60,7 @@
 .catalog-copilot { width: var(--copilot-width); height: 100%; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--color-surface); border-left: 1px solid var(--color-border); z-index: var(--z-drawer); }
 .catalog-copilot-heading { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: var(--space-8); padding: var(--space-16); border-bottom: 1px solid var(--color-border); }
 .catalog-copilot-heading h2 { font-size: var(--font-body); line-height: var(--line-body); margin-top: var(--space-6); overflow-wrap: anywhere; }
-.catalog-copilot-content { flex: 1; min-height: 0; overflow: auto; padding: var(--space-16); scrollbar-gutter: stable; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-16); }
+.catalog-copilot-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space-16); scrollbar-gutter: stable; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-16); }
 .catalog-copilot-content:focus-visible { outline-offset: calc(-1 * var(--layout-focus-inset)); }
 .catalog-context-label, .catalog-panel-footnote { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--color-text-muted); }
 .catalog-scope-note, .catalog-context-placeholder { border-radius: var(--radius-control); background: var(--color-selected); padding: var(--space-16); }

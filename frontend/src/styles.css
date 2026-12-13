@@ -31,12 +31,13 @@ table, time, .mono-text, .pagination-bar, .step-index { font-variant-numeric: ta
 *::-webkit-scrollbar-track { background: var(--scrollbar-track); }
 *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: var(--radius-pill); background-color: var(--scrollbar-thumb); background-clip: padding-box; }
 *::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
-.chat-scroll-region, .history, .source-drawer, .sql-block pre, .table-scroll { scrollbar-gutter: stable; }
+.chat-scroll-region, .history, .source-drawer, .sql-block pre, .table-scroll { scrollbar-gutter: stable; overscroll-behavior: contain; }
+@media (pointer: fine) { html { overscroll-behavior: none; } }
 
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: var(--font-heading); line-height: var(--line-heading); font-weight: 500; letter-spacing: -.01em; color: var(--color-text); }
-h2 { font-size: var(--font-section); line-height: var(--line-section); font-weight: 500; color: var(--color-text); }
-p { font-size: var(--font-body); line-height: var(--line-body); }
+h1 { font-size: var(--font-heading); line-height: var(--line-heading); font-weight: 500; letter-spacing: -.01em; color: var(--color-text); text-wrap: balance; scroll-margin-top: calc(var(--header-height, 64px) + 16px); }
+h2 { font-size: var(--font-section); line-height: var(--line-section); font-weight: 500; color: var(--color-text); text-wrap: balance; scroll-margin-top: calc(var(--header-height, 64px) + 16px); }
+p { font-size: var(--font-body); line-height: var(--line-body); text-wrap: pretty; }
 small { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); }
 strong { font-weight: 500; }
 .is-streaming-text::after { content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -.1em; background: var(--color-primary); animation: text-caret-breathe var(--duration-indeterminate) var(--ease-micro) infinite alternate; }
@@ -476,7 +477,7 @@ tbody tr:hover { background: var(--color-sidebar); }
   .knowledge-ask-form .button { width: 100%; }
   .document-meta-grid { grid-template-columns: 1fr; }
   .table-scroll table { min-width: var(--layout-table-min); }
-  .toast { left: 50%; bottom: 18px; }
+  .toast { left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
   .drawer-overlay .source-drawer { width: 100%; }
   .pending-business, .step-summary, .message-author { flex-wrap: wrap; }
   .message.assistant .result-blocks { padding: var(--space-16); }
@@ -494,6 +495,28 @@ tbody tr:hover { background: var(--color-sidebar); }
 }
 
 
+/* Progressive View Transitions & AI Response Motion */
+#main-content, #catalog-main { view-transition-name: main-view; }
+
+@keyframes vt-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vt-slide-out-left { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-10px); } }
+@keyframes vt-slide-in-right { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes vt-slide-out-right { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(10px); } }
+@keyframes vt-slide-in-left { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes result-block-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+:root[data-vt="nav-lateral"]::view-transition-old(main-view) { animation: vt-fade-out 140ms var(--ease-micro) both; }
+:root[data-vt="nav-lateral"]::view-transition-new(main-view) { animation: vt-fade-in 160ms var(--ease-panel) both; }
+:root[data-vt="nav-forward"]::view-transition-old(main-view) { animation: vt-slide-out-left 180ms var(--ease-micro) both; }
+:root[data-vt="nav-forward"]::view-transition-new(main-view) { animation: vt-slide-in-right 220ms var(--ease-panel) both; }
+:root[data-vt="nav-back"]::view-transition-old(main-view) { animation: vt-slide-out-right 180ms var(--ease-micro) both; }
+:root[data-vt="nav-back"]::view-transition-new(main-view) { animation: vt-slide-in-left 220ms var(--ease-panel) both; }
+
+.result-blocks > * { animation: result-block-enter 180ms var(--ease-panel) both; }
+.chat-scroll-region .message { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
