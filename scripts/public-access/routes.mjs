@@ -1,7 +1,7 @@
 export const maximumRequestBytes = 1024 * 1024;
 const identifier = '[A-Za-z0-9_-]{1,128}';
 const routes = [
-  ['GET', '/admin/access'], ['GET', '/admin/audit-logs'],
+  ['GET', '/admin/access'], ['GET', '/admin/audit-logs'], ['GET', '/admin/service-readiness'],
   ['GET', '/admin/ai/proposals'], ['POST', '/admin/ai/proposals'],
   ['GET', '/admin/ai/proposals/access'],
   ['GET', '/admin/ai/proposals/[a-f0-9]{32}'], ['POST', '/admin/ai/proposals/[a-f0-9]{32}/(confirm|reject)'],
@@ -18,6 +18,8 @@ const routes = [
   ['GET', `/runs/${identifier}/events`], ['POST', `/runs/${identifier}/cancel`],
   ['GET', '/knowledge/documents'], ['GET', `/knowledge/documents/${identifier}`], ['GET', '/knowledge/ingestion'],
   ['POST', '/admin/knowledge/uploads/preflight'], ['POST', '/admin/knowledge/uploads'],
+  ['GET', '/admin/knowledge/recovery'], ['POST', '/admin/knowledge/recovery/(preview|confirm)'],
+  ['GET', '/admin/knowledge/recovery/commands/[A-Za-z0-9_-]{1,128}'],
   ['GET', '/knowledge/access'], ['GET', '/admin/knowledge/uploads'],
   ['GET', '/admin/knowledge/uploads/[0-9a-f]{32}'], ['PATCH', '/admin/knowledge/relations/[0-9a-f]{64}'],
   ['GET', '/knowledge/documents/[0-9a-f]{64}/governance'],

@@ -18,6 +18,9 @@ async def test_sse_reads_events_after_observing_terminal_transaction(status):
         async def get_run_and_events(self, owner_id, run_id, after_sequence):
             return await self.get_run(owner_id, run_id), await self.list_run_events(owner_id, run_id, after_sequence)
 
+        async def get_run_scheduling(self, owner_id, run_ids):
+            return {}
+
         async def get_run(self, owner_id, run_id):
             nonlocal committed
             committed = True
@@ -42,6 +45,9 @@ async def test_sse_resume_only_returns_events_after_last_event_id():
     class Repository:
         async def get_run_and_events(self, owner_id, run_id, after_sequence):
             return await self.get_run(owner_id, run_id), await self.list_run_events(owner_id, run_id, after_sequence)
+
+        async def get_run_scheduling(self, owner_id, run_ids):
+            return {}
 
         async def get_run(self, owner_id, run_id):
             return SimpleNamespace(status="completed")

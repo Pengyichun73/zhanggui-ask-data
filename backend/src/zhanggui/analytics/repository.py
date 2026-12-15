@@ -297,7 +297,7 @@ class DataWarehouseRepository:
         return dict(mapped)
 
     async def context_info(self) -> tuple[dict[str, Any], dict[str, Any]]:
-        result = await self._session.execute(text(
+        result = await self._run(text(
             "SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today, DAYNAME(CURDATE()) AS weekday, "
             "CONCAT(YEAR(CURDATE()), '-Q', QUARTER(CURDATE())) AS quarter, "
             "@@session.time_zone AS session_time_zone, @@system_time_zone AS system_time_zone, VERSION() AS version"

@@ -59,6 +59,7 @@ export function serviceCaseLabel(current: ServiceCase): string {
     : current.close_reason === 'user_ended' ? '已结束跟进（未确认解决）' : '已关闭，关闭原因未提供'
 }
 export interface UnifiedResult {
+  decisionSummary?: import('./decision-summary').DecisionSummary
   blocks: Block[]
   service_case: ServiceCase
   service_context?: ServiceContext
@@ -196,7 +197,7 @@ export class UnifiedClient {
           throw new Error('澄清任务与当前服务问题不一致，请重新读取状态。')
         }
         return { blocks: Array.isArray(result.blocks) ? readResultBlocks(result) : (run.blocks.length ? run.blocks : [{ type: 'text' as const, text: failure?.message ?? '本次执行已结束。' }]),
-          interaction, service_case: serviceCase,
+          interaction, service_case: serviceCase, decisionSummary: run.decisionSummary,
           service_context: run.status === 'completed' ? readServiceContext(snapshot.result, serviceCase, reference.run_id) : undefined,
           runId: reference.run_id, status: run.status }
       }

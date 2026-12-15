@@ -37,7 +37,7 @@ async def main() -> None:
     )
     try:
         worker = RunWorker(
-            PlatformRepository(sessions, settings.worker_lease_seconds),
+            PlatformRepository(sessions, settings.worker_lease_seconds, settings.worker_concurrency),
             registry,
             settings,
         )

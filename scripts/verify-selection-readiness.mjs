@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from '../frontend/node_modules/vite/dist/node/index.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const entry = path.join(root, 'frontend/src/selection-readiness-contract.ts');
+const result = await build({ configFile: false, logLevel: 'error',
+  plugins: [{ name: 'selection-readiness', resolveId(source) { if (source === entry) return entry; },
+    load(source) { if (source === entry) return [
+      './features/catalog/decision-facts', './features/catalog/selection-plans',
+      './features/catalog/comparison', './services/decision-summary',
+    ].map(source => `export * from ${JSON.stringify(source)};`).join('\n'); },
+  }],
+  build: { write: false, minify: false, lib: { entry, formats: ['es'], fileName: 'selection-readiness' } },
+});
+const code = (Array.isArray(result) ? result[0] : result).output.find(item => item.type === 'chunk' && item.isEntry).code;
+const api = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const originalStorage = globalThis.localStorage;
+const values = {};
+globalThis.localStorage = new Proxy(values, { get(target, key) {
+  if (key === 'getItem') return name => target[name] ?? null;
+  if (key === 'setItem') return (name, value) => { target[name] = value; };
+  return target[key];
+} });
+const detail = {
+  sku_id: 'synthetic-router', name: '合成路由器', brand: '合成品牌', model_code: 'R1',
+  category_id: 'router', category_name: '路由器', catalog_version: 1, series: null, variant_label: null,
+  description: '合成选型验收', source_title: '合成规格', source_url: null, source_note: '', legacy_links: [],
+  image_path: null, images: [], decision_evidence: [{ id: 'manual', title: '合成资料', revision: 'v1', fingerprint: 'v1' }],
+  specifications: [{ id: 'mimo', category_id: 'router', key: 'mu_mimo', label: 'MU-MIMO', value_type: 'boolean',
+    canonical_unit: null, comparable: true, filterable: true, display_order: 1, quality: 'unknown', value: null,
+    source_title: '合成规格', source_excerpt: '尚未核对', source_document_sha256: 'a'.repeat(64) }],
+};
+try {
+  const facts = await api.decisionFacts(detail);
+  const fingerprint = await api.detailFingerprint(detail);
+  const imageOnly = { ...detail, catalog_version: 2, image_path: '/synthetic-image', images: [{ id: 'new' }] };
+  assert.equal(await api.detailFingerprint(imageOnly), fingerprint);
+  assert.deepEqual(api.changedFacts(facts, await api.decisionFacts(imageOnly)), []);
+  const updated = structuredClone(detail);
+  updated.specifications[0].quality = 'known'; updated.specifications[0].value = true;
+  const changes = api.changedFacts(facts, await api.decisionFacts(updated));
+  assert.deepEqual(changes.map(item => item.key), ['spec:mimo']);
+  const sourceChanged = structuredClone(detail);
+  sourceChanged.specifications[0].source_document_sha256 = 'b'.repeat(64);
+  assert.notEqual(await api.detailFingerprint(sourceChanged), fingerprint);
+  const condition = { attribute_id: 'mimo', operator: 'eq', value: true, unit: null };
+  assert.equal(api.requirementVerdict(condition, detail.specifications[0]), '待核对');
+  assert.equal(api.requirementVerdict(condition, updated.specifications[0]), '满足');
+  const input = { parent: null, purpose: '合成选型', reason: '先核对未知规格', chosen: detail.sku_id,
+    requirements: [{ categoryId: 'router', priority: 'preferred', text: '优先支持 MU-MIMO', condition }],
+    candidates: [await api.candidate(detail, { quantity: 2, note: '合成备注' })], pending: ['MU-MIMO 待核对'] };
+  const first = api.savePlan(input);
+  assert.deepEqual(api.readPlan(first).candidates, input.candidates);
+  const second = api.savePlan({ ...input, parent: first, reason: '核对后另存版本' });
+  assert.notEqual(first, second);
+  assert.equal(api.readPlan(second).parent, first);
+  assert.equal(api.readPlan(first).reason, input.reason);
+  values['zhanggui.selection-plan.v1.invalid'] = 'invalid';
+  assert.equal(api.listPlans().plans.length, 2);
+  assert.equal(api.listPlans().unreadable, 1);
+  assert.deepEqual(api.pendingRequirements(input.requirements, [detail]), ['R1 · 优先支持 MU-MIMO']);
+  assert.deepEqual(api.pendingRequirements(input.requirements, [updated]), []);
+  const summary = { schema_version: 'decision-summary.v1', route: 'knowledge', state: 'needs_review',
+    goals: ['资料查证'], rules: ['按当前发布资料核对'], evidence_scope: '合成证据范围', evidence_count: 1,
+    sources: [{ title: '合成资料', page_start: 1, page_end: 2 }],
+    fallback: { used: true, reasons: ['首段超时，提供原文摘录'] }, limitations: [], metrics: null };
+  assert.deepEqual(api.readDecisionSummary(summary), summary);
+  assert.equal(api.readDecisionSummary({ ...summary, evidence_count: 0 }), undefined);
+  assert.equal(api.readDecisionSummary({ ...summary, metrics: { execution_ms: NaN } }), undefined);
+  console.log(JSON.stringify({ selectionPersistence: 'passed', independentRevision: 'passed', coverOnlyChangeIgnored: 'passed',
+    sourceChangeDetected: 'passed', unknownNotFalse: 'passed', decisionDecoder: 'passed', realStorageOrNetwork: false }));
+} finally {
+  if (originalStorage === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = originalStorage;
+}

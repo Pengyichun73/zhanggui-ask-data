@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -24,9 +24,10 @@ logger = logging.getLogger(__name__)
 
 
 class PlatformRepository:
-    def __init__(self, sessions: async_sessionmaker, worker_lease_seconds: int) -> None:
+    def __init__(self, sessions: async_sessionmaker, worker_lease_seconds: int, worker_concurrency: int = 1) -> None:
         self._sessions = sessions
         self._worker_lease_seconds = worker_lease_seconds
+        self._worker_concurrency = max(1, worker_concurrency)
 
     async def create_session(self, owner_id: str, mode: RunMode) -> PlatformSession:
         session_record = PlatformSession(
@@ -239,7 +240,11 @@ class PlatformRepository:
                     session.add(message)
                 else:
                     session.add(run)
-                _append_event(session, run, "run.queued", {"mode": mode.value})
+                _append_event(session, run, "run.queued", {
+                    "mode": mode.value,
+                    "channel": _configured_execution_channel(capability_id, self._worker_concurrency),
+                    "queue_wait_ms": None,
+                })
                 await session.flush()
         except IntegrityError:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
@@ -257,6 +262,31 @@ class PlatformRepository:
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
         return run
+
+    async def get_run_scheduling(self, owner_id: str, run_ids: list[str]) -> dict[str, dict[str, Any]]:
+        if not run_ids:
+            return {}
+        latest = (
+            select(PlatformRunEvent.run_id, func.max(PlatformRunEvent.sequence).label("sequence"))
+            .join(PlatformRun, PlatformRun.id == PlatformRunEvent.run_id)
+            .where(
+                PlatformRun.owner_id == owner_id,
+                PlatformRunEvent.run_id.in_(run_ids),
+                PlatformRunEvent.event_type.in_(("run.queued", "run.started")),
+            )
+            .group_by(PlatformRunEvent.run_id)
+            .subquery()
+        )
+        async with self._sessions() as session:
+            rows = (await session.execute(
+                select(PlatformRunEvent.run_id, PlatformRunEvent.payload_json)
+                .join(latest, and_(PlatformRunEvent.run_id == latest.c.run_id,
+                                  PlatformRunEvent.sequence == latest.c.sequence))
+            )).all()
+        return {run_id: {
+            "channel": payload.get("channel"),
+            "queue_wait_ms": payload.get("queue_wait_ms"),
+        } for run_id, payload in rows}
 
     async def list_runs(
         self,
@@ -417,7 +447,11 @@ class PlatformRepository:
                 _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
                 session.add(run)
-                _append_event(session, run, "run.queued", {"mode": RunMode.SERVICE.value})
+                _append_event(session, run, "run.queued", {
+                    "mode": RunMode.SERVICE.value,
+                    "channel": _configured_execution_channel(run.capability_id, self._worker_concurrency),
+                    "queue_wait_ms": None,
+                })
                 await session.flush()
         except IntegrityError:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
@@ -530,7 +564,12 @@ class PlatformRepository:
                 _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
                 session.add(run)
-                _append_event(session, run, "run.queued", {"mode": latest.mode, "continuation": True})
+                _append_event(session, run, "run.queued", {
+                    "mode": latest.mode,
+                    "continuation": True,
+                    "channel": _configured_execution_channel(latest.capability_id, self._worker_concurrency),
+                    "queue_wait_ms": None,
+                })
                 await session.flush()
         except IntegrityError:
             prior = await self.get_run_by_idempotency(owner_id, idempotency_key)
@@ -646,17 +685,25 @@ class PlatformRepository:
             if candidate.status == "cancelling":
                 await self._finalize_cancelled(session, candidate)
                 return None
+            claimed_at = datetime.utcnow()
             candidate.status = "running"
             candidate.attempt += 1
             if candidate.attempt > 1:
                 candidate.result_json = None
                 _append_event(session, candidate, "blocks.reset", {"attempt": candidate.attempt})
             candidate.lease_owner = worker_id
-            candidate.lease_expires_at = now + timedelta(seconds=self._worker_lease_seconds)
-            _append_event(session, candidate, "run.started", {"attempt": candidate.attempt})
-            wait_ms = (now - candidate.created_at).total_seconds() * 1000
+            candidate.lease_expires_at = claimed_at + timedelta(seconds=self._worker_lease_seconds)
+            channel = _claimed_execution_channel(analytics)
+            wait_ms = (claimed_at - candidate.created_at).total_seconds() * 1000
+            queue_wait_ms = int(wait_ms) if candidate.attempt == 1 and wait_ms >= 0 else None
+            _append_event(session, candidate, "run.started", {
+                "attempt": candidate.attempt,
+                "channel": channel,
+                "queue_wait_ms": queue_wait_ms,
+                "queue_wait_basis": "created_at_to_claim" if queue_wait_ms is not None else "unavailable",
+            })
             logger.info("run.queue_wait", extra={"run_id": candidate.id, "attempt": candidate.attempt,
-                        "queue_wait_ms": wait_ms if candidate.attempt == 1 and wait_ms >= 0 else None,
+                        "queue_wait_ms": queue_wait_ms,
                         "reason": "utc_wall_clock_estimate" if candidate.attempt == 1 and wait_ms >= 0 else "retry_or_clock_skew"})
             await session.flush()
             return candidate
@@ -784,7 +831,9 @@ class PlatformRepository:
                 outcomes = result_value.get("outcomes")
                 if not isinstance(outcomes, list) or not outcomes or not result_value.get("blocks"):
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "统一服务必须返回目标处理结果和答复内容。", 500)
-                expected_status = "answered" if all(isinstance(item, dict) and item.get("status") == "succeeded" for item in outcomes) else "needs_review"
+                extractive_fallback = any(isinstance(warning, dict) and warning.get('code') == 'KNOWLEDGE_EXTRACTIVE_FALLBACK'
+                    for warning in result_value.get('warnings', []))
+                expected_status = "answered" if not extractive_fallback and all(isinstance(item, dict) and item.get("status") == "succeeded" for item in outcomes) else "needs_review"
                 if requested_status != expected_status:
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "服务状态与目标处理结果不一致。", 500)
             result_value = await finish_case(session, run, requested_status, result_value)
@@ -877,6 +926,7 @@ class PlatformRepository:
         blocks: list[dict[str, Any]] | None = None,
         service_state: dict[str, Any] | None = None,
         case_context: dict[str, Any] | None = None,
+        decision_summary: dict[str, Any] | None = None,
     ) -> bool:
         async with self._sessions() as session, session.begin():
             run = await self._owned_run(session, run_id, worker_id, attempt)
@@ -931,6 +981,9 @@ class PlatformRepository:
                 interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in pending_action.get("options", [])]
                 interaction.pop("pending_action", None)
             run.result_json = {"blocks": blocks or [], "interaction": interaction}
+            if decision_summary is not None:
+                run.result_json = {**run.result_json, 'decision_summary': decision_summary}
+                interaction = {**interaction, 'decision_summary': decision_summary}
             if run.mode == "auto":
                 run.result_json = {**run.result_json, "service_case": case_result["service_case"]}
             session.add(
@@ -1062,6 +1115,18 @@ def _append_event(
             payload_json=payload,
         )
     )
+
+
+def _configured_execution_channel(capability_id: str, worker_concurrency: int) -> str:
+    if worker_concurrency <= 1:
+        return "shared"
+    return "analytics" if capability_id == "analytics.query" else "general"
+
+
+def _claimed_execution_channel(analytics: bool | None) -> str:
+    if analytics is None:
+        return "shared"
+    return "analytics" if analytics else "general"
 
 
 def _encode_run_summary(record: PlatformRun) -> dict[str, Any]:

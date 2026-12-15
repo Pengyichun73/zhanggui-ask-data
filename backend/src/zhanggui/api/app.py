@@ -17,6 +17,7 @@ from zhanggui.api.routes.admin import router as admin_router
 from zhanggui.api.routes.admin_reading import router as admin_reading_router
 from zhanggui.api.routes.admin_proposals import router as admin_proposals_router
 from zhanggui.api.routes.knowledge_uploads import router as knowledge_upload_router
+from zhanggui.api.routes.knowledge_recovery import router as knowledge_recovery_router
 from zhanggui.api.middleware import RequestLoggingMiddleware
 from zhanggui.analytics.repository import MetaCatalog
 from zhanggui.capabilities.registry import CapabilityRegistry
@@ -55,7 +56,11 @@ def create_app(
     customer_engine = create_customer_engine(resolved_settings)
     customer_session_factory = create_session_factory(customer_engine)
     repository = (
-        PlatformRepository(session_factory, resolved_settings.worker_lease_seconds)
+        PlatformRepository(
+            session_factory,
+            resolved_settings.worker_lease_seconds,
+            resolved_settings.worker_concurrency,
+        )
         if session_factory is not None
         else None
     )
@@ -133,6 +138,7 @@ def create_app(
     app.include_router(analytics_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
     app.include_router(knowledge_upload_router, prefix="/api/v1")
+    app.include_router(knowledge_recovery_router, prefix="/api/v1")
     app.include_router(catalog_router, prefix="/api/v1")
     app.include_router(catalog_management_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")

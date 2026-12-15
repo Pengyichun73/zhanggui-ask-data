@@ -417,6 +417,10 @@ API 默认只绑定宿主机 `127.0.0.1`。Vercel 静态部署不包含此目录
 
 ## 数据库连接与最小权限
 
+问数低延迟改造的配置与回滚见 [L1 确定性直达](../deploy/analytics-deterministic-l1.md) 和 [L2 SQL 模型与上下文预算](../deploy/analytics-context-l2.md)。两轮新增优化开关默认关闭；源码静态检查不代表运行提速已验收。L2 可仅覆盖 SQL 生成／纠正模型，不影响其他业务模型。
+
+知识低延迟改造见 [L3 候选融合与重排预算](../deploy/knowledge-retrieval-l3.md)：在明确小范围手册内，对已通过向量门槛的候选增加词面排序与 RRF；重排可限制总窗口与阶段等待，超时沿用已准入证据。两个开关默认关闭，不新增 sparse 索引或全库词面扫描；实际证据质量与时延尚未验收。
+
 D3新增受限 `catalog.variant_label.set` 提案：先保存本人提案，5分钟内人工核对后确认，最多50个SKU。平台事务内重查角色/行版本并写审计，回执不明按原键恢复。独立 `ADMIN_AI_MUTATIONS_ENABLED` 默认关闭，不改真实配置、不自动执行0012。接口、命令边界和未运行验收项见 [D3提案说明](../docs/redesign-v2/14-dual-workbench-d3-proposals.md)。
 
 D2新增三类管理只读Keyset列表与本人订单行/订单关联物流接口，沿用现有连接池、owner客户授权与数据库角色。独立读取权限及字段边界见[双端只读接口契约](../docs/redesign-v2/13-dual-workbench-d2-reading.md)。未授角色或后台关闭时不自动启用管理读取；本轮不修改交易库、不执行迁移。

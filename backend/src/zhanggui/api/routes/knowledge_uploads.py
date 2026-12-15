@@ -99,7 +99,14 @@ def invalid(message):
 async def access(request: Request, owner: str = Depends(get_owner_id)):
     settings = request.app.state.settings
     managing = await can_manage_knowledge(request, owner)
-    return {'can_manage': bool(managing), 'can_read_governance': bool(settings.knowledge_governance_read_enabled or managing)}
+    from zhanggui.admin.authorization import management_allowed
+
+    recovery = settings.knowledge_recovery_enabled and await management_allowed(
+        request, owner, 'knowledge.manage',
+        owner in {value.strip() for value in settings.catalog_admin_owner_ids.split(',') if value.strip()},
+    )
+    return {'can_manage': bool(managing), 'can_recover': bool(recovery),
+            'can_read_governance': bool(settings.knowledge_governance_read_enabled or managing or recovery)}
 
 
 @router.get('/admin/knowledge/uploads')

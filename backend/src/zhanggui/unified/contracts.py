@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from zhanggui.core.errors import PlatformError
+from zhanggui.service.routing import clause_goals, readonly_goals, selected_service_clauses
 
 
 class StrictModel(BaseModel):
@@ -112,26 +113,16 @@ def check_idempotency(prior: str, expected: str) -> None:
 
 
 def query_goals(query: str) -> list[str]:
-    if any(word in query for word in ("取消订单", "修改地址", "修改收货", "提交售后", "申请退款", "申请退货", "申请换货")):
-        raise PlatformError("ACTION_NOT_IMPLEMENTED", "当前统一服务仅支持查询，不执行订单或售后写入。", 501)
-    goals = []
-    if any(word in query for word in ("物流", "送达", "签收", "发货", "快递")):
-        goals.append("logistics")
-    if any(word in query for word in ("手册", "说明", "排查", "故障", "联网", "网络", "怎么用", "如何使用")):
-        goals.append("troubleshooting")
-    if any(word in query for word in ("售后", "保修", "资格", "能退", "能换")):
-        goals.append("eligibility")
-    if not goals and "订单" in query:
-        goals.append("order")
-    return goals
+    return readonly_goals(query)
 
 
 def technical_question(query: str, model_code: str = "") -> str:
     separated = re.sub(r"(?:同时|并且|另外|然后|以及|并)(?=(?:检查|查询|查看|核查))", "；", query)
     clauses = []
-    for clause in re.split(r"[，,。；;？！?!\n]+", separated):
+    for clause in selected_service_clauses(separated):
         clause = clause.strip()
-        if not clause or re.search(r"订单|物流|售后|资格|签收|快递|退款|退货|保修", clause):
+        if not clause or (re.search(r"订单|物流|售后|资格|签收|快递|退款|退货|保修", clause)
+                          and "troubleshooting" not in clause_goals(clause)):
             continue
         clause = re.sub(
             r"^(?:请)?(?:根据|依据|参照).*?(?:手册|指南|说明书|资料)[》\s]*"

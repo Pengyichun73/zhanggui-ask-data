@@ -1,8 +1,9 @@
-import type { Mode, Run, RunStatus, Step } from '../types'
+import type { Mode, Run, RunExecutionChannel, RunStatus, Step } from '../types'
 import { readResultBlocks } from './result-contract'
 import type { RunReference, RunSnapshot, StreamEvent } from './api'
 import { applyContentEvent } from './content-events'
 import { markRendered } from './performance'
+import { readDecisionSummary } from './decision-summary'
 
 export class RunEventError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -23,16 +24,46 @@ export function isFinalRun(status: string): boolean {
   return ['completed', 'failed', 'cancelled', 'interrupted'].includes(status)
 }
 
+function readExecutionChannel(value: unknown): RunExecutionChannel | undefined {
+  return value === 'shared' || value === 'analytics' || value === 'general' ? value : undefined
+}
+
+export function runActivityLabel(run: Pick<Run, 'status' | 'executionChannel' | 'steps' | 'displayFrozen' | 'readDenied'>): string {
+  const channelNames: Record<RunExecutionChannel, string> = {
+    shared: '共享', analytics: '问数', general: '通用',
+  }
+  if (run.readDenied) return '当前身份无法读取任务状态'
+  if (run.displayFrozen && !isFinalRun(run.status)) return '已停止本地显示，等待服务端确认'
+  if (run.status === 'queued') {
+    return run.executionChannel
+      ? `已提交，等待${channelNames[run.executionChannel]}执行通道`
+      : '等待任务执行状态'
+  }
+  if (run.status === 'running') {
+    const activeStep = run.steps.find(step => step.status === 'running')
+    return activeStep ? activeStep.title.startsWith('正在') ? activeStep.title : `正在${activeStep.title}`
+      : run.executionChannel ? `已进入${channelNames[run.executionChannel]}执行通道` : '已进入执行通道'
+  }
+  if (run.status === 'cancelling') return '正在确认停止请求'
+  return ''
+}
+
+export function queueWaitLabel(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return ''
+  return value < 1000 ? `排队 ${value} 毫秒` : `排队 ${(value / 1000).toFixed(1)} 秒`
+}
+
 export function freezeRun(current: Run): Run {
   return { ...current, displayFrozen: true, cancelControl: 'requesting' }
 }
 
 export function mergeRunView(current: Run, incoming: Run): Run {
-  if (current.readDenied) return { ...current, blocks: [], lastEventSequence: Math.max(current.lastEventSequence ?? 0, incoming.lastEventSequence ?? 0) }
-  if (incoming.readDenied) return { ...incoming, blocks: [] }
+  if (current.readDenied) return { ...current, blocks: [], decisionSummary: undefined, lastEventSequence: Math.max(current.lastEventSequence ?? 0, incoming.lastEventSequence ?? 0) }
+  if (incoming.readDenied) return { ...incoming, blocks: [], decisionSummary: undefined }
   if (isFinalRun(current.status) && incoming.status !== current.status) return current
   if (isFinalRun(incoming.status)) return { ...incoming, displayFrozen: false, cancelControl: 'idle',
     blocks: incoming.status === 'completed' ? incoming.blocks : [],
+    decisionSummary: incoming.status === 'completed' ? incoming.decisionSummary : undefined,
     ...(current.displayFrozen && incoming.status === 'completed' ? { note: '任务在取消生效前已完成。' } : {}) }
   if (current.displayFrozen || incoming.status === 'cancelling') return { ...incoming,
     status: incoming.status === 'waiting_input' && current.status !== 'waiting_input' ? current.status : incoming.status,
@@ -51,8 +82,13 @@ export function parseRunStatus(value: string): RunStatus {
 export function createEventRun(reference: RunReference, mode: Mode): Run {
   const result = eventRecord((reference as RunSnapshot).result)
   const delivery = eventRecord(result?.delivery)
+  const scheduling = eventRecord(reference.scheduling)
   return { id: reference.run_id, backendRunId: reference.run_id, title: '', mode,
     status: parseRunStatus(reference.status), createdAt: '', steps: [], blocks: readResultBlocks(result), source: 'backend',
+    executionChannel: readExecutionChannel(scheduling?.channel),
+    queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
+      && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : null,
+    decisionSummary: ['completed', 'waiting_input'].includes(reference.status) ? readDecisionSummary(result?.decision_summary) : undefined,
     lastEventSequence: reference.last_event_sequence ?? 0, deliveryAttempt: reference.attempt ?? 0,
     deliveryVersions: eventRecord(delivery?.versions) as Record<string, number> | undefined }
 }
@@ -66,7 +102,12 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   const result = eventRecord(snapshot.result)
   const error = eventRecord(snapshot.error)
   const delivery = eventRecord(result?.delivery)
+  const scheduling = eventRecord(snapshot.scheduling)
   return mergeRunView(current, { ...current, status: parseRunStatus(snapshot.status),
+    executionChannel: readExecutionChannel(scheduling?.channel) ?? current.executionChannel,
+    queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
+      && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : scheduling?.queue_wait_ms === null ? null : current.queueWaitMs,
+    decisionSummary: ['completed', 'waiting_input'].includes(snapshot.status) ? readDecisionSummary(result?.decision_summary) : undefined,
     lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
     deliveryVersions: (eventRecord(delivery?.versions) ?? {}) as Record<string, number>,
@@ -87,7 +128,8 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
   if (['content.delta', 'content.completed', 'block.upsert', 'block.invalidated', 'blocks.reset'].includes(event.type)) {
     if ((current.displayFrozen || current.readDenied || current.status === 'cancelling') && !['blocks.reset', 'block.invalidated'].includes(event.type)) return next
     const value = applyContentEvent(next, event)
-    return ['blocks.reset', 'block.invalidated'].includes(event.type) ? { ...value, contentResetSequence: event.sequence } : value
+    if (event.type === 'blocks.reset') return { ...value, steps: [], executionChannel: undefined, queueWaitMs: null, contentResetSequence: event.sequence }
+    return event.type === 'block.invalidated' ? { ...value, contentResetSequence: event.sequence } : value
   }
   if (event.type === 'input.consumed' || event.type === 'input.abandoned') {
     if (current.status === 'waiting_input') next.status = event.type === 'input.abandoned' ? 'cancelled' : 'completed'
@@ -96,6 +138,7 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
   if (event.type === 'run.completed') {
     next.status = 'completed'
     const result = eventRecord(payload.result)
+    next.decisionSummary = readDecisionSummary(result?.decision_summary)
     if (Array.isArray(result?.blocks)) next.blocks = readResultBlocks(result)
   } else if (event.type === 'run.failed') {
     next.status = 'failed'
@@ -106,11 +149,21 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
   } else if (event.type === 'run.cancelled') { next.status = 'cancelled'; next.blocks = [] }
   else if (event.type === 'run.interrupted') { next.status = 'interrupted'; next.blocks = [] }
   else if (current.status !== 'waiting_input') {
-    if (event.type === 'run.waiting_input' || event.type === 'input.required') next.status = 'waiting_input'
+    if (event.type === 'run.waiting_input' || event.type === 'input.required') {
+      next.status = 'waiting_input'
+      next.decisionSummary = readDecisionSummary(payload.decision_summary)
+    }
     else if (event.type === 'run.cancellation_requested') next.status = 'cancelling'
-    else if (event.type === 'run.queued' && current.status === 'queued') next.status = 'queued'
+    else if (event.type === 'run.queued') {
+      next.executionChannel = readExecutionChannel(payload.channel) ?? current.executionChannel
+      next.queueWaitMs = null
+      if (current.status === 'queued') next.status = 'queued'
+    }
     else if (event.type === 'run.started' && current.status !== 'cancelling') {
       next.status = 'running'
+      next.executionChannel = readExecutionChannel(payload.channel) ?? current.executionChannel
+      next.queueWaitMs = typeof payload.queue_wait_ms === 'number' && Number.isFinite(payload.queue_wait_ms)
+        && payload.queue_wait_ms >= 0 ? payload.queue_wait_ms : null
       next.deliveryAttempt = typeof payload.attempt === 'number' ? payload.attempt : current.deliveryAttempt
     }
     else if (event.type === 'progress') {

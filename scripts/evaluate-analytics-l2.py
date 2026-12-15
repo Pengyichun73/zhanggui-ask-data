@@ -1,0 +1,401 @@
+"""同模型、同 Meta 候选的 SQL 生成对照；不覆盖检索、任务队列及 SSE。"""
+
+import argparse
+import asyncio
+from dataclasses import asdict
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+from pathlib import Path
+from statistics import mean, median
+import time
+from typing import Any
+
+from sqlalchemy import event
+import sqlglot
+from sqlglot import exp
+
+from zhanggui.analytics.deterministic import compile_query, parse_query
+from zhanggui.analytics.nodes import _extract_sql, _invoke_text, prepare_sql_prompt
+from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepository
+from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
+from zhanggui.analytics.state import DataAgentContext
+from zhanggui.core.config import load_settings
+from zhanggui.core.database import create_analytics_engines, create_session_factory
+from zhanggui.orchestration.models import build_llm
+
+
+CASES = (
+    {
+        "id": "region_value_multi_metric",
+        "query": "查询2025年华东地区的订单金额合计、订单数和下单客户数。",
+        "tables": ("fact_order", "dim_region", "dim_date"),
+        "metrics": ("GMV", "ORDER_COUNT", "ORDER_CUSTOMERS"),
+        "reference": """SELECT SUM(fact_order.order_amount) AS GMV, COUNT(*) AS ORDER_COUNT,
+COUNT(DISTINCT fact_order.customer_id) AS ORDER_CUSTOMERS
+FROM fact_order LEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id
+LEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id
+WHERE dim_date.year = 2025 AND dim_region.region_name = '华东'""",
+    },
+    {
+        "id": "quarter_single_year",
+        "query": "按季度统计2025年订单金额合计和购买数量合计。",
+        "tables": ("fact_order", "dim_date"),
+        "metrics": ("GMV", "ORDER_QUANTITY"),
+        "reference": """SELECT dim_date.quarter AS quarter, SUM(fact_order.order_amount) AS GMV,
+SUM(fact_order.order_quantity) AS ORDER_QUANTITY
+FROM fact_order LEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id
+WHERE dim_date.year = 2025 GROUP BY dim_date.quarter ORDER BY dim_date.quarter""",
+    },
+    {
+        "id": "region_quarter_multi_metric",
+        "query": "按地区和季度统计2025年订单金额合计、订单数和下单客户数，保留没有匹配地区的订单。",
+        "tables": ("fact_order", "dim_region", "dim_date"),
+        "metrics": ("GMV", "ORDER_COUNT", "ORDER_CUSTOMERS"),
+        "reference": """SELECT dim_region.region_name AS region, dim_date.quarter AS quarter,
+SUM(fact_order.order_amount) AS GMV, COUNT(*) AS ORDER_COUNT,
+COUNT(DISTINCT fact_order.customer_id) AS ORDER_CUSTOMERS
+FROM fact_order LEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id
+LEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id
+WHERE dim_date.year = 2025 GROUP BY dim_region.region_name, dim_date.quarter
+ORDER BY dim_region.region_name, dim_date.quarter""",
+    },
+    {
+        "id": "deterministic_region_two_metrics",
+        "query": "按地区统计订单金额合计和订单数。",
+        "tables": ("fact_order", "dim_region"),
+        "metrics": ("GMV", "ORDER_COUNT"),
+        "reference": """SELECT dim_region.region_name AS region, SUM(fact_order.order_amount) AS GMV,
+COUNT(*) AS ORDER_COUNT
+FROM fact_order LEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id
+GROUP BY dim_region.region_name ORDER BY dim_region.region_name""",
+        "deterministic_supported": True,
+    },
+)
+
+
+def readonly_only(connection, cursor, statement, parameters, context, executemany):
+    keyword = statement.lstrip().split(None, 1)[0].upper() if statement.strip() else ""
+    if keyword not in {"SELECT", "EXPLAIN"}:
+        raise RuntimeError("L2 对照仅允许 SELECT 与 EXPLAIN")
+
+
+def normalize(value: Any) -> Any:
+    if value is None:
+        return None
+    try:
+        number = Decimal(str(value))
+        return number.normalize() if number.is_finite() else str(value)
+    except (InvalidOperation, ValueError):
+        return str(value)
+
+
+def projections(sql: str, schema: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    tree = sqlglot.parse_one(sql, read="mysql")
+    if not isinstance(tree, exp.Select) or len(list(tree.find_all(exp.Select))) != 1:
+        raise ValueError("Evaluation supports a single aggregate SELECT without subqueries")
+    known = {table["name"]: {column["name"] for column in table["columns"]} for table in schema}
+    tables = list(tree.find_all(exp.Table))
+    if any(table.db or table.catalog or table.name not in known for table in tables):
+        raise ValueError("Table outside the fixed candidate schema")
+    aliases = {table.alias_or_name: table.name for table in tables}
+
+    def canonical(node: exp.Expression) -> exp.Expression:
+        if isinstance(node, exp.Column):
+            possible = [aliases[node.table]] if node.table in aliases else []
+            if not node.table:
+                possible = [table for table in aliases.values() if node.name in known[table]]
+            if node.db or node.catalog or len(possible) != 1 or node.name not in known[possible[0]]:
+                raise ValueError("Column outside the fixed candidate schema")
+            return exp.column(node.name, table=possible[0])
+        if isinstance(node, exp.Count) and isinstance(node.this, exp.Literal) and not node.this.is_string:
+            return exp.Count(this=exp.Star())
+        return node
+
+    for column in tree.find_all(exp.Column):
+        canonical(column)
+    result = []
+    for item in tree.expressions:
+        expression = item.this if isinstance(item, exp.Alias) else item
+        result.append((item.alias_or_name, expression.transform(canonical).sql(dialect="mysql")))
+    if len({key for key, _ in result}) != len(result):
+        raise ValueError("Duplicate output column labels")
+    return result
+
+
+def comparable_rows(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> list[Any]:
+    return sorted((tuple(sorted((expression, normalize(row[key])) for key, expression in columns))
+                   for row in rows), key=repr)
+
+
+class MeasuredModel:
+    def __init__(self, model: Any) -> None:
+        self.model = model
+        self.usage: Any = None
+        self.returned_model: Any = None
+        self.finish_reason: Any = None
+
+    async def ainvoke(self, prompt: str) -> Any:
+        message = await self.model.ainvoke(prompt)
+        metadata = getattr(message, "response_metadata", {}) or {}
+        self.usage = getattr(message, "usage_metadata", None) or metadata.get("token_usage")
+        self.returned_model = metadata.get("model_name") or metadata.get("model")
+        self.finish_reason = metadata.get("finish_reason") or metadata.get("stop_reason")
+        return message
+
+
+async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
+                   warehouse: DataWarehouseRepository, budget: int) -> dict[str, Any]:
+    measured = MeasuredModel(model)
+    context = DataAgentContext(
+        llm=measured, sql_llm=measured, embeddings=None, reranker=None, vectors=None,
+        values=None, meta=None, warehouse=warehouse,
+        sql_context_max_chars=budget if mode == "compact" else None,
+    )
+    started = time.perf_counter()
+    prompt_started = time.perf_counter()
+    prompt = prepare_sql_prompt(state, context)
+    prompt_prepare_ms = round((time.perf_counter() - prompt_started) * 1000, 2)
+    result: dict[str, Any] = {
+        "mode": mode, "prompt_chars": len(prompt), "prompt_prepare_ms": prompt_prepare_ms,
+        "provider_network_split_available": False, "result_matches_reference": False,
+    }
+    invoke_started = time.perf_counter()
+    try:
+        raw = await _invoke_text(context, prompt, sql=True)
+        result["model_round_trip_ms"] = round((time.perf_counter() - invoke_started) * 1000, 2)
+        validation_started = time.perf_counter()
+        sql = _extract_sql(raw)
+        result["sql"] = sql
+        ensure_explainable_sql(sql)
+        ensure_grouping_intent(state["query"], sql)
+        actual_columns = projections(sql, state["table_infos"])
+        expected_columns = projections(reference, state["table_infos"])
+        if sorted(expression for _, expression in actual_columns) != sorted(expression for _, expression in expected_columns):
+            raise ValueError("Generated projections differ from the approved reference")
+        result["sql_validation_ms"] = round((time.perf_counter() - validation_started) * 1000, 2)
+        explain_started = time.perf_counter()
+        await warehouse.explain(sql)
+        await warehouse.explain(reference)
+        result["explain_ms"] = round((time.perf_counter() - explain_started) * 1000, 2)
+        execute_started = time.perf_counter()
+        actual_rows, actual_truncated = await warehouse.execute_readonly(sql)
+        result["database_execute_ms"] = round((time.perf_counter() - execute_started) * 1000, 2)
+        reference_started = time.perf_counter()
+        expected_rows, expected_truncated = await warehouse.execute_readonly(reference)
+        result["reference_execute_ms"] = round((time.perf_counter() - reference_started) * 1000, 2)
+        result.update(
+            row_count=len(actual_rows), reference_row_count=len(expected_rows),
+            truncated=actual_truncated,
+            reference_has_rows=bool(expected_rows),
+            result_matches_reference=(
+                bool(expected_rows) and not expected_truncated and not actual_truncated
+                and comparable_rows(actual_rows, actual_columns) == comparable_rows(expected_rows, expected_columns)
+            ),
+        )
+    except Exception as error:
+        result["error_type"] = type(error).__name__
+        result["error_code"] = getattr(error, "code", None)
+    finally:
+        result["model_round_trip_ms"] = result.get(
+            "model_round_trip_ms", round((time.perf_counter() - invoke_started) * 1000, 2)
+        )
+        result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        result["usage"] = measured.usage
+        result["returned_model"] = measured.returned_model
+        result["finish_reason"] = measured.finish_reason
+    return result
+
+
+async def run_deterministic_case(state: dict[str, Any], reference: str,
+                                 meta: MetaRepository, warehouse: DataWarehouseRepository) -> dict[str, Any]:
+    started = time.perf_counter()
+    result: dict[str, Any] = {
+        "mode": "deterministic", "prompt_chars": 0, "model_round_trip_ms": 0,
+        "provider_network_split_available": False, "result_matches_reference": False,
+    }
+    parse_started = time.perf_counter()
+    plan = parse_query(state["query"])
+    result["plan_parse_ms"] = round((time.perf_counter() - parse_started) * 1000, 2)
+    if plan is None:
+        result["error_type"] = "DETERMINISTIC_PLAN_NOT_MATCHED"
+        result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        return result
+    schema_started = time.perf_counter()
+    compiled = await compile_query(plan, meta, warehouse)
+    result["schema_prepare_ms"] = round((time.perf_counter() - schema_started) * 1000, 2)
+    sql = compiled["sql"]
+    result["sql"] = sql
+    ensure_explainable_sql(sql)
+    ensure_grouping_intent(state["query"], sql)
+    actual_columns = projections(sql, state["table_infos"])
+    expected_columns = projections(reference, state["table_infos"])
+    if sorted(expression for _, expression in actual_columns) != sorted(expression for _, expression in expected_columns):
+        result["error_type"] = "DETERMINISTIC_PROJECTION_MISMATCH"
+        result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        return result
+    explain_started = time.perf_counter()
+    await warehouse.explain(sql)
+    await warehouse.explain(reference)
+    result["explain_ms"] = round((time.perf_counter() - explain_started) * 1000, 2)
+    execute_started = time.perf_counter()
+    actual_rows, actual_truncated = await warehouse.execute_readonly(sql)
+    result["database_execute_ms"] = round((time.perf_counter() - execute_started) * 1000, 2)
+    reference_started = time.perf_counter()
+    expected_rows, expected_truncated = await warehouse.execute_readonly(reference)
+    result["reference_execute_ms"] = round((time.perf_counter() - reference_started) * 1000, 2)
+    result.update(
+        row_count=len(actual_rows), reference_row_count=len(expected_rows), truncated=actual_truncated,
+        reference_has_rows=bool(expected_rows),
+        result_matches_reference=(
+            bool(expected_rows) and not expected_truncated and not actual_truncated
+            and comparable_rows(actual_rows, actual_columns) == comparable_rows(expected_rows, expected_columns)
+        ),
+    )
+    result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
+    return result
+
+
+def summarize(report: dict[str, Any]) -> None:
+    report["summary"] = {}
+    for mode in ("legacy", "compact", "deterministic"):
+        cases = [case for case in report["cases"] if case["mode"] == mode]
+        if not cases:
+            continue
+        report["summary"][mode] = {
+            "calls": len(cases), "correct": sum(case["result_matches_reference"] for case in cases),
+            "median_model_round_trip_ms": median(case["model_round_trip_ms"] for case in cases),
+            "mean_model_round_trip_ms": mean(case["model_round_trip_ms"] for case in cases),
+            "max_model_round_trip_ms": max(case["model_round_trip_ms"] for case in cases),
+            "median_total_ms": median(case["total_ms"] for case in cases),
+            "median_prompt_chars": median(case["prompt_chars"] for case in cases),
+        }
+    supported = sum(bool(case.get("deterministic_supported")) for case in CASES)
+    expected_cases = report["rounds"] * (len(CASES) * 2 + supported)
+    passed = (len(report["cases"]) == expected_cases
+              and all(case["result_matches_reference"] for case in report["cases"]))
+    report["status"] = "correctness_passed" if passed else "comparison_failed"
+    report["latency_improvement_established"] = False
+    report["model_identity_scope"] = "same_requested_route_and_options; physical_backend_identity_not_exposed"
+    report["limitations"] = [
+        "Small alternating-order sample, not a controlled latency distribution",
+        "Model round-trip combines provider processing and network transit; gateway does not expose an independent split",
+        "Gateway-reported token/cache usage is not independently measured",
+        "Does not cover retrieval, planning, queueing, cancellation or SSE",
+    ]
+
+
+async def run(output_path: Path, rounds: int) -> dict[str, Any]:
+    settings = load_settings()
+    engines = create_analytics_engines(settings)
+    if set(engines) != {"meta", "dw"}:
+        raise RuntimeError("Meta 与 DW 的连接配置均为 L2 对照必需项")
+    for engine in engines.values():
+        event.listen(engine.sync_engine, "before_cursor_execute", readonly_only)
+    sessions = {name: create_session_factory(engine) for name, engine in engines.items()}
+    report: dict[str, Any] = {
+        "version": "analytics-l2-context-comparison.v3",
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "mode": "fixed_model_route_legacy_compact_deterministic_sql_generation_and_readonly_execution",
+        "production_flags": {"deterministic": settings.analytics_deterministic_enabled,
+                             "compact": settings.analytics_compact_context_enabled},
+        "requested_single_client_concurrency": 1,
+        "model_identity_scope": "fixed_requested_route_and_options; physical_backend_identity_may_not_be_exposed",
+        "timing_scope": {
+            "model_round_trip_ms": "provider execution plus network transit combined",
+            "provider_vs_network_split": "not independently exposed by the configured gateway",
+            "database_execute_ms": "timed separately after SQL validation and EXPLAIN",
+        },
+        "rounds": rounds, "cases": [], "status": "incomplete",
+        "exclusions": ["embedding", "milvus", "elasticsearch", "graph_planning", "queue", "sse"],
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def save() -> None:
+        output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    try:
+        options: dict[str, Any] = {}
+        if settings.analytics_llm_reasoning_effort is not None:
+            options["reasoning_effort"] = settings.analytics_llm_reasoning_effort
+        if settings.analytics_llm_max_output_tokens is not None:
+            options["max_tokens"] = settings.analytics_llm_max_output_tokens
+        if options and settings.llm_provider != "openai":
+            raise ValueError("SQL model options require the existing OpenAI-compatible provider")
+        llm_settings = settings.model_copy(update={"llm_model": settings.analytics_llm_model or settings.llm_model})
+        model = build_llm(llm_settings)
+        if options:
+            model = model.bind(**options)
+        report["model"] = {"requested": llm_settings.llm_model, "provider": settings.llm_provider,
+                           "temperature": 0, "options": options,
+                           "streaming_transport": settings.llm_request_streaming_enabled}
+        meta_started = time.perf_counter()
+        async with sessions["meta"]() as session:
+            repository = MetaRepository(session)
+            tables = await repository.list_tables()
+            columns = await repository.list_columns()
+            metrics = await repository.list_metrics()
+        report["meta_schema_prepare_ms"] = round((time.perf_counter() - meta_started) * 1000, 2)
+        for round_index in range(rounds):
+            for case_index, case in enumerate(CASES):
+                deterministic_plan = parse_query(case["query"])
+                if bool(case.get("deterministic_supported")) != (deterministic_plan is not None):
+                    raise ValueError("Deterministic support case does not match the current compiler boundary")
+                if deterministic_plan is not None and not case.get("deterministic_supported"):
+                    raise ValueError("A comparison question unexpectedly matches L1")
+                selected_tables = [table for table in tables if table.name in case["tables"]]
+                selected_metrics = [asdict(metric) for metric in metrics if metric.name in case["metrics"]]
+                if {table.name for table in selected_tables} != set(case["tables"]) or {metric["name"] for metric in selected_metrics} != set(case["metrics"]):
+                    raise ValueError("Selected tables or approved metrics are missing in Meta")
+                table_infos = [{**asdict(table), "columns": [asdict(column) for column in columns if column.table_id == table.id]}
+                               for table in selected_tables]
+                state = {"query": case["query"], "table_infos": table_infos,
+                         "metric_infos": selected_metrics, "retrieved_values": []}
+                report["candidate_sha256"] = report.get("candidate_sha256", {})
+                report["candidate_sha256"][case["id"]] = hashlib.sha256(
+                    json.dumps(state, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+                modes = ("legacy", "compact") if (round_index + case_index) % 2 == 0 else ("compact", "legacy")
+                for mode in modes:
+                    async with sessions["dw"]() as session:
+                        warehouse = DataWarehouseRepository(session, max_rows=settings.analytics_max_result_rows,
+                                                            timeout_seconds=settings.analytics_query_timeout_seconds)
+                        context_started = time.perf_counter()
+                        date_info, _ = await warehouse.context_info()
+                        context_prepare_ms = round((time.perf_counter() - context_started) * 1000, 2)
+                        result = await run_case(mode, model, {**state, "date_info": date_info},
+                                                case["reference"], warehouse, settings.analytics_context_max_chars)
+                        result["warehouse_context_prepare_ms"] = context_prepare_ms
+                    result.update(case_id=case["id"], round=round_index + 1, query=case["query"])
+                    report["cases"].append(result)
+                    save()
+                    print(json.dumps({key: result.get(key) for key in ("case_id", "mode", "model_round_trip_ms", "prompt_prepare_ms", "database_execute_ms", "prompt_chars", "result_matches_reference", "error_code")}), flush=True)
+                if case.get("deterministic_supported"):
+                    async with sessions["meta"]() as meta_session, sessions["dw"]() as dw_session:
+                        meta_repository = MetaRepository(meta_session)
+                        warehouse = DataWarehouseRepository(dw_session, max_rows=settings.analytics_max_result_rows,
+                                                            timeout_seconds=settings.analytics_query_timeout_seconds)
+                        result = await run_deterministic_case(state, case["reference"], meta_repository, warehouse)
+                    result.update(case_id=case["id"], round=round_index + 1, query=case["query"])
+                    report["cases"].append(result)
+                    save()
+                    print(json.dumps({key: result.get(key) for key in ("case_id", "mode", "plan_parse_ms", "schema_prepare_ms", "database_execute_ms", "result_matches_reference", "error_type")}), flush=True)
+        summarize(report)
+        report["finished_at"] = datetime.now(timezone.utc).isoformat()
+        save()
+        return report
+    finally:
+        await asyncio.gather(*(engine.dispose() for engine in engines.values()))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--execute", action="store_true", help="确认真实模型调用及 Meta/DW 只读对账")
+    parser.add_argument("--rounds", type=int, choices=range(1, 4), default=1)
+    parser.add_argument("--output", type=Path, default=Path(".deploy/analytics-l2-20261215/fixed-suite.json"))
+    args = parser.parse_args()
+    if not args.execute:
+        parser.error("需要显式传入 --execute")
+    result = asyncio.run(run(args.output, args.rounds))
+    print(json.dumps({"status": result["status"], "summary": result["summary"]}, ensure_ascii=False))
+    raise SystemExit(0 if result["status"] == "correctness_passed" else 1)

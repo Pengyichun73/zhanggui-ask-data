@@ -6,6 +6,7 @@ from contextlib import aclosing, asynccontextmanager, suppress
 from typing import Any
 
 from zhanggui.analytics import prompts
+from zhanggui.analytics.deterministic import compile_query, parse_query
 from zhanggui.analytics.presentation import build_presentation
 from zhanggui.analytics.result_contract import RESULT_VERSION
 from zhanggui.analytics.es_repository import ValueIndex
@@ -14,6 +15,7 @@ from zhanggui.analytics.milvus_repository import MilvusVectorStore
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
 from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepository, MetaCatalog
 from zhanggui.analytics.state import DataAgentContext
+from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
@@ -21,6 +23,20 @@ from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _query_step(step_id: str, step: str) -> AsyncIterator[None]:
+    event = {"type": "progress", "step_id": step_id, "step": step}
+    await publish_progress({**event, "status": "running"})
+    try:
+        yield
+    except BaseException as error:
+        if isinstance(error, Exception) and getattr(error, "code", None) != "WORKER_LEASE_LOST":
+            with suppress(Exception):
+                await publish_progress({**event, "status": "error"})
+        raise
+    await publish_progress({**event, "status": "success"})
 
 
 def to_blocks(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -71,8 +87,56 @@ class AnalyticsExecutor:
         self._sessions = session_factory
         self._catalog = MetaCatalog(session_factory.get("meta"))
 
+    async def _deterministic(self, query: str) -> dict[str, Any] | None:
+        if not self._settings.analytics_deterministic_enabled:
+            return None
+        plan = parse_query(query)
+        if plan is None:
+            return None
+        async with self._sessions["meta"]() as meta_session:
+            async with self._sessions["dw"]() as dw_session:
+                warehouse = DataWarehouseRepository(
+                    dw_session,
+                    max_rows=self._settings.analytics_max_result_rows,
+                    timeout_seconds=self._settings.analytics_query_timeout_seconds,
+                )
+                async with _query_step("compile_sql", "按批准口径编译查询"):
+                    repository = MetaRepository(meta_session, await self._catalog.get())
+                    state = await compile_query(plan, repository, warehouse)
+                async with _query_step("validate_sql", "校验 SQL"):
+                    ensure_explainable_sql(state["sql"])
+                    ensure_grouping_intent(query, state["sql"])
+                    try:
+                        await warehouse.explain(state["sql"])
+                    except PlatformError:
+                        raise
+                    except Exception as error:
+                        raise PlatformError(
+                            "SQL_VALIDATION_FAILED", "确定性查询未通过数据库校验，已停止执行，请维护者核对。", 422,
+                        ) from error
+                async with _query_step("execute_sql", "执行查询"):
+                    rows, truncated = await warehouse.execute_readonly(state["sql"])
+                    state.update(rows=rows, truncated=truncated, executed_sql=state["sql"])
+        logger.info("analytics.query.completed", extra={
+            "deterministic": True, "result_rows": len(rows), "truncated": truncated,
+        })
+        return {"schema_version": RESULT_VERSION, "blocks": to_blocks(state)}
+
     @asynccontextmanager
     async def _dependencies(self) -> AsyncIterator[DataAgentContext]:
+        options: dict[str, Any] = {}
+        if self._settings.analytics_llm_reasoning_effort is not None:
+            options["reasoning_effort"] = self._settings.analytics_llm_reasoning_effort
+        if self._settings.analytics_llm_max_output_tokens is not None:
+            options["max_tokens"] = self._settings.analytics_llm_max_output_tokens
+        if options and self._settings.llm_provider != "openai":
+            raise PlatformError("CONFIGURATION_REQUIRED", "问数专用推理及输出参数目前仅支持 OpenAI 兼容连接，请清除这些覆盖配置。", 503)
+        llm = _build_llm(self._settings)
+        sql_llm = llm
+        if self._settings.analytics_llm_model:
+            sql_llm = _build_llm(self._settings.model_copy(update={"llm_model": self._settings.analytics_llm_model}))
+        if options:
+            sql_llm = sql_llm.bind(**options)
         vectors = MilvusVectorStore(self._settings)
         values = ValueIndex(self._settings)
         try:
@@ -81,7 +145,9 @@ class AnalyticsExecutor:
                 async with self._sessions["dw"]() as dw_session:
                     meta = MetaRepository(meta_session, await self._catalog.get())
                     yield DataAgentContext(
-                        llm=_build_llm(self._settings),
+                        llm=llm,
+                        sql_llm=sql_llm,
+                        sql_context_max_chars=self._settings.analytics_context_max_chars if self._settings.analytics_compact_context_enabled else None,
                         embeddings=SiliconFlowEmbeddings(self._settings),
                         reranker=SiliconFlowReranker(self._settings),
                         vectors=vectors,
@@ -111,6 +177,9 @@ class AnalyticsExecutor:
             )
 
         try:
+            deterministic_result = await self._deterministic(query)
+            if deterministic_result is not None:
+                return deterministic_result
             async with self._dependencies() as agent_context:
                 version = prompt_version(
                     value for name, value in vars(prompts).items() if name.isupper() and isinstance(value, str)

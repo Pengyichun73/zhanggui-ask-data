@@ -21,6 +21,7 @@ from zhanggui.service.flows.compiler import CompileContext, compile_flow
 from zhanggui.service.flows.loader import FlowCatalog, load_catalog
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.service.intents import ServiceIntent, detect_intent, extract_order_id
+from zhanggui.service.routing import ensure_readonly_request
 from zhanggui.orchestration.harness import invocation_config
 from zhanggui.unified.repository import ScopeRepository
 
@@ -67,6 +68,7 @@ def _select_flow(catalog: FlowCatalog, action_id: str, query: str = "") -> str:
     约定：`action_id` 可以是 `flow:<flow_id>`，也可以是 `start:<flow_id>`。
     其它值按关键字匹配 flow description，匹配不到时报错，不猜测。
     """
+    ensure_readonly_request(query)
     if action_id.startswith("flow:") or action_id.startswith("start:"):
         flow_id = action_id.split(":", 1)[1]
         if flow_id not in catalog.flows:
@@ -78,8 +80,6 @@ def _select_flow(catalog: FlowCatalog, action_id: str, query: str = "") -> str:
     content = query.strip()
     if content.startswith("flow:"):
         return _select_flow(catalog, content)
-    if any(word in content for word in ("取消订单", "修改收货", "修改地址", "提交售后", "申请售后")):
-        raise PlatformError("ACTION_NOT_IMPLEMENTED", "取消、改址及售后提交涉及业务写入，当前版本未开放。", 501)
     selected = {
         ServiceIntent.ORDER_LIST: "query_order_detail",
         ServiceIntent.ORDER_DETAIL: "query_order_detail",

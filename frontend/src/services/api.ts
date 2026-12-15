@@ -3,7 +3,7 @@ import { RunEventDecoder, RunEventError } from './run-events'
 import { markAcknowledged } from './performance'
 
 export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number; catalog_context?: import('../features/catalog/copilot-contract').CatalogContext }
-export interface RunReference { run_id: string; status: string; attempt?: number; last_event_sequence?: number }
+export interface RunReference { run_id: string; status: string; attempt?: number; last_event_sequence?: number; scheduling?: { channel?: unknown; queue_wait_ms?: unknown } }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
 export interface RunSnapshot extends RunReference { session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
 export interface CapabilityInfo { id: string; mode: Mode; label: string; available: boolean }
@@ -104,6 +104,7 @@ export class PlatformApi {
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
   getAdminAccess(signal?: AbortSignal) { return this.request<unknown>('/admin/access', { signal }) }
+  getServiceReadiness(signal?: AbortSignal) { return this.request<unknown>('/admin/service-readiness', { signal }) }
   getProposalAccess(signal: AbortSignal) { return this.request<unknown>('/admin/ai/proposals/access', { signal }) }
   getAdminProposal(reference: string, byKey = false, signal?: AbortSignal) {
     return this.request<unknown>(`/admin/ai/proposals${byKey ? '?key=' : '/'}${encodeURIComponent(reference)}`, { signal })
@@ -156,11 +157,23 @@ export class PlatformApi {
   getKnowledgeDocuments(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents?${query}`, { signal }) }
   getKnowledgeDocument(documentId: string, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}`, { signal }) }
   getKnowledgeIngestion(signal?: AbortSignal) { return this.request<unknown>('/knowledge/ingestion', { signal }) }
-  knowledgeAccess(signal: AbortSignal) { return this.request<{can_manage: boolean; can_read_governance: boolean}>('/knowledge/access', { signal }) }
+  knowledgeAccess(signal: AbortSignal) { return this.request<{can_manage: boolean; can_recover?: boolean; can_read_governance: boolean}>('/knowledge/access', { signal }) }
   knowledgeGovernance(id: string, signal: AbortSignal) {
     return this.request<import('./knowledge-management').Governance>(`/knowledge/documents/${encodeURIComponent(id)}/governance`, { signal })
   }
   knowledgeReceipts(signal: AbortSignal) { return this.request<{items: import('./knowledge-management').Receipt[]}>('/admin/knowledge/uploads', { signal }) }
+  knowledgeRecoveryInventory(signal: AbortSignal, offset = 0) { return this.request<unknown>(`/admin/knowledge/recovery?limit=20&offset=${offset}`, { signal }) }
+  knowledgeRecoveryPreview(documentId: string, signal: AbortSignal) {
+    return this.request<unknown>('/admin/knowledge/recovery/preview', { method: 'POST',
+      body: JSON.stringify({document_id: documentId}), headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })
+  }
+  knowledgeRecoveryConfirm(input: import('./knowledge-management').RecoveryApproval, signal: AbortSignal) {
+    return this.request<unknown>('/admin/knowledge/recovery/confirm', { method: 'POST', body: JSON.stringify(input),
+      headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal: AbortSignal.any([AbortSignal.timeout(30_000), signal]) })
+  }
+  knowledgeRecoveryReceipt(key: string, signal: AbortSignal) {
+    return this.request<unknown>(`/admin/knowledge/recovery/commands/${encodeURIComponent(key)}`, { signal })
+  }
   knowledgePreflight(input: Record<string, unknown>, signal: AbortSignal) {
     return this.request<{deduplicated: boolean}>('/admin/knowledge/uploads/preflight', { method: 'POST',
       body: JSON.stringify(input), headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })

@@ -7,6 +7,24 @@ export const permissionLabels: Record<string, string> = { 'admin.access': '进�
 export type AdminAccess = { enabled: boolean; can_access_admin: boolean; roles: string[]; permissions: string[] }
 export type AuditRecord = { id: string; action: string; target_type: string; target_id: string; actor_label: string; created_at: string }
 export type AuditPage = { items: AuditRecord[]; next_cursor: string | null }
+export type ServiceReadiness = {
+  observed_at: string
+  data: { skus: number; applicable_specifications: number; known_specifications: number; without_current_manual: number; without_image: number; published_documents: number; failed_revisions: number; unpublished_latest_revisions: number; expired_processing_leases: number }
+  policy: { routing_version: string; worker_concurrency: number; run_timeout_seconds: number; maximum_model_calls: number; maximum_total_tokens: number; first_text_timeout_seconds: number; extractive_fallback: boolean; progressive_delivery: boolean; token_delivery: boolean; analytics_fast_path: boolean }
+}
+export async function readServiceReadiness(signal: AbortSignal): Promise<ServiceReadiness> {
+  const value = object(await api.getServiceReadiness(signal))
+  const data = object(value.data)
+  const policy = object(value.policy)
+  if (typeof value.observed_at !== 'string' || !Number.isFinite(Date.parse(value.observed_at))
+    || !['skus', 'applicable_specifications', 'known_specifications', 'without_current_manual', 'without_image', 'published_documents', 'failed_revisions', 'unpublished_latest_revisions', 'expired_processing_leases'].every(key => Number.isSafeInteger(data[key]) && Number(data[key]) >= 0)
+    || Number(data.known_specifications) > Number(data.applicable_specifications)
+    || !['without_current_manual', 'without_image'].every(key => Number(data[key]) <= Number(data.skus))
+    || typeof policy.routing_version !== 'string'
+    || !['worker_concurrency', 'run_timeout_seconds', 'maximum_model_calls', 'maximum_total_tokens', 'first_text_timeout_seconds'].every(key => typeof policy[key] === 'number' && Number.isFinite(policy[key]) && Number(policy[key]) >= 0)
+    || !['extractive_fallback', 'progressive_delivery', 'token_delivery', 'analytics_fast_path'].every(key => typeof policy[key] === 'boolean')) throw new Error('服务能力与资料统计不可确认。')
+  return value as ServiceReadiness
+}
 export type ReadKind = 'express' | 'users' | 'products' | 'orders' | 'logistics'
 export type ReadPage = { items: { reference: string; values: (string | null)[] }[]; next_cursor: string | null }
 export async function readWorkbenchPage(kind: ReadKind, cursor: string | null, exact: string, signal: AbortSignal): Promise<ReadPage> {

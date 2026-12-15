@@ -1,0 +1,170 @@
+import math
+import re
+from collections import Counter
+
+from zhanggui.knowledge.repository import KnowledgeChunk
+from zhanggui.knowledge.scope import canonical_text
+
+
+def lexical_terms(query: str) -> list[str]:
+    words = re.findall(r"[a-z0-9]+(?:[._-][a-z0-9]+)*|[\u3400-\u9fff]+", canonical_text(query)[:512])
+    terms = []
+    for word in words:
+        if re.fullmatch(r"[\u3400-\u9fff]+", word) and len(word) > 4:
+            terms.extend(word[index:index + 2] for index in range(0, len(word) - 1, 2))
+        elif len(word) >= 2:
+            terms.append(word)
+    terms = list(dict.fromkeys(terms))
+    if len(terms) > 8:
+        terms = [terms[index * (len(terms) - 1) // 7] for index in range(8)]
+    return terms
+
+
+def chunk_key(chunk: KnowledgeChunk) -> tuple[str, ...]:
+    return (chunk.document_id, chunk.revision_id, chunk.chunk_id or chunk.content,
+            chunk.relation_type, chunk.target_document_id, chunk.target_revision_id)
+
+
+def lexical_rank(query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
+    terms = lexical_terms(query)
+    if not terms or not chunks:
+        return []
+    texts = [canonical_text("\n".join((chunk.title, chunk.parent_title, chunk.content))) for chunk in chunks]
+    frequencies = [{term: text.count(term) for term in terms} for text in texts]
+    document_frequency = Counter(term for counts in frequencies for term, count in counts.items() if count)
+    average_length = sum(len(text) for text in texts) / len(texts)
+    ranked = []
+    for index, (chunk, counts) in enumerate(zip(chunks, frequencies, strict=True)):
+        score = 0.0
+        for term, frequency in counts.items():
+            if frequency:
+                inverse = math.log(1 + (len(chunks) - document_frequency[term] + 0.5) / (document_frequency[term] + 0.5))
+                score += inverse * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * len(texts[index]) / max(1, average_length)))
+        if score > 0:
+            ranked.append((score, chunk))
+    ranked.sort(key=lambda pair: -pair[0])
+    return [chunk for _, chunk in ranked]
+
+
+def merge_candidate_union(
+    dense: list[KnowledgeChunk],
+    sparse: list[KnowledgeChunk],
+    *,
+    limit: int,
+    max_sparse_additions: int,
+) -> list[KnowledgeChunk]:
+    dense_unique: dict[tuple[str, ...], KnowledgeChunk] = {}
+    for chunk in dense:
+        dense_unique.setdefault(chunk_key(chunk), chunk)
+    anchors = list(dense_unique.values())[:limit]
+    admitted = {chunk_key(chunk) for chunk in anchors}
+    capacity = min(max_sparse_additions, max(0, limit - len(anchors)))
+    if capacity == 0:
+        return anchors
+    additions: list[KnowledgeChunk] = []
+    for chunk in sparse:
+        key = chunk_key(chunk)
+        if key in admitted:
+            continue
+        admitted.add(key)
+        additions.append(chunk)
+        if len(additions) >= capacity:
+            break
+    return anchors + additions
+
+
+def fuse_candidate_union(
+    dense: list[KnowledgeChunk],
+    sparse: list[KnowledgeChunk],
+    *,
+    limit: int,
+    max_sparse_additions: int,
+) -> list[KnowledgeChunk]:
+    """Fuse rankings without evicting dense anchors from the admitted set."""
+    admitted_chunks = merge_candidate_union(
+        dense,
+        sparse,
+        limit=limit,
+        max_sparse_additions=max_sparse_additions,
+    )
+    admitted = {chunk_key(chunk): chunk for chunk in admitted_chunks}
+    scores = {key: 0.0 for key in admitted}
+    for ranking in (dense, sparse):
+        seen: set[tuple[str, ...]] = set()
+        for rank, chunk in enumerate(ranking, 1):
+            key = chunk_key(chunk)
+            if key not in admitted or key in seen:
+                continue
+            seen.add(key)
+            scores[key] += 1 / (60 + rank)
+
+    stable_order = {chunk_key(chunk): index for index, chunk in enumerate(admitted_chunks)}
+    ordered_keys = sorted(admitted, key=lambda key: (-scores[key], stable_order[key]))
+    return [admitted[key] for key in ordered_keys]
+
+
+def fuse_candidates(
+    dense: list[KnowledgeChunk],
+    sparse: list[KnowledgeChunk],
+    limit: int,
+) -> list[KnowledgeChunk]:
+    admitted = {chunk_key(chunk) for chunk in dense}
+    scores: dict[tuple[str, ...], float] = {}
+    chunks: dict[tuple[str, ...], KnowledgeChunk] = {}
+    for ranking in (dense, sparse):
+        seen = set()
+        for rank, chunk in enumerate(ranking, 1):
+            key = chunk_key(chunk)
+            if key in seen or key not in admitted:
+                continue
+            seen.add(key)
+            chunks.setdefault(key, chunk)
+            scores[key] = scores.get(key, 0.0) + 1 / (60 + rank)
+    keys = sorted(scores, key=lambda key: -scores[key])[:limit]
+    return [chunks[key] for key in keys]
+
+
+def budgeted_windows(query: str, chunks: list[KnowledgeChunk], max_windows: int, per_chunk: int) -> list[tuple[int, str]]:
+    terms = lexical_terms(query)
+    choices = []
+    for chunk in chunks:
+        offsets = list(range(0, max(1, len(chunk.content) - 512 + 1), 384))
+        last = max(0, len(chunk.content) - 512)
+        if offsets[-1] != last:
+            offsets.append(last)
+        scores = {}
+        for offset in offsets:
+            text = canonical_text(chunk.content[offset:offset + 512])
+            scores[offset] = sum(text.count(term) for term in terms)
+        ranked = sorted(offsets, key=lambda offset: (-scores[offset], offset))
+        if any(scores.values()):
+            selected = ranked[:per_chunk]
+        else:
+            count = min(per_chunk, len(offsets))
+            selected = [offsets[index * (len(offsets) - 1) // max(1, count - 1)] for index in range(count)]
+        choices.append([chunk.content[offset:offset + 512] for offset in selected])
+    windows = []
+    for slot in range(per_chunk):
+        for index, parts in enumerate(choices):
+            if slot < len(parts):
+                windows.append((index, parts[slot]))
+                if len(windows) >= max_windows:
+                    return windows
+    return windows
+
+
+def bounded_candidates(chunks: list[KnowledgeChunk], limit: int) -> list[KnowledgeChunk]:
+    unique = {}
+    for chunk in chunks:
+        unique.setdefault(chunk_key(chunk), chunk)
+    ranked = list(unique.values())
+    if len(ranked) <= limit:
+        return ranked
+    supplements = [chunk for chunk in ranked if chunk.relation_type]
+    primary = [chunk for chunk in ranked if not chunk.relation_type]
+    reserved = supplements[:min(2, max(1, limit - int(bool(primary))))]
+    if primary:
+        reserved.append(primary[0])
+    selected = (reserved + [chunk for chunk in ranked if chunk not in reserved])[:limit]
+    keys = {chunk_key(chunk) for chunk in selected}
+    return [chunk for chunk in ranked if chunk_key(chunk) in keys]

@@ -159,7 +159,7 @@ services:
       - zhanggui-net
 
   milvus:
-    image: milvusdb/milvus:v2.4.0
+    image: milvusdb/milvus:v2.5.27
     container_name: zg-milvus
     profiles: ["infra"]
     restart: "no"

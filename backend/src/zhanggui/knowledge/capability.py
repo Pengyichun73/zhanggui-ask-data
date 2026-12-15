@@ -15,15 +15,16 @@ from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReran
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
-from zhanggui.core.performance import measurement
+from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, fuse_candidate_union, lexical_rank
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, resolve_scope, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
 from zhanggui.knowledge.ingestion.repository import IngestionRepository
-from zhanggui.orchestration.harness import invocation_config, observation_span, publish_progress
+from zhanggui.orchestration.harness import invocation_config, observation_span, publish_progress, record_knowledge_first_text, record_knowledge_fallback
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
 logger = logging.getLogger(__name__)
@@ -278,6 +279,7 @@ class KnowledgeExecutor:
                         if first:
                             received_text = True
                             deadline.reschedule(None)
+                            record_knowledge_first_text((time.monotonic() - started) * 1000)
                             logger.info("ai.answer.first_text", extra={"llm_ttft_ms": round((time.monotonic() - started) * 1000, 2)})
                             first = False
                         await delivery.append(text)
@@ -312,6 +314,7 @@ class KnowledgeExecutor:
                 or not selected or any(not chunk.document_id or not chunk.revision_id or not chunk.content.strip() for chunk in selected)):
                 raise
             await guard()
+            record_knowledge_fallback(error.code)
             logger.warning("knowledge.answer.extractive_fallback", extra={"error_code": error.code})
             await publish_progress({"step_id": "knowledge_answer", "step": "回答服务暂不可用，改为资料摘录", "status": "error"})
             await publish_progress({"step_id": "knowledge_fallback", "step": "核对资料摘录", "status": "running"})
@@ -350,6 +353,7 @@ class KnowledgeExecutor:
 
         store = KnowledgeVectorStore(self._settings)
         ingested = KnowledgeVectorStore(self._settings, ingestion=True)
+        native = KnowledgeVectorStore(self._settings, ingestion=True) if self._settings.knowledge_native_bm25_enabled else None
         try:
             revisions = sorted({document["revision_id"] for document in catalog})
             if self._settings.knowledge_governance_read_enabled and not revisions:
@@ -382,10 +386,21 @@ class KnowledgeExecutor:
                 with observation_span("knowledge.retrieve", step_id="published" if filters else "legacy", item_count=self._settings.knowledge_candidate_k):
                     return await blocking_io(vector_store.search, vectors, limit=self._settings.knowledge_candidate_k, **filters)
 
+            async def sparse_search() -> list[KnowledgeChunk]:
+                if native is None or not self._settings.knowledge_hybrid_retrieval_enabled or not has_ingested or revision_ids is None or not 0 < len(revisions) <= 4:
+                    return []
+                try:
+                    return await blocking_io(native.search_bm25, search_query, vectors, revision_ids=revisions,
+                                             limit=self._settings.knowledge_candidate_k)
+                except Exception as error:
+                    logger.warning("knowledge.bm25.dense_fallback", extra={"error_type": type(error).__name__})
+                    return []
+
             try:
                 async with asyncio.TaskGroup() as group:
                     legacy_hits = group.create_task(search(store, has_legacy))
                     published_hits = group.create_task(search(ingested, has_ingested, revision_ids=revisions))
+                    sparse_hits = group.create_task(sparse_search())
             except* PlatformError as errors:
                 raise errors.exceptions[0]
             candidates.extend(legacy_hits.result())
@@ -405,6 +420,38 @@ class KnowledgeExecutor:
                 if len(chunk.content) >= self._settings.knowledge_min_chunk_chars
                 and chunk.score >= self._settings.knowledge_min_score
             ]
+            dense_fallback_candidates = list(candidates)
+            fused = False
+            candidate_additions = 0
+            if self._settings.knowledge_hybrid_retrieval_enabled:
+                scoped = revision_ids is not None and 0 < len(revisions) <= 4
+                with measurement("knowledge_lexical_ms"):
+                    if native is not None:
+                        documents = [document for document in catalog if document["revision_id"] in revisions]
+                        lexical_candidates = [chunk for chunk in sparse_hits.result()
+                            if evidence_in_scope([chunk], documents) and len(chunk.content) >= self._settings.knowledge_min_chunk_chars
+                            and chunk.score >= self._settings.knowledge_min_score]
+                    else:
+                        lexical_candidates = lexical_rank(search_query, candidates) if scoped else []
+                if lexical_candidates:
+                    candidate_limit = self._settings.knowledge_candidate_k + self._settings.knowledge_hybrid_sparse_additions
+                    if self._settings.knowledge_rerank_budget_enabled:
+                        candidate_limit = min(candidate_limit, self._settings.knowledge_rerank_max_windows)
+                    candidate_limit = max(candidate_limit, len(dense_fallback_candidates))
+                    candidates = fuse_candidate_union(
+                        candidates,
+                        lexical_candidates,
+                        limit=candidate_limit,
+                        max_sparse_additions=self._settings.knowledge_hybrid_sparse_additions,
+                    )
+                    fused = True
+                    candidate_additions = max(0, len(candidates) - len(dense_fallback_candidates))
+                logger.info("knowledge.retrieval.fused", extra={
+                    "dense_candidates": len(dense_fallback_candidates), "candidate_count": len(candidates),
+                    "lexical_candidates": len(lexical_candidates), "secondary_additions": candidate_additions,
+                    "fusion": ("dense_native_bm25_union_rrf_60" if native is not None else "dense_lexical_union_rrf_60") if fused else "dense_only",
+                    "lexical_scope": "explicit_small_scope" if scoped else "skipped_unbounded_scope",
+                })
             if self._settings.knowledge_governance_read_enabled and self._settings.knowledge_relations_enabled and candidates:
                 parents = {chunk.document_id: chunk.revision_id for chunk in candidates}
                 links = await IngestionRepository(self._platform_sessions).list_active_supplements(list(parents),
@@ -412,13 +459,22 @@ class KnowledgeExecutor:
                 if links:
                     hits = await search(ingested, True, revision_ids=sorted({link.revision_id for link in links}))
                     seen = set()
+                    governance_fallback: list[KnowledgeChunk] = []
                     for link in sorted(links, key=lambda item: -item.priority):
                         for chunk in hits:
                             if (chunk.document_id, chunk.revision_id) == (link.source_doc_id, link.revision_id) and chunk.content.strip() and chunk.chunk_id not in seen:
-                                candidates.append(replace(chunk, relation_type=link.relation_type, target_document_id=link.target_doc_id,
-                                    target_revision_id=parents[link.target_doc_id], effective_scope=link.effective_scope))
+                                related = replace(chunk, relation_type=link.relation_type, target_document_id=link.target_doc_id,
+                                    target_revision_id=parents[link.target_doc_id], effective_scope=link.effective_scope)
+                                candidates.append(related)
+                                governance_fallback.append(related)
                                 seen.add(chunk.chunk_id)
-            filtered = await self._rerank(search_query, candidates)
+                    if fused:
+                        dense_fallback_candidates.extend(governance_fallback)
+            filtered = await self._rerank(
+                search_query,
+                candidates,
+                fallback_chunks=dense_fallback_candidates if fused else None,
+            )
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return []
@@ -432,6 +488,8 @@ class KnowledgeExecutor:
         finally:
             await blocking_io(store.close)
             await blocking_io(ingested.close)
+            if native is not None:
+                await blocking_io(native.close)
 
     async def _embed(self, query: str) -> list[float]:
         cache_key = hashlib.sha256(query.encode("utf-8")).hexdigest()
@@ -455,21 +513,47 @@ class KnowledgeExecutor:
                 self._embedding_cache.popitem(last=False)
         return vector
 
+    @timed("knowledge_rerank_phase_ms")
     async def _rerank(
-        self, query: str, chunks: list[KnowledgeChunk]
+        self,
+        query: str,
+        chunks: list[KnowledgeChunk],
+        *,
+        retrieval_order: bool = False,
+        fallback_chunks: list[KnowledgeChunk] | None = None,
     ) -> list[KnowledgeChunk]:
-        """用交叉编码器精排；重排不可用时退回向量分数，不静默丢弃结果。"""
+        """交叉编码器精排；融合路径失败时恢复 dense 基线顺序。"""
+        if self._settings.knowledge_rerank_budget_enabled:
+            candidate_limit = self._settings.knowledge_candidate_k + 2
+            if self._settings.knowledge_hybrid_retrieval_enabled:
+                candidate_limit += self._settings.knowledge_hybrid_sparse_additions
+            bounded = bounded_candidates(chunks, min(candidate_limit, self._settings.knowledge_rerank_max_windows))
+            if len(bounded) < len(chunks):
+                logger.info("knowledge.rerank.candidates_bounded", extra={"input_count": len(chunks), "candidate_count": len(bounded)})
+            chunks = bounded
         if not chunks:
             return []
         if len(chunks) == 1:
             return chunks
         try:
+            if self._settings.knowledge_rerank_budget_enabled:
+                async with asyncio.timeout(self._settings.knowledge_rerank_timeout_seconds):
+                    return await self._rank_chunks(query, chunks)
             return await self._rank_chunks(query, chunks)
-        except PlatformError as error:
+        except (PlatformError, TimeoutError) as error:
+            fallback = "dense_baseline" if fallback_chunks is not None else "retrieval_order" if retrieval_order else "vector_score"
             logger.warning("knowledge.rerank.fallback", extra={
-                "error_code": error.code, "fallback": "vector_order", "candidate_count": len(chunks),
+                "error_code": error.code if isinstance(error, PlatformError) else "RERANK_BUDGET_EXCEEDED",
+                "fallback": fallback, "candidate_count": len(chunks),
             })
-            return self.select_ranked(chunks, [chunk.score for chunk in chunks])
+            fallback_candidates = fallback_chunks if fallback_chunks is not None else chunks
+            scores = (
+                [chunk.score for chunk in fallback_candidates]
+                if fallback_chunks is not None or not retrieval_order
+                else [(len(fallback_candidates) - index) / len(fallback_candidates)
+                      for index, _ in enumerate(fallback_candidates)]
+            )
+            return self.select_ranked(fallback_candidates, scores)
 
     def select_ranked(self, chunks, scores):
         boosts = {'errata': .18, 'supplements': .12}
@@ -486,9 +570,19 @@ class KnowledgeExecutor:
         return (reserved + [chunk for chunk in ranked if chunk not in reserved])[:limit]
 
     async def _rank_chunks(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
+        if self._settings.knowledge_rerank_budget_enabled:
+            candidate_limit = self._settings.knowledge_candidate_k + 2
+            if self._settings.knowledge_hybrid_retrieval_enabled:
+                candidate_limit += self._settings.knowledge_hybrid_sparse_additions
+            chunks = bounded_candidates(chunks, min(candidate_limit, self._settings.knowledge_rerank_max_windows))
         if len(chunks) <= 1:
             return chunks
-        windows = rerank_windows(chunks)
+        windows = budgeted_windows(query, chunks, self._settings.knowledge_rerank_max_windows,
+                                   self._settings.knowledge_rerank_windows_per_chunk) if self._settings.knowledge_rerank_budget_enabled else rerank_windows(chunks)
+        logger.info("knowledge.rerank.prepared", extra={
+            "candidate_count": len(chunks), "window_count": len(windows),
+            "budget_enabled": self._settings.knowledge_rerank_budget_enabled,
+        })
         scores: dict[int, float] = {}
         excerpts: dict[int, str] = {}
         reranker = SiliconFlowReranker(self._settings)

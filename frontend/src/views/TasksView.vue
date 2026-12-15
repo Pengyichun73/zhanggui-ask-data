@@ -5,6 +5,7 @@ import type { Citation } from '../types'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
+import DecisionSummary from '../components/DecisionSummary.vue'
 
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
@@ -30,7 +31,9 @@ function sourceLabel(source: string | undefined, detail = false): string {
       <div class="page-heading"><div><span class="eyebrow plain">任务详情 · {{ sourceLabel(run.source, true) }}</span><h1>{{ run.title }}</h1><p>{{ run.createdAt }} · {{ run.mode === 'document' ? '独立文档任务' : modeLabels[run.mode] }}</p></div><span :class="['badge', run.status]">{{ statusLabels[run.status] }}</span></div>
       <div class="inline-actions task-actions"><button v-if="run.sessionId" class="button secondary" @click="navigate(`/sessions/${run.sessionId}`)">查看关联会话</button><button v-if="['queued', 'running', 'cancelling'].includes(run.status)" class="button secondary" :disabled="['requesting', 'accepted'].includes(run.cancelControl ?? '')" @click="cancelRun(run)">{{ cancelLabel(run) }}</button><button v-if="run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode)" class="button secondary" @click="send(run.title, run.mode === 'document' ? 'auto' : run.mode)">重新提交只读查询</button></div>
       <p v-if="run.note" class="muted small" role="status">{{ run.note }}</p>
-      <RunSteps v-if="run.steps.length" :run="run" expanded />
+      <RunSteps v-if="run.steps.length || run.source === 'backend'" :run="run" expanded />
+      <DecisionSummary v-if="run.decisionSummary && !run.readDenied && !run.displayFrozen && ['completed', 'waiting_input'].includes(run.status)" :summary="run.decisionSummary" />
+      <p v-else-if="run.source === 'backend' && ['completed', 'waiting_input'].includes(run.status) && !run.readDenied" class="muted small">本记录没有可展示的决策摘要，以已保存结果和实际来源为准。</p>
       <div v-if="run.error" class="panel error-panel"><h2>未取得结果</h2><p>{{ run.error }}</p></div>
       <div v-if="run.status === 'interrupted'" class="panel warning-panel"><h2>需核对业务结果</h2><p>{{ run.note }}</p><p class="muted small">请按业务标识核对当前结果，不自动重试或回滚。</p></div>
       <div v-if="run.status === 'cancelled'" class="panel"><h2>{{ run.source === 'demo' ? '演示任务已取消' : '任务已取消' }}</h2><p class="muted">{{ run.source === 'demo' ? '取消发生在模拟步骤边界；没有真实外部操作被执行或回滚。' : '取消的是平台任务，不代表业务操作已撤销或回滚；业务结果以实际返回为准。' }}</p></div>

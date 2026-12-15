@@ -1,0 +1,126 @@
+import re
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from zhanggui.analytics.metric_policy import load_metric_policy, load_metric_resource, metric_definition
+from zhanggui.core.errors import PlatformError
+
+
+_METRICS = {
+    "GMV": ("SUM(fact_order.order_amount)", ("订单金额合计", "订单金额总额", "销售总额", "GMV")),
+    "ORDER_COUNT": ("COUNT(*)", ("订单记录数", "订单数", "ORDER_COUNT")),
+    "AOV": ("AVG(fact_order.order_amount)", ("平均订单金额", "AOV")),
+    "ORDER_QUANTITY": ("SUM(fact_order.order_quantity)", ("购买数量合计", "ORDER_QUANTITY")),
+    "ORDER_CUSTOMERS": ("COUNT(DISTINCT fact_order.customer_id)", ("下单客户数", "ORDER_CUSTOMERS")),
+}
+_NAMES = {name: metric for metric, (_, names) in _METRICS.items() for name in names}
+_METRIC_PATTERN = "(?:" + "|".join(re.escape(name) for name in sorted(_NAMES, key=len, reverse=True)) + ")"
+_SEPARATOR = r"(?:以及|和|与|及|、|，|,)"
+_DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区)"
+_QUERY = re.compile(
+    rf"(?:请帮我|帮我|请)?(?P<group_before>{_DIMENSION})?"
+    rf"(?:统计|查询|计算|查看)?(?P<period>全部历史|所有历史|全部|所有|历史|(?:19|20)\d{{2}}年|今年|去年)?"
+    rf"(?P<group_after>{_DIMENSION})?(?:统计|查询|计算|查看)?(?:的)?"
+    rf"(?P<metrics>{_METRIC_PATTERN}(?:{_SEPARATOR}{_METRIC_PATTERN}){{0,4}})"
+    rf"(?P<qualifiers>(?:[，,；;](?:保留没有匹配地区的订单|不假设币种)){{0,2}})[。？?]?"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class QueryPlan:
+    metrics: tuple[str, ...]
+    group_region: bool
+    period: str | None
+
+
+def parse_query(query: str) -> QueryPlan | None:
+    if len(query) > 256:
+        return None
+    match = _QUERY.fullmatch(re.sub(r"\s+", "", query))
+    if match is None or (match["group_before"] and match["group_after"]):
+        return None
+    metrics = tuple(_NAMES[name] for name in re.split(_SEPARATOR, match["metrics"]))
+    qualifiers = [value for value in re.split(r"[，,；;]", match["qualifiers"]) if value]
+    grouped = bool(match["group_before"] or match["group_after"])
+    if len(set(metrics)) != len(metrics) or len(set(qualifiers)) != len(qualifiers):
+        return None
+    if "保留没有匹配地区的订单" in qualifiers and not grouped:
+        return None
+    return QueryPlan(metrics, grouped, match["period"])
+
+
+async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dict[str, Any]:
+    policy = load_metric_policy()
+    registered = await repository.list_metrics()
+    tables = await repository.list_tables()
+    columns = await repository.list_columns()
+    required_columns: set[str] = {"fact_order.order_id"}
+    for metric_id in plan.metrics:
+        definition = policy.definitions.get(metric_id)
+        expression = _METRICS[metric_id][0]
+        expected_columns = set(re.findall(r"fact_order\.\w+", expression)) or {"fact_order.order_id"}
+        if (definition is None or definition.expression != expression
+                or set(definition.relevant_columns) != expected_columns):
+            raise PlatformError("METRIC_DEFINITION_CONFLICT", "批准指标公式已变化，确定性查询已停止，请维护者核对。", 409)
+        matches = [metric for metric in registered if metric.id == metric_id or metric.name == metric_id]
+        if len(matches) != 1 or matches[0].name != metric_id:
+            raise PlatformError("METRIC_DEFINITION_CONFLICT", "所需指标未唯一登记，确定性查询已停止。", 409)
+        metric_definition(metric_id, matches[0].relevant_columns, matches[0].alias)
+        required_columns.update(definition.relevant_columns)
+
+    has_year = bool(plan.period and re.fullmatch(r"(?:19|20)\d{2}年|今年|去年", plan.period))
+    joins: list[str] = []
+    if plan.group_region:
+        joins.append("fact_order.region_id = dim_region.region_id")
+        required_columns.update(("fact_order.region_id", "dim_region.region_id", "dim_region.region_name"))
+    if has_year:
+        joins.append("fact_order.date_id = dim_date.date_id")
+        required_columns.update(("fact_order.date_id", "dim_date.date_id", "dim_date.year"))
+    approved_joins = {join.split("（", 1)[0].strip() for join in policy.joins}
+    if not set(joins).issubset(approved_joins):
+        raise PlatformError("METRIC_DEFINITION_CONFLICT", "批准关联键已变化，确定性查询已停止。", 409)
+
+    local_tables = {table["name"]: table for table in load_metric_resource()["tables"]}
+    required_tables = {column.split(".")[0] for column in required_columns}
+    for table_name in required_tables:
+        matches = [table for table in tables if table.id == table_name or table.name == table_name]
+        expected = local_tables.get(table_name)
+        if (len(matches) != 1 or expected is None or matches[0].name != table_name
+                or matches[0].role != expected["role"]):
+            raise PlatformError("METADATA_INVALID", "查询所需表与批准元数据不一致，未继续执行。", 409)
+        for column_id in sorted(required_columns):
+            owner_table, column_name = column_id.split(".")
+            if owner_table != table_name:
+                continue
+            candidates = [column for column in columns if column.id == column_id]
+            local = next((column for column in expected["columns"] if column["name"] == column_name), None)
+            if (len(candidates) != 1 or local is None or candidates[0].name != column_name
+                    or candidates[0].table_id != matches[0].id or candidates[0].role != local["role"]):
+                raise PlatformError("METADATA_INVALID", "查询所需字段与批准元数据不一致，未继续执行。", 409)
+
+    dates: dict[str, Any] = {}
+    year = None
+    if plan.period in {"今年", "去年"}:
+        dates, _ = await warehouse.context_info()
+        try:
+            year = date.fromisoformat(str(dates["today"])).year - (1 if plan.period == "去年" else 0)
+        except (KeyError, TypeError, ValueError) as error:
+            raise PlatformError("DATABASE_DATE_INVALID", "无法确认数据库当前日期，未继续执行。", 503) from error
+    elif has_year:
+        year = int(plan.period[:-1])
+    if year is not None and not 1000 <= year <= 9999:
+        raise PlatformError("DATABASE_DATE_INVALID", "数据库年份不在受支持范围，未继续执行。", 503)
+
+    selections = [f"{_METRICS[metric_id][0]} AS `{metric_id}`" for metric_id in plan.metrics]
+    if plan.group_region:
+        selections.insert(0, "dim_region.region_name AS `地区`")
+    sql = "SELECT " + ", ".join(selections) + "\nFROM fact_order"
+    if plan.group_region:
+        sql += "\nLEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id"
+    if has_year:
+        sql += "\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id"
+        sql += f"\nWHERE dim_date.year = {year}"
+    if plan.group_region:
+        sql += "\nGROUP BY dim_region.region_name\nORDER BY dim_region.region_name"
+    return {"sql": sql, "date_info": dates, "deterministic": True}

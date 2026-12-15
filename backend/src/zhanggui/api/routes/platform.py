@@ -116,10 +116,13 @@ async def _hydrate(request, messages):
     await MediaResolverService(request.app.state.session_factory, request.app.state.settings).rehydrate(messages)
 
 
-async def _hydrate_runs(request, runs):
+async def _hydrate_runs(request, runs, owner_id: str):
     from zhanggui.knowledge.media_resolver import live_event
+    scheduling = await _repository(request).get_run_scheduling(owner_id, [run['run_id'] for run in runs])
     pairs = []
     for run in runs:
+        if run['run_id'] in scheduling:
+            run['scheduling'] = scheduling[run['run_id']]
         result = run.get('result')
         if not isinstance(result, dict) or not isinstance(result.get('blocks'), list):
             continue
@@ -178,7 +181,7 @@ async def list_runs(
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
     value = await _repository(request).list_runs(owner_id, limit, cursor, session_id)
-    await _hydrate_runs(request, value['items'])
+    await _hydrate_runs(request, value['items'], owner_id)
     return value
 
 
@@ -189,7 +192,7 @@ async def get_run(
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
     value = encode_run(await _repository(request).get_run(owner_id, run_id))
-    await _hydrate_runs(request, [value])
+    await _hydrate_runs(request, [value], owner_id)
     return value
 
 
@@ -238,7 +241,7 @@ async def stream_run_events(
                         packet['payload'] = live_event(event.payload_json, run_id)
                     elif event.event_type == 'run.completed':
                         terminal = {'run_id': run_id, 'result': packet['payload'].get('result')}
-                        await _hydrate_runs(request, [terminal])
+                        await _hydrate_runs(request, [terminal], owner_id)
                         packet['payload'] = {**packet['payload'], 'result': terminal['result']}
                     published = event.payload_json.get("published_at_ms")
                     if isinstance(published, int):

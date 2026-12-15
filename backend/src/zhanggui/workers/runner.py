@@ -26,6 +26,7 @@ class WorkerRunContext:
     owner_id: str
     attempt: int
     worker_id: str
+    mode: str | None = None
 
 
 class RunWorker:
@@ -78,6 +79,7 @@ class RunWorker:
             owner_id=run.owner_id,
             attempt=run.attempt,
             worker_id=self._worker_id,
+            mode=run.mode,
         )
         buffer = EventBuffer(self._repository, run, self._worker_id) if self._settings.progressive_delivery_enabled else None
 
@@ -261,6 +263,7 @@ class RunWorker:
                 "blocks": result.get("blocks") or [],
             } if run.mode == "service" else None,
             case_context=result.get("_case_context"),
+            decision_summary=result.get('decision_summary'),
         )
 
     async def _heartbeat(self, run: Any, execution: asyncio.Task[Any], control: dict[str, str] | None = None) -> None:

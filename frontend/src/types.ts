@@ -1,5 +1,6 @@
 export type Mode = 'auto' | 'knowledge' | 'analytics' | 'service'
 export type RunStatus = 'queued' | 'running' | 'waiting_input' | 'completed' | 'failed' | 'cancelling' | 'cancelled' | 'interrupted'
+export type RunExecutionChannel = 'shared' | 'analytics' | 'general'
 export type CancelControlState = 'idle' | 'requesting' | 'accepted' | 'unconfirmed'
 export type DocumentStatus = 'uploaded' | 'processing' | 'ready' | 'failed' | 'cancelled'
 export interface Column { key: string; label: string }
@@ -41,7 +42,7 @@ export type Block = DeliveryMetadata & (
 )
 export interface Step { id?: string; title: string; status: 'pending' | 'running' | 'completed' | 'failed' }
 export interface Message { id: string; role: 'user' | 'assistant'; blocks: Block[]; runId?: string }
-export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string; lastEventSequence?: number; deliveryAttempt?: number; deliveryVersions?: Record<string, number>; displayFrozen?: boolean; cancelControl?: CancelControlState; contentResetSequence?: number; readDenied?: boolean }
+export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string; lastEventSequence?: number; deliveryAttempt?: number; deliveryVersions?: Record<string, number>; executionChannel?: RunExecutionChannel; queueWaitMs?: number | null; displayFrozen?: boolean; cancelControl?: CancelControlState; contentResetSequence?: number; readDenied?: boolean; decisionSummary?: import('./services/decision-summary').DecisionSummary }
 export interface Session { id: string; title: string; messages: Message[]; draft: string; mode: Mode; catalogSkuHint?: string; attachments: { id: string; name: string; size: number }[] }
 export interface Revision { id: string; status: DocumentStatus; stage: string; outline?: string[]; error?: string }
 export interface KnowledgeDocument { id: string; name: string; size: number; activeRevision?: string; revisions: Revision[] }

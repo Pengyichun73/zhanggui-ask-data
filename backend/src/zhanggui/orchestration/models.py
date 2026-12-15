@@ -29,4 +29,6 @@ def build_llm(
         kwargs["temperature"] = temperature
     if settings.llm_base_url:
         kwargs["base_url"] = settings.llm_base_url
+    if settings.llm_provider == "openai":
+        kwargs["streaming"] = settings.llm_request_streaming_enabled
     return init_chat_model(**kwargs)

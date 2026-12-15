@@ -1,0 +1,14 @@
+{
+  "version": "bm25-gate.v1",
+  "dataset_hash": "6faa740f8bbbef2771e282bcfa7b24284faa298818deebc86d4f843713311c47",
+  "dense_repetitions": 2,
+  "minimum_stable_missed_cases": 2,
+  "minimum_stable_missed_case_fraction": 0.2,
+  "minimum_distinct_missed_chunks": 2,
+  "minimum_exact_term_missed_cases": 1,
+  "exact_term_categories": ["exact_model_and_interface", "exact_interface", "menu_and_enum", "negative_constraint", "default_state", "multiple_subgoals", "multiple_manuals"],
+  "scope_errors_allowed": 0,
+  "decision_scope": "only_this_human_reviewed_three_manual_dataset_not_global_recall",
+  "unresolved_errors_block_decision": true,
+  "production_enablement": false
+}

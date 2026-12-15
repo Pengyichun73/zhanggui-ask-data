@@ -5,6 +5,8 @@
 """
 
 from dataclasses import dataclass
+import math
+import time
 from typing import Any
 
 from zhanggui.core.config import Settings
@@ -38,6 +40,8 @@ class KnowledgeVectorStore:
         self._collection = settings.knowledge_ingest_collection if ingestion else settings.knowledge_chunks_collection
         self._ingestion = ingestion
         self._timeout = settings.analytics_query_timeout_seconds
+        self._bm25_collection = settings.knowledge_native_bm25_collection
+        self._bm25_timeout = settings.knowledge_native_bm25_timeout_seconds
         self._client: Any | None = None
 
     @property
@@ -167,6 +171,47 @@ class KnowledgeVectorStore:
             search_params={"metric_type": "COSINE"},
             timeout=self._timeout,
         )
+
+    @timed("knowledge_bm25_ms")
+    def search_bm25(self, query: str, vector: list[float], *, revision_ids: list[str], limit: int) -> list[KnowledgeChunk]:
+        if not self._ingestion or not query.strip() or not vector or not 0 < len(revision_ids) <= 4 or limit < 1:
+            return []
+        deadline = time.monotonic() + self._bm25_timeout
+        expression = "revision_id in [" + ",".join(_quote(value) for value in revision_ids) + "]"
+        fields = ["chunk_id", "document_id", "revision_id", "content", "title", "parent_title", "item_name", "page_start", "page_end", "dense_vector"]
+        results = self.client.search(collection_name=self._bm25_collection, data=[query], anns_field="sparse_vector",
+            filter=expression, limit=limit, output_fields=fields, search_params={"metric_type": "BM25", "params": {}},
+            consistency_level="Strong", timeout=max(0.001, deadline - time.monotonic()))
+        hits = results[0] if results else []
+        identifiers = list(dict.fromkeys(str((hit.get("entity") or {}).get("chunk_id") or "") for hit in hits))
+        identifiers = [identifier for identifier in identifiers if identifier]
+        if not identifiers:
+            return []
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("BM25 source verification deadline exceeded")
+        current = self.client.query(collection_name=self._collection,
+            filter="(" + expression + ") and chunk_id in [" + ",".join(_quote(value) for value in identifiers) + "]",
+            output_fields=fields, consistency_level="Strong", timeout=remaining)
+        by_id = {row["chunk_id"]: row for row in current}
+        magnitude = math.sqrt(sum(value * value for value in vector))
+        chunks = []
+        for hit in hits:
+            snapshot = hit.get("entity") or {}
+            row = by_id.get(snapshot.get("chunk_id"))
+            if not row or any(row.get(field) != snapshot.get(field) for field in fields):
+                continue
+            dense = row.get("dense_vector") or []
+            norm = math.sqrt(sum(value * value for value in dense))
+            if len(dense) != len(vector) or not magnitude or not norm:
+                continue
+            cosine = sum(left * right for left, right in zip(dense, vector, strict=True)) / (magnitude * norm)
+            if not math.isfinite(cosine) or not row.get("document_id") or not row.get("content"):
+                continue
+            chunks.append(KnowledgeChunk(chunk_id=row["chunk_id"], content=row["content"], title=row.get("title") or "",
+                parent_title=row.get("parent_title") or "", item_name=row.get("item_name") or "", score=cosine,
+                document_id=row["document_id"], revision_id=row["revision_id"], page_start=row.get("page_start"), page_end=row.get("page_end")))
+        return chunks
 
 
 def _quote(value: str) -> str:

@@ -3,16 +3,25 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { navigate } from '../platform'
 import { PlatformApi, PlatformApiError } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
-import { contentFingerprint, receiptLabels, type Governance, type Receipt } from '../services/knowledge-management'
+import { knowledgeStatusLabel } from '../services/knowledge'
+import { contentFingerprint, receiptLabels, type Governance, type Receipt, type RecoveryApproval, type RecoveryInventory, type RecoveryPreview, type RecoveryReceipt } from '../services/knowledge-management'
 
 const props = defineProps<{documentId?: string}>()
 const api = new PlatformApi(resolveBaseUrl())
 const lifetime = new AbortController()
 const canManage = ref(false), visible = ref(false), busy = ref(false)
+const canRecover = ref(false)
 const detail = ref<Governance>(), receipts = ref<Receipt[]>([])
 const mode = ref(props.documentId ? 'supplement' : 'new'), relation = ref('supplements'), source = ref(''), sku = ref(''), scope = ref(''), summary = ref('')
 const file = ref<File>(), text = ref(''), attachments = ref<File[]>([]), pages = ref(''), embedded = ref('')
 const notice = ref(''), error = ref(''), review = ref(''), revokeId = ref('')
+const recovery = ref<RecoveryInventory>(), recoveryPreview = ref<RecoveryPreview>(), recoveryReceipt = ref<RecoveryReceipt>()
+const recoveryBusy = ref(false), recoveryKey = ref(sessionStorage.getItem('knowledge-recovery-pending-key') ?? '')
+const pendingApproval = ref<RecoveryApproval>()
+try {
+  const stored = sessionStorage.getItem('knowledge-recovery-pending-payload')
+  if (stored) pendingApproval.value = JSON.parse(stored) as RecoveryApproval
+} catch { sessionStorage.removeItem('knowledge-recovery-pending-payload') }
 let pendingForm: FormData | undefined
 const writable = computed(() => canManage.value && (!props.documentId || !!detail.value?.published_source_ids?.length))
 function invalidate() { pendingForm = undefined; review.value = ''; notice.value = ''; error.value = '' }
@@ -20,7 +29,9 @@ function files(event: Event) { return Array.from((event.target as HTMLInputEleme
 function tokens(value: string) { return value.trim().split(/[\s,，]+/u).filter(Boolean) }
 function problem(reason: unknown) {
   if (reason instanceof PlatformApiError && [401, 403].includes(reason.status)) {
-    canManage.value = false; detail.value = undefined; receipts.value = []; pendingForm = undefined; review.value = ''
+    canManage.value = false; canRecover.value = false; visible.value = false
+    detail.value = undefined; receipts.value = []; pendingForm = undefined; review.value = ''
+    recovery.value = undefined; recoveryPreview.value = undefined; recoveryReceipt.value = undefined
   }
   error.value = reason instanceof Error ? reason.message : '请求未完成，请重新读取。'
 }
@@ -28,9 +39,11 @@ async function refresh() {
   const signal = lifetime.signal
   const access = await api.knowledgeAccess(signal)
   canManage.value = access.can_manage === true
-  visible.value = canManage.value || Boolean(props.documentId && access.can_read_governance)
+  canRecover.value = access.can_recover === true
+  visible.value = canManage.value || canRecover.value || Boolean(props.documentId && access.can_read_governance)
   detail.value = props.documentId && visible.value ? await api.knowledgeGovernance(props.documentId, signal) : undefined
   receipts.value = canManage.value ? (await api.knowledgeReceipts(signal)).items : []
+  recovery.value = canRecover.value ? await api.knowledgeRecoveryInventory(signal) as RecoveryInventory : undefined
 }
 async function act(operation: () => Promise<void>) {
   if (busy.value) return
@@ -85,6 +98,77 @@ async function revoke() {
   if (result.status !== 'revoked') throw new Error('撤销状态待核对，请刷新。')
   revokeId.value = ''; notice.value = '关系已撤销。'; await refresh()
 }
+async function previewRecovery(documentId: string) {
+  if (recoveryBusy.value || !canRecover.value) return
+  recoveryBusy.value = true; error.value = ''; recoveryReceipt.value = undefined
+  try { recoveryPreview.value = await api.knowledgeRecoveryPreview(documentId, lifetime.signal) as RecoveryPreview }
+  catch (reason) { problem(reason) }
+  finally { recoveryBusy.value = false }
+}
+async function recoveryPage(offset: number) {
+  if (recoveryBusy.value || !canRecover.value) return
+  recoveryBusy.value = true; error.value = ''
+  try { recovery.value = await api.knowledgeRecoveryInventory(lifetime.signal, offset) as RecoveryInventory }
+  catch (reason) { if (!lifetime.signal.aborted) problem(reason) }
+  finally { recoveryBusy.value = false }
+}
+function saveApprovalKey(key: string) {
+  recoveryKey.value = key
+  sessionStorage.setItem('knowledge-recovery-pending-key', key)
+}
+function clearPendingApproval() {
+  recoveryKey.value = ''; pendingApproval.value = undefined
+  sessionStorage.removeItem('knowledge-recovery-pending-key')
+  sessionStorage.removeItem('knowledge-recovery-pending-payload')
+}
+async function approveRecovery() {
+  const preview = recoveryPreview.value
+  if (!preview?.eligible || recoveryBusy.value || recoveryKey.value) return
+  const payload: RecoveryApproval = { document_id: preview.document_id, snapshot_hash: preview.snapshot_hash,
+    expires_at: preview.expires_at, idempotency_key: crypto.randomUUID().replaceAll('-', '') }
+  pendingApproval.value = payload
+  sessionStorage.setItem('knowledge-recovery-pending-payload', JSON.stringify(payload))
+  saveApprovalKey(payload.idempotency_key); recoveryBusy.value = true; error.value = ''
+  try {
+    await submitApproval(payload)
+  } catch (reason) { problem(reason) }
+  finally { recoveryBusy.value = false }
+}
+async function submitApproval(payload: RecoveryApproval) {
+  try {
+    recoveryReceipt.value = await api.knowledgeRecoveryConfirm(payload, lifetime.signal) as RecoveryReceipt
+  } catch (reason) {
+    if (reason instanceof PlatformApiError && (reason.code === 'KNOWLEDGE_RECOVERY_CONFLICT' || reason.status === 422)) {
+      clearPendingApproval(); recoveryPreview.value = undefined
+    }
+    throw reason
+  }
+  recoveryPreview.value = undefined
+  clearPendingApproval()
+  notice.value = recoveryReceipt.value.message
+}
+async function recoverApprovalReceipt() {
+  if (!recoveryKey.value || recoveryBusy.value) return
+  recoveryBusy.value = true; error.value = ''
+  try {
+    recoveryReceipt.value = await api.knowledgeRecoveryReceipt(recoveryKey.value, lifetime.signal) as RecoveryReceipt
+    clearPendingApproval()
+    notice.value = recoveryReceipt.value.message
+  } catch (reason) {
+    problem(reason)
+    if (reason instanceof PlatformApiError && reason.status === 404 && pendingApproval.value) {
+      error.value = '未找到审批回执；可使用已保存的原请求内容与同一请求键安全重试。'
+    }
+  }
+  finally { recoveryBusy.value = false }
+}
+async function retryOriginalApproval() {
+  if (!pendingApproval.value || recoveryBusy.value) return
+  recoveryBusy.value = true; error.value = ''
+  try { await submitApproval(pendingApproval.value) }
+  catch (reason) { problem(reason) }
+  finally { recoveryBusy.value = false }
+}
 </script>
 
 <template>
@@ -118,12 +202,46 @@ async function revoke() {
       {{ job.filename }} · {{ receiptLabels[job.status] ?? job.status }} <small>{{ job.job_id }}</small> {{ job.error_code }}
       <button v-if="job.result_doc_id" class="text-button" @click="navigate(`/knowledge/documents/${job.result_doc_id}`)">文档详情</button>
     </li></ul></details>
+    <details v-if="canRecover"><summary>单份索引恢复（{{ recovery?.total ?? '…' }} 项待核对）</summary>
+      <p>仅预览当前最新未发布版本。批准后仍需维护者显式执行；本页面不启动入库、OCR、PDF 解析或向量化。</p>
+      <p v-if="!recovery?.items.length">当前没有失败或待核对版本。</p>
+      <ul v-else><li v-for="item in recovery.items" :key="item.document_id">
+        <strong>{{ item.title }}</strong> · 最新 {{ item.latest ? knowledgeStatusLabel(item.latest.status) : '缺失' }}
+        <span v-if="item.latest?.error_code"> · {{ item.latest.error_message }}（{{ item.latest.error_code }}）</span>
+        <span v-if="item.published"> · 已发布版本仍为 {{ item.published.revision_id.slice(0,12) }}</span>
+        <span v-else> · 尚无已发布版本</span>
+        <button class="text-button" :disabled="recoveryBusy" @click="previewRecovery(item.document_id)">安全预览</button>
+      </li></ul>
+      <nav v-if="recovery && recovery.total > recovery.limit" class="inline-actions" aria-label="恢复列表分页">
+        <button class="text-button" :disabled="recoveryBusy || recovery.offset === 0" @click="recoveryPage(Math.max(0, recovery.offset - recovery.limit))">上一页</button>
+        <span>{{ Math.floor(recovery.offset / recovery.limit) + 1 }} / {{ Math.ceil(recovery.total / recovery.limit) }}</span>
+        <button class="text-button" :disabled="recoveryBusy || recovery.offset + recovery.limit >= recovery.total" @click="recoveryPage(recovery.offset + recovery.limit)">下一页</button>
+      </nav>
+      <div v-if="recoveryPreview" class="panel recovery-preview">
+        <h3>恢复预览：{{ recoveryPreview.title }}</h3>
+        <p>最新 {{ recoveryPreview.latest ? knowledgeStatusLabel(recoveryPreview.latest.status) : '缺失' }} · 发布版本 {{ recoveryPreview.published?.revision_id.slice(0,12) ?? '无' }}</p>
+        <p>缓存检查：{{ ({ ready: '校验通过', unavailable: '不可用', not_inspected: '存在前置阻断，未读取缓存' })[recoveryPreview.cache_status] }} · 可用来源 {{ recoveryPreview.source_count }} · 指纹 {{ recoveryPreview.snapshot_hash.slice(0,12) }}</p>
+        <p>{{ recoveryPreview.scope }}</p>
+        <ul v-if="recoveryPreview.blockers.length"><li v-for="blocker in recoveryPreview.blockers" :key="blocker">{{ blocker }}</li></ul>
+        <div class="inline-actions">
+          <button class="button primary" :disabled="recoveryBusy || Boolean(recoveryKey) || !recoveryPreview.eligible || Date.now() / 1000 >= recoveryPreview.expires_at" @click="approveRecovery">人工批准此单份恢复</button>
+          <button class="text-button" :disabled="recoveryBusy" @click="recoveryPreview = undefined">关闭预览</button>
+        </div>
+      </div>
+      <div v-if="recoveryKey" class="inline-actions" role="status">
+        <span>上一审批回执未确认；使用原请求键读取，不要再次创建审批。</span>
+        <button class="button secondary" :disabled="recoveryBusy" @click="recoverApprovalReceipt">读取原回执</button>
+        <button v-if="pendingApproval" class="text-button" :disabled="recoveryBusy" @click="retryOriginalApproval">重试原请求</button>
+      </div>
+      <p v-if="recoveryReceipt" role="status">{{ recoveryReceipt.message }} · {{ recoveryReceipt.revision_id }}</p>
+    </details>
     <p v-if="notice" role="status">{{ notice }}</p><p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>
 
 <style scoped>
 .governance-panel { display:grid; gap:var(--space-3,12px); overflow-wrap:anywhere }
+.recovery-preview { display:grid; gap:var(--space-2,8px) }
 fieldset, label { display:grid; gap:var(--space-2,8px); min-width:0 }
 fieldset { border:0; padding:12px 0; max-width:48rem }
 input,textarea,select { width:100%; min-width:0; max-width:100%; box-sizing:border-box }

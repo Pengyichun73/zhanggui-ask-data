@@ -75,12 +75,14 @@ def metric_definition(metric_id: str, columns: list[str], aliases: list[str] | t
     return f"{definition.label}：{definition.expression}；单位：{unit}；{definition.null_semantics}"
 
 
-def render_metric_policy() -> str:
+def render_metric_policy(metric_ids: set[str] | None = None) -> str:
     policy = load_metric_policy()
     lines = [f"# 数仓指标口径（{policy.version}，数据域 {policy.domain}）",
              policy.grain, policy.time_basis, policy.currency, policy.precision,
              "以下公式仅是批准口径，不授予 Schema 之外的表列使用权限："]
     for metric_id, definition in policy.definitions.items():
+        if metric_ids is not None and metric_id not in metric_ids:
+            continue
         registration = "meta 已有标识，实际导入状态待核对" if definition.registration == "existing_meta" else "本地候选公式，未自动登记 meta"
         lines.append(f"- {metric_id}（{registration}）：{metric_definition(metric_id, list(definition.relevant_columns))}")
     lines.append("逻辑关联键（不是线上外键完整性验收）：")

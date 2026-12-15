@@ -25,7 +25,7 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
     <section class="section-card"><h2>资料与支持</h2><p>{{ detail.data.value.brand }} · {{ detail.data.value.model_code }}</p>
       <button v-if="catalogCopilotEnabled" class="btn-secondary tactile" type="button" @click="$emit('manual')">咨询此型号手册</button>
       <button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">我已购买，查询订单服务</button>
-      <p class="catalog-reading-note">订单查询会打开独立会话；发送后按本人可访问的客户及历史商品对应查找。厂商资料见下方。</p>
+      <p class="catalog-reading-note">点击后打开独立会话并预填只读问题，由你手动发送。订单仅按本人可访问范围查找；历史 SKU 映射可能是演示关系，不代表已核验实物型号。无匹配订单时可继续查看下方厂商资料。</p>
     </section>
     <section v-if="documents.loading.value" class="catalog-read-skeleton" role="status" aria-label="正在读取资料元信息"></section>
     <section v-else-if="documents.error.value" class="catalog-read-state" role="status"><h2>资料元信息暂不可读</h2><p>{{ documents.error.value.message }}</p><button type="button" class="button secondary" @click="documents.refresh">重新读取资料</button></section>

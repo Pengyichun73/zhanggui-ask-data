@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Citation, Run } from '../types'
-import { navigate, session, state } from '../platform'
+import { navigate, session, state, statusLabels } from '../platform'
 import { PlatformApi, PlatformApiError, type StreamEvent } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
 import { ServiceClientError, forgetServiceClient, serviceClientFor, type ServiceOption, type ServiceRunResult } from '../services/service'
 import { listSessionReferences, removeSessionReference, saveSessionReference } from '../services/session-references'
-import { createProgressRenderer, isFinalRun } from '../services/run-events'
+import { createProgressRenderer, isFinalRun, queueWaitLabel, runActivityLabel } from '../services/run-events'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 
@@ -54,6 +54,10 @@ const screen = computed<Screen>(() => {
   if (result.value?.status === 'interrupted') return 'S6'
   return busy.value || ['queued', 'running', 'cancelling'].includes(result.value?.status ?? '') ? 'running' : 'welcome'
 })
+const activityLabel = computed(() => result.value?.status
+  ? runActivityLabel({ status: result.value.status, executionChannel: result.value.executionChannel, steps: result.value.steps ?? [],
+    displayFrozen: result.value.displayFrozen, readDenied: result.value.readDenied })
+  : busy.value ? '正在读取客服服务状态' : '等待客服状态')
 const options = computed(() => demo.value ? demoOptions : result.value?.interaction?.options ?? [])
 const locked = computed(() => busy.value || cancelling.value || !!result.value?.displayFrozen || ['S5', 'S6', 'running'].includes(screen.value))
 const canStart = computed(() => connected.value && !demo.value && !locked.value && !result.value?.interaction)
@@ -88,10 +92,13 @@ function recordRun(value: ServiceRunResult) {
     status: value.status ?? 'running', blocks: value.blocks,
     createdAt: existing?.createdAt ?? new Date().toLocaleString('zh-CN', { hour12: false }),
     steps: value.steps ?? [],
+    executionChannel: value.executionChannel,
+    queueWaitMs: value.queueWaitMs,
     error: value.error,
     displayFrozen: value.displayFrozen, cancelControl: value.cancelControl,
     contentResetSequence: value.contentResetSequence,
     readDenied: value.readDenied,
+    decisionSummary: value.readDenied ? undefined : value.decisionSummary,
   }
   if (existing) Object.assign(existing, record)
   else state.runs.unshift(record)
@@ -313,7 +320,7 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
           <h2>{{ titles[screen] }}</h2><p>{{ result?.error ?? '结束的是本次平台查询任务，不是取消业务订单。' }}</p><ResultBlocks :blocks="result?.blocks ?? []" :origin-run-id="demo ? undefined : result?.runId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="$emit('citation', $event)" /><p class="flow-footnote">不会自动重试；可在确认当前结果后主动发起其他只读查询。</p>
         </template>
         <template v-else-if="screen === 'running'">
-          <span class="badge running">{{ busy ? '正在处理' : '服务端执行中' }}</span><h2>正在读取服务端状态</h2><p>请勿重复提交。不显示推测的耗时或完成百分比。</p><button v-if="!busy" class="button secondary" @click="refresh">查看当前状态</button>
+          <span class="badge running">{{ result?.status ? statusLabels[result.status] : '正在读取状态' }}</span><h2>{{ activityLabel }}</h2><p v-if="queueWaitLabel(result?.queueWaitMs)" class="muted small">{{ queueWaitLabel(result?.queueWaitMs) }}</p><p>请勿重复提交。排队时间只在服务端实际领取任务后提供；不推测剩余时间或完成百分比。</p><button v-if="!busy" class="button secondary" @click="refresh">查看当前状态</button>
         </template>
         <template v-else>
           <span class="feature-icon"><Icon name="headset" :size="28" /></span><h2>从一件具体查询开始</h2><p>选择订单详情、物流查询或售后资格检查。订单由后端查询，不混入演示记录。</p><span class="badge subtle">业务写入未开放</span>

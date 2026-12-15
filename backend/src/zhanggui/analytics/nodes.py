@@ -6,12 +6,14 @@
 
 import json
 import asyncio
+import logging
 import re
 from typing import Any
 
 from zhanggui.analytics import prompts
 from zhanggui.analytics.fast_path import identify_query
 from zhanggui.analytics.metric_policy import metric_definition, render_metric_policy
+from zhanggui.analytics.prompt_context import render_compact_schema
 from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
 from zhanggui.analytics.state import DataAgentContext, DataAgentState
 from zhanggui.core.errors import PlatformError
@@ -19,6 +21,7 @@ from zhanggui.core.async_io import blocking_io
 
 _JSON_ARRAY = re.compile(r"\[[\s\S]*\]")
 _FENCE = re.compile(r"```(?:sql|json)?\s*([\s\S]*?)```", re.IGNORECASE)
+logger = logging.getLogger(__name__)
 _STEP_IDS = dict(zip(
     ("理解问题", "召回字段", "召回指标", "召回取值", "整理候选", "筛选表", "筛选指标", "补充上下文", "生成 SQL", "校验 SQL", "修正 SQL", "执行查询"),
     ("extract_keywords", "recall_column", "recall_metric", "recall_value", "merge_retrieved_info", "filter_table", "filter_metric", "add_extra_context", "generate_sql", "validate_sql", "correct_sql", "execute_sql"),
@@ -32,13 +35,34 @@ def _progress(runtime: Any, step: str, status: str) -> None:
         writer({"type": "progress", "step": step, "step_id": _STEP_IDS[step], "status": status})
 
 
-async def _invoke_text(context: DataAgentContext, prompt: str) -> str:
-    message = await context.llm.ainvoke(prompt)
+async def _invoke_text(context: DataAgentContext, prompt: str, *, sql: bool = False) -> str:
+    llm = context.sql_llm if sql and context.sql_llm is not None else context.llm
+    message = await llm.ainvoke(prompt)
+    if sql:
+        for metadata in (getattr(message, "response_metadata", None), getattr(message, "additional_kwargs", None)):
+            if not isinstance(metadata, dict):
+                continue
+            reasons = {str(metadata.get(key) or "").strip().lower() for key in ("finish_reason", "stop_reason")}
+            status = str(metadata.get("status") or "").strip().lower()
+            if (reasons.intersection({"length", "max_tokens", "max_output_tokens", "content_filter", "safety"})
+                    or status in {"incomplete", "failed", "cancelled"}
+                    or metadata.get("incomplete_details") or metadata.get("refusal")):
+                raise PlatformError("ANALYTICS_SQL_OUTPUT_INCOMPLETE", "模型未完整交付 SQL，未继续校验或执行，请核对模型输出限制或缩小查询范围。", 422)
     content = getattr(message, "content", message)
     if isinstance(content, list):
-        content = "".join(
-            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
-        )
+        if sql and any(isinstance(part, dict) and part.get("type") == "refusal" for part in content):
+            raise PlatformError("ANALYTICS_SQL_OUTPUT_INCOMPLETE", "模型拒绝了本次 SQL 生成，未继续校验或执行。", 422)
+        if sql:
+            content = "".join(
+                part if isinstance(part, str) else part.get("text", "")
+                for part in content if isinstance(part, str) or (isinstance(part, dict) and isinstance(part.get("text"), str))
+            )
+        else:
+            content = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+            )
+    if sql and (not isinstance(content, str) or not content.strip()):
+        raise PlatformError("ANALYTICS_SQL_OUTPUT_INCOMPLETE", "模型没有交付有效的 SQL 正文，未继续校验或执行。", 422)
     return str(content)
 
 
@@ -309,6 +333,40 @@ def render_schema(tables: list[dict[str, Any]], metrics: list[dict[str, Any]]) -
     return "\n".join([*lines, render_metric_policy()])
 
 
+def prepare_sql_prompt(state: DataAgentState, context: DataAgentContext, *, correction: bool = False) -> str:
+    tables, metrics = state.get("table_infos", []), state.get("metric_infos", [])
+    template = prompts.CORRECT_SQL if correction else prompts.GENERATE_SQL
+    values = {
+        "query": state["query"],
+        "date_info": json.dumps(state.get("date_info") or {}, ensure_ascii=False),
+        "error": state.get("error") or "",
+        "sql": state.get("sql") or "",
+    }
+    for enriched in (True, False):
+        schema = render_compact_schema(
+            tables, metrics, state.get("retrieved_values", []), query=state["query"], enriched=enriched,
+        ) if context.sql_context_max_chars is not None else render_schema(tables, metrics)
+        prompt = template.format(schema=schema, **values)
+        if context.sql_context_max_chars is None or len(prompt) <= context.sql_context_max_chars:
+            logger.info("analytics.prompt.prepared", extra={
+                "stage": "correct_sql" if correction else "generate_sql",
+                "prompt_chars": len(prompt), "schema_chars": len(schema),
+                "context_mode": "legacy" if context.sql_context_max_chars is None else "compact_enriched" if enriched else "compact_core",
+                "table_count": len(tables),
+                "column_count": sum(len(table.get("columns", [])) for table in tables),
+            })
+            return prompt
+    logger.warning("analytics.prompt.rejected", extra={
+        "stage": "correct_sql" if correction else "generate_sql",
+        "prompt_chars": len(prompt), "schema_chars": len(schema),
+        "prompt_max_chars": context.sql_context_max_chars,
+        "context_mode": "compact_core",
+        "table_count": len(tables),
+        "column_count": sum(len(table.get("columns", [])) for table in tables),
+    })
+    raise PlatformError("ANALYTICS_CONTEXT_TOO_LARGE", "完整查询条件与必要元数据超出问数上下文预算，请缩小范围；未删减条件或继续调用模型。", 422)
+
+
 async def add_extra_context(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "补充上下文", "running")
@@ -329,14 +387,8 @@ async def generate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "生成 SQL", "running")
     try:
-        schema = render_schema(state.get("table_infos", []), state.get("metric_infos", []))
         raw = await _invoke_text(
-            context,
-            prompts.GENERATE_SQL.format(
-                query=state["query"],
-                schema=schema,
-                date_info=json.dumps(state.get("date_info") or {}, ensure_ascii=False),
-            ),
+            context, prepare_sql_prompt(state, context), sql=True,
         )
         sql = _extract_sql(raw)
     except BaseException:
@@ -381,16 +433,8 @@ async def correct_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "修正 SQL", "running")
     try:
-        schema = render_schema(state.get("table_infos", []), state.get("metric_infos", []))
         raw = await _invoke_text(
-            context,
-            prompts.CORRECT_SQL.format(
-                query=state["query"],
-                error=state.get("error") or "",
-                sql=state.get("sql") or "",
-                schema=schema,
-                date_info=json.dumps(state.get("date_info") or {}, ensure_ascii=False),
-            ),
+            context, prepare_sql_prompt(state, context, correction=True), sql=True,
         )
         sql = _extract_sql(raw)
     except BaseException:

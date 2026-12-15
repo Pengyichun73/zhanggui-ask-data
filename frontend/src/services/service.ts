@@ -1,4 +1,4 @@
-import type { Block, CancelControlState, Run, RunStatus, Step } from '../types'
+import type { Block, CancelControlState, Run, RunExecutionChannel, RunStatus, Step } from '../types'
 import { normalizeResultBlocks, readResultBlocks } from './result-contract'
 import { PlatformApi, PlatformApiError, type RunReference, type RunSnapshot, type SessionDetail, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
@@ -30,6 +30,7 @@ export interface ServiceState {
 }
 
 export interface ServiceRunResult {
+  decisionSummary?: import('./decision-summary').DecisionSummary
   displayFrozen?: boolean
   cancelControl?: CancelControlState
   contentResetSequence?: number
@@ -42,6 +43,8 @@ export interface ServiceRunResult {
   service: ServiceState | null
   error?: string
   steps?: Step[]
+  executionChannel?: RunExecutionChannel
+  queueWaitMs?: number | null
 }
 
 export interface ServiceRequestOptions extends ReferenceOptions {
@@ -209,7 +212,8 @@ export class ServiceClient {
       if (this.current?.runId === runId && error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) {
         this.current.blocks = []
         this.current.readDenied = true
-        if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], readDenied: true }
+        this.current.decisionSummary = undefined
+        if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, readDenied: true }
       }
       throw this.wrap(error, '取消请求结果未知，请读取任务快照核对，勿直接重复提交。', {
         code: error instanceof PlatformApiError ? error.code : 'SUBMISSION_UNKNOWN',
@@ -270,8 +274,8 @@ export class ServiceClient {
 
   private wrap(error: unknown, message: string, context: Partial<ServiceErrorContext> = {}): ServiceClientError {
     if ((error instanceof PlatformApiError || error instanceof ServiceClientError) && [401, 403, 404].includes(error.status ?? 0)) {
-      if (this.current) { this.current.blocks = []; this.current.readDenied = true }
-      if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], readDenied: true }
+      if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.readDenied = true }
+      if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, readDenied: true }
     }
     return new ServiceClientError(error instanceof PlatformApiError ? error.message : message, {
       code: error instanceof PlatformApiError ? error.code : 'READ_FAILED',
@@ -331,8 +335,8 @@ export class ServiceClient {
         if (options.signal?.aborted) throw this.wrap(error, '读取已取消，任务可能仍在服务端执行。', { code: 'ABORTED', runId })
         if (error instanceof PlatformApiError && error.status < 500) {
           if ([401, 403, 404].includes(error.status)) {
-            this.eventRun = { ...this.eventRun, blocks: [], readDenied: true }
-            if (this.current) { this.current.blocks = []; this.current.readDenied = true }
+            this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, readDenied: true }
+            if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.readDenied = true }
           }
           throw error
         }
@@ -372,6 +376,9 @@ export class ServiceClient {
     this.current.blocks = this.eventRun.blocks
     this.current.error = this.eventRun.error
     this.current.steps = this.eventRun.steps
+    this.current.executionChannel = this.eventRun.executionChannel
+    this.current.queueWaitMs = this.eventRun.queueWaitMs
+    this.current.decisionSummary = this.eventRun.decisionSummary
     this.current.displayFrozen = this.eventRun.displayFrozen
     this.current.cancelControl = this.eventRun.cancelControl
     this.current.contentResetSequence = this.eventRun.contentResetSequence
@@ -398,6 +405,9 @@ export class ServiceClient {
     this.current.blocks = this.eventRun.blocks
     this.current.error = this.eventRun.error
     this.current.steps = this.eventRun.steps
+    this.current.executionChannel = this.eventRun.executionChannel
+    this.current.queueWaitMs = this.eventRun.queueWaitMs
+    this.current.decisionSummary = this.eventRun.decisionSummary
     this.current.displayFrozen = this.eventRun.displayFrozen
     this.current.cancelControl = this.eventRun.cancelControl
     this.current.contentResetSequence = this.eventRun.contentResetSequence

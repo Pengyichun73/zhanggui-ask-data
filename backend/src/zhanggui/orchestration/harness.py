@@ -17,6 +17,7 @@ from langsmith import Client, tracing_context
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.logging import log_context, safe_error_code
+from zhanggui.orchestration.decision import FALLBACK_REASONS, decision_summary
 
 
 logger = logging.getLogger(__name__)
@@ -125,6 +126,20 @@ class ExecutionState:
     })
     active_steps: dict[str, tuple[float, str]] = field(default_factory=dict)
     callback: Any = None
+    knowledge_ttft_ms: float | None = None
+    fallback_codes: list[str] = field(default_factory=list)
+
+
+def record_knowledge_first_text(duration_ms: float) -> None:
+    state = _execution.get()
+    if state is not None and state.knowledge_ttft_ms is None:
+        state.knowledge_ttft_ms = round(duration_ms, 2)
+
+
+def record_knowledge_fallback(code: str) -> None:
+    state = _execution.get()
+    if state is not None and code in FALLBACK_REASONS and code not in state.fallback_codes:
+        state.fallback_codes.append(code)
 
 
 class ModelObservationCallback(AsyncCallbackHandler):
@@ -277,7 +292,12 @@ async def execute_capability(
         if not isinstance(result, dict):
             raise PlatformError("INVALID_CAPABILITY_RESULT", "业务能力必须返回标准化对象。", 500)
         outcome = "awaiting_input" if result.get("status") == "awaiting_input" else "returned"
-        return result
+        metrics = {'execution_ms': round((time.monotonic() - started) * 1000, 2),
+            'knowledge_ttft_ms': state.knowledge_ttft_ms, 'model_calls': state.model_calls,
+            'usage_reported_calls': state.usage_calls, 'usage_complete': state.usage_calls == state.model_calls,
+            **state.tokens, 'monetary_cost': None}
+        return {**result, 'decision_summary': decision_summary(getattr(context, 'mode', None), result,
+            metrics=metrics, fallback_codes=state.fallback_codes)}
     except TimeoutError as error:
         if deadline.expired():
             raise PlatformError("AI_RUN_TIMEOUT", "本次任务执行超时，已停止执行。", 504) from error

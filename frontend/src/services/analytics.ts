@@ -5,6 +5,7 @@ import type { ReferenceOptions } from './session-references'
 import { reconnectDelay } from './reconnect'
 
 export interface AnalyticsRunResult {
+  decisionSummary?: import('./decision-summary').DecisionSummary
   schemaVersion?: string
   runId: string
   status: RunStatus
@@ -99,6 +100,7 @@ export class AnalyticsClient {
         && typeof value.question === 'string' ? value as AnalyticsRunResult['interaction'] : undefined
       if (isSettledRun(current.status)) {
         return { runId: reference.run_id, status: current.status, blocks: current.blocks,
+          decisionSummary: current.decisionSummary,
           schemaVersion: typeof result?.schema_version === 'string' ? result.schema_version : undefined,
           steps: current.steps, error: current.error, interaction: current.status === 'waiting_input' ? interaction : undefined }
       }

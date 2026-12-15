@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
-import { readAdminAccess, readAdminAudit, permissionLabels, roleLabels } from '../services/admin'
+import { readAdminAccess, readAdminAudit, readServiceReadiness, permissionLabels, roleLabels } from '../services/admin'
 import { readCatalogAccess } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-overview-access')
+const readiness = useCatalogRead(readServiceReadiness, () => access.data.value?.permissions.includes('audit.read') ? 'admin-service-readiness' : null)
 const catalog = useCatalogRead(readCatalogAccess, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-overview-catalog' : null)
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
@@ -25,6 +26,28 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   <section v-else-if="!access.data.value.can_access_admin" class="catalog-read-state"><h2>当前身份没有管理权限</h2><p>登录成功不会自动获得管理角色。</p><a href="#/catalog">返回商品货架</a></section>
   <template v-else>
     <AdminModuleNavigation :permissions="access.data.value.permissions" current="/admin" />
+    <section v-if="access.data.value.permissions.includes('audit.read')" class="catalog-management-form" aria-labelledby="service-readiness-heading">
+      <h2 id="service-readiness-heading">服务能力与资料待办</h2>
+      <p class="catalog-reading-note">按当前关系库统计，不代表向量检索、模型或后台进程已在线。完整索引对账由维护者显式执行。</p>
+      <p v-if="readiness.loading.value" role="status">正在读取当前统计…</p>
+      <p v-else-if="readiness.error.value" role="alert">{{ readiness.error.value.message }}</p>
+      <template v-else-if="readiness.data.value">
+        <p>统计时间：{{ new Date(readiness.data.value.observed_at).toLocaleString('zh-CN') }}</p>
+        <ul>
+          <li>商品型号 {{ readiness.data.value.data.skus }} 个；已核实规格 {{ readiness.data.value.data.known_specifications }} / {{ readiness.data.value.data.applicable_specifications }} 项（含未登记项，不适用项不计入分母）。</li>
+          <li>缺少当前版本已确认手册关联 {{ readiness.data.value.data.without_current_manual }} 个；缺少默认图 {{ readiness.data.value.data.without_image }} 个。</li>
+          <li>已发布文档 {{ readiness.data.value.data.published_documents }} 份；失败处理版本 {{ readiness.data.value.data.failed_revisions }} 个（包含历史失败）。</li>
+          <li>最新处理版本未发布 {{ readiness.data.value.data.unpublished_latest_revisions }} 个；处理中租约缺失或过期 {{ readiness.data.value.data.expired_processing_leases }} 个。请先检查来源与失败原因，再决定是否恢复处理。</li>
+          <li>任务并发配置 {{ readiness.data.value.policy.worker_concurrency }}；模型调用上限 {{ readiness.data.value.policy.maximum_model_calls || '未限定' }} 次，Token 上限 {{ readiness.data.value.policy.maximum_total_tokens || '未限定' }}。</li>
+          <li>任务总截止：{{ readiness.data.value.policy.run_timeout_seconds ? readiness.data.value.policy.run_timeout_seconds + ' 秒' : '未配置总截止' }}。首段等待：{{ readiness.data.value.policy.first_text_timeout_seconds ? readiness.data.value.policy.first_text_timeout_seconds + ' 秒' : '未配置截止' }}；有证据原文摘录兜底{{ readiness.data.value.policy.extractive_fallback ? '已开启' : '未开启' }}。</li>
+          <li>正文流式交付{{ readiness.data.value.policy.token_delivery ? '已开启' : '未开启' }}；独立业务块提前交付{{ readiness.data.value.policy.progressive_delivery ? '已开启' : '未开启' }}；问数快路径{{ readiness.data.value.policy.analytics_fast_path ? '已开启' : '未开启' }}。</li>
+        </ul>
+        <p class="catalog-reading-note">不明确的问题先澄清；查询只限本人授权订单；取消后不再交付新正文；缺少适用资料时说明证据不足。摘录不表示故障已解决，不会自动提交售后。</p>
+        <p class="catalog-reading-note">耗时观测目前分布在单次任务摘要与结构化日志，尚未形成可比较的聚合样本；不据单次请求自动调整模型路由或缓存。</p>
+        <a v-if="access.data.value.permissions.includes('catalog.manage')" class="button secondary" href="#/catalog/manage">查看商品资料待办</a>
+      </template>
+      <button type="button" class="button secondary" :disabled="readiness.loading.value" @click="readiness.refresh">刷新能力与统计</button>
+    </section>
     <section class="catalog-management-form" aria-labelledby="admin-role-heading"><h2 id="admin-role-heading">当前角色与能力</h2><p>{{ roleNames }}</p><ul><li v-for="permission in access.data.value.permissions" :key="permission">{{ permissionLabels[permission] }}</li></ul><p class="catalog-reading-note">角色权限与功能开关共同生效。台账按独立读取权限开放；AI 商品标签提案有独立开关，订单、客户和物流写入尚未开放。</p><a v-if="catalog.data.value?.can_manage" class="button secondary" href="#/catalog/manage">进入商品管理</a><p v-else-if="access.data.value.permissions.includes('catalog.manage')" class="catalog-reading-note">{{ catalog.error.value ? '商品管理状态暂不可读，请在商品管理入口重新核对。' : '商品管理未开放或正在读取。' }}</p><p v-if="access.data.value.permissions.includes('knowledge.manage')" class="catalog-reading-note"><a href="#/knowledge">进入知识库</a>，上传能力仍受独立开关控制。</p></section>
     <section v-if="access.data.value.permissions.includes('audit.read')" class="catalog-management-form" aria-labelledby="admin-audit-heading">
       <h2 id="admin-audit-heading">管理变更审计</h2><p class="catalog-reading-note">只展示纳入审计后的成功变更，不代表全部访问日志；时间按本机时区显示。</p>

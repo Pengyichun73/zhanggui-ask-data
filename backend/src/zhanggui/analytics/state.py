@@ -38,3 +38,5 @@ class DataAgentContext:
     meta: Any
     warehouse: Any
     prompts: dict[str, str] = field(default_factory=dict)
+    sql_llm: Any = None
+    sql_context_max_chars: int | None = None

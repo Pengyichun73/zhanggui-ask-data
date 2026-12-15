@@ -1,11 +1,12 @@
 """客服意图识别。
 
-先用确定性规则覆盖明确表达，规则不命中时才调用模型。
-这样高频、关键词清晰的请求不会消耗模型额度，也不会因模型漂移改变行为。
+使用共享确定性规则；不明确的请求交由现有澄清流程处理。
 """
 
 import re
 from enum import StrEnum
+
+from zhanggui.service.routing import selected_goals, selected_service_clauses
 
 
 class ServiceIntent(StrEnum):
@@ -21,10 +22,7 @@ _ORDER_ID = re.compile(
     r"\b(?:[A-Za-z]{2,6}[0-9a-fA-F]{10,}|[A-Za-z]{0,4}\d{8,})\b", re.ASCII
 )
 
-_LOGISTICS = ("物流", "快递", "运单", "到哪", "配送进度", "签收")
-_POSTSALE = ("售后", "退货", "换货", "退款")
 _ORDER_LIST = ("我的订单", "订单列表", "查订单", "查询订单", "有哪些订单")
-_ORDER_DETAIL = ("订单详情", "订单信息", "订单状态")
 
 
 def extract_order_id(text: str) -> str | None:
@@ -36,12 +34,14 @@ def detect_intent(text: str) -> ServiceIntent:
     content = (text or "").strip()
     if not content:
         return ServiceIntent.UNKNOWN
-    if any(keyword in content for keyword in _POSTSALE):
+    goals = selected_goals(content)
+    selected_content = "；".join(selected_service_clauses(content))
+    if "eligibility" in goals:
         return ServiceIntent.POSTSALE_CHECK
-    if any(keyword in content for keyword in _LOGISTICS):
+    if "logistics" in goals:
         return ServiceIntent.LOGISTICS
-    if any(keyword in content for keyword in _ORDER_LIST):
+    if "order" in goals and any(keyword in selected_content for keyword in _ORDER_LIST):
         return ServiceIntent.ORDER_LIST
-    if any(keyword in content for keyword in _ORDER_DETAIL) or extract_order_id(content):
+    if "order" in goals or extract_order_id(selected_content):
         return ServiceIntent.ORDER_DETAIL
     return ServiceIntent.UNKNOWN
