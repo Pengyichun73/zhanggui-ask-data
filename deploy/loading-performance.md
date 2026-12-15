@@ -69,17 +69,18 @@ Worker 仍先验证 Access 身份，再转发请求；Cloudflare 上游请求保
 
 | 范围 | 源码默认/显式配置 | 含义与限制 |
 | --- | --- | --- |
-| Worker 并发 | APP_WORKER_CONCURRENCY=3 | 一个问数通道、两个其他能力通道；显式设为 1 时恢复混合串行。不是跨实例全局并发或模型请求总并发 |
+| Worker 并发 | APP_WORKER_CONCURRENCY=3 | 一个问数通道、两个其他能力通道；显式设为 1 时恢复混合串行。不是跨实例全局并发或模型请求总并发。L4 在任务事件中回报配置/实际通道与首次创建至领取的耗时，静态边界见 `queue-scheduling-l4.md` |
 | Worker 空闲/租约 | 0.5 秒轮询、60 秒租约，约租约/3 续租 | 不替换为建议值；续租失败会取消本次执行，但外部任务停止仍需实测 |
 | AI 模型调用 | AI_MAX_MODEL_CALLS=12 | 基于 LangChain callback 的任务内调用计数；0 表示不限制，不包含单独 Embedding/Rerank HTTP 调用的统一费用限额 |
-| AI Token | AI_MAX_TOTAL_TOKENS=0 | 默认不设总量上限；非零时根据已上报使用量在下一次模型调用前检查，缺失 usage、当前调用输出及供应方内部重试不能视为严格费用上限 |
-| AI 总超时 | AI_RUN_TIMEOUT_SECONDS=0 | 默认不设整个能力执行超时；非零使用 asyncio timeout，不保证外部数据库/GPU 工作已强制终止 |
+| AI Token | AI_MAX_TOTAL_TOKENS=32000 | 根据已上报使用量在下一次模型调用前检查；显式设 0 可关闭。缺失 usage、当前调用输出及供应方内部重试不能视为严格费用上限 |
+| AI 总超时 | AI_RUN_TIMEOUT_SECONDS=180 | 整个能力执行默认 180 秒截止；显式设 0 可关闭。使用 asyncio timeout，不保证外部数据库/GPU 工作已强制终止；旧运行环境中的显式 0 不会被默认值覆盖 |
 | 模型/推理请求 | LLM_TIMEOUT_SECONDS=60、INFERENCE_TIMEOUT_SECONDS=60 | 单请求超时，不是全任务超时或全部依赖总时长 |
 | 问数输出 | ANALYTICS_MAX_RESULT_ROWS=200，允许配置到 5000；查询超时 30 秒 | fetchmany(max+1) 只决定返回截断，不等于数据库扫描/驱动缓冲上限；SELECT-only 与 SQL 守卫仍是必要边界 |
 | SQL 纠错 | 最多一次纠错后重新校验 | 不引入自动无限重跑，不改变问题语义和执行权限 |
 | Schema 召回 | 字段/指标向量及 ES 每关键词最多 10 条命中 | 分级筛选后组装 Prompt；未设置额外的全 Schema 硬字符上限，不能宣称固定 Token 节省率 |
 | Embedding/Rerank | 默认 batch=16，rerank 请求最多 64 文档 | 维度/条数/有限性校验保留；本轮不改 provider 行为 |
 | 知识检索 | candidate=20、top_k=5、min_score=0.25、min_chunk_chars=30 | 重排窗口为 512 字符、步进 384，按现有实现执行；评分效果未实测 |
+| L3 可选知识预算 | 两开关默认关闭；总64窗、每片段4窗、重排阶段3秒 | 明确小范围内对 dense 已准入候选做词面+RRF，非新增召回；超时沿用已准入证据，非整个请求3秒。见 `knowledge-retrieval-l3.md`，未进行运行验收 |
 | 知识上下文 | KNOWLEDGE_MAX_CONTEXT_CHARS=12000 | 当前算法允许保留首个片段再决定后续片段，且标题/证据标签会额外增加字符；不是完整 Prompt 的硬 Token 上限。本轮不静默改变此兼容行为 |
 | 数据库连接池 | 源码平台 10+10、meta/dw 各 5+5、客服 5+5；本机 Compose 各池 2+0 | pool_size+max_overflow 为每进程、每引擎的上限，API/Worker/运维进程分别持有连接池，不能当作全系统固定连接数 |
 | 离线入库/OCR | 单文档处理循环；扫描默认 300 秒，租约 180 秒；OCR timeout 60 秒 | 普通 API 不解析文档。开关、批次批准与失败暂停继续保留，不为验证性能启动入库 |

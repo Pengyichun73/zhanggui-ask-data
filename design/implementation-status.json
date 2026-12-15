@@ -6,10 +6,23 @@
     "review": "../deploy/dual-workbench-d4-review.json",
     "migration0012Executed": true,
     "runtimeAccountDdlPrivileges": false,
-    "regression": {"passed": 511, "skipped": 1, "warnings": 12},
+    "regression": {
+      "passed": 511,
+      "skipped": 1,
+      "warnings": 12
+    },
     "mysqlAsgiAssertions": 263,
     "typeCheckAndBuild": "passed_796_modules",
-    "browserViewports": [[1440, 900], [390, 844]],
+    "browserViewports": [
+      [
+        1440,
+        900
+      ],
+      [
+        390,
+        844
+      ]
+    ],
     "realHttpSsePdfAndCancellation": "passed_loopback_trusted_gateway",
     "browserKnowledgeAnswer": "extractive_fallback",
     "customerHashUnchanged": true,
@@ -27,7 +40,9 @@
     "plan": "../docs/redesign-v2/14-dual-workbench-d3-proposals.md",
     "review": "../deploy/dual-workbench-d3-static-review.json",
     "route": "#/admin/proposals",
-    "commandTypes": ["catalog.variant_label.set"],
+    "commandTypes": [
+      "catalog.variant_label.set"
+    ],
     "maxTargets": 50,
     "ttlSeconds": 300,
     "defaultEnabled": false,
@@ -77,7 +92,11 @@
     "deploymentPerformed": false
   },
   "product": "掌柜智元",
-  "workflow": ["Stitch", "Figma", "Vue 3 frontend"],
+  "workflow": [
+    "Stitch",
+    "Figma",
+    "Vue 3 frontend"
+  ],
   "stitch": {
     "projectId": "820785472956709728",
     "url": "https://stitch.withgoogle.com/projects/820785472956709728",
@@ -109,10 +128,50 @@
     "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
     "url": "https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=6-56",
     "status": "editable_componentized_design_created",
-    "pages": { "foundations": "0:1", "components": "5:24", "screens": "6:56", "states": "8:24", "flows": "9:24" },
-    "frames": { "P01": "6:57", "P02": "6:154", "P03": "6:233", "P04": "6:321", "P05": "6:394", "P06": "6:494", "P07": "6:577", "P08": "6:674" },
-    "components": { "navigation": "5:52", "primaryButton": "5:59", "secondaryButton": "5:61", "statusBadge": "5:63", "featureCard": "5:65", "message": "5:69", "resultRow": "5:72", "executionStep": "5:77", "composer": "5:81", "sidebar": "5:87", "header": "5:133", "formField": "10:58" },
-    "stateFrames": { "pendingInput": "8:25", "queryFailure": "8:34", "cancelAndUncertainResult": "8:43", "shippingForm": "11:36", "postsaleForm": "11:69", "S1": "17:62", "S2": "17:227", "S3": "17:308", "S4": "17:397", "S5": "17:482", "S6": "17:561" },
+    "pages": {
+      "foundations": "0:1",
+      "components": "5:24",
+      "screens": "6:56",
+      "states": "8:24",
+      "flows": "9:24"
+    },
+    "frames": {
+      "P01": "6:57",
+      "P02": "6:154",
+      "P03": "6:233",
+      "P04": "6:321",
+      "P05": "6:394",
+      "P06": "6:494",
+      "P07": "6:577",
+      "P08": "6:674"
+    },
+    "components": {
+      "navigation": "5:52",
+      "primaryButton": "5:59",
+      "secondaryButton": "5:61",
+      "statusBadge": "5:63",
+      "featureCard": "5:65",
+      "message": "5:69",
+      "resultRow": "5:72",
+      "executionStep": "5:77",
+      "composer": "5:81",
+      "sidebar": "5:87",
+      "header": "5:133",
+      "formField": "10:58"
+    },
+    "stateFrames": {
+      "pendingInput": "8:25",
+      "queryFailure": "8:34",
+      "cancelAndUncertainResult": "8:43",
+      "shippingForm": "11:36",
+      "postsaleForm": "11:69",
+      "S1": "17:62",
+      "S2": "17:227",
+      "S3": "17:308",
+      "S4": "17:397",
+      "S5": "17:482",
+      "S6": "17:561"
+    },
     "stateDesignStatus": "six_editable_componentized_states_and_full_screenshot_readback_complete",
     "stateComponentManifest": "figma/state-components.json",
     "stateReadbackEvidence": "figma/state-readback.json",
@@ -121,7 +180,10 @@
     "variableCollection": "VariableCollectionId:4:2",
     "fontFamily": "Noto Sans SC",
     "fontSubstitution": "Microsoft YaHei was unavailable in Figma; the confirmed available SC font is used for Chinese text. The frontend falls back to installed Chinese fonts where needed.",
-    "mainFrameSize": { "width": 1440, "height": 1100 },
+    "mainFrameSize": {
+      "width": 1440,
+      "height": 1100
+    },
     "mainFramesVisualReadback": true,
     "mainFramesTextOutsideBounds": 0,
     "fullUiRasterLayers": 0,
@@ -133,7 +195,16 @@
     "framework": "Vue 3 + TypeScript + Vite",
     "status": "analytics_knowledge_and_readonly_service_connected",
     "previewUrl": "http://127.0.0.1:5190/",
-    "routes": ["/workspace", "/sessions/:sessionId", "/knowledge", "/knowledge/documents/:documentId", "/analytics", "/service", "/tasks", "/tasks/:runId"],
+    "routes": [
+      "/workspace",
+      "/sessions/:sessionId",
+      "/knowledge",
+      "/knowledge/documents/:documentId",
+      "/analytics",
+      "/service",
+      "/tasks",
+      "/tasks/:runId"
+    ],
     "routing": "hash routes",
     "dataMode": "backend_readonly_with_explicit_offline_demo",
     "dataPersistence": "sessionStorage_service_session_id_and_backend_mysql",
@@ -159,10 +230,16 @@
     "testsGeneratedOrRun": true,
     "functionalAcceptanceClaim": false
   },
-  "deployment": { "performed": false, "gitCommitOrPushPerformed": false },
+  "deployment": {
+    "performed": false,
+    "gitCommitOrPushPerformed": false
+  },
   "stateDesignTask": {
     "completedOn": "2026-12-02",
-    "scope": ["design/", "docs/design/"],
+    "scope": [
+      "design/",
+      "docs/design/"
+    ],
     "status": "ready_for_caller_owned_View_implementation",
     "manifest": "state-chain-manifest.json",
     "handoff": "../docs/design/service-state-handoff.md",
@@ -184,7 +261,10 @@
     "manifest": "knowledge-typography-manifest.json",
     "handoff": "../docs/design/knowledge-typography-handoff.md",
     "figmaPageId": "23:109",
-    "frames": {"knowledgeAutomation": "26:83", "workspaceTypography": "27:158"},
+    "frames": {
+      "knowledgeAutomation": "26:83",
+      "workspaceTypography": "27:158"
+    },
     "tokens": "typography/tokens.json",
     "cssTokens": "typography/tokens.css",
     "dataMode": "explicit_synthetic_examples_not_live_ingestion",
@@ -200,16 +280,44 @@
     "manifest": "round2-layout/manifest.json",
     "review": "round2-layout/review.json",
     "designSystem": "assets/17658321430592225279",
-    "screens": { "A": "21764517d11845c3bf3e8c1dcd0c4eaa", "B1": "e53794d02f41438c9ed2bcab8cace584", "B2": "ab4b32e84e5f4ca1be7b8adb1ce7463e" },
-    "targetLogicalFrames": { "A": [1440, 900], "B1": [760, 900], "B2": [1280, 800] },
-    "stitchRasterExport": [2560, 2048],
+    "screens": {
+      "A": "21764517d11845c3bf3e8c1dcd0c4eaa",
+      "B1": "e53794d02f41438c9ed2bcab8cace584",
+      "B2": "ab4b32e84e5f4ca1be7b8adb1ce7463e"
+    },
+    "targetLogicalFrames": {
+      "A": [
+        1440,
+        900
+      ],
+      "B1": [
+        760,
+        900
+      ],
+      "B2": [
+        1280,
+        800
+      ]
+    },
+    "stitchRasterExport": [
+      2560,
+      2048
+    ],
     "figma": {
       "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
       "pageId": "37:24",
       "pageName": "Round 2 · Layout & Cards",
-      "frames": { "A": "42:250", "B1": "45:187", "B2": "47:475" },
+      "frames": {
+        "A": "42:250",
+        "B1": "45:187",
+        "B2": "47:475"
+      },
       "layoutGeometryCard": "57:328",
-      "variableCollections": { "primitives": "VariableCollectionId:37:25", "semantic": "VariableCollectionId:37:64", "semanticVariableCount": 63 },
+      "variableCollections": {
+        "primitives": "VariableCollectionId:37:25",
+        "semantic": "VariableCollectionId:37:64",
+        "semanticVariableCount": 63
+      },
       "originalLogoHash": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
       "tableNumericImplementation": "Roboto Mono 14px/22px values; Figma TNUM style setter unavailable",
       "engineeringTextFoundInFrames": 0
@@ -226,7 +334,11 @@
     "designAuthority": "round2-layout/manifest.json and round2-layout/review.json plus user-locked implementation rules",
     "figmaReadback": {
       "method": "official Figma Plugin API property inspection and rendered screenshots",
-      "frames": ["42:250", "45:187", "47:475"],
+      "frames": [
+        "42:250",
+        "45:187",
+        "47:475"
+      ],
       "geometryCard": "57:328",
       "figmaModified": false,
       "originalLogoSha1": "be74ca0e109e3372cb5b3e5328b88633f3ca6092",
@@ -253,7 +365,14 @@
       "fontPolicy": "Existing system and monospace stacks; no external font or Roboto Mono added",
       "breakpoints": "CSS media queries and matchMedia keep literal thresholds; layout-breakpoint tokens document matching geometry because CSS variables cannot be used in media conditions"
     },
-    "preserved": ["platform state and hash routes", "API and SSE contracts", "native details/summary semantics", "service S1-S6 state logic", "disabled business writes and expired option groups", "unarchived document-detail entry"],
+    "preserved": [
+      "platform state and hash routes",
+      "API and SSE contracts",
+      "native details/summary semantics",
+      "service S1-S6 state logic",
+      "disabled business writes and expired option groups",
+      "unarchived document-detail entry"
+    ],
     "verification": {
       "vueTscNoEmit": "passed",
       "viteBuild": "passed without warnings",
@@ -310,7 +429,24 @@
     ],
     "acceptanceReport": "round3-polish/acceptance/browser-review.json",
     "verification": {
-      "viewports": [[1440, 900], [1280, 800], [760, 900], [390, 844]],
+      "viewports": [
+        [
+          1440,
+          900
+        ],
+        [
+          1280,
+          800
+        ],
+        [
+          760,
+          900
+        ],
+        [
+          390,
+          844
+        ]
+      ],
       "middleMetadataBreakpointAt1024": "two columns",
       "browserAcceptance": "passed in isolated synthetic contexts for all three pages",
       "keyboardFocusObservations": 32,
@@ -333,19 +469,34 @@
     "completedOn": "2026-12-05",
     "status": "passed_with_explicit_uncovered_states",
     "report": "round3-polish/acceptance/live-smoke.json",
-    "scope": ["real backend SSE", "analytics cancellation", "knowledge citations", "read-only customer service", "tasks view source labels"],
+    "scope": [
+      "real backend SSE",
+      "analytics cancellation",
+      "knowledge citations",
+      "read-only customer service",
+      "tasks view source labels"
+    ],
     "analytics": "SQL and a 50-row table returned through run.completed",
     "cancellation": "cancel POST 200; snapshot read 200; UI reached cancelled; no undefined run requests",
     "service": "order detail, logistics and postsale eligibility completed read-only; write actions remained disabled",
     "knowledge": "5 citations returned; auto-follow stopped after upward scrolling and resumed from the bottom affordance",
-    "uncovered": ["real S5 expired options", "real S6 uncertain result", "real run.interrupted", "read-only resubmission from tasks"],
+    "uncovered": [
+      "real S5 expired options",
+      "real S6 uncertain result",
+      "real run.interrupted",
+      "read-only resubmission from tasks"
+    ],
     "businessWritesPerformed": false,
     "deploymentPerformed": false
   },
   "k01Citations": {
     "updatedOn": "2026-12-06",
     "status": "code_complete_pending_runtime_verification",
-    "workflow": ["Stitch", "Figma", "Vue"],
+    "workflow": [
+      "Stitch",
+      "Figma",
+      "Vue"
+    ],
     "manifest": "k01-citations/manifest.json",
     "review": "k01-citations/review.json",
     "contract": "k01-citations/README.md",
@@ -550,7 +701,11 @@
   "runtimeAcceptance20261207": {
     "status": "local_scoped_acceptance_passed_public_release_in_progress",
     "report": "../deploy/acceptance-20261207.md",
-    "backendRegression": {"passed": 406, "skipped": 1, "warnings": 7},
+    "backendRegression": {
+      "passed": 406,
+      "skipped": 1,
+      "warnings": 7
+    },
     "realMysqlReadonlyIntegration": "passed_with_business_counts_unchanged",
     "realModelsAndVectors": "Knowledge, analytics and unified order/logistics/manual/eligibility completed with actual evidence",
     "pdfOriginals": "Enabled explicitly for authenticated viewers of their own referenced published documents; local cache only; HEAD/Range and forged-reference rejection passed",
@@ -564,12 +719,23 @@
   "m1Workspace": {
     "updatedOn": "2026-12-08",
     "status": "design_and_code_complete_browser_acceptance_pending",
-    "workflow": ["Stitch", "Figma", "Vue"],
+    "workflow": [
+      "Stitch",
+      "Figma",
+      "Vue"
+    ],
     "manifest": "m1-workspace/manifest.json",
     "review": "m1-workspace/review.json",
     "stitchProjectId": "820785472956709728",
     "figmaPageId": "79:24",
-    "figmaFrames": { "desktop": "80:54", "compact": "80:181", "tablet": "80:286", "mobile": "80:382", "collapsed": "80:434", "source": "80:548" },
+    "figmaFrames": {
+      "desktop": "80:54",
+      "compact": "80:181",
+      "tablet": "80:286",
+      "mobile": "80:382",
+      "collapsed": "80:434",
+      "source": "80:548"
+    },
     "entry": "#/catalog",
     "legacyRoutesAndSessionReferencesRetained": true,
     "backendOrApiContractChanged": false,
@@ -587,11 +753,19 @@
     "manifest": "m2-catalog/manifest.json",
     "report": "../deploy/m2-catalog.md",
     "figmaPageId": "88:24",
-    "figmaFrames": { "list": "89:46", "detail": "89:84", "mobileList": "89:120", "mobileDetail": "89:148" },
+    "figmaFrames": {
+      "list": "89:46",
+      "detail": "89:84",
+      "mobileList": "89:120",
+      "mobileDetail": "89:148"
+    },
     "stitchNewProposal": "Two generation calls timed out; not retried and no new screen recovered. M1 reviewed Stitch layout reused for Figma incremental design",
     "readonlyCatalogApis": 4,
     "candidateSkus": 3,
-    "candidateSpecifications": { "known": 7, "unknown": 2 },
+    "candidateSpecifications": {
+      "known": 7,
+      "unknown": 2
+    },
     "preservedM1Preview": "#/catalog-preview",
     "typeCheckAndBuild": "passed",
     "pythonAstAndManifestValidation": "passed_without_database_connection",
@@ -610,8 +784,16 @@
     "newPageLayoutOrDesignServiceWrite": false,
     "requestVersion": "catalog-context.v1",
     "snapshotVersion": "catalog-snapshot.v1",
-    "typedBlocks": ["product_cards", "ui_action"],
-    "confirmationOnlyUiActions": ["open_product", "highlight_spec", "apply_filters", "open_comparison"],
+    "typedBlocks": [
+      "product_cards",
+      "ui_action"
+    ],
+    "confirmationOnlyUiActions": [
+      "open_product",
+      "highlight_spec",
+      "apply_filters",
+      "open_comparison"
+    ],
     "legacyCaseAuthorizationAndOriginalAccessRetained": true,
     "featureFlagsDefaultDisabled": true,
     "typeCheckAndBuild": "passed",
@@ -631,7 +813,11 @@
     "report": "../deploy/m4-selection.md",
     "stitchScreenId": "c17ebe00604243a996a1d4de8b76f701",
     "figmaPageId": "95:24",
-    "figmaFrames": { "compare": "95:30", "selection": "95:93", "mobile": "95:148" },
+    "figmaFrames": {
+      "compare": "95:30",
+      "selection": "95:93",
+      "mobile": "95:148"
+    },
     "sourceCandidate": "Tenda AC8 V5.0 manufacturer datasheet; 3 known specifications and 1 unknown; not imported",
     "comparisonLimit": 4,
     "localSelectionLimit": 50,
@@ -657,10 +843,24 @@
     "runbook": "../deploy/catalog-ga-runbook.md",
     "releaseGate": "../deploy/catalog-ga.json",
     "readonlyStatusCommand": "node scripts/catalog-release-status.mjs",
-    "completedStaticStages": ["GA-01", "GA-02", "GA-03"],
+    "completedStaticStages": [
+      "GA-01",
+      "GA-02",
+      "GA-03"
+    ],
     "publicationAuthorization": "pending_GA-04",
     "ready": false,
-    "fixes": ["new-run admission separated from draining and recovery", "accepted idempotent request readable when admission disabled", "transactional catalog result and publication scope validation", "import collection/model/source checks", "uncertain request retained after 408/429", "closed copilot does not restart observation on late acknowledgement", "unknown contracts degrade without executable actions", "build-time catalog entry rollback", "local selection optimistic storage baseline check"],
+    "fixes": [
+      "new-run admission separated from draining and recovery",
+      "accepted idempotent request readable when admission disabled",
+      "transactional catalog result and publication scope validation",
+      "import collection/model/source checks",
+      "uncertain request retained after 408/429",
+      "closed copilot does not restart observation on late acknowledgement",
+      "unknown contracts degrade without executable actions",
+      "build-time catalog entry rollback",
+      "local selection optimistic storage baseline check"
+    ],
     "pageLayoutRedesigned": false,
     "typeCheckAndBuild": "passed",
     "pythonAstAndCandidateSchemas": "passed_without_database_connection",
@@ -678,7 +878,13 @@
     "report": "../deploy/visual-step1.md",
     "stitchScreenId": "fe93feba952a4743883f4dc9dedfafa2",
     "figmaPageId": "99:24",
-    "themes": ["light", "dark", "nordic", "emerald", "alabaster"],
+    "themes": [
+      "light",
+      "dark",
+      "nordic",
+      "emerald",
+      "alabaster"
+    ],
     "blueprintTemplates": 10,
     "unknownBlueprint": "neutral",
     "existingImageAndApiContractRetained": true,
@@ -696,7 +902,10 @@
     "report": "../deploy/catalog-facets-step2.md",
     "stitchScreenId": "6fd75c5574aa4228848b3a71a9baa688",
     "figmaPageId": "103:24",
-    "figmaFrames": { "desktop": "103:25", "mobile": "103:91" },
+    "figmaFrames": {
+      "desktop": "103:25",
+      "mobile": "103:91"
+    },
     "domainCountsFromDatabase": true,
     "legacyQueryAndContextDefaultsRetained": true,
     "newDatabaseSchemaOrRestPaths": false,
@@ -715,7 +924,10 @@
     "manifest": "catalog-management/manifest.json",
     "report": "../deploy/catalog-management-step3.md",
     "figmaPageId": "106:24",
-    "figmaFrames": {"desktop": "106:25", "mobile": "106:92"},
+    "figmaFrames": {
+      "desktop": "106:25",
+      "mobile": "106:92"
+    },
     "managementDefaultEnabled": false,
     "mediaDefaultEnabled": false,
     "explicitOwnerAndOriginRequired": true,
@@ -725,7 +937,10 @@
     "testsGeneratedModifiedOrRun": true,
     "servicesStarted": true,
     "migrationOrUploadExecuted": true,
-    "migrationsExecuted": ["0009_catalog.sql", "0010_catalog_management.sql"],
+    "migrationsExecuted": [
+      "0009_catalog.sql",
+      "0010_catalog_management.sql"
+    ],
     "realImageUploadExecuted": true,
     "limitedAcceptanceReport": "../deploy/catalog-demo-acceptance-20261208.md",
     "runtimeReport": "../deploy/catalog-minio.md",
@@ -734,5 +949,339 @@
     "deploymentPerformed": false,
     "ready": false
   },
-  "nextPhase": "D4 core runtime acceptance completed against the uncommitted D1-D4 working tree, including migration 0012. Fixtures were removed, temporary roles revoked, candidate containers removed and started services stopped; shared gateway preserved. D2 Figma reauthentication, public human-auth acceptance and separately authorized publication remain pending. D1-D3 entries above retain their historical static-only evidence."
+  "knowledgeRecoveryN1": {
+    "updatedOn": "2026-12-14",
+    "status": "runtime_preview_complete_recovery_blocked_missing_cache",
+    "report": "../deploy/knowledge-recovery-n1.md",
+    "defaultEnabled": false,
+    "pdfReadOrWritten": false,
+    "ocrOrEmbeddingExecuted": false,
+    "migrationExecuted": false,
+    "recoveryExecuted": false,
+    "currentLocalConfiguredDatabaseSnapshot": "2026-12-15 Compose runtime verified: 37 published documents, 2035 chunks; 11 failed_or_expired candidates have no revision cache directory",
+    "currentSchemaMismatch": "none_observed_in_verified_compose_runtime; generic_dotenv_target_excluded",
+    "productionDatabaseVerified": true,
+    "pytestRun": true,
+    "staticValidation": "passed_python_ast_node_syntax_json_diff_check_vue_tsc_vite_build"
+  },
+  "answerQualityRoutingN2": {
+    "updatedOn": "2026-12-14",
+    "status": "implemented_static_only",
+    "report": "../deploy/answer-quality-routing-n2.md",
+    "routingVersion": "readonly-service.v3",
+    "decisionSummarySchema": "decision-summary.v1",
+    "modelQualityEvaluation": false,
+    "realModelOrVectorCalls": false,
+    "pdfOrOcr": false,
+    "staticValidation": "python_ast_passed_vue_tsc_vite_build_passed_status_json_passed_diff_check_passed",
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "selectionServiceLoopN3": {
+    "updatedOn": "2026-12-14",
+    "status": "implemented_static_only",
+    "report": "../deploy/selection-service-loop-n3.md",
+    "scope": "Selection plan current-fact review leads to an explicit, manual-send purchased-service session without adding order write operations",
+    "newDependenciesTablesOrRestPaths": false,
+    "realModelOrVectorCalls": false,
+    "pdfOrOcr": false,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "serviceExperienceN4": {
+    "updatedOn": "2026-12-14",
+    "status": "static_review_complete_runtime_acceptance_pending",
+    "report": "../deploy/service-readiness-n4.md",
+    "existingProgressCancellationSourcePreview": "source_reviewed",
+    "latencySamplesAggregated": false,
+    "modelRoutingOrCacheChanged": false,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "realModelOrVectorCalls": false,
+    "browserOrPublicIdentityAcceptance": false,
+    "gitCommitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "serviceReadinessCompletionPlan": {
+    "updatedOn": "2026-12-15",
+    "report": "../deploy/service-readiness-completion-plan-20261214.md",
+    "acceptanceReport": "../deploy/service-readiness-acceptance-20261215.md",
+    "step1SafeAcceptance": "137_passed_in_10_explicit_non_pdf_modules; 7_node_contract_groups; vue_tsc_and_vite_build_passed",
+    "step2N1ReadOnlyPreview": "complete_11_candidates_blocked_missing_cache; published_37_chunks_2035_and_analytics_projections_match",
+    "step3N2": "19_route_cases_passed; real_knowledge_13.03s_extractive_fallback; real_analytics_35.18s_matches_warehouse; generation_quality_pending",
+    "step4N3": "real_readonly_service_and_owner_isolation_passed; plan_facts_and_persistence_passed; full_page_continuation_pending",
+    "step5N4": "four_viewport_isolated_component_browser_passed; full_app_network_and_public_identity_pending",
+    "pdfGeneratingTestsExecuted": false,
+    "pdfAccessedOrChanged": false,
+    "servicesStarted": true,
+    "servicesRestoredStopped": true,
+    "sharedGatewayPreserved": true,
+    "businessDataWritten": false,
+    "temporaryPlatformRecordsCleaned": true,
+    "realModelOrVectorCalls": true,
+    "commitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "analyticsDeterministicL1": {
+    "updatedOn": "2026-12-15",
+    "status": "fixed_eight_case_result_reconciliation_passed_production_disabled",
+    "report": "../deploy/analytics-deterministic-l1.md",
+    "flag": "ANALYTICS_DETERMINISTIC_ENABLED",
+    "defaultEnabled": false,
+    "staticValidation": "four_python_files_ast_parsed; implementation_status_json_parsed; git_diff_check_passed_with_existing_crlf_conversion_notices",
+    "scope": "Five approved aggregates, global or region grouping, one explicit year or database-relative current/previous year; unmatched requests retain original graph",
+    "modelOrRetrievalClientsOnMatchedBranch": false,
+    "testsGeneratedModifiedOrRun": true,
+    "fullTestSuiteRun": false,
+    "servicesStarted": false,
+    "realModelOrVectorCalls": false,
+    "pdfAccessedOrChanged": false,
+    "commitOrPushPerformed": false,
+    "deploymentPerformed": false,
+    "runtimeAcceptance": "Authorized real Meta/DW read-only evaluation: all eight supported cases passed SQL and returned-table reconciliation, covering all five approved metrics. ORDER_COUNT=115, ORDER_QUANTITY=622, ORDER_CUSTOMERS=20. Six unsupported parse cases correctly fell back without invoking the graph. ready_to_enable now requires full case and metric coverage; production flag remains false. No model/vector calls or database writes in L1; NULL/unmatched-region fixtures and end-to-end task acceptance remain pending.",
+    "runtimeEvaluationScript": "../scripts/evaluate-analytics-l1.py",
+    "authorizedEvaluationModifiedAndRun": true,
+    "runtimeReport": "../deploy/analytics-l1-runtime-20261215.md"
+  },
+  "analyticsSqlContextL2": {
+    "updatedOn": "2026-12-15",
+    "status": "same_route_sql_correctness_passed_latency_not_established",
+    "report": "../deploy/analytics-context-l2.md",
+    "flag": "ANALYTICS_COMPACT_CONTEXT_ENABLED",
+    "defaultEnabled": false,
+    "staticValidation": "six_python_files_ast_parsed; implementation_status_json_and_compose_yaml_parsed; api_worker_env_file_inheritance_and_five_template_settings_reviewed; ten_source_and_record_files_whitespace_clean; git_diff_check_passed; no_model_or_database_calls; minimal_tcp_connectivity_diagnostic_only",
+    "defaultPromptMaxChars": 18000,
+    "sqlModelOverrideDefault": null,
+    "scope": "SQL generation/correction model profile, compact complete-schema context limited to selected metric definitions and prompt character budget; preserve original planning models and runtime SQL safeguards",
+    "followUp": "Six fixed-candidate real SQL generations (three pairs, alternating order) matched approved DW references. Same requested/returned group/auto route; physical model identity not exposed. Compact context reduced characters but was slower in two of three cases, including 79.80s; keep production flag disabled. Full graph, budget/cancel boundaries and stable-latency acceptance remain pending.",
+    "testsGeneratedModifiedOrRun": true,
+    "fullTestSuiteRun": false,
+    "servicesStarted": false,
+    "realModelOrVectorCalls": true,
+    "pdfAccessedOrChanged": false,
+    "commitOrPushPerformed": false,
+    "deploymentPerformed": false,
+    "runtimeEvaluationScript": "../scripts/evaluate-analytics-l2.py",
+    "authorizedEvaluationCreatedAndRun": true,
+    "vectorCalls": false,
+    "runtimeComparison": {
+      "caseCount": 3,
+      "comparisonCalls": 6,
+      "initialProbeCalls": 2,
+      "correctResults": 6,
+      "legacyMeanModelMs": 32752.83,
+      "compactMeanModelMs": 45075.65,
+      "legacyMedianModelMs": 32842.5,
+      "compactMedianModelMs": 31565.75,
+      "compactMaxModelMs": 79799.59,
+      "latencyImprovementEstablished": false,
+      "productionFlagEnabled": false
+    }
+  },
+  "knowledgeRetrievalL3": {
+    "updatedOn": "2026-12-15",
+    "status": "implemented_static_only_runtime_acceptance_pending",
+    "report": "../deploy/knowledge-retrieval-l3.md",
+    "flags": [
+      "KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED",
+      "KNOWLEDGE_RERANK_BUDGET_ENABLED"
+    ],
+    "defaultEnabled": false,
+    "staticValidation": "retrieval_capability_and_config_python_ast_parsed; implementation_status_json_parsed; git_diff_check_passed; no_application_import_or_network_calls",
+    "scope": "Candidate-union helper preserves dense anchors and admits at most configured secondary candidates before stable RRF ordering; runtime secondary ranking is lexical over dense hits only; fusion/rerank failures restore the pre-fusion dense baseline plus separately authorized governance supplements; bounded rerank windows and cooperative stage timeout remain optional",
+    "defaultMaxWindows": 64,
+    "defaultWindowsPerChunk": 4,
+    "defaultRerankTimeoutSeconds": 3,
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "realModelOrVectorCalls": false,
+    "pdfAccessedOrChanged": false,
+    "commitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "queueSchedulingL4": {
+    "updatedOn": "2026-12-15",
+    "status": "implemented_static_only_runtime_acceptance_pending",
+    "report": "../deploy/queue-scheduling-l4.md",
+    "events": [
+      "run.queued.channel",
+      "run.started.channel",
+      "run.started.queue_wait_ms",
+      "run.started.queue_wait_basis"
+    ],
+    "channels": ["shared", "analytics", "general"],
+    "queueWait": "first_attempt_created_at_to_claim_only; null_for_retry_or_clock_skew",
+    "frontend": "actual queued channel, started channel, queue wait and existing progress steps",
+    "workerConcurrencyOne": "shared_channel",
+    "crossInstanceGlobalConcurrency": false,
+    "staticValidation": "four_python_ast_files; vue-tsc_and_vite_build_passed_801_modules; implementation_json_valid; git_diff_check_passed; no_tests_or_runtime_io",
+    "testsGeneratedModifiedOrRun": false,
+    "servicesStarted": false,
+    "realModelOrDatabaseCalls": false,
+    "commitOrPushPerformed": false,
+    "deploymentPerformed": false
+  },
+  "latencyReleaseAcceptance20261215": {
+    "updatedOn": "2026-12-15",
+    "status": "deployed_targeted_acceptance_passed_with_documented_gaps",
+    "report": "../deploy/analytics-ai-l1-l4-acceptance-20261215.md",
+    "form": "../deploy/analytics-ai-l1-l4-acceptance-form.md",
+    "source": "local_uncommitted_source",
+    "sourceCommit": null,
+    "vercelDeploymentId": "dpl_AayF3cTNyhZcqDPeYa7XCVjLPxvc",
+    "vercelState": "READY",
+    "backendSourceFingerprint": "a4507c7e263b3cd23c88f527bcb63c80bc9a7bc28748bdf8b1164dfa8df2ad30",
+    "productionAssetSha256": "799b39f3d109249585089ae0e531bbd253f934a2975fef3b62210ce14c9c5b06",
+    "workerSourceModulesMatched": 4,
+    "backendTargetedRegression": {"passed": 185, "warnings": 18, "fullSuite": false},
+    "frontendBuild": "vue-tsc_and_vite_passed_801_modules_with_production_public_parameters",
+    "frontendContracts": "six_existing_contracts_and_isolated_L4_queue_reducer_passed",
+    "L1": {"supportedPassed": 8, "unsupportedFallbackPassed": 6, "approvedMetricsCovered": 5, "medianMs": 1130.66},
+    "L2": {"pairs": 3, "correct": 6, "legacyMedianModelMs": 11342.78, "compactMedianModelMs": 56888.1, "latencyImprovementEstablished": false},
+    "L3": {"cases": 3, "configurationsPerCase": 4, "scopeChecksPassed": 12, "goldLabelsAvailable": false, "qualityImprovementEstablished": false},
+    "L4": {"realRuns": 2, "channels": ["analytics", "general"], "sseReplayAndOwnerIsolationPassed": true, "temporaryRecordsCleaned": true},
+    "productionAlgorithmFlagsEnabled": false,
+    "productionWorkerConcurrency": 3,
+    "pdfAccessedOrChanged": false,
+    "transactionDataWritten": false,
+    "ingestionOrIndexRebuildPerformed": false,
+    "commitOrPushPerformed": false,
+    "ready": false,
+    "remaining": ["NULL/unmatched_dimension_and_year_boundaries", "provider_truncation_and_full_fault_injection", "human_labelled_retrieval_quality_and_randomized_latency_comparison", "single_worker_and_multi_instance_runtime", "human_browser_login_and_app_session_revocation"]
+  },
+  "analyticsL1BoundaryAcceptance20261215": {
+    "status": "targeted_boundaries_passed_not_production_enablement",
+    "report": "../deploy/analytics-l1-boundary-20261215.md",
+    "isolatedL1L2BoundaryTestsPassed": 33,
+    "calibrationToolTestsPassed": 14,
+    "mysqlReadOnlyCteCasesPassed": 12,
+    "mysqlVersion": "8.0.46",
+    "currentWarehouseSupportedPassed": 8,
+    "unsupportedParserCasesPassed": 6,
+    "currentScriptMedianMs": 736.92,
+    "scriptLatencyIncludesReferenceQueries": true,
+    "dataTunnelRestored": true,
+    "productionEnablement": false,
+    "pdfAccessedOrChanged": false,
+    "transactionDataWritten": false,
+    "fullTestSuiteRun": false,
+    "commitOrDeploymentPerformed": false,
+    "remaining": ["persistent_task_cancel_lease_restart_matrix", "production_explain_fault_injection", "public_browser_acceptance"]
+  },
+  "knowledgeHumanCalibrationV1": {
+    "status": "human_approved_dense_and_isolated_bm25_evaluated",
+    "report": "../deploy/knowledge-calibration-v1.md",
+    "seeds": "../evaluation/knowledge/calibration-v1.json",
+    "manuals": 3,
+    "frozenChunks": 480,
+    "cases": 16,
+    "positiveEvidenceCases": 12,
+    "boundaryCasesWithoutPositiveGold": 4,
+    "evidenceAssertions": 15,
+    "scopeChecksPassed": 16,
+    "scopeCatalog": "frozen_three_manual_catalog_not_full_live_catalog",
+    "datasetHash": "6faa740f8bbbef2771e282bcfa7b24284faa298818deebc86d4f843713311c47",
+    "humanApproved": 16,
+    "humanPending": 0,
+    "humanGoldReady": true,
+    "publishedPointersRechecked": true,
+    "crossDatabaseAtomicSnapshot": false,
+    "retrievalOrGenerationEvaluated": true,
+    "generationEvaluated": false,
+    "specialReview": "historical_transcription_included_in_user_approved_reference_set",
+    "pdfAccessedOrChanged": false
+  },
+  "knowledgeBm25Experiment20261215": {
+    "status": "milvus_25_native_bm25_production_enabled_with_dense_fallback",
+    "report": "../deploy/knowledge-bm25-experiment-20261215.md",
+    "milvusVersion": "v2.5.27",
+    "experimentCollection": "zg_kcal_bm25_6faa740f",
+    "experimentRows": 480,
+    "positiveCases": 12,
+    "repetitions": 2,
+    "denseStableAllEvidence": 8,
+    "sparseStableAllEvidence": 5,
+    "hybridStableAllEvidence": 10,
+    "hybridRecoveredDenseMissCases": 3,
+    "hybridRegressedDenseHitCases": 1,
+    "scopeViolations": 0,
+    "rollbackProbeRemoved": true,
+    "publishedCorpusAndCatalogUnchanged": true,
+    "milvusUpgraded": true,
+    "productionEnablement": true,
+    "generationEvaluated": false,
+    "pdfAccessedOrChanged": false,
+    "offlineCandidateUnionSimulation": {
+      "denseTopK": 20,
+      "maxSecondaryAdditions": 8,
+      "denseStableAllEvidence": 8,
+      "unionStableAllEvidence": 11,
+      "positiveCases": 12,
+      "endToEndRerankEvaluated": false
+    },
+    "candidateUnionImplementation": "source_updated_static_only; dense_anchors_retained; fusion_failure_returns_dense_baseline; runtime_secondary_candidates_are_lexical_rank_of_dense_hits; native_bm25_not_connected",
+    "milvus25UpgradePlan": "../deploy/milvus-25-native-bm25-upgrade-plan.md",
+    "milvus25UpgradeExecuted": true,
+    "milvus25BackupRestoreDrill": true,
+    "pymilvusCompatibilityMatrix": true,
+    "nativeBm25ProductionCollection": "zg_knowledge_bm25_v1_20261215",
+    "nativeBm25ProductionRows": 2035,
+    "productionDenseStableAllEvidence": 8,
+    "productionUnionStableAllEvidence": 10,
+    "productionScopeViolations": 0,
+    "productionBackup": "zg_post25_bm25_20261215",
+    "finalColdSnapshot": "F:/ZhangguiBackups/milvus-20261215/cold-final-20261215",
+    "rerankBudgetEnabled": false,
+    "multiGoalCasesPending": ["lenovo-multi-goal", "two-manuals"]
+  },
+  "latencyStage4AndL4FaultMatrix20261215": {
+    "status": "L2_comparison_completed_without_stable_latency_gain; L4_fault_subset_passed; public_auth_pending",
+    "followUpPlan": "../deploy/ai-optimization-follow-up-plan-20261215.md",
+    "L3Bm25RuntimeStateRequiresFreshReadback": true,
+    "report": "../deploy/analytics-context-l2.md",
+    "acceptance": "../deploy/queue-scheduling-l4.md",
+    "privateRawReport": ".deploy/stage4-5-20261215/analytics-l2-stage4.json",
+    "fixedRoute": "trae-cn/glm-5.3-flash",
+    "physicalModelIdentityExposed": false,
+    "requestConcurrency": 1,
+    "legacyCalls": 8,
+    "legacyCorrect": 6,
+    "legacyMedianModelRoundTripMs": 14171.745,
+    "compactCalls": 8,
+    "compactCorrect": 7,
+    "compactMedianModelRoundTripMs": 12836.89,
+    "compactLatencyGainEstablished": false,
+    "deterministicCalls": 2,
+    "deterministicCorrect": 2,
+    "deterministicMedianTotalMs": 760.56,
+    "singleAndMultiWorkerChannelsPassed": true,
+    "sseHttpDisconnectResumePassed": true,
+    "cancelRaceAndLeaseFencingPassed": true,
+    "realWorkerRestartReclaimedLease": true,
+    "restartSyntheticCapabilityCompleted": false,
+    "temporaryRecordsCleaned": true,
+    "publicOtpTurnstileAndAppRevocation": "pending_user_browser_authentication",
+    "ready": false
+  },
+  "optimizationBaseline20261215": {
+    "status": "phase0_read_only_inventory_completed_with_release_mismatch_and_public_tunnel_blocker",
+    "report": "../deploy/optimization-baseline-20261215.md",
+    "workspaceHead": "4005d35be4f57a389ca6523e82a2fa3e9cd5a3e7",
+    "workspaceHasUncommittedChanges": true,
+    "latestVercelProductionReady": true,
+    "latestVercelGitShaKnown": false,
+    "localApiWorkerShareImage": true,
+    "apiWorkerImageSha256": "33c2067657643789c90b97e2b68b23799e6decb74e3e32b8321e9784e60c96ae",
+    "publicTunnel": "down",
+    "milvusServer": "2.5.27",
+    "pymilvus": "3.0.4",
+    "nativeBm25AndHybridRuntimeEnabled": true,
+    "rerankBudgetEnabled": false,
+    "ready": false
+  },
+  "nextPhase": "Phase 0 inventory is recorded. Before public workflow acceptance, recover the offline tunnel under a separately authorized task and align the Git, Vercel, Worker, backend image and runtime fingerprints. Then close BM25 multi-goal/regression cases, N2 answer-quality evaluation, L1 task boundaries, L2 comparable latency, N1 recovery safety and remaining L4/N3/N4 readiness gaps. Keep unqualified optimization flags disabled and ready=false."
 }
