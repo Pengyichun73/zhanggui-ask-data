@@ -1507,7 +1507,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Rerank budget is enabled after a two-case retrieval sample retained the reference hits. N1 cache recovery and human public authentication remain blocked. ready stays false.",
+  "nextPhase": "N1 remains blocked: 0 of 61 failed or queued revisions have valid cache. One live knowledge generation timed out before text and did not publish a fallback. Public human authentication remains required before ready=true.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1536,5 +1536,24 @@
     "generationCalls": 0,
     "productionEnablement": true,
     "globalClaim": false
+  },
+  "n1CacheAudit20261216": {
+    "failedReady": 0,
+    "failedUnavailable": 27,
+    "queuedReady": 0,
+    "queuedUnavailable": 34,
+    "needsOcr": 17,
+    "published": 37,
+    "recoveryEnabled": false,
+    "reason": "no failed or queued revision has a valid non-PDF cache"
+  },
+  "n2LimitedGeneration20261216": {
+    "case": "tenda-wifi-entry",
+    "referenceHit": true,
+    "elapsedMs": 11325,
+    "error": "KNOWLEDGE_FIRST_TEXT_TIMEOUT",
+    "extractiveFallback": false,
+    "reason": "fallback requires a publication guard and was correctly not used",
+    "modelGenerationCalls": 1
   }
 }
