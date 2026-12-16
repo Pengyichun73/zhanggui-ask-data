@@ -1013,6 +1013,21 @@
       "realModelCalls": 0,
       "browserViewports": "not_run",
       "publicWan": "not_run"
+    },
+    "localFrontend": {
+      "container": "zhanggui-offline-frontend-1",
+      "url": "http://127.0.0.1:5190/",
+      "status": 200,
+      "stylesheet": "/assets/index-D7SOywMu.css",
+      "reducedMotionRule": true,
+      "breakpoint1280": true,
+      "breakpoint760": true,
+      "breakpoint420": true,
+      "breakpoint920": true,
+      "literal1440": false,
+      "literal390": false,
+      "visualViewportRun": false,
+      "reason": "Existing Chrome window belonged to another application and was not reused."
     }
   },
   "serviceReadinessCompletionPlan": {
@@ -1507,7 +1522,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Knowledge first-text timeout is 30 seconds after one real answer completed in 20.1 seconds. N1 cache recovery and human public authentication still block ready=true.",
+  "nextPhase": "Local frontend is serving the current bundle with reduced-motion and 1280/920/760/420 rules. Visual viewport, WAN disconnect, N1 cache recovery and human public authentication remain.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
