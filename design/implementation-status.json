@@ -1368,7 +1368,7 @@
     "ready": false
   },
   "algorithmFinalization20261216": {
-    "status": "in_progress_n2_comprehensive_quality_and_release_pending",
+    "status": "in_progress_human_public_acceptance_pending",
     "routingDataset": "../evaluation/service/readonly-routing-v3.json",
     "routingCases": 25,
     "n2EvaluationDataset": "../evaluation/service/n2-cross-capability-v1.json",
@@ -1386,6 +1386,8 @@
     "n2DatasetFreezeModelRequests": 0,
     "targetedServiceScopeFallbackTestsPassed": 106,
     "frontendTypecheckAndBuildPassed": true,
+    "lastEventIdResumePassed": true,
+    "resumedEventSequences": [2, 3, 4, 5, 6, 7, 8, 9],
     "cancelResponseLossRecovered": true,
     "registeredAnalyticsCapabilitySigkillRecoveryPassed": true,
     "restartAttempts": [1, 2],
@@ -1395,6 +1397,10 @@
     "productionWorkerRestored": true,
     "firstFaultBatchInterruptedBySshTunnel": true,
     "secondFaultBatchPassed": true,
+    "knowledgeRecoveryCacheTestsPassed": 14,
+    "selectionReadinessClientPassed": true,
+    "frontendStreamContractsPassed": true,
+    "frontendBuildModules": 801,
     "newModelRequestsThisContinuation": 0,
     "modelRequestLimit": 500,
     "pdfAccessedOrGenerated": false,

@@ -131,6 +131,7 @@ async def run_acceptance():
         "transport": "isolated ASGI API + persistent MySQL + registered AnalyticsExecutor/RunWorker",
         "model_calls": 0,
         "trade_database_writes": 0,
+        "stream_disconnect_resume": None,
         "cancellation_receipt_loss": None,
         "registered_capability_restart": None,
         "cleanup_complete": False,
@@ -164,41 +165,84 @@ async def run_acceptance():
             run_id = response.json()["run_id"]
             run_ids.append(run_id)
 
+        worker = RunWorker(repository, app.state.capabilities, settings)
+        worker_task = asyncio.create_task(worker.run_forever())
+        stream_run = await wait_for_status(repository, owner, run_id, {"completed"})
+        await stop_worker(worker_task)
+        worker_task = None
+        assert stream_run.status == "completed"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://l4-fault-audit") as client:
+            first_stream = await client.get(f"/api/v1/runs/{run_id}/events")
+            assert first_stream.status_code == 200
+            first_packets = [json.loads(line[6:]) for line in first_stream.text.splitlines() if line.startswith("data: ")]
+            assert first_packets and first_packets[-1]["type"] == "run.completed"
+            cursor = first_packets[0]["sequence"]
+            resumed_stream = await client.get(f"/api/v1/runs/{run_id}/events", headers={"Last-Event-ID": str(cursor)})
+            assert resumed_stream.status_code == 200
+            resumed_packets = [json.loads(line[6:]) for line in resumed_stream.text.splitlines() if line.startswith("data: ")]
+            assert resumed_packets and resumed_packets[-1]["type"] == "run.completed"
+            assert [packet["sequence"] for packet in resumed_packets] == [packet["sequence"] for packet in first_packets if packet["sequence"] > cursor]
+            assert not any(packet["sequence"] <= cursor for packet in resumed_packets)
+        report["stream_disconnect_resume"] = {
+            "transport": "isolated ASGI stream interrupted after first event and resumed by Last-Event-ID",
+            "first_event_sequence": cursor,
+            "resumed_sequences": [packet["sequence"] for packet in resumed_packets],
+            "no_replayed_events": True,
+            "terminal_event_recovered": True,
+        }
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://l4-fault-audit") as client:
+            response = await client.post("/api/v1/sessions", json={"mode": "analytics"})
+            assert response.status_code == 200
+            cancel_session_id = response.json()["session_id"]
+            session_ids.append(cancel_session_id)
+            key = uuid.uuid4().hex
+            create_body = {
+                "query": "订单数",
+                "mode": "analytics",
+                "artifact_ids": [],
+                "idempotency_key": key,
+            }
+            response = await client.post(f"/api/v1/sessions/{cancel_session_id}/runs", json=create_body)
+            assert response.status_code == 200
+            cancel_run_id = response.json()["run_id"]
+            run_ids.append(cancel_run_id)
+
         response_lost = False
         async with httpx.AsyncClient(
             transport=DropCancelResponseTransport(app),
             base_url="http://l4-fault-audit",
         ) as client:
             try:
-                await client.post(f"/api/v1/runs/{run_id}/cancel")
+                await client.post(f"/api/v1/runs/{cancel_run_id}/cancel")
             except httpx.ReadError:
                 response_lost = True
         assert response_lost
 
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://l4-fault-audit") as client:
-            snapshot = (await client.get(f"/api/v1/runs/{run_id}")).json()
+            snapshot = (await client.get(f"/api/v1/runs/{cancel_run_id}")).json()
             assert snapshot["status"] == "cancelled" and snapshot["result"] is None
-            duplicate = await client.post(f"/api/v1/sessions/{session_id}/runs", json=create_body)
-            assert duplicate.status_code == 200 and duplicate.json()["run_id"] == run_id
-            repeated_cancel = await client.post(f"/api/v1/runs/{run_id}/cancel")
+            duplicate = await client.post(f"/api/v1/sessions/{cancel_session_id}/runs", json=create_body)
+            assert duplicate.status_code == 200 and duplicate.json()["run_id"] == cancel_run_id
+            repeated_cancel = await client.post(f"/api/v1/runs/{cancel_run_id}/cancel")
             assert repeated_cancel.status_code == 200 and repeated_cancel.json()["status"] == "cancelled"
-            stream = await client.get(f"/api/v1/runs/{run_id}/events")
+            stream = await client.get(f"/api/v1/runs/{cancel_run_id}/events")
             packets = [json.loads(line[6:]) for line in stream.text.splitlines() if line.startswith("data: ")]
             assert stream.status_code == 200
             cancel_events = [packet for packet in packets if packet["type"] == "run.cancelled"]
             assert len(cancel_events) == 1
             async with sessions() as session:
-                count = await session.scalar(select(func.count()).select_from(PlatformRun).where(
+                cancel_session_run_count = await session.scalar(select(func.count()).select_from(PlatformRun).where(
                     PlatformRun.owner_id == owner,
+                    PlatformRun.session_id == cancel_session_id,
                 ))
-            assert count == 1
+            assert cancel_session_run_count == 1
         report["cancellation_receipt_loss"] = {
             "server_cancel_committed_before_response_drop": True,
             "state_recovered_by_read": "cancelled",
             "same_idempotency_key_returns_same_run": True,
             "repeated_cancel_is_idempotent": True,
             "single_cancel_terminal_event": True,
-            "owner_run_count": 1,
+            "idempotent_session_run_count": 1,
         }
 
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://l4-fault-audit") as client:
