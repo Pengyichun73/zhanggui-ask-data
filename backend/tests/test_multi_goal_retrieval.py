@@ -10,6 +10,7 @@ from zhanggui.knowledge.capability import KnowledgeExecutor, multi_goal_answer_g
 from zhanggui.knowledge.repository import KnowledgeChunk
 from zhanggui.knowledge.retrieval import expand_technical_query, fuse_candidate_union, interleave_evidence
 from zhanggui.knowledge.scope import resolve_scope, retrieval_goals
+from zhanggui.catalog.capability import manual_question_for_item
 
 
 CATALOG = [
@@ -27,6 +28,20 @@ def test_two_explicit_questions_bind_each_goal_to_its_original_manual():
     query = "ASUS FA507NU 的 HDMI 能传什么信号？ThinkVision T27i-30 的输入源有哪些？请分别依据各自手册回答。"
     goals = retrieval_goals(query, resolve_scope(query, CATALOG), CATALOG)
     assert [revisions for _, revisions in goals] == [["laptop-v1"], ["monitor-v1"]]
+
+
+def test_catalog_manual_question_keeps_each_model_target_separate():
+    items = [
+        {"sku_id": "router", "brand": "Tenda", "model_code": "AC10 V4.0"},
+        {"sku_id": "monitor", "brand": "Lenovo", "model_code": "ThinkVision T27i-30"},
+    ]
+    query = "先比较 Tenda AC10 V4.0 和 ThinkVision T27i-30 的目录规格，再分别查两本手册是否说明各自的接口。"
+    router_question = manual_question_for_item(query, items[0], items)
+    monitor_question = manual_question_for_item(query, items[1], items)
+    assert "AC10 V4.0" in router_question and "接口" in router_question
+    assert "ThinkVision T27i-30" not in router_question
+    assert "ThinkVision T27i-30" in monitor_question and "接口" in monitor_question
+    assert "AC10 V4.0" not in monitor_question
 
 
 def test_single_manual_second_goal_inherits_only_that_manual():

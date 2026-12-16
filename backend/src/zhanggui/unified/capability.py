@@ -128,8 +128,14 @@ class UnifiedServiceExecutor:
             return {"result": self.waiting(plan, "collect_detail", "请说明需要查询订单、物流、设备资料还是售后资格。", [], "query")}
         grants = await self.scopes.grants(context.owner_id)
         if not grants:
+            if hint and "troubleshooting" in plan["goals"]:
+                return {"result": await self._technical_without_order(plan, context, "CUSTOMER_SCOPE_REQUIRED",
+                    "物流查询需要本人已授权的客户和订单范围，未读取默认演示客户。")}
             return {"result": self.unavailable(plan, "CUSTOMER_SCOPE_REQUIRED", "尚未配置此登录用户的业务客户访问范围，未查询默认演示客户。")}
         if len(grants) > 100:
+            if hint and "troubleshooting" in plan["goals"]:
+                return {"result": await self._technical_without_order(plan, context, "CUSTOMER_SCOPE_TOO_LARGE",
+                    "当前客户授权范围过大，物流查询已暂停；型号手册仍独立核对。")}
             return {"result": self.unavailable(plan, "CUSTOMER_SCOPE_TOO_LARGE", "授权客户过多，请先由管理员缩小当前服务范围。")}
         if not plan.get("customer_id"):
             if len(grants) != 1:
@@ -178,6 +184,79 @@ class UnifiedServiceExecutor:
         if links and line:
             plan['catalog_demo_mapping'] = links[line['sku_id']]
         return {"plan": plan, "detail": detail, "line": line}
+
+    async def _technical_without_order(self, plan: dict[str, Any], context: Any,
+                                       logistics_code: str, logistics_message: str) -> dict[str, Any]:
+        sku_id = plan["catalog_sku_hint"]
+        result = CapabilityResult(capability_id="knowledge.retrieve", step_id="troubleshooting", status="succeeded")
+        scope = await self.knowledge_scope(sku_id)
+        product, documents = scope.get("product"), scope.get("documents", [])
+        if not product or not documents:
+            result, technical_blocks = self.insufficient(
+                result, "PRODUCT_SCOPE_REQUIRED", "该型号尚未确认适用的已发布资料，未进行全库猜测检索。",
+            )
+        else:
+            question = technical_question(plan["query"], product.get("model_code", ""))
+            if not question:
+                result, technical_blocks = self.insufficient(
+                    result, "TECHNICAL_QUESTION_REQUIRED", "请单独说明设备问题，订单与物流需要另行提供授权范围。",
+                )
+            else:
+                revisions = [document["revision_id"] for document in documents]
+                catalog = scoped_catalog(await self.knowledge.catalog(), documents, product["model_code"])
+                requested_scope = resolve_scope(plan["query"], catalog)
+                if requested_scope.status in {"missing", "ambiguous"}:
+                    result, technical_blocks = self.insufficient(
+                        result, "KNOWLEDGE_SCOPE_CONFLICT", "问题指定的资料或型号版本不属于当前适用范围，请核对型号或手册。",
+                    )
+                else:
+                    if requested_scope.status == "specific":
+                        revisions = requested_scope.revision_ids
+                    allowed_documents = [document for document in documents if document["revision_id"] in revisions]
+                    chunks = await self.knowledge.retrieve(question, revision_ids=revisions, model_code=product["model_code"], catalog=allowed_documents)
+                    if not chunks or not evidence_targets_in_scope(chunks, allowed_documents):
+                        result, technical_blocks = self.insufficient(
+                            result, "KNOWLEDGE_NO_EVIDENCE", "适用资料中未找到足够依据，未生成排查结论。",
+                        )
+                    else:
+                        result.evidence = [{"evidence_id": chunk.chunk_id, "document_id": chunk.document_id,
+                            "revision_id": chunk.revision_id, "chunk_id": chunk.chunk_id, "title": chunk.title,
+                            "section": chunk.parent_title, "excerpt": chunk.evidence_excerpt or chunk.content,
+                            "page_start": chunk.page_start, "page_end": chunk.page_end} for chunk in chunks]
+
+                        async def validate_text() -> None:
+                            current = await self.knowledge_scope(sku_id)
+                            if current != scope:
+                                raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。", 409)
+                            if any(chunk.relation_type for chunk in chunks):
+                                await self.knowledge.check_relations(chunks)
+
+                        answer_query = (
+                            "仅依据当前型号的适用资料回答技术问题，不讨论订单、物流或售后资格。"
+                            "手册示例参数只用于演示，不要当作用户必须设置的值。技术问题：" + question
+                        )
+                        kwargs = dict(guard=validate_text, order=300, allow_token_delivery=False)
+                        if self.settings.knowledge_governance_read_enabled:
+                            answer_blocks, fallback = await self.knowledge.answer_blocks(answer_query, chunks, context, **kwargs,
+                                progressive_figures=False)
+                        else:
+                            answer, fallback = await self.knowledge.answer_with_fallback(answer_query, chunks, **kwargs)
+                            answer_blocks = to_blocks(answer, chunks)
+                        await validate_text()
+                        if fallback:
+                            result.warnings.append({"code": "KNOWLEDGE_EXTRACTIVE_FALLBACK", "message": "仅提供适用资料摘录，未形成完整排查答复。"})
+                        result.data = {"product": product, "technical_query": question, "knowledge_scope": scope,
+                                       "mapping_demo": demo_mapping(scope), "answer_kind": "extractive_fallback" if fallback else "model"}
+                        technical_blocks = ([{"type": "text", "text": warning["message"]} for warning in result.warnings]
+                                            + stable_blocks("knowledge", answer_blocks))
+        logistics = {"capability_id": "business.logistics.get", "step_id": "logistics", "status": "insufficient_evidence",
+                     "data": None, "facts": [], "evidence": [], "warnings": [{"code": logistics_code,
+                     "message": logistics_message}], "error": None}
+        return {"blocks": [{"type": "text", "text": "已独立核对型号资料；物流部分需要登录后配置本人授权范围。"}] + technical_blocks,
+                "_case_context": plan, "case_status": "needs_review", "capability_results": [result.model_dump(), logistics],
+                "outcomes": [{"goal": "troubleshooting", "status": result.status, "evidence_ids": [item["evidence_id"] for item in result.evidence]},
+                             {"goal": "logistics", "status": logistics["status"], "evidence_ids": []}],
+                "warnings": result.warnings + logistics["warnings"]}
 
     async def read_and_respond(self, state: ServiceState, context: Any) -> dict[str, Any]:
         plan, detail, line = state["plan"], state["detail"], state.get("line")

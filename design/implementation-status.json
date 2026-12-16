@@ -1378,6 +1378,14 @@
     "n2KnowledgeGoldApprovedCases": 16,
     "n2KnowledgeGoldScopeMatchedCases": 16,
     "n2CrossCapabilityHumanReviewPending": ["catalog-to-manual-two-targets", "service-technical-without-order-write"],
+    "n2CrossCapabilityContractReview": {
+      "status": "implemented_with_limited_acceptance",
+      "report": "../deploy/n2-cross-capability-review-20261216.md",
+      "catalogPerModelManualBranch": true,
+      "serviceTechnicalWithoutOrderGrantFallback": true,
+      "targetedRegressionPassed": 41,
+      "realModelOrPublicAcceptance": false
+    },
     "n2BundleVerifierReady": true,
     "n2RuntimeQualityProven": false,
     "n2RequirementPriorityGrounding": {

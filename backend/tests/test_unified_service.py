@@ -91,6 +91,59 @@ async def test_no_grant_cannot_fall_back_to_default_customer():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("grant_count,expected_code", [(0, "CUSTOMER_SCOPE_REQUIRED"), (101, "CUSTOMER_SCOPE_TOO_LARGE")])
+async def test_explicit_catalog_manual_can_continue_when_order_scope_is_unavailable(grant_count, expected_code):
+    service = executor()
+    service.scopes.grants = AsyncMock(return_value=[{"customer_id": f"customer-{index}", "demo": True}
+                                                     for index in range(grant_count)])
+    scope = {"product": {"product_id": "p1", "model_code": "AC10 V4.0", "basis": "演示映射"},
+             "documents": [{"document_id": "manual", "revision_id": "rev1", "title": "Tenda AC10 V4.0 用户手册", "basis": "已确认"}]}
+    service.cases.get.return_value["catalog_sku_hint"] = "sku1"
+    service.scopes.knowledge_scope = AsyncMock(return_value=scope)
+    service.knowledge.catalog = AsyncMock(return_value=[scope["documents"][0]])
+    service.knowledge.retrieve = AsyncMock(return_value=[KnowledgeChunk(
+        "chunk1", "改 Wi-Fi 的手册步骤" * 8, "Tenda AC10 V4.0 用户手册", "网络设置", "Wi-Fi", .9,
+        document_id="manual", revision_id="rev1", page_start=3,
+    )])
+    service.knowledge.answer_with_fallback = AsyncMock(return_value=("依据手册设置 Wi-Fi。", False))
+
+    result = await service.execute(
+        {"query": "我有 Tenda AC10 V4.0，先查说明书里的改 Wi-Fi 方法，再看是否有我的订单物流；不要修改订单。", "case_id": "case"},
+        SimpleNamespace(owner_id="owner", session_id="session"),
+    )
+
+    assert result["case_status"] == "needs_review"
+    assert [item["status"] for item in result["capability_results"]] == ["succeeded", "insufficient_evidence"]
+    assert result["capability_results"][0]["evidence"][0]["revision_id"] == "rev1"
+    assert result["capability_results"][1]["warnings"][0]["code"] == expected_code
+    assert "物流查询" in result["warnings"][-1]["message"]
+    service.knowledge.answer_with_fallback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_catalog_manual_branch_rechecks_scope_before_returning_answer():
+    service = executor()
+    scope = {"product": {"product_id": "p1", "model_code": "AC10 V4.0", "basis": "目录"},
+             "documents": [{"document_id": "manual", "revision_id": "rev1", "title": "Tenda AC10 V4.0 用户手册", "basis": "已确认"}]}
+    changed = {**scope, "documents": []}
+    service.cases.get.return_value["catalog_sku_hint"] = "sku1"
+    service.scopes.knowledge_scope = AsyncMock(side_effect=[scope, changed])
+    service.knowledge.catalog = AsyncMock(return_value=[scope["documents"][0]])
+    service.knowledge.retrieve = AsyncMock(return_value=[KnowledgeChunk(
+        "chunk1", "改 Wi-Fi 的手册步骤" * 8, "Tenda AC10 V4.0 用户手册", "网络设置", "Wi-Fi", .9,
+        document_id="manual", revision_id="rev1", page_start=3,
+    )])
+    service.knowledge.answer_with_fallback = AsyncMock(return_value=("依据手册设置 Wi-Fi。", False))
+
+    with pytest.raises(PlatformError, match="资料关联或发布状态已变化"):
+        await service.execute(
+            {"query": "我有 Tenda AC10 V4.0，先查说明书里的改 Wi-Fi 方法，再看是否有我的订单物流；不要修改订单。", "case_id": "case"},
+            SimpleNamespace(owner_id="owner", session_id="session"),
+        )
+    service.knowledge.answer_with_fallback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_opaque_selection_is_rechecked_against_current_grants():
     service = executor()
     service.scopes.grants.return_value = [{"customer_id": "different", "demo": False}]

@@ -60,6 +60,21 @@ def comparison_answer(question, items):
     return '\n\n'.join(groups) or '已绑定所选型号。请指出想核对的规格，或在规格对比页查看已登记的差异和依据。'
 
 
+def manual_question_for_item(question, item, items):
+    scoped = question
+    for other in items:
+        if other['sku_id'] == item['sku_id']:
+            continue
+        for value in (other['brand'], other['model_code']):
+            if value:
+                scoped = re.sub(re.escape(value), ' ', scoped, flags=re.IGNORECASE)
+    scoped = re.sub(r"^.*?(?:再|然后|同时|并且)\s*(?:分别\s*)?(?:查|核对|查看).{0,24}?(?:手册|说明书|指南)", " ", scoped)
+    scoped = re.sub(r"(?:分别依据各自手册回答|分别查(?:阅)?(?:两本|各自的)?(?:手册|说明书|指南)|各自的|各自|两本(?:手册|说明书)|目录规格)", " ", scoped)
+    scoped = re.sub(r"[，,。；;？?！!和与及]+", " ", scoped)
+    scoped = re.sub(r"\s+", " ", scoped).strip()
+    return f"{item['brand']} {item['model_code']} 手册：{scoped or '用户询问的接口信息'}"
+
+
 class CatalogExecutor:
     def __init__(self, settings, sessions):
         self.settings, self.sessions = settings, sessions
@@ -137,10 +152,76 @@ class CatalogExecutor:
                 answer_kind = "catalog_facts"
             await publish_progress({"step_id": "catalog_manual", "step": "核对当前型号适用资料", "status": "success"})
         else:
-            text = (comparison_answer(payload['query'], items) if binding['view'] == 'comparison' and len(items) >= 2
-                    else '请先确认要咨询的具体型号。以下商品由当前筛选条件确定，未进行优劣推荐，也未推断您的用途。')
-            blocks.append({"type": "text", "text": text})
-            answer_kind = "catalog_facts"
+            wants_manuals = bool(re.search(r"手册|说明书|使用指南|接口|排查|怎么用|如何使用", payload["query"]))
+            if len(items) > 1 and wants_manuals:
+                answer_kinds = []
+                scope_guards = []
+                if binding["view"] == "comparison":
+                    blocks.append({"type": "text", "text": comparison_answer(payload["query"], items)})
+                blocks.append({"type": "text", "text": "以下分别核对每个型号的已确认适用资料；引用不会跨型号共用。"})
+                available_catalog = await self.knowledge.catalog()
+                for item in items:
+                    linked = {(link["document_id"], link["revision_id"]) for link in item["documents"] if link["confirmed"]}
+                    documents = [document for document in available_catalog
+                                 if (document["document_id"], document["revision_id"]) in linked]
+                    target_question = manual_question_for_item(payload["query"], item, items)
+                    selected = await self.knowledge.retrieve(
+                        target_question,
+                        revision_ids=[doc["revision_id"] for doc in documents],
+                        model_code=item["model_code"], catalog=documents,
+                    ) if documents else []
+                    if selected and not evidence_targets_in_scope(selected, documents):
+                        raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
+                    blocks.append({"type": "text", "text": f"{item['brand']} {item['model_code']}："})
+                    if not selected:
+                        blocks.append({"type": "text", "text": "未取得该型号已确认且当前发布的适用证据，未借用其他型号资料。"})
+                        answer_kinds.append("no_evidence")
+                        continue
+
+                    async def item_guard(selected=selected, documents=documents):
+                        await guard()
+                        current_catalog = await self.knowledge.catalog()
+                        if not evidence_targets_in_scope(selected, current_catalog):
+                            raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "型号资料版本或适用范围已变化，请重新咨询。", 409)
+                        if any(chunk.relation_type for chunk in selected):
+                            await self.knowledge.check_relations(selected)
+
+                    scope_guards.append(item_guard)
+
+                    query = (
+                        f"本次仅咨询目录型号 {item['brand']} {item['model_code']}。"
+                        "资料为适用范围依据，不证明未记载的功能或兼容性。\n"
+                        f"用户问题：{target_question}"
+                    )
+                    if self.settings.knowledge_governance_read_enabled:
+                        answer_blocks, fallback = await self.knowledge.answer_blocks(
+                            query, selected, context, guard=item_guard, order=len(blocks),
+                        )
+                    else:
+                        answer, fallback = await self.knowledge.answer_with_fallback(
+                            query, selected, guard=item_guard, order=len(blocks),
+                        )
+                        answer_blocks = to_blocks(answer, selected)
+                    await item_guard()
+                    if answer_blocks and answer_blocks[0]["type"] == "text":
+                        answer_blocks[0]["id"] = f"knowledge:{item['sku_id']}"
+                    blocks.extend(answer_blocks)
+                    answer_kinds.append("extractive_fallback" if fallback else "model")
+                answer_kind = (answer_kinds[0] if answer_kinds and len(set(answer_kinds)) == 1
+                               else "mixed" if answer_kinds and set(answer_kinds) <= {"model", "extractive_fallback"}
+                               else "partial" if answer_kinds else "catalog_facts")
+                if answer_kind == "no_evidence":
+                    answer_kind = "catalog_facts"
+                if scope_guards:
+                    async def multi_scope_guard():
+                        for scope_guard in scope_guards:
+                            await scope_guard()
+                    result_guard = multi_scope_guard
+            else:
+                text = (comparison_answer(payload['query'], items) if binding['view'] == 'comparison' and len(items) >= 2
+                        else '请先确认要咨询的具体型号。以下商品由当前筛选条件确定，未进行优劣推荐，也未推断您的用途。')
+                blocks.append({"type": "text", "text": text})
+                answer_kind = "catalog_facts"
         for item in items[:4]:
             blocks.append(validate_block({"type": "ui_action", "schemaVersion": "storefront-actions.v1",
                 "actionId": uuid.uuid4().hex, "contextId": binding["context_id"], "contextVersion": binding["context_version"],
