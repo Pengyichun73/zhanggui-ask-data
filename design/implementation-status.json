@@ -1507,7 +1507,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "N4 client contracts passed on a limited sample. Browser viewport, WAN disconnect, rerank A/B, N1 cache recovery and human public auth remain. ready stays false.",
+  "nextPhase": "Rerank budget is enabled after a two-case retrieval sample retained the reference hits. N1 cache recovery and human public authentication remain blocked. ready stays false.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1519,5 +1519,22 @@
     "rerankBudget": "remains_disabled_pending_small_ab",
     "l4PublicWan": "not_run",
     "ready": false
+  },
+  "rerankBudgetLimited20261216": {
+    "status": "limited_two_case_hits_retained_runtime_enabled",
+    "cases": 2,
+    "referenceHitsWithoutBudget": "1/1 and 1/1",
+    "referenceHitsWithBudget": "1/1 and 1/1",
+    "elapsedMsWithoutBudget": [
+      4482.4,
+      3155.9
+    ],
+    "elapsedMsWithBudget": [
+      2737.9,
+      2690.8
+    ],
+    "generationCalls": 0,
+    "productionEnablement": true,
+    "globalClaim": false
   }
 }
