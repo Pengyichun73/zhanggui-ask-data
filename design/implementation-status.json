@@ -1507,7 +1507,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "N1 remains blocked: 0 of 61 failed or queued revisions have valid cache. One live knowledge generation timed out before text and did not publish a fallback. Public human authentication remains required before ready=true.",
+  "nextPhase": "N3 live data only contains three demo SKU links and four demo grants. Mapping-change and cross-device sync remain unimplemented or untested. N1 cache and human public authentication still block ready=true.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1555,5 +1555,15 @@
     "extractiveFallback": false,
     "reason": "fallback requires a publication guard and was correctly not used",
     "modelGenerationCalls": 1
+  },
+  "n3LiveRead20261216": {
+    "status": "readonly_counts_confirmed_mapping_change_not_live",
+    "ecsDemoLinks": 3,
+    "ecsNonDemoLinks": 0,
+    "activeGrants": 4,
+    "grantOwners": 2,
+    "demoGrants": 4,
+    "transactionWrites": 0,
+    "crossDevicePlans": "not_implemented_local_storage_only"
   }
 }
