@@ -1507,7 +1507,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "A 25-second first-text probe still timed out for tenda-wifi-entry. Production timeout stays unchanged. N1 cache and human public authentication remain blocked.",
+  "nextPhase": "Knowledge first-text timeout is 30 seconds after one real answer completed in 20.1 seconds. N1 cache recovery and human public authentication still block ready=true.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1562,7 +1562,15 @@
       "answerChars": 0,
       "error": "KNOWLEDGE_FIRST_TEXT_TIMEOUT",
       "productionTimeoutChanged": false
-    }
+    },
+    "sixtySecondProbe": {
+      "elapsedMs": 20119.9,
+      "referenceHit": true,
+      "answerChars": 62,
+      "extractiveFallback": false,
+      "error": null
+    },
+    "runtimeFirstTextTimeoutSeconds": 30
   },
   "n3LiveRead20261216": {
     "status": "readonly_counts_confirmed_mapping_change_not_live",
