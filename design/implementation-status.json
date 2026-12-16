@@ -1113,7 +1113,11 @@
       "run.started.queue_wait_ms",
       "run.started.queue_wait_basis"
     ],
-    "channels": ["shared", "analytics", "general"],
+    "channels": [
+      "shared",
+      "analytics",
+      "general"
+    ],
     "queueWait": "first_attempt_created_at_to_claim_only; null_for_retry_or_clock_skew",
     "frontend": "actual queued channel, started channel, queue wait and existing progress steps",
     "workerConcurrencyOne": "shared_channel",
@@ -1137,13 +1141,42 @@
     "backendSourceFingerprint": "a4507c7e263b3cd23c88f527bcb63c80bc9a7bc28748bdf8b1164dfa8df2ad30",
     "productionAssetSha256": "799b39f3d109249585089ae0e531bbd253f934a2975fef3b62210ce14c9c5b06",
     "workerSourceModulesMatched": 4,
-    "backendTargetedRegression": {"passed": 185, "warnings": 18, "fullSuite": false},
+    "backendTargetedRegression": {
+      "passed": 185,
+      "warnings": 18,
+      "fullSuite": false
+    },
     "frontendBuild": "vue-tsc_and_vite_passed_801_modules_with_production_public_parameters",
     "frontendContracts": "six_existing_contracts_and_isolated_L4_queue_reducer_passed",
-    "L1": {"supportedPassed": 8, "unsupportedFallbackPassed": 6, "approvedMetricsCovered": 5, "medianMs": 1130.66},
-    "L2": {"pairs": 3, "correct": 6, "legacyMedianModelMs": 11342.78, "compactMedianModelMs": 56888.1, "latencyImprovementEstablished": false},
-    "L3": {"cases": 3, "configurationsPerCase": 4, "scopeChecksPassed": 12, "goldLabelsAvailable": false, "qualityImprovementEstablished": false},
-    "L4": {"realRuns": 2, "channels": ["analytics", "general"], "sseReplayAndOwnerIsolationPassed": true, "temporaryRecordsCleaned": true},
+    "L1": {
+      "supportedPassed": 8,
+      "unsupportedFallbackPassed": 6,
+      "approvedMetricsCovered": 5,
+      "medianMs": 1130.66
+    },
+    "L2": {
+      "pairs": 3,
+      "correct": 6,
+      "legacyMedianModelMs": 11342.78,
+      "compactMedianModelMs": 56888.1,
+      "latencyImprovementEstablished": false
+    },
+    "L3": {
+      "cases": 3,
+      "configurationsPerCase": 4,
+      "scopeChecksPassed": 12,
+      "goldLabelsAvailable": false,
+      "qualityImprovementEstablished": false
+    },
+    "L4": {
+      "realRuns": 2,
+      "channels": [
+        "analytics",
+        "general"
+      ],
+      "sseReplayAndOwnerIsolationPassed": true,
+      "temporaryRecordsCleaned": true
+    },
     "productionAlgorithmFlagsEnabled": false,
     "productionWorkerConcurrency": 3,
     "pdfAccessedOrChanged": false,
@@ -1151,7 +1184,13 @@
     "ingestionOrIndexRebuildPerformed": false,
     "commitOrPushPerformed": false,
     "ready": false,
-    "remaining": ["NULL/unmatched_dimension_and_year_boundaries", "provider_truncation_and_full_fault_injection", "human_labelled_retrieval_quality_and_randomized_latency_comparison", "single_worker_and_multi_instance_runtime", "human_browser_login_and_app_session_revocation"]
+    "remaining": [
+      "NULL/unmatched_dimension_and_year_boundaries",
+      "provider_truncation_and_full_fault_injection",
+      "human_labelled_retrieval_quality_and_randomized_latency_comparison",
+      "single_worker_and_multi_instance_runtime",
+      "human_browser_login_and_app_session_revocation"
+    ]
   },
   "analyticsL1BoundaryAcceptance20261215": {
     "status": "targeted_boundaries_passed_not_production_enablement",
@@ -1170,7 +1209,11 @@
     "transactionDataWritten": false,
     "fullTestSuiteRun": false,
     "commitOrDeploymentPerformed": false,
-    "remaining": ["persistent_task_cancel_lease_restart_matrix", "production_explain_fault_injection", "public_browser_acceptance"]
+    "remaining": [
+      "persistent_task_cancel_lease_restart_matrix",
+      "production_explain_fault_injection",
+      "public_browser_acceptance"
+    ]
   },
   "knowledgeHumanCalibrationV1": {
     "status": "human_approved_dense_and_isolated_bm25_evaluated",
@@ -1291,7 +1334,7 @@
     "ready": false
   },
   "analyticsL1Persistent20261216": {
-    "status": "persistent_task_acceptance_passed_production_flag_disabled",
+    "status": "limited_case_set_passed_production_flag_enabled",
     "report": "../deploy/analytics-l1-persistent-20261216.md",
     "readOnlySupportedCasesPassed": 8,
     "unsupportedParserCasesPassed": 6,
@@ -1306,8 +1349,10 @@
     "harnessTimingIncludesPollingAndSse": true,
     "syntheticRecordsCleaned": true,
     "workerRestored": true,
-    "productionEnablement": false,
-    "ready": false
+    "productionEnablement": true,
+    "ready": false,
+    "limitedEnablementScope": "fixed_8_supported_and_6_unsupported_cases_20261216",
+    "runtimeFlag": "ANALYTICS_DETERMINISTIC_ENABLED"
   },
   "analyticsL2Screening20261216": {
     "status": "paired_screening_correct_no_consistent_latency_gain_compact_disabled",
@@ -1377,7 +1422,10 @@
     "n2KnowledgeGoldReconciliationRequired": false,
     "n2KnowledgeGoldApprovedCases": 16,
     "n2KnowledgeGoldScopeMatchedCases": 16,
-    "n2CrossCapabilityHumanReviewPending": ["catalog-to-manual-two-targets", "service-technical-without-order-write"],
+    "n2CrossCapabilityHumanReviewPending": [
+      "catalog-to-manual-two-targets",
+      "service-technical-without-order-write"
+    ],
     "n2CrossCapabilityContractReview": {
       "status": "implemented_with_limited_acceptance",
       "report": "../deploy/n2-cross-capability-review-20261216.md",
@@ -1403,10 +1451,22 @@
     "targetedServiceScopeFallbackTestsPassed": 106,
     "frontendTypecheckAndBuildPassed": true,
     "lastEventIdResumePassed": true,
-    "resumedEventSequences": [2, 3, 4, 5, 6, 7, 8, 9],
+    "resumedEventSequences": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
     "cancelResponseLossRecovered": true,
     "registeredAnalyticsCapabilitySigkillRecoveryPassed": true,
-    "restartAttempts": [1, 2],
+    "restartAttempts": [
+      1,
+      2
+    ],
     "singleCompletionEvent": true,
     "warehouseReferenceMatched": true,
     "syntheticRecordsCleaned": true,
@@ -1438,5 +1498,5 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Complete comprehensive N2 quality evaluation and remaining N1/N3/N4 and network/public identity gates, then commit, push and deploy the authorized algorithm release. L4 response-loss and registered deterministic capability SIGKILL recovery passed; retain dense fallback and ready=false until release gates are proved."
+  "nextPhase": "L1 deterministic path is enabled for the approved fixed case set only. Compact context and rerank budget remain off. N1 recovery, full N2 quality, public identity and ready=false gates remain open."
 }
