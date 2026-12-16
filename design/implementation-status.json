@@ -994,7 +994,7 @@
   },
   "serviceExperienceN4": {
     "updatedOn": "2026-12-14",
-    "status": "static_review_complete_runtime_acceptance_pending",
+    "status": "limited_client_contracts_passed_browser_viewports_pending",
     "report": "../deploy/service-readiness-n4.md",
     "existingProgressCancellationSourcePreview": "source_reviewed",
     "latencySamplesAggregated": false,
@@ -1004,7 +1004,16 @@
     "realModelOrVectorCalls": false,
     "browserOrPublicIdentityAcceptance": false,
     "gitCommitOrPushPerformed": false,
-    "deploymentPerformed": false
+    "deploymentPerformed": false,
+    "limitedClientChecks": {
+      "textReveal": "passed",
+      "deliveryClient": "passed",
+      "cancellationClient": "passed",
+      "streamRenewal": "passed",
+      "realModelCalls": 0,
+      "browserViewports": "not_run",
+      "publicWan": "not_run"
+    }
   },
   "serviceReadinessCompletionPlan": {
     "updatedOn": "2026-12-15",
@@ -1498,7 +1507,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Limited N2/N3 contracts passed and recorded. N1 stays blocked without cache. N4 browser, rerank A/B, WAN faults and human public auth remain. ready stays false.",
+  "nextPhase": "N4 client contracts passed on a limited sample. Browser viewport, WAN disconnect, rerank A/B, N1 cache recovery and human public auth remain. ready stays false.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
