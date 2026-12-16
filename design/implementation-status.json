@@ -1498,5 +1498,17 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "L1 deterministic path is enabled for the approved fixed case set only. Compact context and rerank budget remain off. N1 recovery, full N2 quality, public identity and ready=false gates remain open."
+  "nextPhase": "Limited N2/N3 contracts passed and recorded. N1 stays blocked without cache. N4 browser, rerank A/B, WAN faults and human public auth remain. ready stays false.",
+  "limitedFollowupAcceptance20261216": {
+    "status": "limited_contract_passed_not_global",
+    "n2RuntimeContract": "passed_without_model",
+    "n2FocusedTests": "45 passed across catalog multi-goal, unified service, multi-goal retrieval",
+    "n3OrderScope": "covered_by_existing_unified_tests_not_live_order_mutation",
+    "n1": "still_blocked_missing_cache_no_pdf_or_ocr",
+    "n4Browser": "not_run_this_turn",
+    "l2Compact": "remains_disabled",
+    "rerankBudget": "remains_disabled_pending_small_ab",
+    "l4PublicWan": "not_run",
+    "ready": false
+  }
 }
