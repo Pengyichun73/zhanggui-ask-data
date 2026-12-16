@@ -994,7 +994,7 @@
   },
   "serviceExperienceN4": {
     "updatedOn": "2026-12-14",
-    "status": "limited_client_contracts_passed_browser_viewports_pending",
+    "status": "limited_isolated_browser_acceptance_passed_public_browser_pending",
     "report": "../deploy/service-readiness-n4.md",
     "existingProgressCancellationSourcePreview": "source_reviewed",
     "latencySamplesAggregated": false,
@@ -1028,6 +1028,23 @@
       "literal390": false,
       "visualViewportRun": false,
       "reason": "Existing Chrome window belonged to another application and was not reused."
+    },
+    "isolatedBrowserAcceptance": {
+      "viewports": [
+        "1440x900",
+        "1280x800",
+        "760x900",
+        "390x844"
+      ],
+      "horizontalOverflow": false,
+      "freezeAndClear": "passed",
+      "citationRow": "passed",
+      "decisionSummary": "passed",
+      "reducedMotion": "passed",
+      "keyboardFocus": "passed",
+      "planReload": "passed",
+      "pdfAccessed": false,
+      "scope": "isolated synthetic Vue components"
     }
   },
   "serviceReadinessCompletionPlan": {
@@ -1522,7 +1539,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Local frontend is serving the current bundle with reduced-motion and 1280/920/760/420 rules. Visual viewport, WAN disconnect, N1 cache recovery and human public authentication remain.",
+  "nextPhase": "N4 isolated browser acceptance passed at four viewports. Live public browser, WAN disconnect, N1 cache recovery and human public authentication remain.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
