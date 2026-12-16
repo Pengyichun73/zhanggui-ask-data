@@ -19,8 +19,8 @@ from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, fuse_candidate_union, lexical_rank
-from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, resolve_scope, scoped_catalog, semantic_query
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, technical_query_terms
+from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
 from zhanggui.knowledge.ingestion.repository import IngestionRepository
@@ -64,6 +64,31 @@ def build_context(chunks: list[KnowledgeChunk]) -> str:
         directory = '\n'.join(chunk.figure_directory)
         parts.append(f"[{index}]{governance} [title={title}] [chunk_id={chunk.chunk_id}]\n{chunk.content}" + ('\n' + directory if directory else ''))
     return "\n\n".join(parts) if parts else "无参考资料"
+
+
+def multi_goal_answer_guidance(
+    query: str,
+    scope: ScopeResolution,
+    catalog: list[dict[str, str]],
+    chunks: list[KnowledgeChunk],
+) -> str:
+    goals = retrieval_goals(query, scope, catalog)
+    if len(goals) < 2:
+        return ""
+    lines = [
+        "本问题包含多个独立目标。请逐项回答，不要因一项缺少依据而跳过其他项。",
+        "每项目标只能使用其下列编号的资料片段；先检查该目标关联的全部片段，再判断资料是否覆盖。",
+    ]
+    for index, (goal, revisions) in enumerate(goals, 1):
+        allowed = set(revisions)
+        references = [
+            str(number)
+            for number, chunk in enumerate(chunks, 1)
+            if (chunk.target_revision_id if chunk.relation_type else chunk.revision_id) in allowed
+        ]
+        evidence = ", ".join(f"[{number}]" for number in references) if references else "未检索到对应资料片段"
+        lines.append(f"目标 {index}：{goal}；可用资料编号：{evidence}。")
+    return "\n".join(lines)
 
 
 def rerank_windows(chunks: list[KnowledgeChunk]) -> list[tuple[int, str]]:
@@ -181,7 +206,14 @@ class KnowledgeExecutor:
 
         versioned_scope = bool(versioned) and len(versioned) == len(selected)
         await publish_progress({"step_id": "knowledge_answer", "step": "依据资料生成答复", "status": "running"})
-        answer_blocks, fallback = await self.answer_blocks(answer_query, selected, context, guard=validate_publication if versioned_scope else None)
+        task_guidance = multi_goal_answer_guidance(query, scope, catalog, selected)
+        answer_blocks, fallback = await self.answer_blocks(
+            answer_query,
+            selected,
+            context,
+            guard=validate_publication if versioned_scope else None,
+            task_guidance=task_guidance,
+        )
         await validate_publication()
         blocks = stable_blocks("knowledge", answer_blocks)
         if self._settings.progressive_delivery_enabled and versioned_scope:
@@ -218,8 +250,10 @@ class KnowledgeExecutor:
         from zhanggui.knowledge.figures import gallery
         return await gallery(self._settings, IngestionRepository(self._platform_sessions), chunks, context)
 
-    async def answer_blocks(self, query, chunks, context, *, guard, order=0, allow_token_delivery=True, progressive_figures=True):
+    async def answer_blocks(self, query, chunks, context, *, guard, order=0, allow_token_delivery=True, progressive_figures=True,
+                            task_guidance=""):
         kwargs = dict(guard=guard, order=order, allow_token_delivery=allow_token_delivery)
+        kwargs["task_guidance"] = task_guidance
         if not (context and guard and self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled
                 and self._settings.knowledge_figures_secret_key and any(chunk.page_start for chunk in chunks)):
             answer, fallback = await self.answer_with_fallback(query, chunks, **kwargs)
@@ -247,14 +281,15 @@ class KnowledgeExecutor:
         return blocks, fallback
 
     async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0,
-                     allow_token_delivery: bool = True, first_text_timeout: float | None = None) -> str:
+                     allow_token_delivery: bool = True, first_text_timeout: float | None = None,
+                     task_guidance: str = "") -> str:
         if self._llm is None:
             settings = self._settings.model_copy(update={"llm_model": self._settings.knowledge_llm_model}) if self._settings.knowledge_llm_model else self._settings
             self._llm = _build_llm(settings)
         llm = self._llm
         if self._settings.knowledge_llm_reasoning_effort is not None:
             llm = llm.bind(reasoning_effort=self._settings.knowledge_llm_reasoning_effort)
-        prompt = prompts.ANSWER.format(context=build_context(selected), question=query)
+        prompt = prompts.ANSWER.format(context=build_context(selected), question=query, task_guidance=task_guidance)
         received_text = False
         try:
             if self._settings.knowledge_model_streaming_enabled and callable(getattr(llm, "astream", None)):
@@ -304,10 +339,12 @@ class KnowledgeExecutor:
         return text
 
     async def answer_with_fallback(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None,
-                                   order: int = 0, allow_token_delivery: bool = True) -> tuple[str, bool]:
+                                   order: int = 0, allow_token_delivery: bool = True,
+                                   task_guidance: str = "") -> tuple[str, bool]:
         try:
             return await self.answer(query, selected, guard=guard, order=order,
-                allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds), False
+                allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
+                task_guidance=task_guidance), False
         except PlatformError as error:
             allowed = {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_FAILED", "KNOWLEDGE_GENERATION_EMPTY"}
             if (error.code not in allowed or not self._settings.knowledge_extractive_fallback_enabled or guard is None
@@ -326,7 +363,7 @@ class KnowledgeExecutor:
                 excerpts.append(f"{index}. {chunk.title or '资料'}{scope_label}\n{original[:800]}{suffix} [{index}]")
             return "回答生成暂不可用。以下仅为已发布资料的原文摘录，不是完整排查结论；请核对底部来源，不据此推断未给出的参数或业务资格。\n\n" + "\n\n".join(excerpts), True
 
-    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None) -> list[KnowledgeChunk]:
+    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None, _split_goals: bool = True, _goal_anchor_query: str | None = None) -> list[KnowledgeChunk]:
         if not query:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
         if revision_ids == []:
@@ -347,7 +384,28 @@ class KnowledgeExecutor:
             revision_ids = scope.revision_ids if revision_ids is None else [revision for revision in revision_ids if revision in scope.revision_ids]
             if not revision_ids:
                 return []
+        goals = retrieval_goals(query, scope, catalog) if _split_goals and self._settings.knowledge_hybrid_retrieval_enabled else []
+        if goals and all(set(revisions) <= set(revision_ids or []) for _, revisions in goals):
+            async def retrieve_goal(question, revisions):
+                return await self.retrieve(question, revision_ids=revisions, model_code=model_code, catalog=catalog,
+                                            _split_goals=False, _goal_anchor_query=question)
+            try:
+                async with asyncio.timeout(self._settings.inference_timeout_seconds):
+                    async with asyncio.TaskGroup() as group:
+                        tasks = [group.create_task(retrieve_goal(question, revisions)) for question, revisions in goals]
+                selected = interleave_evidence([task.result() for task in tasks], self._settings.knowledge_top_k)
+                logger.info("knowledge.retrieval.multi_goal", extra={"goal_count": len(goals),
+                    "covered_goals": sum(bool(task.result()) for task in tasks), "selected_count": len(selected)})
+                return _truncate_context(selected, self._settings.knowledge_max_context_chars)
+            except Exception:
+                logger.warning("knowledge.retrieval.multi_goal_fallback")
         search_query = semantic_query(query, scope)
+        if _goal_anchor_query is not None and revision_ids is not None and len(revision_ids) <= 2:
+            scoped_titles = [document["title"] for document in catalog if document["revision_id"] in revision_ids]
+            if scoped_titles:
+                search_query = " ".join([search_query, *scoped_titles])
+        if _goal_anchor_query is not None:
+            search_query = expand_technical_query(search_query)
         if not self._settings.siliconflow_key:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
 
@@ -390,7 +448,8 @@ class KnowledgeExecutor:
                 if native is None or not self._settings.knowledge_hybrid_retrieval_enabled or not has_ingested or revision_ids is None or not 0 < len(revisions) <= 4:
                     return []
                 try:
-                    return await blocking_io(native.search_bm25, search_query, vectors, revision_ids=revisions,
+                    sparse_query = technical_query_terms(_goal_anchor_query) if _goal_anchor_query is not None else ""
+                    return await blocking_io(native.search_bm25, sparse_query or search_query, vectors, revision_ids=revisions,
                                              limit=self._settings.knowledge_candidate_k)
                 except Exception as error:
                     logger.warning("knowledge.bm25.dense_fallback", extra={"error_type": type(error).__name__})
@@ -422,6 +481,7 @@ class KnowledgeExecutor:
             ]
             dense_fallback_candidates = list(candidates)
             fused = False
+            sparse_anchor = None
             candidate_additions = 0
             if self._settings.knowledge_hybrid_retrieval_enabled:
                 scoped = revision_ids is not None and 0 < len(revisions) <= 4
@@ -446,6 +506,8 @@ class KnowledgeExecutor:
                     )
                     fused = True
                     candidate_additions = max(0, len(candidates) - len(dense_fallback_candidates))
+                    if _goal_anchor_query is not None and technical_query_terms(_goal_anchor_query):
+                        sparse_anchor = next((chunk for chunk in lexical_candidates if chunk_key(chunk) in {chunk_key(item) for item in candidates}), None)
                 logger.info("knowledge.retrieval.fused", extra={
                     "dense_candidates": len(dense_fallback_candidates), "candidate_count": len(candidates),
                     "lexical_candidates": len(lexical_candidates), "secondary_additions": candidate_additions,
@@ -474,6 +536,7 @@ class KnowledgeExecutor:
                 search_query,
                 candidates,
                 fallback_chunks=dense_fallback_candidates if fused else None,
+                sparse_anchor=sparse_anchor,
             )
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
@@ -521,6 +584,7 @@ class KnowledgeExecutor:
         *,
         retrieval_order: bool = False,
         fallback_chunks: list[KnowledgeChunk] | None = None,
+        sparse_anchor: KnowledgeChunk | None = None,
     ) -> list[KnowledgeChunk]:
         """交叉编码器精排；融合路径失败时恢复 dense 基线顺序。"""
         if self._settings.knowledge_rerank_budget_enabled:
@@ -538,8 +602,13 @@ class KnowledgeExecutor:
         try:
             if self._settings.knowledge_rerank_budget_enabled:
                 async with asyncio.timeout(self._settings.knowledge_rerank_timeout_seconds):
-                    return await self._rank_chunks(query, chunks)
-            return await self._rank_chunks(query, chunks)
+                    ranked = await self._rank_chunks(query, chunks)
+            else:
+                ranked = await self._rank_chunks(query, chunks)
+            if sparse_anchor is not None and ranked and chunk_key(sparse_anchor) in {chunk_key(chunk) for chunk in chunks}:
+                anchor = next((chunk for chunk in ranked if chunk_key(chunk) == chunk_key(sparse_anchor)), sparse_anchor)
+                ranked = [anchor, *[chunk for chunk in ranked if chunk_key(chunk) != chunk_key(anchor)]][:self._settings.knowledge_top_k]
+            return ranked
         except (PlatformError, TimeoutError) as error:
             fallback = "dense_baseline" if fallback_chunks is not None else "retrieval_order" if retrieval_order else "vector_score"
             logger.warning("knowledge.rerank.fallback", extra={

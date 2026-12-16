@@ -1,9 +1,34 @@
 import math
 import re
+import unicodedata
 from collections import Counter
 
 from zhanggui.knowledge.repository import KnowledgeChunk
 from zhanggui.knowledge.scope import canonical_text
+
+
+_TECHNICAL_QUERY_TERMS = (
+    (r"输入源|输入信号|信号源", "Input Signal"),
+    (r"输入端口|输入接口", "Input Port"),
+    (r"原生分辨率", "Native Resolution"),
+    (r"刷新率|垂直频率", "Refresh Rate Vertical Frequency"),
+    (r"亮度", "Brightness"),
+    (r"对比度", "Contrast"),
+    (r"无线网络|Wi[- ]?Fi|wifi", "Wi-Fi Wireless Network"),
+)
+
+
+def expand_technical_query(query: str) -> str:
+    """Add bounded document terminology without inventing answer values."""
+    normalized = unicodedata.normalize("NFKC", query).strip()
+    terms = technical_query_terms(normalized)
+    return query if not terms else normalized + " " + terms
+
+
+def technical_query_terms(query: str) -> str:
+    additions = [terms for pattern, terms in _TECHNICAL_QUERY_TERMS
+                 if re.search(pattern, query, flags=re.IGNORECASE)]
+    return " ".join(dict.fromkeys(" ".join(additions).split()))
 
 
 def lexical_terms(query: str) -> list[str]:
@@ -23,6 +48,20 @@ def lexical_terms(query: str) -> list[str]:
 def chunk_key(chunk: KnowledgeChunk) -> tuple[str, ...]:
     return (chunk.document_id, chunk.revision_id, chunk.chunk_id or chunk.content,
             chunk.relation_type, chunk.target_document_id, chunk.target_revision_id)
+
+
+def interleave_evidence(rankings: list[list[KnowledgeChunk]], limit: int) -> list[KnowledgeChunk]:
+    if limit <= 0:
+        return []
+    selected = {}
+    for offset in range(max((len(ranking) for ranking in rankings), default=0)):
+        for ranking in rankings:
+            if offset < len(ranking):
+                chunk = ranking[offset]
+                selected.setdefault(chunk_key(chunk), chunk)
+                if len(selected) >= limit:
+                    return list(selected.values())
+    return list(selected.values())
 
 
 def lexical_rank(query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:

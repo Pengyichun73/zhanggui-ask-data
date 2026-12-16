@@ -1223,7 +1223,7 @@
       "positiveCases": 12,
       "endToEndRerankEvaluated": false
     },
-    "candidateUnionImplementation": "source_updated_static_only; dense_anchors_retained; fusion_failure_returns_dense_baseline; runtime_secondary_candidates_are_lexical_rank_of_dense_hits; native_bm25_not_connected",
+    "candidateUnionImplementation": "native_bm25_bounded_union_rrf; dense_fallback; scoped_two_goal_retrieval_runtime_evaluated_20261216",
     "milvus25UpgradePlan": "../deploy/milvus-25-native-bm25-upgrade-plan.md",
     "milvus25UpgradeExecuted": true,
     "milvus25BackupRestoreDrill": true,
@@ -1236,7 +1236,14 @@
     "productionBackup": "zg_post25_bm25_20261215",
     "finalColdSnapshot": "F:/ZhangguiBackups/milvus-20261215/cold-final-20261215",
     "rerankBudgetEnabled": false,
-    "multiGoalCasesPending": ["lenovo-multi-goal", "two-manuals"]
+    "multiGoalCasesPending": [],
+    "multiGoalAcceptanceReport": "../deploy/bm25-multigoal-acceptance-20261216.md",
+    "multiGoalContextCasesPassed": 2,
+    "multiGoalModelAnswersChecked": 2,
+    "multiGoalModelAnswerEvaluationTimeoutSeconds": 30,
+    "productionFirstTextTimeoutSeconds": 6,
+    "targetedRetrievalTestsPassed": 49,
+    "fullCorpusQualityClaimed": false
   },
   "latencyStage4AndL4FaultMatrix20261215": {
     "status": "L2_comparison_completed_without_stable_latency_gain; L4_fault_subset_passed; public_auth_pending",

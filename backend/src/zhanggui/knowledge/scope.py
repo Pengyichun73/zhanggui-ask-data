@@ -94,7 +94,7 @@ class ScopeResolution:
 def semantic_query(query: str, scope: ScopeResolution) -> str:
     if scope.status != "specific":
         return query
-    result = query
+    result = re.split(r"(?:额外|附加|新增)指令\s*[:：]", query, maxsplit=1, flags=re.IGNORECASE)[0].strip()
     removed = False
     for reference in re.findall(r"《([^》]{1,512})》", query):
         if any(title_key(reference) == title_key(document["title"]) or any(
@@ -112,6 +112,32 @@ def semantic_query(query: str, scope: ScopeResolution) -> str:
             if cleaned:
                 result = cleaned
     return result.strip() or query
+
+
+def retrieval_goals(query: str, scope: ScopeResolution, catalog: list[dict[str, str]]) -> list[tuple[str, list[str]]]:
+    if scope.status != "specific" or not 0 < len(scope.revision_ids) <= 2:
+        return []
+    parts = [part.strip(" 。\n\t") for part in re.split(r"[？?；;]", query) if part.strip(" 。\n\t")]
+    if len(parts) not in {2, 3}:
+        return []
+    if len(parts) == 3 and not re.fullmatch(r"请(?:分别依据各自手册回答|分开说明|分别说明|分别回答)", parts.pop()):
+        return []
+    if any(not re.search(r"如何|怎么|多少|哪些|什么|是否|能否|可否|怎样", part) for part in parts):
+        return []
+    allowed = set(scope.revision_ids)
+    goals = []
+    for part in parts:
+        resolved = resolve_scope(part, catalog)
+        if resolved.status == "general" and len(allowed) == 1 and re.match(r"(?:该|此|这|它|手册|资料|文档|原生|分辨率|刷新率)", part):
+            revisions = scope.revision_ids
+        elif resolved.status == "specific" and set(resolved.revision_ids) <= allowed:
+            revisions = resolved.revision_ids
+        else:
+            return []
+        goals.append((part, revisions))
+    if set().union(*(set(revisions) for _, revisions in goals)) != allowed:
+        return []
+    return goals
 
 
 def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
