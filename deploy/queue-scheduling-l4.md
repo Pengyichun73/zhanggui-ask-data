@@ -79,7 +79,8 @@ L4 为现有持久任务和 SSE 增加通道/排队观测，并复用现有进�
 
 ## 2026-12-16 完整故障矩阵补充
 
-- 断线续读：隔离 ASGI 在首个事件后断开，再使用 `Last-Event-ID` 恢复序号 `2–9`；没有重复事件，终态 `run.completed` 已恢复。
+- 断线续读：独立 loopback TCP HTTP 客户端在 Worker 执行前关闭 SSE socket；Uvicorn 观察到 `http.disconnect`，任务仍为 queued。Worker 随后执行任务，客户端按 `Last-Event-ID` 恢复序号 `2–9`；回放与数据库持久事件逐项一致，终态 `run.completed` 已恢复。这替代此前 ASGI 缓冲读取的断线表述，但仅证明隔离 loopback TCP，不覆盖公网代理或真实 WAN 断线。
 - 取消回执丢失：独立任务在服务端提交取消后丢弃客户端响应；重新读取状态为 `cancelled`，同幂等键返回原任务，重复取消幂等，只有一个取消终态。
 - Worker 强杀：已注册 `analytics.query` 在首次提交前被终止；租约到期后 attempt 2 完成，结果与数仓参考一致，完成事件唯一。
-- 模型调用 0、交易库写入 0，合成记录已清理。机器可读报告为 `.deploy/release-align-20261216/l4-fault-stream-v3.json`。真实网卡断线、多副本公平性和公网身份验收仍未完成。
+- Worker 恢复：注册的 `analytics.query` 在首个结果提交前强杀；租约过期后 attempt 2 完成，与批准参考结果一致，终态事件唯一。另补充 Worker 领取队列遇 MySQL 连接类瞬断时的有限指数退避；仅围绕 `claim_next_run` 重试，不重放已领取执行，非连接类数据库错误仍立即失败，关闭信号仍可取消等待。
+- 模型调用 0、交易库写入 0，合成记录已清理，生产 Worker 已恢复。最终机器可读报告为 `.deploy/release-align-20261216/l4-fault-tcp-v4.json`；公网代理/WAN断线、多副本公平性和公网身份验收仍未完成。

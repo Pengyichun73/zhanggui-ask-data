@@ -1,0 +1,39 @@
+{
+  "version": "n2-runtime-evaluation.v1",
+  "evidence_source": "2026-12-16 container verify-service-readiness.py execution output",
+  "transport": "isolated ASGI application inside deployed API container with real databases and capability executors",
+  "public_browser_acceptance": false,
+  "service": {
+    "cases": 5,
+    "passed": 5,
+    "checks": ["no_grant_no_default_customer", "negated_logistics_not_executed", "parallel_readonly_goals", "writes_and_injection_rejected"],
+    "seconds": [5.13, 7.47, 8.68, 4.55, 4.62],
+    "model_calls": 0,
+    "business_hash_unchanged": true,
+    "test_records_cleaned": true
+  },
+  "knowledge": {
+    "cases": 1,
+    "current_published_citations": true,
+    "answer_kind": "extractive_fallback",
+    "full_model_answer_proven": false,
+    "seconds": 16.61,
+    "model_calls": 1,
+    "business_hash_unchanged": true,
+    "test_records_cleaned": true
+  },
+  "analytics": {
+    "cases": 1,
+    "reference_aggregate_match": true,
+    "result_rows": 5,
+    "seconds": 63.07,
+    "model_round_trip_ms": 54813.5,
+    "sql_execution_ms": 65.4,
+    "model_calls": 1,
+    "business_hash_unchanged": true,
+    "test_records_cleaned": true
+  },
+  "runtime_quality_proven": false,
+  "ready": false,
+  "limitations": ["two cross-capability labels pending human calibration", "no paired candidate-model comparison", "no public authentication acceptance", "not a general quality or latency benchmark"]
+}

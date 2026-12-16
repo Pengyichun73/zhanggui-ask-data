@@ -1397,6 +1397,22 @@
     "productionWorkerRestored": true,
     "firstFaultBatchInterruptedBySshTunnel": true,
     "secondFaultBatchPassed": true,
+    "l4WorkerConnectionRecovery": {
+      "implemented": true,
+      "scope": "claim_next_run connection errors only",
+      "backoff": "bounded exponential with cancellation",
+      "regressionPassed": 143,
+      "nonConnectionErrorsRetry": false
+    },
+    "n2RuntimeEvaluation": {
+      "report": "../deploy/n2-runtime-evaluation-20261216.md",
+      "runtimeQualityProven": false,
+      "knowledgeUsedExtractiveFallback": true,
+      "analyticsModelRoundTripMs": 54810,
+      "analyticsTotalMs": 63070,
+      "customerReadOnlyBoundariesPassed": 5,
+      "modelRequestsThisEvaluation": 2
+    },
     "knowledgeRecoveryCacheTestsPassed": 14,
     "selectionReadinessClientPassed": true,
     "frontendStreamContractsPassed": true,
