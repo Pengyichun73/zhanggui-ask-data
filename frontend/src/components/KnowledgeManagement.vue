@@ -18,6 +18,7 @@ const notice = ref(''), error = ref(''), review = ref(''), revokeId = ref('')
 const recovery = ref<RecoveryInventory>(), recoveryPreview = ref<RecoveryPreview>(), recoveryReceipt = ref<RecoveryReceipt>()
 const recoveryBusy = ref(false), recoveryKey = ref(sessionStorage.getItem('knowledge-recovery-pending-key') ?? '')
 const pendingApproval = ref<RecoveryApproval>()
+const executionKey = ref(sessionStorage.getItem('knowledge-recovery-execution-key') ?? '')
 try {
   const stored = sessionStorage.getItem('knowledge-recovery-pending-payload')
   if (stored) pendingApproval.value = JSON.parse(stored) as RecoveryApproval
@@ -123,7 +124,7 @@ function clearPendingApproval() {
 }
 async function approveRecovery() {
   const preview = recoveryPreview.value
-  if (!preview?.eligible || recoveryBusy.value || recoveryKey.value) return
+  if (!preview?.eligible || recoveryBusy.value || recoveryKey.value || executionKey.value) return
   const payload: RecoveryApproval = { document_id: preview.document_id, snapshot_hash: preview.snapshot_hash,
     expires_at: preview.expires_at, idempotency_key: crypto.randomUUID().replaceAll('-', '') }
   pendingApproval.value = payload
@@ -148,10 +149,12 @@ async function submitApproval(payload: RecoveryApproval) {
   notice.value = recoveryReceipt.value.message
 }
 async function recoverApprovalReceipt() {
-  if (!recoveryKey.value || recoveryBusy.value) return
+  const key = executionKey.value || recoveryKey.value
+  if (!key || recoveryBusy.value) return
   recoveryBusy.value = true; error.value = ''
   try {
-    recoveryReceipt.value = await api.knowledgeRecoveryReceipt(recoveryKey.value, lifetime.signal) as RecoveryReceipt
+    recoveryReceipt.value = await api.knowledgeRecoveryReceipt(key, lifetime.signal) as RecoveryReceipt
+    if (['indexed_pending_publication','published'].includes(recoveryReceipt.value.status)) clearExecutionKey()
     clearPendingApproval()
     notice.value = recoveryReceipt.value.message
   } catch (reason) {
@@ -161,6 +164,30 @@ async function recoverApprovalReceipt() {
     }
   }
   finally { recoveryBusy.value = false }
+}
+function clearExecutionKey() {
+  executionKey.value = ''
+  sessionStorage.removeItem('knowledge-recovery-execution-key')
+}
+async function executeRecovery() {
+  const receipt = recoveryReceipt.value
+  if (!canRecover.value || recoveryBusy.value || !receipt || receipt.status !== 'approved' || recoveryKey.value) return
+  if (executionKey.value && executionKey.value !== receipt.idempotency_key) return
+  executionKey.value = receipt.idempotency_key
+  sessionStorage.setItem('knowledge-recovery-execution-key', executionKey.value)
+  recoveryBusy.value = true; error.value = ''
+  try {
+    const result = await api.knowledgeRecoveryExecute(executionKey.value, lifetime.signal)
+    if (result.idempotency_key !== executionKey.value || !['indexed_pending_publication','published'].includes(result.status)) {
+      throw new Error('执行回执待核对，请使用原键重新读取。')
+    }
+    recoveryReceipt.value = result
+    clearExecutionKey()
+    notice.value = result.message
+  } catch (reason) {
+    problem(reason)
+    if (reason instanceof PlatformApiError && [404, 409, 422].includes(reason.status)) clearExecutionKey()
+  } finally { recoveryBusy.value = false }
 }
 async function retryOriginalApproval() {
   if (!pendingApproval.value || recoveryBusy.value) return
@@ -203,7 +230,7 @@ async function retryOriginalApproval() {
       <button v-if="job.result_doc_id" class="text-button" @click="navigate(`/knowledge/documents/${job.result_doc_id}`)">文档详情</button>
     </li></ul></details>
     <details v-if="canRecover"><summary>单份索引恢复（{{ recovery?.total ?? '…' }} 项待核对）</summary>
-      <p>仅预览当前最新未发布版本。批准后仍需维护者显式执行；本页面不启动入库、OCR、PDF 解析或向量化。</p>
+      <p>仅处理当前最新未发布版本。预览并批准后，可显式重放单份既有索引缓存；不启动入库、OCR、PDF 解析或向量化。索引核对完成不等于资料已发布。</p>
       <p v-if="!recovery?.items.length">当前没有失败或待核对版本。</p>
       <ul v-else><li v-for="item in recovery.items" :key="item.document_id">
         <strong>{{ item.title }}</strong> · 最新 {{ item.latest ? knowledgeStatusLabel(item.latest.status) : '缺失' }}
@@ -224,7 +251,7 @@ async function retryOriginalApproval() {
         <p>{{ recoveryPreview.scope }}</p>
         <ul v-if="recoveryPreview.blockers.length"><li v-for="blocker in recoveryPreview.blockers" :key="blocker">{{ blocker }}</li></ul>
         <div class="inline-actions">
-          <button class="button primary" :disabled="recoveryBusy || Boolean(recoveryKey) || !recoveryPreview.eligible || Date.now() / 1000 >= recoveryPreview.expires_at" @click="approveRecovery">人工批准此单份恢复</button>
+          <button class="button primary" :disabled="recoveryBusy || Boolean(recoveryKey) || Boolean(executionKey) || !recoveryPreview.eligible || Date.now() / 1000 >= recoveryPreview.expires_at" @click="approveRecovery">人工批准此单份恢复</button>
           <button class="text-button" :disabled="recoveryBusy" @click="recoveryPreview = undefined">关闭预览</button>
         </div>
       </div>
@@ -234,6 +261,14 @@ async function retryOriginalApproval() {
         <button v-if="pendingApproval" class="text-button" :disabled="recoveryBusy" @click="retryOriginalApproval">重试原请求</button>
       </div>
       <p v-if="recoveryReceipt" role="status">{{ recoveryReceipt.message }} · {{ recoveryReceipt.revision_id }}</p>
+      <div v-if="executionKey" class="inline-actions" role="status">
+        <span>索引执行回执待核对；请读取原回执，避免另建审批。</span>
+        <button class="button secondary" :disabled="recoveryBusy" @click="recoverApprovalReceipt">读取执行回执</button>
+      </div>
+      <div v-if="recoveryReceipt?.status === 'approved'" class="inline-actions">
+        <span>仅重放已批准缓存，保留原发布版本；失败后仍需读取原回执。</span>
+        <button class="button secondary" :disabled="recoveryBusy || Boolean(recoveryKey) || !recoveryReceipt.preview_expires_at || Date.now() >= Date.parse(recoveryReceipt.execute_before)" @click="executeRecovery">确认重放单份索引</button>
+      </div>
     </details>
     <p v-if="notice" role="status">{{ notice }}</p><p v-if="error" role="alert">{{ error }}</p>
   </section>

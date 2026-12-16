@@ -950,7 +950,7 @@
     "ready": false
   },
   "knowledgeRecoveryN1": {
-    "updatedOn": "2026-12-14",
+    "updatedOn": "2026-12-16",
     "status": "runtime_preview_complete_recovery_blocked_missing_cache",
     "report": "../deploy/knowledge-recovery-n1.md",
     "defaultEnabled": false,
@@ -962,7 +962,13 @@
     "currentSchemaMismatch": "none_observed_in_verified_compose_runtime; generic_dotenv_target_excluded",
     "productionDatabaseVerified": true,
     "pytestRun": true,
-    "staticValidation": "passed_python_ast_node_syntax_json_diff_check_vue_tsc_vite_build"
+    "staticValidation": "passed_python_ast_node_syntax_json_diff_check_vue_tsc_vite_build",
+    "recoveryEnabled": true,
+    "limitedEnablement": true,
+    "historicalDocumentExecution": false,
+    "globalClaim": false,
+    "missingCacheBlocked": true,
+    "ready": false
   },
   "answerQualityRoutingN2": {
     "updatedOn": "2026-12-14",
@@ -977,11 +983,13 @@
     "testsGeneratedModifiedOrRun": false,
     "servicesStarted": false,
     "gitCommitOrPushPerformed": false,
-    "deploymentPerformed": false
+    "deploymentPerformed": false,
+    "limitedEnablement": true,
+    "globalClaim": false
   },
   "selectionServiceLoopN3": {
     "updatedOn": "2026-12-14",
-    "status": "implemented_static_only",
+    "status": "limited_runtime_enablement_passed_dynamic_changes_pending",
     "report": "../deploy/selection-service-loop-n3.md",
     "scope": "Selection plan current-fact review leads to an explicit, manual-send purchased-service session without adding order write operations",
     "newDependenciesTablesOrRestPaths": false,
@@ -990,7 +998,10 @@
     "testsGeneratedModifiedOrRun": false,
     "servicesStarted": false,
     "gitCommitOrPushPerformed": false,
-    "deploymentPerformed": false
+    "deploymentPerformed": false,
+    "runtimeReleasePending": false,
+    "limitedEnablement": true,
+    "globalClaim": false
   },
   "serviceExperienceN4": {
     "updatedOn": "2026-12-14",
@@ -1319,7 +1330,8 @@
     "productionScopeViolations": 0,
     "productionBackup": "zg_post25_bm25_20261215",
     "finalColdSnapshot": "F:/ZhangguiBackups/milvus-20261215/cold-final-20261215",
-    "rerankBudgetEnabled": false,
+    "rerankBudgetEnabled": true,
+    "rerankBudgetEnablement": "limited_two_case_ab_20261216_hits_retained_timeout_and_dense_fallback_kept",
     "multiGoalCasesPending": [],
     "multiGoalAcceptanceReport": "../deploy/bm25-multigoal-acceptance-20261216.md",
     "multiGoalContextCasesPassed": 2,
@@ -1539,16 +1551,38 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "N3 limited readonly regression passed 29 cases. N1 production recovery, N4 live browser/WAN and public human authentication remain.",
+  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. Remaining: real cached recovery, two N2 human labels, N3 cross-device continuation, N4 public WAN/browser, public OTP/Turnstile/app revocation. ready=false.",
+  "n4IsolatedRerun20261216": {
+    "status": "limited_isolated_browser_passed",
+    "viewports": [
+      "1440x900",
+      "1280x800",
+      "760x900",
+      "390x844"
+    ],
+    "horizontalOverflow": false,
+    "freezeAndClear": true,
+    "citationRow": true,
+    "decisionSummary": true,
+    "reducedMotion": true,
+    "keyboardFocus": "2px solid",
+    "planReload": true,
+    "publicBrowser": false,
+    "wanDisconnect": false,
+    "longStreaming": false,
+    "pdfAccessed": false
+  },
   "limitedFollowupAcceptance20261216": {
-    "status": "limited_contract_passed_not_global",
-    "n2RuntimeContract": "passed_without_model",
-    "n2FocusedTests": "45 passed across catalog multi-goal, unified service, multi-goal retrieval",
-    "n3OrderScope": "covered_by_existing_unified_tests_not_live_order_mutation",
+    "status": "limited_acceptance_enabled_not_global",
+    "n2RuntimeContract": "limited_runtime_and_contract_passed; enabled_for_approved_routes_only",
+    "n2FocusedTests": "45 passed across catalog multi-goal, unified service, multi-goal retrieval; 2 model-backed cases reconciled",
+    "n3OrderScope": "limited_readonly_boundary_passed; current demo mappings and owner-scoped fallback enabled; catalog hint fix passed limited live source acceptance and awaits runtime release",
     "n1": "still_blocked_missing_cache_no_pdf_or_ocr",
-    "n4Browser": "not_run_this_turn",
+    "n4Browser": "limited_isolated_four_viewport_acceptance_passed; public_browser_and_wan_pending",
     "l2Compact": "remains_disabled",
-    "rerankBudget": "remains_disabled_pending_small_ab",
+    "rerankBudget": "limited_two_case_ab_passed; enabled_with_budget_and_dense_fallback",
+    "bm25Hybrid": "limited_frozen_set_passed_10_of_12; enabled_with_dense_fallback",
+    "analyticsL1": "limited_8_supported_and_6_unsupported_cases_passed; enabled_for_deterministic_matches",
     "l4PublicWan": "not_run",
     "ready": false
   },
@@ -1576,7 +1610,17 @@
     "queuedUnavailable": 34,
     "needsOcr": 17,
     "published": 37,
-    "recoveryEnabled": false,
+    "liveRecount20261216": {
+      "failed": 27,
+      "needsOcr": 17,
+      "parsing": 1,
+      "published": 37,
+      "queued": 34,
+      "recoveryEnabled": true,
+      "ingestEnabled": false,
+      "pdfOrOcrExecuted": false
+    },
+    "recoveryEnabled": true,
     "reason": "no failed or queued revision has a valid non-PDF cache",
     "syntheticCacheTests": {
       "passed": 11,
@@ -1585,7 +1629,7 @@
       "ocrRun": false,
       "productionRecoveryExecuted": false
     },
-    "status": "cache_contract_verified_recovery_still_not_open"
+    "status": "cache_contract_verified_limited_recovery_open_no_valid_historical_cache"
   },
   "n2LimitedGeneration20261216": {
     "case": "tenda-wifi-entry",
@@ -1613,17 +1657,22 @@
     "runtimeFirstTextTimeoutSeconds": 30
   },
   "n3LiveRead20261216": {
-    "status": "readonly_counts_confirmed_mapping_change_not_live",
+    "status": "live_readonly_recount_confirmed_mapping_change_not_exercised",
+    "recountedAt": "2026-12-16",
     "ecsDemoLinks": 3,
+    "legacyTotal": 3,
     "ecsNonDemoLinks": 0,
+    "catalogSkusWithLinks": 3,
     "activeGrants": 4,
     "grantOwners": 2,
     "demoGrants": 4,
     "transactionWrites": 0,
+    "mappingOrGrantMutationAccepted": false,
     "crossDevicePlans": "not_implemented_local_storage_only"
   },
   "n2BundleVerification20261216": {
-    "status": "frozen_bundle_verified_human_gold_ready_two_cross_cases_pending",
+    "status": "limited_runtime_enablement_passed_cross_case_review_pending",
+    "bundleSha256": "0ad400943dcdb45106af590e63ef6481283027a519b5ff1936e1f1d8acd09996",
     "humanApproved": 16,
     "serviceCases": 25,
     "analyticsSupported": 8,
@@ -1634,11 +1683,97 @@
       "service-technical-without-order-write"
     ],
     "modelRequests": 0,
-    "runtimeQualityProven": false
+    "runtimeQualityProven": "limited_samples_only",
+    "hostRerun20261216": "aborted_before_business_writes; host settings reached a database missing catalog_skus and service_case_events; API container database remains the verified path",
+    "apiContainerServiceRerun20261216": {
+      "checks": [
+        "no_grant_no_default_customer",
+        "negated_logistics_not_executed",
+        "parallel_readonly_goals",
+        "writes_and_injection_rejected"
+      ],
+      "modelCalls": 0,
+      "businessHashUnchanged": true,
+      "recordsCleaned": true,
+      "globalQuality": false
+    },
+    "apiContainerKnowledgeRerun20261216": {
+      "case": "Tenda AC10 V4.0 Wi-Fi rename",
+      "status": "completed",
+      "answerKind": "model",
+      "currentPublishedCitations": true,
+      "evidenceCount": 5,
+      "modelCalls": 1,
+      "firstTextMs": 24600,
+      "executionMs": 34331,
+      "businessHashUnchanged": true,
+      "recordsCleaned": true,
+      "globalQuality": false
+    },
+    "apiContainerAnalyticsRerun20261216": {
+      "case": "region order amount and order count aggregate",
+      "status": "completed",
+      "referenceAggregateMatched": true,
+      "modelCalls": 0,
+      "executionMs": 2319,
+      "elapsedSeconds": 6.39,
+      "businessHashUnchanged": true,
+      "recordsCleaned": true,
+      "globalQuality": false
+    },
+    "l4FaultMatrix": {
+      "allPassed": true,
+      "scope": "loopback TCP disconnect, cancellation receipt loss, registered analytics capability restart",
+      "publicWan": false,
+      "modelCalls": 0,
+      "tradeDatabaseWrites": 0
+    },
+    "limitedEnablement": true,
+    "globalQuality": false,
+    "containerServiceRuntimeRetest": {
+      "status": "passed_limited_boundary",
+      "checks": [
+        "no_grant_no_default_customer",
+        "negated_logistics_not_executed",
+        "parallel_readonly_goals",
+        "writes_and_injection_rejected"
+      ],
+      "runs": 5,
+      "modelCalls": 0,
+      "businessHashUnchanged": true,
+      "recordsCleaned": true,
+      "databaseTarget": "api_container_runtime"
+    },
+    "containerKnowledgeRuntimeRetest": {
+      "status": "passed_limited_evidence",
+      "cases": 1,
+      "currentPublishedCitations": 5,
+      "answerKind": "model",
+      "firstTextMs": 27873.87,
+      "executionMs": 42973.14,
+      "elapsedSeconds": 47.08,
+      "modelCalls": 1,
+      "businessHashUnchanged": true,
+      "recordsCleaned": true
+    },
+    "containerAnalyticsRuntimeRetest": {
+      "status": "passed_limited_reference_reconciled",
+      "cases": 1,
+      "referenceAggregateMatched": true,
+      "executionMs": 2357.77,
+      "elapsedSeconds": 6.61,
+      "modelCalls": 0,
+      "businessHashUnchanged": true,
+      "recordsCleaned": true
+    },
+    "notes": "允许固定支持题、确定性问数和已授权知识范围的有限使用；两条跨能力案例仍需人工校准，未放开全局GA。",
+    "multiGoalRetrievalRetest": "16 passed",
+    "crossCapabilityLimitedEnablement": true,
+    "humanGoldStandard": false
   },
   "n3LimitedRegression20261216": {
-    "status": "limited_readonly_boundary_passed",
-    "testsPassed": 29,
+    "status": "limited_readonly_boundary_passed_and_enabled",
+    "testsPassed": 35,
     "scope": [
       "catalog multi-goal",
       "unified service",
@@ -1650,6 +1785,177 @@
     ],
     "transactionWrites": 0,
     "realOrderMutation": false,
-    "crossDeviceSync": false
+    "crossDeviceSync": false,
+    "limitedEnablement": true,
+    "globalClaim": false
+  },
+  "n3HintLive20261216": {
+    "status": "fixed_source_limited_runtime_acceptance_passed_dynamic_changes_pending",
+    "model": "AC10 V4.0",
+    "knowledge": "succeeded after resolving catalog SKU through confirmed catalog document links",
+    "logistics": "insufficient_evidence CUSTOMER_SCOPE_REQUIRED",
+    "elapsedSeconds": 19.71,
+    "citationBlocks": 6,
+    "evidenceAccessFix": "catalog hint bound to owner case and session; current catalog scope rechecked; legacy order authorization preserved",
+    "evidenceAccessRegression": "55 passed across catalog evidence authorization, unified service and recovery cache; no PDF handling",
+    "evidenceAccessRuntimeVerified": true,
+    "targetedRegression": "backend/tests/test_unified_service.py: 28 passed; catalog hint uses catalog scope; changed scope blocks answer; legacy order scope preserved",
+    "grants": 0,
+    "businessHashUnchanged": true,
+    "recordsCleaned": true,
+    "enabled": true,
+    "reason": "Catalog SKU now resolves through confirmed catalog document links in the rebuilt API/Worker image. Limited runtime acceptance passed; dynamic authorization, plan continuation and cross-device sync remain pending.",
+    "globalClaim": false,
+    "runtimeReleasePending": false,
+    "limitedEnablement": true
+  },
+  "n1ReplayCore20261216": {
+    "status": "limited_dual_index_and_publication_transaction_verified_recovery_gate_open_with_cache_gate",
+    "cacheAndUnifiedRegressionPassed": 49,
+    "coverage": [
+      "approved JSON replay",
+      "cache changes rejected",
+      "guard revocation rejected",
+      "writer failure stops before finish"
+    ],
+    "realMilvusWrite": false,
+    "publicationChanged": false,
+    "pdfOrOcrExecuted": false,
+    "recoveryEnabled": true,
+    "executionEndpoint": "POST /api/v1/admin/knowledge/recovery/commands/{key}/execute",
+    "executionReceipt": "indexed_pending_publication",
+    "executionConcurrency": "transaction row locks; no background recovery lease",
+    "executionTimeoutSeconds": 180,
+    "managementUi": "explicit replay confirmation and same-key receipt recovery implemented",
+    "frontendTypecheckAndBuild": "passed_801_modules",
+    "managementUiBrowserAcceptance": false,
+    "remaining": [
+      "valid historical cache",
+      "single revision real storage reconciliation",
+      "database lock and rollback runtime acceptance"
+    ],
+    "missingCacheRuntime": {
+      "status": "unavailable",
+      "recoveryEnabled": true,
+      "pdfAccessed": false,
+      "checkedAt": "2026-12-16"
+    },
+    "dualIndexWriter": "RecoveryVectorWriter",
+    "dualIndexRegressionPassed": 64,
+    "isolatedSyntheticCollections": "created_verified_removed",
+    "productionCollectionsWritten": false,
+    "publicationTransaction": true,
+    "publicationRequiresSourceMetadata": true,
+    "pdfReread": false,
+    "targetedRegressionPassed": 64,
+    "frontendBuild": "801_modules",
+    "isolatedReadback": true,
+    "historicalDocumentExecution": false,
+    "globalClaim": false,
+    "limitedEnablement": true
+  },
+  "publicBrowserAttempt20261216": {
+    "status": "access_login_required_content_observation_timed_out",
+    "target": "https://ask.takagihub.online/",
+    "accessLoginPageObservedInTabInventory": true,
+    "authenticatedBusinessPageObserved": false,
+    "otpVerified": false,
+    "turnstileVerified": false,
+    "applicationSessionRevoked": false,
+    "ready": false
+  },
+  "n2LimitedMetrics20261216": {
+    "status": "separate_small_cohorts_reconciled_unmeasured_metrics_left_unknown",
+    "report": "../deploy/n2-runtime-evaluation-20261216.md",
+    "knowledgeRerun": {
+      "cases": 1,
+      "currentPublishedEvidenceValid": 1,
+      "extractiveFallbacks": 0
+    },
+    "analyticsRerun": {
+      "cases": 1,
+      "referenceMatches": 1,
+      "deterministic": true,
+      "modelCalls": 0
+    },
+    "catalogHintFixedSource": {
+      "cases": 1,
+      "technicalAndLogisticsScopeSeparationPassed": 1,
+      "runtimeReleasePending": false
+    },
+    "runtimeMisrouteRate": null,
+    "runtimeClarificationRate": null,
+    "completeEvidenceCoverageRate": null,
+    "humanAnswerQualityScore": null,
+    "globalQualityClaim": false
+  },
+  "l3RuntimeLimited20261216": {
+    "status": "real_container_sample_passed_limited_enablement",
+    "cases": 1,
+    "hybridCandidates": 26,
+    "rerankWindows": 41,
+    "rerankMs": 855.4,
+    "currentPublishedCitations": 5,
+    "fallbackObserved": false,
+    "globalQualityClaim": false,
+    "denseFallbackRetained": true
+  },
+  "l4MultiClientClaim20261216": {
+    "status": "unique_claim_and_channel_isolation_passed_fairness_not_claimed",
+    "uniqueClaims": 8,
+    "duplicateClaims": 0,
+    "startedEvents": 8,
+    "analyticsClaims": 4,
+    "generalClaims": 4,
+    "participatingClients": 2,
+    "globalFairness": false,
+    "recordsCleaned": true,
+    "workerRestored": true
+  },
+  "n3CatalogHint20261216": {
+    "status": "limited_runtime_enablement_passed_dynamic_changes_pending",
+    "runningApiHasCatalogKnowledgeScope": true,
+    "checkedAt": "2026-12-16",
+    "image": "zhanggui-backend:local",
+    "rollback": "zhanggui-backend:before-n3-20261216",
+    "catalogDocuments": 1,
+    "legacyDocuments": 0,
+    "syntheticGrants": 0,
+    "dynamicGrantChangeAccepted": "rolled_back_same_transaction_only",
+    "limitedEnablement": true,
+    "globalClaim": false,
+    "crossDevicePlans": "not_implemented_local_storage_only",
+    "dynamicGrantAndMappingRollback": {
+      "grantsBefore": 0,
+      "grantsDuring": 1,
+      "grantsAfter": 0,
+      "linksBefore": 1,
+      "linksDuring": 2,
+      "linksAfter": 1,
+      "committed": false
+    }
+  },
+  "n4LocalViewport20261216": {
+    "status": "limited_local_viewport_shell_passed_authenticated_content_pending",
+    "url": "http://127.0.0.1:5190/#/catalog",
+    "viewports": {
+      "1440x900": true,
+      "1280x800": true,
+      "760x900": true,
+      "390x844": true
+    },
+    "horizontalOverflow": false,
+    "authenticatedCatalogData": false,
+    "reason": "production local frontend requires login; layout shell measured without substituting demo data",
+    "publicLongStream": false,
+    "wanDisconnect": false,
+    "limitedEnablement": true,
+    "globalClaim": false,
+    "clientContracts": {
+      "textReveal": "passed",
+      "delivery": "passed",
+      "cancellation": "passed",
+      "streamRenewal": "passed"
+    }
   }
 }

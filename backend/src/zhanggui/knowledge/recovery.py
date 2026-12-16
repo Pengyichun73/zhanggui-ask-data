@@ -1,6 +1,7 @@
+import asyncio
 import hashlib
 import json
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import exists, func, select
@@ -16,6 +17,7 @@ from zhanggui.knowledge.ingestion.models import (
 )
 from zhanggui.knowledge.ingestion.repository import ERROR_MESSAGES
 from zhanggui.knowledge.ingestion.vector_writer import valid_vectors
+from zhanggui.knowledge.recovery_writer import RecoveryVectorWriter
 from zhanggui.unified.contracts import check_idempotency, request_hash
 
 
@@ -110,6 +112,46 @@ def iso(value):
     return value.isoformat() + 'Z' if value else None
 
 
+async def replay_cache(settings, revision, fingerprints, writer, guard):
+    async def checked_cache():
+        await guard()
+        current = await blocking_io(inspect_cache, settings, revision.document_id, revision.id,
+            revision.chunk_count, revision.page_count, revision.pipeline_version,
+            revision.collection_name, revision.embedding_model)
+        if current['status'] != 'ready' or current['fingerprints'] != fingerprints:
+            raise conflict('恢复缓存已变化或不可用，停止重放；旧发布版本保持不变。')
+        await guard()
+
+    if not fingerprints:
+        raise conflict('没有已审批的缓存指纹，不能执行恢复。')
+    await checked_cache()
+    root = Path(settings.knowledge_artifacts_dir)
+    chunks, digest = await blocking_io(cache_payload, root, revision.document_id,
+        revision.id, 'chunks.json', [MAX_CACHE_BYTES])
+    if digest != fingerprints.get('chunks.json'):
+        raise conflict()
+    await blocking_io(writer.prepare)
+    await checked_cache()
+    indexed = 0
+    for start in range(0, len(chunks), settings.embedding_batch_size):
+        await checked_cache()
+        name = f'vectors/{start // settings.embedding_batch_size:08d}.json'
+        vectors, digest = await blocking_io(cache_payload, root, revision.document_id,
+            revision.id, name, [MAX_CACHE_BYTES])
+        if digest != fingerprints.get(name):
+            raise conflict()
+        batch = chunks[start:start + settings.embedding_batch_size]
+        if vectors.get('chunk_ids') != [chunk['chunk_id'] for chunk in batch]:
+            raise conflict()
+        await guard()
+        await blocking_io(writer.upsert, batch, vectors['dense_vectors'])
+        indexed += len(batch)
+    await checked_cache()
+    await blocking_io(writer.finish, revision.id, [chunk['chunk_id'] for chunk in chunks])
+    await checked_cache()
+    return {'revision_id': revision.id, 'indexed_chunks': indexed, 'publication_changed': False}
+
+
 def revision_view(revision, now):
     if revision is None:
         return None
@@ -190,7 +232,8 @@ class RecoveryService:
             'next_attempt_at': iso(revision.next_attempt_at) if revision else None,
             'cache': cache['fingerprints'], 'batch_size': self.settings.embedding_batch_size,
             'pipeline_version': revision.pipeline_version if revision else None,
-            'collection': self.settings.knowledge_ingest_collection, 'model': self.settings.knowledge_embedding_model}
+            'collection': self.settings.knowledge_ingest_collection, 'model': self.settings.knowledge_embedding_model,
+            'bm25_collection': self.settings.knowledge_native_bm25_collection if self.settings.knowledge_native_bm25_enabled else None}
         fingerprint = request_hash(OPERATION, {'state': state, 'expires_at': expires_at})
         return {'document_id': document.id, 'title': document.title, 'latest': state['latest'], 'published': state['published'],
             'eligible': not reasons, 'blockers': reasons, 'cache_status': cache['status'], 'snapshot_hash': fingerprint,
@@ -252,6 +295,7 @@ class RecoveryService:
                 result = {'idempotency_key': payload.idempotency_key, 'status': 'approved',
                     'document_id': payload.document_id, 'revision_id': preview['latest']['revision_id'],
                     'snapshot_hash': payload.snapshot_hash, 'approved_at': iso(now),
+                    'preview_expires_at': payload.expires_at,
                     'execute_before': iso(now + timedelta(minutes=15)),
                     'message': '已登记单份批准，尚未执行。维护者须显式执行恢复命令；不会启动入库服务。'}
                 session.add(CatalogAdminCommand(owner_id=self.owner, idempotency_key=payload.idempotency_key,
@@ -268,3 +312,78 @@ class RecoveryService:
                     check_idempotency(prior.request_hash, digest)
                     return prior.result_json
             raise conflict() from None
+
+    async def execute(self, key, *, writer_factory=RecoveryVectorWriter):
+        writer = None
+        try:
+            async with self.sessions() as session, session.begin():
+                await self.authorize(session)
+                command = await session.get(CatalogAdminCommand, (self.owner, key), with_for_update=True)
+                if command is None or command.operation != OPERATION:
+                    raise PlatformError('RESOURCE_NOT_FOUND', '未找到本人的恢复审批。', 404)
+                approved = command.result_json
+                if approved.get('status') == 'published':
+                    return approved
+                if approved.get('status') not in {'approved', 'indexed_pending_publication'} or 'preview_expires_at' not in approved:
+                    raise conflict('此审批不可执行，请重新预览并审批。')
+                deadline = datetime.fromisoformat(approved['execute_before'].replace('Z', '+00:00'))
+
+                async def guard():
+                    await self.authorize(session)
+                    now = await session.scalar(select(func.utc_timestamp()))
+                    if now.replace(tzinfo=UTC) >= deadline:
+                        raise conflict('恢复执行批准已过期；已发布版本保持不变。')
+
+                await guard()
+                await session.get(KnowledgeScan, 1, with_for_update=True)
+                preview, cache, sources = await self.snapshot(session, approved['document_id'], lock=True,
+                    expires_at=approved['preview_expires_at'])
+                if not preview['eligible'] or preview['snapshot_hash'] != approved['snapshot_hash']:
+                    raise conflict()
+                revision = await session.get(KnowledgeRevision, approved['revision_id'], with_for_update=True)
+                if revision is None or revision.id != preview['latest']['revision_id']:
+                    raise conflict()
+                indexed = approved.get('indexed_chunks')
+                if approved.get('status') != 'indexed_pending_publication':
+                    writer = writer_factory(self.settings)
+                    async with asyncio.timeout(180):
+                        result = await replay_cache(self.settings, revision, cache['fingerprints'], writer, guard)
+                    indexed = result['indexed_chunks']
+                await guard()
+                published_at = await self.publish_recovered(session, revision, sources)
+                now = await session.scalar(select(func.utc_timestamp()))
+                receipt = {**approved, 'status': 'published',
+                    'indexed_chunks': indexed, 'indexed_at': approved.get('indexed_at', iso(now)),
+                    'published_at': iso(published_at),
+                    'bm25_collection': self.settings.knowledge_native_bm25_collection if self.settings.knowledge_native_bm25_enabled else None,
+                    'message': '已完成单份索引回读、来源元数据复核和关系库发布。'}
+                command.result_json = receipt
+                append_audit(session, actor=self.owner, action=OPERATION + '.execute',
+                    target_type='knowledge_revision', target_id=revision.id, command_ref=key,
+                    request_hash=command.request_hash,
+                    summary={'document_id': revision.document_id, 'count': indexed,
+                             'status': 'published'})
+            return receipt
+        finally:
+            if writer is not None:
+                await blocking_io(writer.close)
+
+    async def publish_recovered(self, session, revision, sources):
+        document = await session.get(KnowledgeDocument, revision.document_id, with_for_update=True)
+        usable = [] if document is None else [source for source in sources if source.ready and source.missing_since is None and source.seen
+            and source.error_code is None and source.sha256 == document.id and source.size_bytes == document.size_bytes]
+        if document is None or document.latest_revision_id != revision.id or revision.chunk_count <= 0 or not usable:
+            raise conflict('来源或文档版本已变化，未切换发布指针。')
+        now = await session.scalar(select(func.utc_timestamp()))
+        revision.status = 'published'
+        revision.published_at = now
+        revision.error_code = None
+        revision.embedded_chunks = revision.chunk_count
+        revision.indexed_chunks = revision.chunk_count
+        revision.lease_owner = None
+        revision.lease_expires_at = None
+        document.published_revision_id = revision.id
+        document.updated_at = now
+        for source in usable:
+            source.published_sha256 = document.id
+        return now

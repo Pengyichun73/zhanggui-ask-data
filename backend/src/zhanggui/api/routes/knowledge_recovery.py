@@ -71,3 +71,9 @@ async def confirm(payload: Confirm, request: Request, owner: str = Depends(admin
 async def receipt(key: Annotated[str, Path(pattern=r'^[A-Za-z0-9_-]{1,128}$')], request: Request,
                   owner: str = Depends(administrator)):
     return await operation(service(request, owner).receipt(key))
+
+
+@router.post('/commands/{key}/execute')
+async def execute(key: Annotated[str, Path(pattern=r'^[A-Za-z0-9_-]{1,128}$')], request: Request,
+                  owner: str = Depends(administrator)):
+    return await operation(service(request, owner).execute(key))

@@ -63,12 +63,14 @@ export interface RecoveryApproval {
 
 export interface RecoveryReceipt {
   idempotency_key: string
-  status: 'approved'
+  status: 'approved' | 'indexed_pending_publication' | 'published'
   document_id: string
   revision_id: string
   snapshot_hash: string
   approved_at: string
   execute_before: string
+  preview_expires_at?: number
+  indexed_chunks?: number
   message: string
 }
 

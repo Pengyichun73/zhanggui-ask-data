@@ -16,6 +16,7 @@ from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevi
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.storage.models import PlatformRun
 from zhanggui.unified.repository import ScopeRepository
+from zhanggui.unified.models import ServiceCase
 
 
 ORIGINAL_HEADERS = {
@@ -89,6 +90,26 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
                     raise PlatformError('RESOURCE_NOT_FOUND', '当前商品未绑定该资料。', 404)
                 return
             await validate_result(session, run.input_json["catalog_snapshot"], value)
+        return
+    expected_result = next((result.get('data') for result in value.get('capability_results', [])
+        if result.get('capability_id') == 'knowledge.retrieve' and result.get('status') == 'succeeded'
+        and isinstance(result.get('data'), dict)), None)
+    catalog_sku_id = (expected_result or {}).get('catalog_sku_id')
+    if catalog_sku_id:
+        async with sessions() as session:
+            record = await session.scalar(select(ServiceCase).where(
+                ServiceCase.id == run.input_json.get('case_id'), ServiceCase.owner_id == owner_id,
+                ServiceCase.session_id == run.session_id,
+            ))
+        if record is None or record.context_json.get('catalog_sku_hint') != catalog_sku_id:
+            raise PlatformError('ORIGINAL_FORBIDDEN', '当前服务问题与型号范围不一致。', 403)
+        current = await ScopeRepository(sessions).catalog_knowledge_scope(
+            catalog_sku_id, settings.knowledge_ingest_collection, settings.knowledge_embedding_model,
+        )
+        if current != expected_result.get('knowledge_scope') or not applicable.issubset({
+            (document['document_id'], document['revision_id']) for document in current['documents']
+        }):
+            raise PlatformError('ORIGINAL_REVISION_CHANGED', '型号资料适用关系已变化，请重新查询。', 409)
         return
     case = value.get("service_case") or {}
     customer_id = (case.get("customer_ref") or {}).get("source_id")

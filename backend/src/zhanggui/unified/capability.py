@@ -189,7 +189,9 @@ class UnifiedServiceExecutor:
                                        logistics_code: str, logistics_message: str) -> dict[str, Any]:
         sku_id = plan["catalog_sku_hint"]
         result = CapabilityResult(capability_id="knowledge.retrieve", step_id="troubleshooting", status="succeeded")
-        scope = await self.knowledge_scope(sku_id)
+        scope = await self.scopes.catalog_knowledge_scope(
+            sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model,
+        )
         product, documents = scope.get("product"), scope.get("documents", [])
         if not product or not documents:
             result, technical_blocks = self.insufficient(
@@ -225,7 +227,9 @@ class UnifiedServiceExecutor:
                             "page_start": chunk.page_start, "page_end": chunk.page_end} for chunk in chunks]
 
                         async def validate_text() -> None:
-                            current = await self.knowledge_scope(sku_id)
+                            current = await self.scopes.catalog_knowledge_scope(
+                                sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model,
+                            )
                             if current != scope:
                                 raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。", 409)
                             if any(chunk.relation_type for chunk in chunks):
@@ -246,6 +250,7 @@ class UnifiedServiceExecutor:
                         if fallback:
                             result.warnings.append({"code": "KNOWLEDGE_EXTRACTIVE_FALLBACK", "message": "仅提供适用资料摘录，未形成完整排查答复。"})
                         result.data = {"product": product, "technical_query": question, "knowledge_scope": scope,
+                                       "catalog_sku_id": sku_id,
                                        "mapping_demo": demo_mapping(scope), "answer_kind": "extractive_fallback" if fallback else "model"}
                         technical_blocks = ([{"type": "text", "text": warning["message"]} for warning in result.warnings]
                                             + stable_blocks("knowledge", answer_blocks))

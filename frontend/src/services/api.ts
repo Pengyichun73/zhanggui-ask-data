@@ -174,6 +174,11 @@ export class PlatformApi {
   knowledgeRecoveryReceipt(key: string, signal: AbortSignal) {
     return this.request<unknown>(`/admin/knowledge/recovery/commands/${encodeURIComponent(key)}`, { signal })
   }
+  knowledgeRecoveryExecute(key: string, signal: AbortSignal) {
+    return this.request<import('./knowledge-management').RecoveryReceipt>(`/admin/knowledge/recovery/commands/${encodeURIComponent(key)}/execute`, {
+      method: 'POST', headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'},
+      signal: AbortSignal.any([AbortSignal.timeout(200_000), signal]) })
+  }
   knowledgePreflight(input: Record<string, unknown>, signal: AbortSignal) {
     return this.request<{deduplicated: boolean}>('/admin/knowledge/uploads/preflight', { method: 'POST',
       body: JSON.stringify(input), headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })

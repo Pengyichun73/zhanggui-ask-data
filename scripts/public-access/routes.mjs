@@ -20,6 +20,7 @@ const routes = [
   ['POST', '/admin/knowledge/uploads/preflight'], ['POST', '/admin/knowledge/uploads'],
   ['GET', '/admin/knowledge/recovery'], ['POST', '/admin/knowledge/recovery/(preview|confirm)'],
   ['GET', '/admin/knowledge/recovery/commands/[A-Za-z0-9_-]{1,128}'],
+  ['POST', '/admin/knowledge/recovery/commands/[A-Za-z0-9_-]{1,128}/execute'],
   ['GET', '/knowledge/access'], ['GET', '/admin/knowledge/uploads'],
   ['GET', '/admin/knowledge/uploads/[0-9a-f]{32}'], ['PATCH', '/admin/knowledge/relations/[0-9a-f]{64}'],
   ['GET', '/knowledge/documents/[0-9a-f]{64}/governance'],

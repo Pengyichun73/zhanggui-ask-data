@@ -3,7 +3,7 @@ from typing import Any
 
 from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
-from zhanggui.catalog.models import LegacySkuLink
+from zhanggui.catalog.models import DocumentLink, LegacySkuLink, Product, Sku
 
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.performance import timed
@@ -282,6 +282,32 @@ class ScopeRepository:
             product = await self._product(session, sku_id)
             documents = await self._documents(session, product["product_id"], collection, embedding_model) if product else []
             return {"product": product, "documents": documents}
+
+    async def catalog_knowledge_scope(self, sku_id: str, collection: str, embedding_model: str) -> dict[str, Any]:
+        async with self.sessions() as session, session.begin():
+            row = (await session.execute(select(Sku, Product).join(
+                Product, Product.id == Sku.product_id,
+            ).where(Sku.id == sku_id))).first()
+            if row is None:
+                return {"product": None, "documents": []}
+            sku, product = row
+            statement = select(
+                DocumentLink.document_id, DocumentLink.revision_id,
+                DocumentLink.basis, KnowledgeDocument.title,
+            ).join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id).join(
+                KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id,
+            ).where(
+                DocumentLink.sku_id == sku_id, DocumentLink.confirmed.is_(True),
+                KnowledgeRevision.document_id == KnowledgeDocument.id,
+                KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+                KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection,
+                KnowledgeRevision.embedding_model == embedding_model,
+                exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
+            ).order_by(DocumentLink.document_id, DocumentLink.revision_id)
+            documents = [dict(item) for item in (await session.execute(statement)).mappings()]
+            return {"product": {"product_id": product.id, "model_code": sku.model_code,
+                                "name": product.name, "catalog_version": sku.catalog_version},
+                    "documents": documents}
 
     async def _documents(self, session: Any, product_id: str, collection: str, embedding_model: str) -> list[dict[str, str]]:
         statement = select(

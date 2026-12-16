@@ -79,6 +79,7 @@ def executor():
     service.cases.get = AsyncMock(return_value={"session_id": "session"})
     service.scopes.grants = AsyncMock(return_value=[])
     service.scopes.knowledge_scope = AsyncMock(return_value={"product": None, "documents": []})
+    service.scopes.catalog_knowledge_scope = AsyncMock(return_value={"product": None, "documents": []})
     return service
 
 
@@ -99,7 +100,7 @@ async def test_explicit_catalog_manual_can_continue_when_order_scope_is_unavaila
     scope = {"product": {"product_id": "p1", "model_code": "AC10 V4.0", "basis": "演示映射"},
              "documents": [{"document_id": "manual", "revision_id": "rev1", "title": "Tenda AC10 V4.0 用户手册", "basis": "已确认"}]}
     service.cases.get.return_value["catalog_sku_hint"] = "sku1"
-    service.scopes.knowledge_scope = AsyncMock(return_value=scope)
+    service.scopes.catalog_knowledge_scope = AsyncMock(return_value=scope)
     service.knowledge.catalog = AsyncMock(return_value=[scope["documents"][0]])
     service.knowledge.retrieve = AsyncMock(return_value=[KnowledgeChunk(
         "chunk1", "改 Wi-Fi 的手册步骤" * 8, "Tenda AC10 V4.0 用户手册", "网络设置", "Wi-Fi", .9,
@@ -118,6 +119,10 @@ async def test_explicit_catalog_manual_can_continue_when_order_scope_is_unavaila
     assert result["capability_results"][1]["warnings"][0]["code"] == expected_code
     assert "物流查询" in result["warnings"][-1]["message"]
     service.knowledge.answer_with_fallback.assert_awaited_once()
+    service.scopes.knowledge_scope.assert_not_awaited()
+    service.scopes.catalog_knowledge_scope.assert_any_await(
+        "sku1", service.settings.knowledge_ingest_collection, service.settings.knowledge_embedding_model,
+    )
 
 
 @pytest.mark.asyncio
@@ -127,7 +132,7 @@ async def test_catalog_manual_branch_rechecks_scope_before_returning_answer():
              "documents": [{"document_id": "manual", "revision_id": "rev1", "title": "Tenda AC10 V4.0 用户手册", "basis": "已确认"}]}
     changed = {**scope, "documents": []}
     service.cases.get.return_value["catalog_sku_hint"] = "sku1"
-    service.scopes.knowledge_scope = AsyncMock(side_effect=[scope, changed])
+    service.scopes.catalog_knowledge_scope = AsyncMock(side_effect=[scope, changed])
     service.knowledge.catalog = AsyncMock(return_value=[scope["documents"][0]])
     service.knowledge.retrieve = AsyncMock(return_value=[KnowledgeChunk(
         "chunk1", "改 Wi-Fi 的手册步骤" * 8, "Tenda AC10 V4.0 用户手册", "网络设置", "Wi-Fi", .9,
