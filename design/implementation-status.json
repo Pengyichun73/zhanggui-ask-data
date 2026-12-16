@@ -1380,6 +1380,14 @@
     "n2CrossCapabilityHumanReviewPending": ["catalog-to-manual-two-targets", "service-technical-without-order-write"],
     "n2BundleVerifierReady": true,
     "n2RuntimeQualityProven": false,
+    "n2RequirementPriorityGrounding": {
+      "explicitPreferenceCannotBecomeRequired": true,
+      "mixedPriorityQuoteRequiresReview": true,
+      "targetedRegressionPassed": 54,
+      "newRequirementCases": 6,
+      "realModelCalls": 0,
+      "report": "../deploy/answer-quality-routing-n2.md"
+    },
     "n2BundleVerifiedAt": "2026-12-16",
     "n2TargetedRegressionPassed": 204,
     "n2TargetedRegressionWarnings": 13,

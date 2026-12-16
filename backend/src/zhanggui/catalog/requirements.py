@@ -47,6 +47,18 @@ def usable(condition, attribute):
     return isinstance(condition.value, str) and 0 < len(condition.value.strip()) <= 255
 
 
+def grounded_priority(description, start, quote, proposed):
+    prefix = re.split(r'[，,。；;\n]', description[:start])[-1]
+    text = prefix + quote
+    required = bool(re.search(r'必须|务必|一定要|必需|硬性要求', text))
+    preferred = bool(re.search(r'最好|优先|尽量|优选|倾向', text))
+    if required and preferred:
+        return 'review'
+    if preferred:
+        return 'preferred' if proposed != 'review' else 'review'
+    return proposed
+
+
 async def extract_requirements(settings, description, attributes):
     prompt = ('把商品用途整理成JSON草稿，返回 {"items":[{"quote":"逐字原文",'
               '"priority":"required|preferred|review","condition":null}]}。按原文顺序逐项拆分并覆盖所有要求。'
@@ -80,9 +92,12 @@ async def extract_requirements(settings, description, attributes):
         if start < 0:
             continue
         keep_unmatched(description[cursor:start])
+        priority = grounded_priority(description, start, item.quote, item.priority)
         cursor = start + len(item.quote)
-        if item.priority == 'review' or not usable(item.condition, by_id.get(item.condition.attribute_id) if item.condition else None):
+        if priority == 'review' or not usable(item.condition, by_id.get(item.condition.attribute_id) if item.condition else None):
             item = Requirement(quote=item.quote, priority='review')
+        elif priority != item.priority:
+            item = item.model_copy(update={'priority': priority})
         items.append(item)
     keep_unmatched(description[cursor:])
     return {'items': items}
