@@ -1507,7 +1507,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "N3 live data only contains three demo SKU links and four demo grants. Mapping-change and cross-device sync remain unimplemented or untested. N1 cache and human public authentication still block ready=true.",
+  "nextPhase": "A 25-second first-text probe still timed out for tenda-wifi-entry. Production timeout stays unchanged. N1 cache and human public authentication remain blocked.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1554,7 +1554,15 @@
     "error": "KNOWLEDGE_FIRST_TEXT_TIMEOUT",
     "extractiveFallback": false,
     "reason": "fallback requires a publication guard and was correctly not used",
-    "modelGenerationCalls": 1
+    "modelGenerationCalls": 1,
+    "secondProbe": {
+      "timeoutSeconds": 25,
+      "elapsedMs": 30172.4,
+      "referenceHit": true,
+      "answerChars": 0,
+      "error": "KNOWLEDGE_FIRST_TEXT_TIMEOUT",
+      "productionTimeoutChanged": false
+    }
   },
   "n3LiveRead20261216": {
     "status": "readonly_counts_confirmed_mapping_change_not_live",
