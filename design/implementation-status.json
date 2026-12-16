@@ -1539,7 +1539,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "N4 isolated browser acceptance passed at four viewports. Live public browser, WAN disconnect, N1 cache recovery and human public authentication remain.",
+  "nextPhase": "N2 frozen bundle verified. Two cross-capability cases still need human labels. N1 cache recovery, live public browser/WAN and human authentication remain. ready stays false.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1613,5 +1613,19 @@
     "demoGrants": 4,
     "transactionWrites": 0,
     "crossDevicePlans": "not_implemented_local_storage_only"
+  },
+  "n2BundleVerification20261216": {
+    "status": "frozen_bundle_verified_human_gold_ready_two_cross_cases_pending",
+    "humanApproved": 16,
+    "serviceCases": 25,
+    "analyticsSupported": 8,
+    "analyticsUnsupported": 6,
+    "crossCases": 9,
+    "pendingHumanReview": [
+      "catalog-to-manual-two-targets",
+      "service-technical-without-order-write"
+    ],
+    "modelRequests": 0,
+    "runtimeQualityProven": false
   }
 }
