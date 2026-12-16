@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 from statistics import mean, median
+from math import ceil
 import time
 from typing import Any
 
@@ -127,6 +128,13 @@ def projections(sql: str, schema: list[dict[str, Any]]) -> list[tuple[str, str]]
 def comparable_rows(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> list[Any]:
     return sorted((tuple(sorted((expression, normalize(row[key])) for key, expression in columns))
                    for row in rows), key=repr)
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    ordered = sorted(values)
+    if not ordered:
+        raise ValueError("Percentiles require at least one observation")
+    return ordered[max(0, ceil(fraction * len(ordered)) - 1)]
 
 
 class MeasuredModel:
@@ -259,17 +267,57 @@ async def run_deterministic_case(state: dict[str, Any], reference: str,
 
 def summarize(report: dict[str, Any]) -> None:
     report["summary"] = {}
+    report["by_case"] = {}
     for mode in ("legacy", "compact", "deterministic"):
         cases = [case for case in report["cases"] if case["mode"] == mode]
         if not cases:
             continue
+        round_trips = [case["model_round_trip_ms"] for case in cases]
         report["summary"][mode] = {
             "calls": len(cases), "correct": sum(case["result_matches_reference"] for case in cases),
-            "median_model_round_trip_ms": median(case["model_round_trip_ms"] for case in cases),
-            "mean_model_round_trip_ms": mean(case["model_round_trip_ms"] for case in cases),
-            "max_model_round_trip_ms": max(case["model_round_trip_ms"] for case in cases),
+            "median_model_round_trip_ms": median(round_trips),
+            "p90_model_round_trip_ms": percentile(round_trips, 0.90),
+            "p95_model_round_trip_ms": percentile(round_trips, 0.95),
+            "mean_model_round_trip_ms": mean(round_trips),
+            "max_model_round_trip_ms": max(round_trips),
             "median_total_ms": median(case["total_ms"] for case in cases),
             "median_prompt_chars": median(case["prompt_chars"] for case in cases),
+        }
+    model_case_ids = sorted({case["case_id"] for case in report["cases"] if case["mode"] in {"legacy", "compact"}})
+    for case_id in model_case_ids:
+        report["by_case"][case_id] = {}
+        for mode in ("legacy", "compact"):
+            cases = [case for case in report["cases"] if case["case_id"] == case_id and case["mode"] == mode]
+            if not cases:
+                continue
+            round_trips = [case["model_round_trip_ms"] for case in cases]
+            report["by_case"][case_id][mode] = {
+                "calls": len(cases),
+                "correct": sum(case["result_matches_reference"] for case in cases),
+                "median_model_round_trip_ms": median(round_trips),
+                "p90_model_round_trip_ms": percentile(round_trips, 0.90),
+                "p95_model_round_trip_ms": percentile(round_trips, 0.95),
+                "max_model_round_trip_ms": max(round_trips),
+                "median_prompt_chars": median(case["prompt_chars"] for case in cases),
+            }
+        legacy = {case["round"]: case for case in report["cases"]
+                  if case["case_id"] == case_id and case["mode"] == "legacy"}
+        compact = {case["round"]: case for case in report["cases"]
+                   if case["case_id"] == case_id and case["mode"] == "compact"}
+        paired_rounds = sorted(legacy.keys() & compact.keys())
+        report["by_case"][case_id]["paired"] = {
+            "pairs": len(paired_rounds),
+            "compact_faster_pairs": sum(compact[round_index]["model_round_trip_ms"] < legacy[round_index]["model_round_trip_ms"]
+                                         for round_index in paired_rounds),
+            "legacy_only_correct_pairs": sum(legacy[round_index]["result_matches_reference"]
+                                             and not compact[round_index]["result_matches_reference"]
+                                             for round_index in paired_rounds),
+            "compact_only_correct_pairs": sum(compact[round_index]["result_matches_reference"]
+                                               and not legacy[round_index]["result_matches_reference"]
+                                               for round_index in paired_rounds),
+            "both_correct_pairs": sum(compact[round_index]["result_matches_reference"]
+                                       and legacy[round_index]["result_matches_reference"]
+                                       for round_index in paired_rounds),
         }
     supported = sum(bool(case.get("deterministic_supported")) for case in CASES)
     expected_cases = report["rounds"] * (len(CASES) * 2 + supported)
@@ -277,6 +325,7 @@ def summarize(report: dict[str, Any]) -> None:
               and all(case["result_matches_reference"] for case in report["cases"]))
     report["status"] = "correctness_passed" if passed else "comparison_failed"
     report["latency_improvement_established"] = False
+    report["sequential_model_calls"] = sum(case["mode"] in {"legacy", "compact"} for case in report["cases"])
     report["model_identity_scope"] = "same_requested_route_and_options; physical_backend_identity_not_exposed"
     report["limitations"] = [
         "Small alternating-order sample, not a controlled latency distribution",
@@ -391,11 +440,16 @@ async def run(output_path: Path, rounds: int) -> dict[str, Any]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", action="store_true", help="确认真实模型调用及 Meta/DW 只读对账")
-    parser.add_argument("--rounds", type=int, choices=range(1, 4), default=1)
+    parser.add_argument("--rounds", type=int, choices=range(1, 21), default=1,
+                        help="每题原/紧凑配对轮数（四题每轮八次模型请求；最大 160 次）")
     parser.add_argument("--output", type=Path, default=Path(".deploy/analytics-l2-20261215/fixed-suite.json"))
     args = parser.parse_args()
     if not args.execute:
         parser.error("需要显式传入 --execute")
+    model_cases = len(CASES)
+    requested_model_calls = args.rounds * model_cases * 2
+    if requested_model_calls > 500:
+        parser.error("请求的模型调用数超过 500 条安全上限")
     result = asyncio.run(run(args.output, args.rounds))
     print(json.dumps({"status": result["status"], "summary": result["summary"]}, ensure_ascii=False))
     raise SystemExit(0 if result["status"] == "correctness_passed" else 1)
