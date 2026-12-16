@@ -6,10 +6,12 @@ from contextlib import asynccontextmanager, suppress
 import json
 import multiprocessing
 from pathlib import Path
+import socket
 import time
 import uuid
 
 import httpx
+import uvicorn
 from sqlalchemy import delete, event, func, select, text
 
 from zhanggui.analytics.deterministic import parse_query
@@ -107,6 +109,77 @@ async def stop_worker(task):
         await task
 
 
+async def verify_tcp_resume(app, repository, worker, owner, run_id):
+    disconnected = asyncio.Event()
+
+    async def observed_app(scope, receive, send):
+        async def observed_receive():
+            message = await receive()
+            if scope.get("path") == f"/api/v1/runs/{run_id}/events" and message["type"] == "http.disconnect":
+                disconnected.set()
+            return message
+        await app(scope, observed_receive, send)
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(128)
+    listener.setblocking(False)
+    server = uvicorn.Server(uvicorn.Config(observed_app, lifespan="off", access_log=False, log_level="error"))
+    serving = asyncio.create_task(server.serve(sockets=[listener]))
+    worker_task = None
+    try:
+        async with asyncio.timeout(10):
+            while not server.started:
+                if serving.done():
+                    await serving
+                    raise RuntimeError("Isolated TCP server stopped before readiness")
+                await asyncio.sleep(0.01)
+        base_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        async with httpx.AsyncClient(base_url=base_url, trust_env=False, timeout=40) as client:
+            async with client.stream("GET", f"/api/v1/runs/{run_id}/events") as response:
+                assert response.status_code == 200
+                async for line in response.aiter_lines():
+                    if line.startswith("data: "):
+                        packet = json.loads(line[6:])
+                        assert packet["type"] == "run.queued"
+                        cursor = packet["sequence"]
+                        break
+                else:
+                    raise AssertionError("No queued event received over TCP")
+            await asyncio.wait_for(disconnected.wait(), 5)
+            assert (await repository.get_run(owner, run_id)).status == "queued"
+            worker_task = asyncio.create_task(worker.run_forever())
+            completed = await wait_for_status(repository, owner, run_id, {"completed", "failed", "cancelled"})
+            assert completed.status == "completed"
+            await stop_worker(worker_task)
+            worker_task = None
+            response = await client.get(f"/api/v1/runs/{run_id}/events", headers={"Last-Event-ID": str(cursor)})
+            assert response.status_code == 200
+            resumed = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+        async with app.state.session_factory() as session:
+            persisted = list((await session.scalars(select(PlatformRunEvent).where(
+                PlatformRunEvent.run_id == run_id, PlatformRunEvent.sequence > cursor,
+            ).order_by(PlatformRunEvent.sequence))).all())
+        assert [packet["sequence"] for packet in resumed] == [row.sequence for row in persisted]
+        assert sum(packet["type"] == "run.completed" for packet in resumed) == 1
+        return {
+            "transport": "loopback TCP HTTP via uvicorn; client socket closed before Worker execution",
+            "server_observed_http_disconnect": True,
+            "task_not_cancelled_by_disconnect": True,
+            "first_event_sequence": cursor,
+            "resumed_sequences": [packet["sequence"] for packet in resumed],
+            "matches_persisted_events": True,
+            "terminal_event_recovered": True,
+        }
+    finally:
+        await stop_worker(worker_task)
+        server.should_exit = True
+        try:
+            await asyncio.wait_for(serving, 10)
+        finally:
+            listener.close()
+
+
 async def run_acceptance():
     owner = "l4-fault-verify-" + uuid.uuid4().hex
     settings = load_settings().model_copy(update={
@@ -166,30 +239,7 @@ async def run_acceptance():
             run_ids.append(run_id)
 
         worker = RunWorker(repository, app.state.capabilities, settings)
-        worker_task = asyncio.create_task(worker.run_forever())
-        stream_run = await wait_for_status(repository, owner, run_id, {"completed"})
-        await stop_worker(worker_task)
-        worker_task = None
-        assert stream_run.status == "completed"
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://l4-fault-audit") as client:
-            first_stream = await client.get(f"/api/v1/runs/{run_id}/events")
-            assert first_stream.status_code == 200
-            first_packets = [json.loads(line[6:]) for line in first_stream.text.splitlines() if line.startswith("data: ")]
-            assert first_packets and first_packets[-1]["type"] == "run.completed"
-            cursor = first_packets[0]["sequence"]
-            resumed_stream = await client.get(f"/api/v1/runs/{run_id}/events", headers={"Last-Event-ID": str(cursor)})
-            assert resumed_stream.status_code == 200
-            resumed_packets = [json.loads(line[6:]) for line in resumed_stream.text.splitlines() if line.startswith("data: ")]
-            assert resumed_packets and resumed_packets[-1]["type"] == "run.completed"
-            assert [packet["sequence"] for packet in resumed_packets] == [packet["sequence"] for packet in first_packets if packet["sequence"] > cursor]
-            assert not any(packet["sequence"] <= cursor for packet in resumed_packets)
-        report["stream_disconnect_resume"] = {
-            "transport": "isolated ASGI stream interrupted after first event and resumed by Last-Event-ID",
-            "first_event_sequence": cursor,
-            "resumed_sequences": [packet["sequence"] for packet in resumed_packets],
-            "no_replayed_events": True,
-            "terminal_event_recovered": True,
-        }
+        report["stream_disconnect_resume"] = await verify_tcp_resume(app, repository, worker, owner, run_id)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://l4-fault-audit") as client:
             response = await client.post("/api/v1/sessions", json={"mode": "analytics"})
             assert response.status_code == 200

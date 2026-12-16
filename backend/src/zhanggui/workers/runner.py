@@ -7,6 +7,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy.exc import DBAPIError
+
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
@@ -49,8 +51,23 @@ class RunWorker:
 
     async def _run_loop(self, worker_index: int) -> None:
         analytics = None if self._settings.worker_concurrency == 1 else worker_index == 0
+        connection_failures = 0
         while True:
-            run = await self._repository.claim_next_run(self._worker_id, analytics=analytics)
+            try:
+                run = await self._repository.claim_next_run(self._worker_id, analytics=analytics)
+            except DBAPIError as error:
+                error_code = getattr(error.orig, "args", (None,))[0] if getattr(error.orig, "args", ()) else None
+                if not error.connection_invalidated and error_code not in {2002, 2003, 2006, 2013, 2055}:
+                    raise
+                delay = min(30, 2 ** connection_failures)
+                connection_failures = min(connection_failures + 1, 5)
+                logger.warning("worker.queue.connection_retry", extra={
+                    "worker_id": self._worker_id, "worker_index": worker_index,
+                    "retry_delay_seconds": delay, "database_error_code": error_code,
+                })
+                await asyncio.sleep(delay)
+                continue
+            connection_failures = 0
             if run is None:
                 await asyncio.sleep(self._settings.worker_poll_interval_seconds)
                 continue
