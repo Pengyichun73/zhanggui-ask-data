@@ -1539,7 +1539,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "N1 synthetic cache integrity contract passed 11 cases; production recovery remains closed because live failed revisions have no valid cache. ready stays false.",
+  "nextPhase": "N3 limited readonly regression passed 29 cases. N1 production recovery, N4 live browser/WAN and public human authentication remain.",
   "limitedFollowupAcceptance20261216": {
     "status": "limited_contract_passed_not_global",
     "n2RuntimeContract": "passed_without_model",
@@ -1635,5 +1635,21 @@
     ],
     "modelRequests": 0,
     "runtimeQualityProven": false
+  },
+  "n3LimitedRegression20261216": {
+    "status": "limited_readonly_boundary_passed",
+    "testsPassed": 29,
+    "scope": [
+      "catalog multi-goal",
+      "unified service",
+      "no customer grant",
+      "grant limit",
+      "no SKU mapping",
+      "technical without order",
+      "write rejection"
+    ],
+    "transactionWrites": 0,
+    "realOrderMutation": false,
+    "crossDeviceSync": false
   }
 }
