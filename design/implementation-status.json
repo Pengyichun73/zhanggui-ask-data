@@ -1957,5 +1957,37 @@
       "cancellation": "passed",
       "streamRenewal": "passed"
     }
+  },
+  "releaseAcceptance20261217": {
+    "updatedOn": "2026-12-17",
+    "status": "deployed_l2_quality_gate_failed",
+    "gitHead": "ccf5caa75a0803b236cf0fa955588bc158c10d92",
+    "gitPush": "completed",
+    "localImages": [
+      "zhanggui-backend:local",
+      "zhanggui-frontend:local"
+    ],
+    "localRevision": "ccf5caa75a0803b236cf0fa955588bc158c10d92",
+    "api": "http://127.0.0.1:18080",
+    "frontend": "http://127.0.0.1:5190",
+    "healthChecks": {
+      "api": 200,
+      "frontend": 200
+    },
+    "llmModel": "group/project-ai",
+    "knowledgeIngestEnabled": false,
+    "sshReconnectObserved": true,
+    "l2Status": "comparison_failed",
+    "l2Report": "../.deploy/analytics-l2-20261217/fixed-suite-rerun.json",
+    "l2Correct": {
+      "deterministic": "1/1",
+      "compact": "2/4",
+      "legacy": "2/4"
+    },
+    "l2QualityGatePassed": false,
+    "migrations": false,
+    "ingestionOrOcrStarted": false,
+    "ready": false,
+    "report": "../deploy/release-acceptance-20261217.md"
   }
 }
