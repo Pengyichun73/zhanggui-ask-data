@@ -11,7 +11,7 @@
 
 ## 本次发布
 
-- GitHub `master` 最终提交由本记录对应的发布提交确定；运行版本为本次提交构建的镜像。
+- GitHub `master` 与本次运行源码提交：`d7dbbf336db1d5bf6844b47a3434a511acade6ce`。
 - API、Worker 和 Frontend 均按同一最终提交重新构建；SSH Tunnel 保持原容器，不重建。
 - 部署前确认没有 `queued`、`running` 或 `cancelling` 任务。
 - API `/healthz` 返回 200，API 与 Worker 健康运行。
