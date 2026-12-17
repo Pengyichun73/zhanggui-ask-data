@@ -90,7 +90,7 @@ async def test_preparation_and_two_retrieval_sources_overlap_without_changing_sc
     monkeypatch.setattr("zhanggui.knowledge.capability.KnowledgeVectorStore", Store)
     executor = KnowledgeExecutor(Settings(SILICONFLOW_API_KEY="synthetic-key", KNOWLEDGE_GOVERNANCE_READ_ENABLED=False))
     executor._embed = embed
-    executor._rerank = AsyncMock(side_effect=lambda query, chunks: chunks)
+    executor._rerank = AsyncMock(side_effect=lambda query, chunks, **kwargs: chunks)
     result = await executor.retrieve("如何连接网络", catalog=[{"document_id": "document", "revision_id": "revision", "title": "用户手册"}])
     assert len(result) == 2 and set(closed) == {False, True}
 

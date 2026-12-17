@@ -2054,6 +2054,9 @@
       "deterministicCorrect": "3/3",
       "modelCalls": 24,
       "automaticRetries": 0,
+      "fullBackendSuite": "703 passed, 1 skipped",
+      "fullBackendSuiteSkip": "MySQL integration requires explicit opt-in",
+      "fullBackendSuiteWarnings": "25 existing datetime.utcnow deprecation warnings",
       "fullBusinessQuestionSetProven": false,
       "stableCompactLatencyProven": false
     },

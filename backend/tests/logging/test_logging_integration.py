@@ -95,7 +95,7 @@ async def test_cancelling_run_does_not_accept_new_progress():
 async def test_real_analytics_graph_worker_and_progress_bridge(recorded_logs, logging_settings, fails):
     model = GenericFakeChatModel(messages=iter([
         AIMessage(content=content, usage_metadata={"input_tokens": 4, "output_tokens": 1, "total_tokens": 5})
-        for content in ['["字段"]', "SELECT amount FROM orders"]
+        for content in ['["字段"]', "SELECT amount FROM orders", "SELECT SUM(orders.amount) FROM orders"]
     ]))
     if fails:
         async def fail_model(*args, **kwargs):
@@ -149,7 +149,7 @@ async def test_real_analytics_graph_worker_and_progress_bridge(recorded_logs, lo
         repository.complete_run.assert_awaited_once()
         repository.fail_run.assert_not_awaited()
         summary = next(record for record in records if record["event"] == "ai.execution.summary")
-        assert summary["model_calls"] == 2 and summary["total_tokens"] == 10
+        assert summary["model_calls"] == 3 and summary["total_tokens"] == 15
         assert {event.step_id for event in events} >= {"extract_keywords", "generate_sql", "validate_sql", "execute_sql"}
         assert all(record.get("run_id") == "run-1" for record in records if record["event"].startswith("ai."))
 

@@ -162,7 +162,9 @@ async def test_result_contract_and_summary_outcome(recorded_logs, logging_settin
             await execute_function(execute, logging_settings)
         assert caught.value.code == "INVALID_CAPABILITY_RESULT"
     else:
-        assert await execute_function(execute, logging_settings) == result
+        returned = await execute_function(execute, logging_settings)
+        assert {key: value for key, value in returned.items() if key != "decision_summary"} == result
+        assert "decision_summary" in returned
     assert recorded_logs.records()[-1]["outcome"] == expected
 
 
@@ -200,7 +202,9 @@ async def test_progress_failure_policy_and_lease_loss(recorded_logs, logging_set
             await execute_function(execute, logging_settings, sink)
         assert caught.value.code == "WORKER_LEASE_LOST"
     else:
-        assert await execute_function(execute, logging_settings, sink) == {}
+        returned = await execute_function(execute, logging_settings, sink)
+        assert returned["decision_summary"]
+        assert set(returned) == {"decision_summary"}
     assert set(sink.call_args.args[0]) == {"step", "step_id", "status"}
     assert "synthetic-private" not in recorded_logs.text()
 
@@ -223,7 +227,8 @@ async def test_default_tracing_overrides_ambient_enabled_flag(recorded_logs, log
 async def test_optional_trace_initialization_failure_does_not_break_business(recorded_logs, logging_settings, monkeypatch):
     monkeypatch.setattr(harness, "Client", Mock(side_effect=RuntimeError("synthetic-private-key")))
     execute = AsyncMock(return_value={"blocks": []})
-    assert await execute_function(execute, logging_settings.model_copy(update={"ai_tracing_enabled": True})) == {"blocks": []}
+    returned = await execute_function(execute, logging_settings.model_copy(update={"ai_tracing_enabled": True}))
+    assert returned["blocks"] == [] and "decision_summary" in returned
     assert "synthetic-private-key" not in recorded_logs.text()
 
 
@@ -240,7 +245,8 @@ async def test_optional_trace_context_failure_falls_back_to_local_execution(reco
 
     monkeypatch.setattr(harness, "tracing_context", broken_context)
     execute = AsyncMock(return_value={})
-    assert await execute_function(execute, logging_settings.model_copy(update={"ai_tracing_enabled": True})) == {}
+    returned = await execute_function(execute, logging_settings.model_copy(update={"ai_tracing_enabled": True}))
+    assert returned["decision_summary"] and set(returned) == {"decision_summary"}
     execute.assert_awaited_once()
     client.close.assert_called_once()
 
@@ -249,7 +255,8 @@ async def test_optional_trace_context_failure_falls_back_to_local_execution(reco
 async def test_trace_close_failure_does_not_replace_result(recorded_logs, logging_settings, monkeypatch):
     client = SimpleNamespace(close=Mock(side_effect=RuntimeError("synthetic-close-error")))
     monkeypatch.setattr(harness, "Client", Mock(return_value=client))
-    assert await execute_function(AsyncMock(return_value={}), logging_settings.model_copy(update={"ai_tracing_enabled": True})) == {}
+    returned = await execute_function(AsyncMock(return_value={}), logging_settings.model_copy(update={"ai_tracing_enabled": True}))
+    assert returned["decision_summary"] and set(returned) == {"decision_summary"}
     client.close.assert_called_once_with(timeout=1.0)
     assert "synthetic-close-error" not in recorded_logs.text()
 
@@ -290,7 +297,8 @@ async def test_malformed_progress_is_ignored(recorded_logs, logging_settings, st
         await publish_progress({"step": "步骤", "status": status})
         return {}
 
-    assert await execute_function(execute, logging_settings, sink) == {}
+    returned = await execute_function(execute, logging_settings, sink)
+    assert returned["decision_summary"] and set(returned) == {"decision_summary"}
     sink.assert_not_awaited()
 
 
@@ -305,7 +313,8 @@ async def test_optional_trace_exit_failure_does_not_replace_business_result(reco
         raise RuntimeError("synthetic-trace-exit-error")
 
     monkeypatch.setattr(harness, "tracing_context", broken_exit)
-    assert await execute_function(AsyncMock(return_value={}), logging_settings.model_copy(update={"ai_tracing_enabled": True})) == {}
+    returned = await execute_function(AsyncMock(return_value={}), logging_settings.model_copy(update={"ai_tracing_enabled": True}))
+    assert returned["decision_summary"] and set(returned) == {"decision_summary"}
 
 
 @pytest.mark.asyncio

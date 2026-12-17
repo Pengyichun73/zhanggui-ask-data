@@ -199,3 +199,4 @@
 - 2026-12-18 在最新 `6393c9f` API 上重跑两项已签核跨能力只读流程及三个手册答复样本：两本资料范围隔离、客服物流授权阻断、数据库写入 0；详见私有脱敏摘要 `.deploy/l3-release-20261218/current-runtime-accepted-cases.json`。该批不替代其余答案人工评分。
 - 随后提交 `8902b9c5f17f8d558a309ac9a8895204c961072f` 归一化了硅基流动 Embedding/重排接口的 HTTP 200 非 JSON 响应；API 与 Worker 均按该提交运行。定向回归 25/25，实际部署 API 内对 loopback 替身执行不可用、非 JSON、超时、成功四种客户端路径均通过；没有外部提供方调用、数据库调用或业务写入。该结果不代表线上提供方故障注入或全库答案质量，报告见 `.deploy/l3-release-20261218/provider-response-validation.json`。
 - 追加明确年份过滤守卫后，固定题集连续 3 轮只读复验为 legacy `12/12`、compact `12/12`、deterministic `3/3`，共 24 次模型请求且未触发自动修正；该结果只覆盖冻结题集，不代表全业务题集或稳定延迟收益。总体 `ready=false`。
+- `8b41354` 版本完整后端回归经更新滞后的 Harness/Mock 测试契约后为 `703 passed, 1 skipped`；跳过项需要明确启用 MySQL 集成。既有 `datetime.utcnow()` 弃用告警保留待单独维护。
