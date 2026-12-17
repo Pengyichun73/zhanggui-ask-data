@@ -109,12 +109,51 @@ def test_candidate_union_retains_dense_anchors_with_bounded_sparse_additions():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [TimeoutError(), PlatformError("RERANK_UNAVAILABLE", "不可用", 503)])
-async def test_fused_rerank_failure_recovers_dense_baseline_not_sparse_scores(failure):
+async def test_fused_rerank_failure_keeps_dense_baseline_and_one_sparse_anchor(failure):
     executor = KnowledgeExecutor(Settings())
     dense = [evidence("dense")]
     sparse = [replace(evidence("sparse"), score=.99)]
     executor._rank_chunks = AsyncMock(side_effect=failure)
-    assert await executor._rerank("接口", sparse + dense, fallback_chunks=dense, sparse_anchor=sparse[0]) == dense
+    assert await executor._rerank(
+        "接口",
+        sparse + dense,
+        fallback_chunks=dense,
+        sparse_fallback_chunks=sparse,
+        sparse_anchor=sparse[0],
+    ) == [sparse[0], dense[0]]
+
+
+@pytest.mark.asyncio
+async def test_sparse_fallback_does_not_admit_candidate_outside_bounded_input():
+    executor = KnowledgeExecutor(Settings(KNOWLEDGE_TOP_K=2))
+    dense = [evidence("dense")]
+    admitted_sparse = replace(evidence("admitted"), score=.4)
+    out_of_band = replace(evidence("out-of-band"), score=.99)
+    executor._rank_chunks = AsyncMock(side_effect=TimeoutError())
+    selected = await executor._rerank(
+        "接口",
+        [admitted_sparse, *dense],
+        fallback_chunks=dense,
+        sparse_fallback_chunks=[admitted_sparse, out_of_band],
+        sparse_anchor=out_of_band,
+    )
+    assert selected == [admitted_sparse, dense[0]]
+
+
+@pytest.mark.asyncio
+async def test_sparse_fallback_preserves_dense_result_when_top_k_is_one():
+    executor = KnowledgeExecutor(Settings(KNOWLEDGE_TOP_K=1))
+    dense = [evidence("dense")]
+    sparse = replace(evidence("sparse"), score=.99)
+    executor._rank_chunks = AsyncMock(side_effect=TimeoutError())
+    selected = await executor._rerank(
+        "接口",
+        [sparse, *dense],
+        fallback_chunks=dense,
+        sparse_fallback_chunks=[sparse],
+        sparse_anchor=sparse,
+    )
+    assert selected == dense
 
 
 def test_query_expansion_adds_terminology_not_product_values():

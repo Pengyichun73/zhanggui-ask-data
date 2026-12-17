@@ -536,6 +536,7 @@ class KnowledgeExecutor:
                 search_query,
                 candidates,
                 fallback_chunks=dense_fallback_candidates if fused else None,
+                sparse_fallback_chunks=lexical_candidates if fused else None,
                 sparse_anchor=sparse_anchor,
             )
             filtered = prefer_goal_evidence(filtered, lexical_candidates, _goal_anchor_query, self._settings.knowledge_top_k)
@@ -585,9 +586,10 @@ class KnowledgeExecutor:
         *,
         retrieval_order: bool = False,
         fallback_chunks: list[KnowledgeChunk] | None = None,
+        sparse_fallback_chunks: list[KnowledgeChunk] | None = None,
         sparse_anchor: KnowledgeChunk | None = None,
     ) -> list[KnowledgeChunk]:
-        """交叉编码器精排；融合路径失败时恢复 dense 基线顺序。"""
+        """交叉编码器精排；融合失败时保留 dense 基线和一个 sparse 锚点。"""
         if self._settings.knowledge_rerank_budget_enabled:
             candidate_limit = self._settings.knowledge_candidate_k + 2
             if self._settings.knowledge_hybrid_retrieval_enabled:
@@ -612,6 +614,8 @@ class KnowledgeExecutor:
             return ranked
         except (PlatformError, TimeoutError) as error:
             fallback = "dense_baseline" if fallback_chunks is not None else "retrieval_order" if retrieval_order else "vector_score"
+            if fallback_chunks is not None and sparse_fallback_chunks and self._settings.knowledge_hybrid_sparse_additions:
+                fallback = "dense_plus_sparse_anchor"
             logger.warning("knowledge.rerank.fallback", extra={
                 "error_code": error.code if isinstance(error, PlatformError) else "RERANK_BUDGET_EXCEEDED",
                 "fallback": fallback, "candidate_count": len(chunks),
@@ -623,7 +627,32 @@ class KnowledgeExecutor:
                 else [(len(fallback_candidates) - index) / len(fallback_candidates)
                       for index, _ in enumerate(fallback_candidates)]
             )
-            return self.select_ranked(fallback_candidates, scores)
+            ranked_fallback = self.select_ranked(fallback_candidates, scores)
+            if sparse_fallback_chunks and fallback_chunks is not None and self._settings.knowledge_hybrid_sparse_additions:
+                admitted = {chunk_key(chunk) for chunk in chunks}
+                sparse_candidates = []
+                seen = set()
+                for candidate in sparse_fallback_chunks:
+                    key = chunk_key(candidate)
+                    if key not in admitted or key in seen:
+                        continue
+                    seen.add(key)
+                    sparse_candidates.append(candidate)
+                if sparse_anchor is not None:
+                    anchor_key = chunk_key(sparse_anchor)
+                    sparse_candidates.sort(key=lambda candidate: chunk_key(candidate) != anchor_key)
+                if sparse_candidates:
+                    sparse_limit = min(
+                        1,
+                        self._settings.knowledge_hybrid_sparse_additions,
+                        max(0, self._settings.knowledge_top_k - 1),
+                    )
+                    if not sparse_limit:
+                        return ranked_fallback
+                    reserved = sparse_candidates[:sparse_limit]
+                    reserved_keys = {chunk_key(chunk) for chunk in reserved}
+                    return (reserved + [chunk for chunk in ranked_fallback if chunk_key(chunk) not in reserved_keys])[:self._settings.knowledge_top_k]
+            return ranked_fallback
 
     def select_ranked(self, chunks, scores):
         boosts = {'errata': .18, 'supplements': .12}
