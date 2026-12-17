@@ -2,6 +2,10 @@
 
 本次完成 Git 推送、本机前后端重建和 SSH 重连观察。L2 SQL 质量门禁未通过。
 
+## N2 人工金标准更新
+
+2026-12-17 产品负责人已在聊天中确认两项跨能力案例人工确认表的全部选项合理，并接受为正式预期。该签核仅适用于 `catalog-to-manual-two-targets` 和 `service-technical-without-order-write`，已记录在新版 `evaluation/service/n2-cross-capability-v2.json`。它不扩展到其他题目，也不改变 L2 质量门禁、全库事实评分或总体 `ready=false` 结论。
+
 ## 发布
 
 - Git 远端 `master`：`ccf5caa75a0803b236cf0fa955588bc158c10d92`。
