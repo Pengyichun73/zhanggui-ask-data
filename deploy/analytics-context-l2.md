@@ -121,9 +121,11 @@ L3 已继续完成默认关闭的[知识候选融合与重排预算](knowledge-r
 
 同一天补充了空结果判定。数据库日期是 2026-12-17，2026 年订单数为 0：筛选后的 `SUM` 返回 1 行 NULL，按地区分组返回 0 行。对照器不再把 0 行参考结果直接判失败；任一侧被截断仍然不算匹配。没有调用模型。证据：`.deploy/analytics-l2-20261217/current-year-empty.json`。
 
-## 2026-12-17 全量题库盘点
+## 2026-12-17 全量题库盘点与范围冻结
 
-仓库里没有另一份业务问数题库。`evaluation/` 下没有问数题集；`scripts/evaluate-analytics-l2.py` 的 `CASES` 只有 4 题。因此目前不能对“全量业务题”做正确性或延迟验收，也不把这 4 题扩展成全量结果。
+仓库里没有一份由业务完整确认、覆盖所有自然语言问法的业务问数题库。当前已将可复现的批准范围冻结在 [`evaluation/analytics/approved-business-scope-v1.json`](../evaluation/analytics/approved-business-scope-v1.json)：L1 包含 8 个支持题和 6 个不支持或歧义题，L2 固定对照包含 4 题；`.deploy/analytics-l2-20261217/` 中的确定性边界、维度矩阵和业务缺口报告作为可选补充证据。
+
+该清单及 [`scripts/verify-analytics-business-scope.py`](../scripts/verify-analytics-business-scope.py) 已校验来源 SHA-256 和题数。它解决了“当前批准范围没有可追溯冻结物”的证据缺口，但不把抽样范围扩展成全量结果。因此全量业务题正确性、答案质量和延迟验收仍待完成，`ready=false` 继续有效。
 
 ## 2026-12-17 业务缺口矩阵补充
 

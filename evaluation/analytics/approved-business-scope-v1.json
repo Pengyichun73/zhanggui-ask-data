@@ -1,0 +1,106 @@
+{
+  "schema_version": "analytics-approved-business-scope.v1",
+  "status": "frozen_approved_scope_not_full_business_set",
+  "purpose": "冻结当前已批准的问数评估范围，供 L1/L2 质量评估引用；不把抽样范围包装成全部自然语言问题。",
+  "scope": {
+    "full_business_question_set": false,
+    "quality_acceptance": "pending",
+    "production_enablement": false,
+    "model_calls_during_freeze": 0,
+    "read_only_only": true,
+    "approved_metrics": [
+      "GMV",
+      "AOV",
+      "ORDER_COUNT",
+      "ORDER_QUANTITY",
+      "ORDER_CUSTOMERS"
+    ],
+    "approved_dimensions_observed": [
+      "province",
+      "region",
+      "membership",
+      "category",
+      "quarter",
+      "month",
+      "country",
+      "gender",
+      "brand",
+      "product",
+      "customer",
+      "year"
+    ]
+  },
+  "source_suites": [
+    {
+      "id": "analytics-l1-fixed-v1",
+      "path": "scripts/evaluate-analytics-l1.py",
+      "sha256": "6c2cdc5ad2f622cf62bcc441c81b70fb19c2a2a4d0b2d4017c3d30c821ba71dd",
+      "case_groups": {
+        "supported": 8,
+        "unsupported_or_ambiguous": 6
+      },
+      "coverage": [
+        "五项批准指标",
+        "地区与时间聚合",
+        "不支持过滤",
+        "冲突时间",
+        "未知指标",
+        "重复指标"
+      ]
+    },
+    {
+      "id": "analytics-l2-fixed-v3",
+      "path": "scripts/evaluate-analytics-l2.py",
+      "sha256": "40da49e3610923befe5dc390161f28b61e5cb19428c418f3cbe507259e633b29",
+      "case_count": 4,
+      "coverage": [
+        "具体地区取值",
+        "多指标聚合",
+        "季度分组",
+        "地区与季度组合",
+        "确定性地区聚合"
+      ]
+    }
+  ],
+  "observed_extensions": [
+    {
+      "id": "deterministic-boundary-extension",
+      "path": ".deploy/analytics-l2-20261217/deterministic-boundary-extension.json",
+      "sha256": "41b6a9ce713c6784b473eef392641e03ce3d76327884e10114008678ba1c8b0c",
+      "supported_count": 10,
+      "rejected_count": 11,
+      "required_for_verification": false,
+      "role": "supplemental_runtime_evidence"
+    },
+    {
+      "id": "expanded-business-suite",
+      "path": ".deploy/analytics-l2-20261217/expanded-business-suite-project-ai.json",
+      "sha256": "f11384953c2357292b460c0ddf16aaee1ff43347ba52964e8f69c20fc258c3c9",
+      "unique_case_count": 5,
+      "required_for_verification": false,
+      "role": "supplemental_model_comparison_evidence"
+    },
+    {
+      "id": "approved-dimension-matrix",
+      "path": ".deploy/analytics-l2-20261217/approved-dimensions-all-metrics.json",
+      "sha256": "6b4fca8cc2c61d7d6479e85713e795bf020b03c91c1d40d62af4e604b372decd",
+      "unique_case_count": 6,
+      "required_for_verification": false,
+      "role": "supplemental_dimension_coverage_evidence"
+    },
+    {
+      "id": "business-matrix-gap",
+      "path": ".deploy/analytics-l2-20261217/business-matrix-gap-project-ai.json",
+      "sha256": "bed401976435d9a87ca85c1429daf7548df9059a669757bea38cfdda1ac93527",
+      "unique_case_count": 5,
+      "required_for_verification": false,
+      "role": "supplemental_business_shape_evidence"
+    }
+  ],
+  "limits": [
+    "来源脚本和补充报告均为当前批准范围，不是全量业务题库。",
+    "本清单不证明任意自然语言问数的路由、SQL 正确性、答案事实质量或稳定延迟。",
+    "紧凑上下文、确定性生产开关和知识入库保持关闭。",
+    "未完成全量业务题集和逐题人工质量评分前，ready 必须保持 false。"
+  ]
+}
