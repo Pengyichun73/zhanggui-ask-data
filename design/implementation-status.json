@@ -2000,5 +2000,36 @@
     "ingestionOrOcrStarted": false,
     "ready": false,
     "report": "../deploy/release-acceptance-20261217.md"
+  },
+  "algorithmAcceptance20261218": {
+    "manualReview": {
+      "status": "all_selected_options_confirmed_reasonable",
+      "checkedOptions": 9,
+      "totalOptions": 9,
+      "cases": [
+        "catalog-to-manual-two-targets",
+        "service-technical-without-order-write"
+      ],
+      "globalQualityAccepted": false
+    },
+    "l3Release": {
+      "gitRevision": "6393c9ff281b3add9f313481ac573343d45acb3a",
+      "focusedRegressionPassed": 83,
+      "syntheticRerankMatrixPassed": "8/8",
+      "runtimeCatalogProbe": {
+        "targets": 3,
+        "publishedRevisions": 2,
+        "eachTargetBoundToSingleRevision": true,
+        "modelCalls": 0,
+        "businessWrites": 0
+      }
+    },
+    "remainingGates": [
+      "full-library-human-factual-answer-scoring",
+      "live-reranker-provider-failure-matrix",
+      "full-l2-business-question-quality"
+    ],
+    "ready": false,
+    "report": "../deploy/release-acceptance-20261218.md"
   }
 }
