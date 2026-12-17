@@ -154,6 +154,33 @@ def test_query_structure_allows_direct_aggregate_and_grouped_dimensions() -> Non
     )
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT SUM(fact_order.order_amount) FROM fact_order",
+        "SELECT SUM(fact_order.order_amount) FROM fact_order "
+        "JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+        "WHERE dim_date.year = 2024",
+        "SELECT SUM(fact_order.order_amount) FROM fact_order "
+        "JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+        "WHERE dim_date.date_id BETWEEN 20250101 AND 20251231",
+    ],
+)
+def test_query_structure_rejects_missing_or_mismatched_explicit_year(sql: str) -> None:
+    with pytest.raises(PlatformError, match="年份"):
+        ensure_query_structure("查询2025年订单金额合计", sql, TABLE_INFOS)
+
+
+def test_query_structure_allows_matching_explicit_year_filter() -> None:
+    ensure_query_structure(
+        "查询2025年订单金额合计",
+        "SELECT SUM(fact_order.order_amount) FROM fact_order "
+        "JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+        "WHERE dim_date.year = 2025",
+        TABLE_INFOS,
+    )
+
+
 def test_query_structure_rejects_unknown_table() -> None:
     with pytest.raises(PlatformError, match="候选 Schema 之外"):
         ensure_query_structure(

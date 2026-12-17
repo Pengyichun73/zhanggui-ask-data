@@ -221,6 +221,43 @@ def ensure_query_structure(
     for column in tree.find_all(exp.Column):
         resolve_column(column)
 
+    requested_years = set(re.findall(r"(?<!\d)(\d{4})年", query or ""))
+    year_columns = [
+        (table_name, column_name)
+        for table_name, columns in known.items()
+        for column_name in columns
+        if column_name.casefold() == "year"
+    ]
+    if len(requested_years) == 1 and len(year_columns) == 1:
+        requested_year = next(iter(requested_years))
+        year_column = year_columns[0]
+        where = tree.args.get("where")
+        year_values: list[str] = []
+        if where is not None:
+            for comparison in where.find_all(exp.EQ):
+                operands = (
+                    (comparison.this, comparison.expression),
+                    (comparison.expression, comparison.this),
+                )
+                for column, literal in operands:
+                    if not isinstance(column, exp.Column) or not isinstance(literal, exp.Literal):
+                        continue
+                    if resolve_column(column) == year_column:
+                        year_values.append(str(literal.this))
+                        break
+        if not year_values:
+            raise PlatformError(
+                "SQL_YEAR_FILTER_MISSING",
+                "问题明确指定了年份，但 SQL 未按对应年份过滤。",
+                422,
+            )
+        if any(value != requested_year for value in year_values):
+            raise PlatformError(
+                "SQL_YEAR_FILTER_MISMATCH",
+                "SQL 的年份过滤与问题中明确指定的年份不一致。",
+                422,
+            )
+
     def unwrap(expression: exp.Expression) -> exp.Expression:
         return expression.this if isinstance(expression, exp.Alias) else expression
 
