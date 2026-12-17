@@ -8,7 +8,7 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, multi_goal_answer_guidance
 from zhanggui.knowledge.repository import KnowledgeChunk
-from zhanggui.knowledge.retrieval import expand_technical_query, fuse_candidate_union, interleave_evidence
+from zhanggui.knowledge.retrieval import expand_technical_query, fuse_candidate_union, interleave_evidence, prefer_goal_evidence
 from zhanggui.knowledge.scope import resolve_scope, retrieval_goals
 from zhanggui.catalog.capability import manual_question_for_item
 
@@ -58,6 +58,19 @@ def test_single_manual_second_goal_inherits_only_that_manual():
 ])
 def test_constraints_unknown_targets_and_unbounded_goals_do_not_get_dropped(query):
     assert retrieval_goals(query, resolve_scope(query, CATALOG), CATALOG) == []
+
+
+
+def test_goal_evidence_keeps_two_complete_technical_matches_ahead_of_rerank():
+    primary = evidence("generic")
+    first = evidence("menu", revision="monitor-v1")
+    first = replace(first, content="Input Signal menu " * 20)
+    second = evidence("ports", revision="monitor-v1")
+    second = replace(second, content="Input Signal ports " * 20)
+    partial = evidence("partial", revision="monitor-v1")
+    partial = replace(partial, content="Input only " * 20)
+    selected = prefer_goal_evidence([primary], [partial, first, second], "输入源有哪些", 2)
+    assert [chunk.chunk_id for chunk in selected] == ["menu", "ports"]
 
 
 def test_interleaving_reserves_both_goals_and_deduplicates():

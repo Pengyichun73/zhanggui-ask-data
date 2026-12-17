@@ -19,7 +19,7 @@ from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, technical_query_terms
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
@@ -481,6 +481,7 @@ class KnowledgeExecutor:
             dense_fallback_candidates = list(candidates)
             fused = False
             sparse_anchor = None
+            lexical_candidates = []
             candidate_additions = 0
             if self._settings.knowledge_hybrid_retrieval_enabled:
                 scoped = revision_ids is not None and 0 < len(revisions) <= 4
@@ -537,6 +538,7 @@ class KnowledgeExecutor:
                 fallback_chunks=dense_fallback_candidates if fused else None,
                 sparse_anchor=sparse_anchor,
             )
+            filtered = prefer_goal_evidence(filtered, lexical_candidates, _goal_anchor_query, self._settings.knowledge_top_k)
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return []
@@ -668,6 +670,8 @@ class KnowledgeExecutor:
                 async with asyncio.TaskGroup() as group:
                     tasks = [group.create_task(rank(offset)) for offset in range(0, len(windows), batch_size)]
             except* PlatformError as errors:
+                raise errors.exceptions[0]
+            except* TimeoutError as errors:
                 raise errors.exceptions[0]
         for task in tasks:
             batch, ranked = task.result()

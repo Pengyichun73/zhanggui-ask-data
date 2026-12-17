@@ -105,6 +105,27 @@ async def test_rerank_failure_preserves_admitted_candidates_and_fallback_order(r
 
 
 @pytest.mark.asyncio
+async def test_provider_timeout_inside_rerank_task_group_uses_dense_fallback(monkeypatch):
+    executor = KnowledgeExecutor(Settings(KNOWLEDGE_RERANK_BUDGET_ENABLED=True))
+    first = chunk('first', '已授权的资料一')
+    second = replace(chunk('second', '已授权的资料二'), score=0.95)
+
+    class FailingReranker:
+        async def rerank(self, query, documents, limit):
+            raise TimeoutError('provider')
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+    monkeypatch.setattr('zhanggui.knowledge.capability.SiliconFlowReranker', lambda settings: FailingReranker())
+
+    assert await executor._rerank('设备问题', [first, second]) == [second, first]
+
+
+@pytest.mark.asyncio
 async def test_rerank_budget_cancels_slow_stage_without_late_results():
     executor = KnowledgeExecutor(Settings(KNOWLEDGE_RERANK_BUDGET_ENABLED=True).model_copy(
         update={"knowledge_rerank_timeout_seconds": 0.01}))
