@@ -4,6 +4,7 @@ from zhanggui.analytics.sql_guard import (
     ensure_explainable_sql,
     ensure_grouping_intent,
     ensure_readonly_sql,
+    ensure_query_structure,
 )
 from zhanggui.core.errors import PlatformError
 
@@ -81,3 +82,70 @@ def test_grouping_intent_rejects_global_aggregate() -> None:
 )
 def test_grouping_intent_allows_valid_or_non_grouping_query(query: str, sql: str) -> None:
     ensure_grouping_intent(query, sql)
+
+
+TABLE_INFOS = [
+    {"name": "fact_order", "columns": [{"name": "order_amount"}, {"name": "order_id"}, {"name": "customer_id"}, {"name": "date_id"}, {"name": "region_id"}]},
+    {"name": "dim_region", "columns": [{"name": "region_id"}, {"name": "region_name"}]},
+    {"name": "dim_date", "columns": [{"name": "date_id"}, {"name": "year"}, {"name": "quarter"}]},
+]
+
+
+def test_query_structure_rejects_dimension_for_filtered_aggregate() -> None:
+    with pytest.raises(PlatformError, match="禁止输出维度"):
+        ensure_query_structure(
+            "查询2025年华东地区的订单金额合计和订单数",
+            "SELECT dim_region.region_name, SUM(fact_order.order_amount) FROM fact_order "
+            "JOIN dim_region ON fact_order.region_id = dim_region.region_id "
+            "JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+            "WHERE dim_date.year = 2025 AND dim_region.region_name = '华东' "
+            "GROUP BY dim_region.region_name",
+            TABLE_INFOS,
+        )
+
+
+def test_query_structure_rejects_unjoined_and_wrong_owner_columns() -> None:
+    with pytest.raises(PlatformError, match="不属于已关联"):
+        ensure_query_structure(
+            "查询2025年华东地区的订单金额合计",
+            "SELECT SUM(fact_order.order_amount) FROM fact_order "
+            "JOIN dim_region ON fact_order.region_id = dim_region.region_id "
+            "WHERE dim_date.year = 2025",
+            TABLE_INFOS,
+        )
+    with pytest.raises(PlatformError, match="不属于已关联"):
+        ensure_query_structure(
+            "按地区和季度统计订单金额",
+            "SELECT d.region_name, d.quarter, SUM(f.order_amount) FROM fact_order f "
+            "LEFT JOIN dim_region d ON f.region_id = d.region_id "
+            "GROUP BY d.region_name, d.quarter",
+            TABLE_INFOS,
+        )
+
+
+def test_query_structure_allows_direct_aggregate_and_grouped_dimensions() -> None:
+    ensure_query_structure(
+        "查询2025年华东地区的订单金额合计和订单数",
+        "SELECT SUM(fact_order.order_amount), COUNT(*) FROM fact_order "
+        "JOIN dim_region ON fact_order.region_id = dim_region.region_id "
+        "JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+        "WHERE dim_date.year = 2025 AND dim_region.region_name = '华东'",
+        TABLE_INFOS,
+    )
+
+
+def test_query_structure_rejects_unknown_table() -> None:
+    with pytest.raises(PlatformError, match="候选 Schema 之外"):
+        ensure_query_structure(
+            "查询订单金额",
+            "SELECT SUM(fact_order.order_amount) FROM fact_order JOIN unknown_table ON 1 = 1",
+            TABLE_INFOS,
+        )
+    ensure_query_structure(
+        "按地区和季度统计订单金额",
+        "SELECT r.region_name, d.quarter, SUM(f.order_amount) FROM fact_order f "
+        "LEFT JOIN dim_region r ON f.region_id = r.region_id "
+        "LEFT JOIN dim_date d ON f.date_id = d.date_id "
+        "GROUP BY r.region_name, d.quarter",
+        TABLE_INFOS,
+    )

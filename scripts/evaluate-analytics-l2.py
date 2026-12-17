@@ -20,7 +20,7 @@ from sqlglot import exp
 from zhanggui.analytics.deterministic import compile_query, parse_query
 from zhanggui.analytics.nodes import _extract_sql, _invoke_text, prepare_sql_prompt
 from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepository
-from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
+from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent, ensure_query_structure
 from zhanggui.analytics.state import DataAgentContext
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_analytics_engines, create_session_factory
@@ -228,11 +228,13 @@ def percentile(values: list[float], fraction: float) -> float:
 class MeasuredModel:
     def __init__(self, model: Any) -> None:
         self.model = model
+        self.calls = 0
         self.usage: Any = None
         self.returned_model: Any = None
         self.finish_reason: Any = None
 
     async def ainvoke(self, prompt: str) -> Any:
+        self.calls += 1
         message = await self.model.ainvoke(prompt)
         metadata = getattr(message, "response_metadata", {}) or {}
         self.usage = getattr(message, "usage_metadata", None) or metadata.get("token_usage")
@@ -250,34 +252,44 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
         sql_context_max_chars=budget if mode == "compact" else None,
     )
     started = time.perf_counter()
-    prompt_started = time.perf_counter()
-    prompt = prepare_sql_prompt(state, context)
-    prompt_prepare_ms = round((time.perf_counter() - prompt_started) * 1000, 2)
     result: dict[str, Any] = {
-        "mode": mode, "prompt_chars": len(prompt), "prompt_prepare_ms": prompt_prepare_ms,
+        "mode": mode, "prompt_chars": 0, "prompt_prepare_ms": 0,
         "provider_network_split_available": False, "result_matches_reference": False,
+        "retry_count": 0, "retry_errors": [],
     }
     invoke_started = time.perf_counter()
     try:
-        raw = await _invoke_text(context, prompt, sql=True)
-        result["model_round_trip_ms"] = round((time.perf_counter() - invoke_started) * 1000, 2)
-        validation_started = time.perf_counter()
-        sql = _extract_sql(raw)
-        result["sql"] = sql
-        ensure_explainable_sql(sql)
-        ensure_grouping_intent(state["query"], sql)
-        actual_columns = projections(sql, state["table_infos"])
         expected_columns = projections(reference, state["table_infos"])
-        _validate_projections(actual_columns, expected_columns)
-        _validate_query_shape(
-            state["query"], _query_shape(sql, state["table_infos"]),
-            _query_shape(reference, state["table_infos"]),
-        )
-        result["sql_validation_ms"] = round((time.perf_counter() - validation_started) * 1000, 2)
-        explain_started = time.perf_counter()
-        await warehouse.explain(sql)
+        expected_shape = _query_shape(reference, state["table_infos"])
+        sql = ""
+        for attempt in range(3):
+            retry_state = {**state, "sql": sql, "error": result["retry_errors"][-1] if result["retry_errors"] else None}
+            prompt_started = time.perf_counter()
+            prompt = prepare_sql_prompt(retry_state, context, correction=attempt > 0)
+            result["prompt_chars"] = max(result["prompt_chars"], len(prompt))
+            result["prompt_prepare_ms"] += round((time.perf_counter() - prompt_started) * 1000, 2)
+            raw = await _invoke_text(context, prompt, sql=True)
+            sql = _extract_sql(raw)
+            result["sql"] = sql
+            try:
+                validation_started = time.perf_counter()
+                ensure_explainable_sql(sql)
+                ensure_grouping_intent(state["query"], sql)
+                ensure_query_structure(state["query"], sql, state["table_infos"], reject_nested=True)
+                actual_columns = projections(sql, state["table_infos"])
+                _validate_projections(actual_columns, expected_columns)
+                _validate_query_shape(state["query"], _query_shape(sql, state["table_infos"]), expected_shape)
+                result["sql_validation_ms"] = round((time.perf_counter() - validation_started) * 1000, 2)
+                explain_started = time.perf_counter()
+                await warehouse.explain(sql)
+                result["explain_ms"] = round((time.perf_counter() - explain_started) * 1000, 2)
+                break
+            except Exception as error:
+                if attempt >= 2:
+                    raise
+                result["retry_count"] = attempt + 1
+                result["retry_errors"].append(str(error)[:256])
         await warehouse.explain(reference)
-        result["explain_ms"] = round((time.perf_counter() - explain_started) * 1000, 2)
         execute_started = time.perf_counter()
         actual_rows, actual_truncated = await warehouse.execute_readonly(sql)
         result["database_execute_ms"] = round((time.perf_counter() - execute_started) * 1000, 2)
@@ -301,6 +313,7 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
         result["model_round_trip_ms"] = result.get(
             "model_round_trip_ms", round((time.perf_counter() - invoke_started) * 1000, 2)
         )
+        result["model_calls"] = measured.calls
         result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
         result["usage"] = measured.usage
         result["returned_model"] = measured.returned_model

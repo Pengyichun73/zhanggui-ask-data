@@ -144,3 +144,99 @@ def ensure_grouping_intent(query: str, sql: str) -> None:
         "问题要求按维度分组，但 SQL 未包含 GROUP BY，请按问题中的维度重新生成。",
         422,
     )
+
+
+def ensure_query_structure(
+    query: str,
+    sql: str,
+    table_infos: list[dict],
+    *,
+    reject_nested: bool = False,
+) -> None:
+    """校验候选表范围内的列归属与聚合结构，不改写 SQL。"""
+    if sqlglot is None:
+        return
+    try:
+        tree = sqlglot.parse_one(sql, read="mysql")
+    except ParseError as exc:
+        raise PlatformError("SQL_INVALID", "SQL 结构无法解析，正在请求模型重新生成。", 422) from exc
+
+    nested = tree.find(exp.Subquery) is not None or tree.find(exp.CTE) is not None
+    if nested:
+        if reject_nested:
+            raise PlatformError("SQL_NESTED_QUERY_UNSUPPORTED", "本次查询只允许直接 SELECT，禁止 CTE 或子查询。", 422)
+        return
+    if not isinstance(tree, exp.Select):
+        raise PlatformError("SQL_STRUCTURE_UNSUPPORTED", "本次查询只允许 SELECT 结构。", 422)
+
+    known = {
+        str(table["name"]): {str(column["name"]) for column in table.get("columns", [])}
+        for table in table_infos
+    }
+    all_tables = list(tree.find_all(exp.Table))
+    unknown_tables = [table.name for table in all_tables if table.name not in known]
+    if unknown_tables:
+        raise PlatformError("SQL_TABLE_OWNERSHIP", "SQL 使用了候选 Schema 之外的表。", 422)
+    tables = all_tables
+    aliases = {table.alias_or_name: table.name for table in tables}
+    if not tables:
+        raise PlatformError("SQL_TABLE_MISSING", "SQL 未使用候选 Schema 中的表。", 422)
+
+    output_aliases = {
+        expression.alias
+        for expression in tree.expressions
+        if isinstance(expression, exp.Alias) and expression.alias
+    }
+
+    def resolve_column(column: exp.Column) -> tuple[str, str] | None:
+        name = column.name
+        if not column.table and name in output_aliases:
+            return None
+        if column.table:
+            table_name = aliases.get(column.table)
+            if table_name is None or name not in known.get(table_name, set()):
+                raise PlatformError(
+                    "SQL_COLUMN_OWNERSHIP",
+                    f"字段 {column.sql(dialect='mysql')} 不属于已关联的候选表。",
+                    422,
+                )
+            return table_name, name
+        candidates = [table.name for table in tables if name in known[table.name]]
+        if len(candidates) != 1:
+            raise PlatformError("SQL_COLUMN_AMBIGUOUS", f"字段 {name} 无法唯一归属候选表。", 422)
+        return candidates[0], name
+
+    for column in tree.find_all(exp.Column):
+        resolve_column(column)
+
+    def unwrap(expression: exp.Expression) -> exp.Expression:
+        return expression.this if isinstance(expression, exp.Alias) else expression
+
+    def is_aggregate(expression: exp.Expression) -> bool:
+        return expression.find(exp.AggFunc) is not None
+
+    def column_key(expression: exp.Expression) -> tuple[str, str] | None:
+        expression = unwrap(expression)
+        if not isinstance(expression, exp.Column):
+            return None
+        return resolve_column(expression)
+
+    grouping = tree.args.get("group")
+    group_keys = {key for item in (grouping.expressions if grouping else []) if (key := column_key(item))}
+    has_group_intent = bool(_GROUP_INTENT.search(query) and _DIMENSION_TERM.search(query))
+    projections = [unwrap(expression) for expression in tree.expressions]
+    non_aggregate = [expression for expression in projections if not is_aggregate(expression)]
+
+    if not has_group_intent:
+        if grouping or non_aggregate:
+            raise PlatformError(
+                "SQL_UNEXPECTED_DIMENSION",
+                "问题只要求筛选后的聚合结果，禁止输出维度或添加 GROUP BY。",
+                422,
+            )
+        return
+
+    if not group_keys:
+        raise PlatformError("SQL_MISSING_GROUPING", "分组问题必须使用 GROUP BY。", 422)
+    if any(column_key(expression) not in group_keys for expression in non_aggregate):
+        raise PlatformError("SQL_GROUPING_MISMATCH", "SELECT 中的维度列必须同时出现在 GROUP BY。", 422)

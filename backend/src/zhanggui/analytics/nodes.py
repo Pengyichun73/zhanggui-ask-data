@@ -14,7 +14,7 @@ from zhanggui.analytics import prompts
 from zhanggui.analytics.fast_path import identify_query
 from zhanggui.analytics.metric_policy import metric_definition, render_metric_policy
 from zhanggui.analytics.prompt_context import render_compact_schema
-from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent
+from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent, ensure_query_structure
 from zhanggui.analytics.state import DataAgentContext, DataAgentState
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
@@ -22,6 +22,7 @@ from zhanggui.core.async_io import blocking_io
 _JSON_ARRAY = re.compile(r"\[[\s\S]*\]")
 _FENCE = re.compile(r"```(?:sql|json)?\s*([\s\S]*?)```", re.IGNORECASE)
 logger = logging.getLogger(__name__)
+SQL_CORRECTION_MAX_ATTEMPTS = 2
 _STEP_IDS = dict(zip(
     ("理解问题", "召回字段", "召回指标", "召回取值", "整理候选", "筛选表", "筛选指标", "补充上下文", "生成 SQL", "校验 SQL", "修正 SQL", "执行查询"),
     ("extract_keywords", "recall_column", "recall_metric", "recall_value", "merge_retrieved_info", "filter_table", "filter_metric", "add_extra_context", "generate_sql", "validate_sql", "correct_sql", "execute_sql"),
@@ -405,12 +406,13 @@ async def validate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     try:
         ensure_explainable_sql(sql)
         ensure_grouping_intent(state.get("query", ""), sql)
+        ensure_query_structure(state.get("query", ""), sql, state.get("table_infos", []))
     except PlatformError as error:
         _progress(runtime, "校验 SQL", "error")
-        if state.get("correction_attempts", 0) >= 1:
+        if state.get("correction_attempts", 0) >= SQL_CORRECTION_MAX_ATTEMPTS:
             raise PlatformError(
                 "SQL_VALIDATION_FAILED",
-                "生成的查询未通过只读或分组校验，已停止执行。",
+                "生成的查询未通过结构校验，已停止执行。",
                 422,
             ) from error
         return {"error": error.message}
@@ -418,7 +420,7 @@ async def validate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
         await context.warehouse.explain(sql)
     except Exception as error:  # noqa: BLE001 - 数据库错误需要回传给纠正节点
         _progress(runtime, "校验 SQL", "error")
-        if state.get("correction_attempts", 0) >= 1:
+        if state.get("correction_attempts", 0) >= SQL_CORRECTION_MAX_ATTEMPTS:
             raise PlatformError(
                 "SQL_VALIDATION_FAILED",
                 "生成的查询未通过数据库校验，已停止执行。",
