@@ -126,8 +126,96 @@ def projections(sql: str, schema: list[dict[str, Any]]) -> list[tuple[str, str]]
 
 
 def comparable_rows(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> list[Any]:
-    return sorted((tuple(sorted((expression, normalize(row[key])) for key, expression in columns))
-                   for row in rows), key=repr)
+    return sorted((tuple(normalize(row[key]) for key, _ in columns) for row in rows), key=repr)
+
+
+def _aggregate_signature(expression: exp.Expression) -> tuple[str, bool, set[str]] | None:
+    aggregate = expression
+    if isinstance(aggregate, exp.Alias):
+        aggregate = aggregate.this
+    if isinstance(aggregate, exp.Sum):
+        kind = "sum"
+    elif isinstance(aggregate, exp.Count):
+        kind = "count"
+    else:
+        return None
+    columns = {column.name for column in aggregate.find_all(exp.Column)}
+    return kind, bool(aggregate.args.get("distinct")), columns
+
+
+def _canonical_expression(expression: str) -> str:
+    return " ".join(expression.lower().split())
+
+
+def _compatible_projection(actual: tuple[str, str], expected: tuple[str, str]) -> bool:
+    actual_expression = sqlglot.parse_one(actual[1], read="mysql")
+    expected_expression = sqlglot.parse_one(expected[1], read="mysql")
+    actual_aggregate = _aggregate_signature(actual_expression)
+    expected_aggregate = _aggregate_signature(expected_expression)
+    if expected_aggregate is None or actual_aggregate is None:
+        return expected_aggregate is None and actual_aggregate is None and (
+            _canonical_expression(actual[1]) == _canonical_expression(expected[1])
+        )
+    actual_kind, actual_distinct, actual_columns = actual_aggregate
+    expected_kind, expected_distinct, expected_columns = expected_aggregate
+    if actual_kind != expected_kind or actual_distinct != expected_distinct:
+        return False
+    if expected_kind == "count" and not expected_distinct:
+        return True
+    return expected_columns.issubset(actual_columns)
+
+
+def _query_shape(sql: str, schema: list[dict[str, Any]]) -> dict[str, Any]:
+    tree = sqlglot.parse_one(sql, read="mysql")
+    known = {table["name"]: {column["name"] for column in table["columns"]} for table in schema}
+    tables = list(tree.find_all(exp.Table))
+    aliases = {table.alias_or_name: table.name for table in tables}
+
+    def canonical(node: exp.Expression) -> str:
+        value = node.copy()
+        for column in value.find_all(exp.Column):
+            possible = [aliases[column.table]] if column.table in aliases else []
+            if not column.table:
+                possible = [table for table in aliases.values() if column.name in known[table]]
+            if column.db or column.catalog or len(possible) != 1 or column.name not in known[possible[0]]:
+                raise ValueError("Column outside the fixed candidate schema")
+            column.set("table", exp.to_identifier(possible[0]))
+        return _canonical_expression(value.sql(dialect="mysql"))
+
+    group = tree.args.get("group")
+    order = tree.args.get("order")
+    joins = {}
+    for table in tables:
+        for join in table.args.get("joins", []) or []:
+            target = join.this
+            if isinstance(target, exp.Table):
+                joins[target.name] = str(join.args.get("kind") or "INNER").upper()
+    return {
+        "has_limit": tree.args.get("limit") is not None,
+        "has_order": bool(order and order.expressions),
+        "group": [canonical(item) for item in (group.expressions if group else [])],
+        "joins": joins,
+    }
+
+
+def _validate_query_shape(query: str, actual: dict[str, Any], expected: dict[str, Any]) -> None:
+    if actual["has_limit"] != expected["has_limit"]:
+        raise ValueError("Generated LIMIT differs from the approved reference")
+    if actual["has_order"] != expected["has_order"]:
+        raise ValueError("Generated ORDER BY differs from the approved reference")
+    if actual["group"] != expected["group"]:
+        raise ValueError("Generated GROUP BY differs from the approved reference")
+    if "保留" in query and "没有匹配" in query:
+        for table, kind in expected["joins"].items():
+            if kind == "LEFT" and actual["joins"].get(table) != "LEFT":
+                raise ValueError("Generated JOIN does not preserve unmatched rows")
+
+
+def _validate_projections(actual: list[tuple[str, str]], expected: list[tuple[str, str]]) -> None:
+    if len(actual) != len(expected) or any(
+        not _compatible_projection(found, approved) for found, approved in zip(actual, expected)
+    ):
+        raise ValueError("Generated projections differ from the approved reference")
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -180,8 +268,11 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
         ensure_grouping_intent(state["query"], sql)
         actual_columns = projections(sql, state["table_infos"])
         expected_columns = projections(reference, state["table_infos"])
-        if sorted(expression for _, expression in actual_columns) != sorted(expression for _, expression in expected_columns):
-            raise ValueError("Generated projections differ from the approved reference")
+        _validate_projections(actual_columns, expected_columns)
+        _validate_query_shape(
+            state["query"], _query_shape(sql, state["table_infos"]),
+            _query_shape(reference, state["table_infos"]),
+        )
         result["sql_validation_ms"] = round((time.perf_counter() - validation_started) * 1000, 2)
         explain_started = time.perf_counter()
         await warehouse.explain(sql)
@@ -205,6 +296,7 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
     except Exception as error:
         result["error_type"] = type(error).__name__
         result["error_code"] = getattr(error, "code", None)
+        result["error_message"] = str(error)[:256]
     finally:
         result["model_round_trip_ms"] = result.get(
             "model_round_trip_ms", round((time.perf_counter() - invoke_started) * 1000, 2)
@@ -239,8 +331,15 @@ async def run_deterministic_case(state: dict[str, Any], reference: str,
     ensure_grouping_intent(state["query"], sql)
     actual_columns = projections(sql, state["table_infos"])
     expected_columns = projections(reference, state["table_infos"])
-    if sorted(expression for _, expression in actual_columns) != sorted(expression for _, expression in expected_columns):
-        result["error_type"] = "DETERMINISTIC_PROJECTION_MISMATCH"
+    try:
+        _validate_projections(actual_columns, expected_columns)
+        _validate_query_shape(
+            state["query"], _query_shape(sql, state["table_infos"]),
+            _query_shape(reference, state["table_infos"]),
+        )
+    except ValueError as error:
+        result["error_type"] = type(error).__name__
+        result["error_message"] = str(error)[:256]
         result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
         return result
     explain_started = time.perf_counter()
