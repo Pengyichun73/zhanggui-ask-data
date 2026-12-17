@@ -1136,7 +1136,7 @@
   },
   "knowledgeRetrievalL3": {
     "updatedOn": "2026-12-18",
-    "status": "targeted_sparse_fallback_regression_passed_deployment_pending",
+    "status": "targeted_sparse_fallback_and_container_runtime_probe_passed",
     "report": "../deploy/knowledge-retrieval-l3.md",
     "flags": [
       "KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED",
@@ -1149,11 +1149,13 @@
     "defaultWindowsPerChunk": 4,
     "defaultRerankTimeoutSeconds": 3,
     "testsGeneratedModifiedOrRun": true,
-    "servicesStarted": false,
+    "servicesStarted": true,
     "realModelOrVectorCalls": false,
     "pdfAccessedOrChanged": false,
-    "commitOrPushPerformed": false,
-    "deploymentPerformed": false
+    "commitOrPushPerformed": true,
+    "deploymentPerformed": true,
+    "deploymentRevision": "eefc31eb7c1fe9fc070c42eb0cb82007dc9bcd1d",
+    "apiWorkerRuntimeProbe": "synthetic_rerank_timeout_preserved_dense_and_one_admitted_sparse_anchor"
   },
   "queueSchedulingL4": {
     "updatedOn": "2026-12-15",
