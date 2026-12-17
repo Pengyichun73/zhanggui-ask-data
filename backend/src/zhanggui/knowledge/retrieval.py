@@ -14,6 +14,7 @@ _TECHNICAL_QUERY_TERMS = (
     (r"刷新率|垂直频率", "Refresh Rate Vertical Frequency"),
     (r"亮度", "Brightness"),
     (r"对比度", "Contrast"),
+    (r"待机|休眠|电源指示灯|琥珀|无画面|黑屏", "Standby Suspend Power Indicator Amber Blank Power Management"),
     (r"无线网络|Wi[- ]?Fi|wifi", "Wi-Fi Wireless Network"),
 )
 

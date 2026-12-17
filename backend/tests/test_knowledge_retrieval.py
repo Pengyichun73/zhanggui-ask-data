@@ -8,7 +8,13 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor
 from zhanggui.knowledge.repository import KnowledgeChunk
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, fuse_candidates, lexical_rank
+from zhanggui.knowledge.retrieval import (
+    bounded_candidates,
+    budgeted_windows,
+    expand_technical_query,
+    fuse_candidates,
+    lexical_rank,
+)
 
 
 def chunk(identifier: str, content: str, *, relation: str = "") -> KnowledgeChunk:
@@ -32,6 +38,14 @@ def test_lexical_rank_normalizes_chinese_and_model_identifiers():
     ranked = lexical_rank("AC10 V4.0 修改 Wi-Fi 密码", [partial, exact])
 
     assert ranked == [exact, partial]
+
+
+def test_query_expansion_adds_power_management_terms_for_standby_questions():
+    expanded = expand_technical_query("屏幕显示琥珀色，待机时如何恢复画面？")
+
+    assert "Standby" in expanded
+    assert "Management" in expanded
+    assert "1920" not in expanded
 
 
 def test_fusion_never_adds_a_candidate_missing_from_dense_retrieval():

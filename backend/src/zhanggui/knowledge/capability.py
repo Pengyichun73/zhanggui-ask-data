@@ -404,8 +404,7 @@ class KnowledgeExecutor:
             scoped_titles = [document["title"] for document in catalog if document["revision_id"] in revision_ids]
             if scoped_titles:
                 search_query = " ".join([search_query, *scoped_titles])
-        if _goal_anchor_query is not None:
-            search_query = expand_technical_query(search_query)
+        search_query = expand_technical_query(search_query)
         if not self._settings.siliconflow_key:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
 
