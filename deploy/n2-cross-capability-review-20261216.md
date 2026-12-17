@@ -45,6 +45,16 @@
 
 两题仍作为**有限功能验收目标**，不是全局质量通过样例。需用隔离身份和最小只读数据继续验收真实资料范围、订单授权变化、取消与历史回放。不得通过放宽订单授权、跨型号借证或把未执行目标标成成功来通过。
 
+## 2026-12-17 产品负责人确认
+
+产品负责人在聊天中明确确认 `.deploy/analytics-l3-n2-20261217/manual-review-form.md` 的全部选项合理，并接受两项案例作为正式预期。确认范围仅包括 `catalog-to-manual-two-targets` 和 `service-technical-without-order-write`，不扩展到其他题目或总体答案质量结论。
+
+- 原 `n2-cross-capability-v1` 保持历史冻结版本；新增 `evaluation/service/n2-cross-capability-v2.json` 记录负责人确认和两项金标准标签。
+- 原始 v1 快照 SHA-256 为 `e1241840973cc1b1f6816953ced9a4cbbdaf69b3d73ce099755e8d26c1bdb095`，可在 Git 历史读取；私有恢复副本为 `.deploy/analytics-l3-n2-20261217/n2-cross-capability-v1-restored.json`。
+- v2 bundle 校验通过：9 条跨能力案例，其中两项负责人确认、0 条待人工校准；知识 16/16、客服 25、问数 8+6。bundle SHA-256 为 `c5d1d1231c84655d7b44610cbff2c4d8df0dff698425fc29d8cf3b38d66b5162`，结果在私有 `.deploy/analytics-l3-n2-20261217/n2-bundle-v2.json`。
+- 部署版本 `fd9659b9f3922f2ddadad54735dcd3e722924b34` 的只读运行态复核显示，两项流程检查通过；目录证据分别绑定各自手册，客服技术分支成功，物流因缺少客户授权保持阻断，订单写操作为 0。
+- 这项确认解除 N2 两题的人工签核门槛。有限运行态证据不等于全量知识答案事实评分，N2 全局质量与 `ready` 状态仍未通过。
+
 ## 2026-12-16 定向复验
 
 `backend/tests/test_multi_goal_retrieval.py` 重新执行，`16 passed`。覆盖多型号问题拆分、各自手册问题隔离和证据范围约束。该结果支持两条跨能力案例的有限功能开启，但仍不是产品所有者的人工作答金标准，也不计入全局模型质量统计。

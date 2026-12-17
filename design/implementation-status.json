@@ -971,8 +971,8 @@
     "ready": false
   },
   "answerQualityRoutingN2": {
-    "updatedOn": "2026-12-14",
-    "status": "implemented_static_only",
+    "updatedOn": "2026-12-17",
+    "status": "limited_runtime_and_cross_case_owner_gold_confirmed",
     "report": "../deploy/answer-quality-routing-n2.md",
     "routingVersion": "readonly-service.v3",
     "decisionSummarySchema": "decision-summary.v1",
@@ -1135,8 +1135,8 @@
     }
   },
   "knowledgeRetrievalL3": {
-    "updatedOn": "2026-12-15",
-    "status": "implemented_static_only_runtime_acceptance_pending",
+    "updatedOn": "2026-12-17",
+    "status": "deployed_limited_runtime_acceptance_passed_with_documented_gaps",
     "report": "../deploy/knowledge-retrieval-l3.md",
     "flags": [
       "KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED",
@@ -1469,16 +1469,17 @@
     "status": "in_progress_human_public_acceptance_pending",
     "routingDataset": "../evaluation/service/readonly-routing-v3.json",
     "routingCases": 25,
-    "n2EvaluationDataset": "../evaluation/service/n2-cross-capability-v1.json",
+    "n2EvaluationDataset": "../evaluation/service/n2-cross-capability-v2.json",
     "n2CrossCapabilityCases": 9,
     "n2SourceSuites": 3,
     "n2KnowledgeGoldReconciliationRequired": false,
     "n2KnowledgeGoldApprovedCases": 16,
     "n2KnowledgeGoldScopeMatchedCases": 16,
-    "n2CrossCapabilityHumanReviewPending": [
+    "n2CrossCapabilityHumanGoldApproved": [
       "catalog-to-manual-two-targets",
       "service-technical-without-order-write"
     ],
+    "n2CrossCapabilityHumanConfirmationDate": "2026-12-17",
     "n2CrossCapabilityContractReview": {
       "status": "implemented_with_limited_acceptance",
       "report": "../deploy/n2-cross-capability-review-20261216.md",
@@ -1497,7 +1498,7 @@
       "realModelCalls": 0,
       "report": "../deploy/answer-quality-routing-n2.md"
     },
-    "n2BundleVerifiedAt": "2026-12-16",
+    "n2BundleVerifiedAt": "2026-12-17",
     "n2TargetedRegressionPassed": 204,
     "n2TargetedRegressionWarnings": 13,
     "n2DatasetFreezeModelRequests": 0,
@@ -1551,7 +1552,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. Remaining: real cached recovery, two N2 human labels, N3 cross-device continuation, N4 public WAN/browser, public OTP/Turnstile/app revocation. ready=false.",
+  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. The two N2 cross-capability cases are owner-confirmed. Remaining: full-library factual scoring, frozen full L2 business question set, real cached recovery, N3 cross-device continuation, N4 public WAN/browser, public OTP/Turnstile/app revocation. ready=false.",
   "n4IsolatedRerun20261216": {
     "status": "limited_isolated_browser_passed",
     "viewports": [
@@ -1670,18 +1671,22 @@
     "mappingOrGrantMutationAccepted": false,
     "crossDevicePlans": "not_implemented_local_storage_only"
   },
-  "n2BundleVerification20261216": {
-    "status": "limited_runtime_enablement_passed_cross_case_review_pending",
-    "bundleSha256": "0ad400943dcdb45106af590e63ef6481283027a519b5ff1936e1f1d8acd09996",
+  "n2BundleVerification20261217": {
+    "status": "limited_runtime_enablement_passed_cross_case_gold_confirmed",
+    "manifestPath": "../evaluation/service/n2-cross-capability-v2.json",
+    "humanConfirmationDate": "2026-12-17",
     "humanApproved": 16,
     "serviceCases": 25,
     "analyticsSupported": 8,
     "analyticsUnsupported": 6,
     "crossCases": 9,
-    "pendingHumanReview": [
+    "humanGoldApproved": [
       "catalog-to-manual-two-targets",
       "service-technical-without-order-write"
     ],
+    "v2BundleSha256": "c5d1d1231c84655d7b44610cbff2c4d8df0dff698425fc29d8cf3b38d66b5162",
+    "v2BundleVerified": true,
+    "v1RestoredSnapshotSha256": "e1241840973cc1b1f6816953ced9a4cbbdaf69b3d73ce099755e8d26c1bdb095",
     "modelRequests": 0,
     "runtimeQualityProven": "limited_samples_only",
     "hostRerun20261216": "aborted_before_business_writes; host settings reached a database missing catalog_skus and service_case_events; API container database remains the verified path",

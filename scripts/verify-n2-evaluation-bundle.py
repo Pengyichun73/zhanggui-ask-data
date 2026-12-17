@@ -63,9 +63,21 @@ def verify(manifest):
     cases = manifest["synthetic_cross_capability_cases"]
     if len({case["id"] for case in cases}) != len(cases):
         raise ValueError("跨能力题目 ID 重复")
+    owner_review = manifest.get("owner_review", {})
+    approved_cases = set(owner_review.get("accepted_cases", []))
+    if approved_cases and not all(owner_review.get(key) for key in ("reviewer", "source", "confirmed_at", "scope")):
+        raise ValueError("负责人确认记录缺少来源、时间或范围")
+    tagged_approved = {
+        case["id"] for case in cases
+        if case.get("label_state") == "human_gold_approved_by_product_owner"
+    }
+    if approved_cases != tagged_approved:
+        raise ValueError("负责人确认案例与金标准标签不一致")
     for case in cases:
         if not all(case.get(key) for key in ("expected", "scope_fixture", "clarification", "evidence_requirement", "label_state")):
             raise ValueError("跨能力题目缺少评分边界")
+        if case["label_state"] == "human_gold_approved_by_product_owner" and case["id"] not in approved_cases:
+            raise ValueError("人工金标准标签缺少对应的负责人确认")
         reference = case.get("source_case_ref")
         if reference:
             source, case_id = reference.split("#", 1)
@@ -81,6 +93,7 @@ def verify(manifest):
         "analytics_unsupported_cases": len(assignments["UNSUPPORTED_CASES"]),
         "cross_capability_cases": len(cases),
         "cross_capability_human_review_pending": [case["id"] for case in cases if case["label_state"] == "synthetic_requires_human_review"],
+        "cross_capability_human_gold_approved": sorted(approved_cases),
         "model_requests": 0,
         "pdf_accessed": False,
         "runtime_quality_proven": False,
@@ -90,7 +103,7 @@ def verify(manifest):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, default=ROOT / "evaluation/service/n2-cross-capability-v1.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "evaluation/service/n2-cross-capability-v2.json")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
