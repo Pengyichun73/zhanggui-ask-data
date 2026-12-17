@@ -50,11 +50,41 @@ def test_single_manual_second_goal_inherits_only_that_manual():
     assert [revisions for _, revisions in goals] == [["monitor-v1"], ["monitor-v1"]]
 
 
+def test_three_explicit_goals_remain_within_two_manual_revisions():
+    query = (
+        "ThinkVision T27i-30 的 Input Signal 可选什么？"
+        "ThinkVision T27i-30 的原生分辨率和刷新率是多少？"
+        "ASUS FA507NU 的 HDMI 输出接口有什么用途？请分别依据各自手册回答。"
+    )
+    goals = retrieval_goals(query, resolve_scope(query, CATALOG), CATALOG)
+    assert len(goals) == 3
+    assert [revisions for _, revisions in goals] == [
+        ["monitor-v1"], ["monitor-v1"], ["laptop-v1"]
+    ]
+
+
+def test_three_explicit_questions_without_closing_phrase_are_decomposed():
+    query = (
+        "ThinkVision T27i-30 输入源有哪些？"
+        "ThinkVision T27i-30 原生分辨率是多少？"
+        "ASUS FA507NU HDMI 有什么用途？"
+    )
+    goals = retrieval_goals(query, resolve_scope(query, CATALOG), CATALOG)
+    assert len(goals) == 3
+
+
 @pytest.mark.parametrize("query", [
     "ASUS FA507NU HDMI 能传什么信号？不要忽略适用限制。",
     "ASUS FA507NU 能传什么信号？ThinkVision T27i-30 输入源有哪些？不要修改宽带账号。",
     "ASUS FA507NU 能传什么信号？未知设备有哪些输入源？",
-    "ASUS FA507NU 能传什么信号？分辨率是多少？刷新率是多少？",
+    (
+        "ThinkVision T27i-30 输入源有哪些？ThinkVision T27i-30 原生分辨率是多少？"
+        "ASUS FA507NU HDMI 有什么用途？不要忽略适用限制。"
+    ),
+    (
+        "ThinkVision T27i-30 输入源有哪些？ThinkVision T27i-30 原生分辨率是多少？"
+        "未知设备的 HDMI 有什么用途？请分别说明。"
+    ),
 ])
 def test_constraints_unknown_targets_and_unbounded_goals_do_not_get_dropped(query):
     assert retrieval_goals(query, resolve_scope(query, CATALOG), CATALOG) == []
@@ -80,6 +110,14 @@ def test_interleaving_reserves_both_goals_and_deduplicates():
     assert interleave_evidence([first, second], 3) == [common, second[0], first[1]]
 
 
+def test_interleaving_keeps_each_of_three_goals_inside_top_k():
+    first = evidence("first", revision="monitor-v1")
+    second = evidence("second", revision="monitor-v1")
+    third = evidence("third", revision="laptop-v1")
+    selected = interleave_evidence([[first], [second], [third]], 3)
+    assert [chunk.chunk_id for chunk in selected] == ["first", "second", "third"]
+
+
 def test_multi_goal_answer_guidance_maps_each_question_to_its_scoped_citations():
     query = "ASUS FA507NU 的 HDMI 能传什么信号？ThinkVision T27i-30 的输入源有哪些？请分别依据各自手册回答。"
     scope = resolve_scope(query, CATALOG)
@@ -88,6 +126,25 @@ def test_multi_goal_answer_guidance_maps_each_question_to_its_scoped_citations()
     assert "目标 1：ASUS FA507NU 的 HDMI 能传什么信号；可用资料编号：[1]" in guidance
     assert "目标 2：ThinkVision T27i-30 的输入源有哪些；可用资料编号：[2]" in guidance
     assert "先检查该目标关联的全部片段" in guidance
+
+
+def test_multi_goal_answer_guidance_covers_three_explicit_goals():
+    query = (
+        "ThinkVision T27i-30 的 Input Signal 可选什么？"
+        "ThinkVision T27i-30 的原生分辨率和刷新率是多少？"
+        "ASUS FA507NU 的 HDMI 输出接口有什么用途？请分别依据各自手册回答。"
+    )
+    scope = resolve_scope(query, CATALOG)
+    chunks = [
+        evidence("monitor-input", revision="monitor-v1"),
+        evidence("monitor-resolution", revision="monitor-v1"),
+        evidence("asus-hdmi", revision="laptop-v1"),
+    ]
+    guidance = multi_goal_answer_guidance(query, scope, CATALOG, chunks)
+    assert guidance.count("目标 ") >= 3
+    assert "目标 1：ThinkVision T27i-30 的 Input Signal 可选什么；可用资料编号：[1], [2]。" in guidance
+    assert "目标 2：ThinkVision T27i-30 的原生分辨率和刷新率是多少；可用资料编号：[1], [2]。" in guidance
+    assert "目标 3：ASUS FA507NU 的 HDMI 输出接口有什么用途；可用资料编号：[3]。" in guidance
 
 
 def test_multi_goal_answer_guidance_does_not_invent_missing_citations():

@@ -118,9 +118,9 @@ def retrieval_goals(query: str, scope: ScopeResolution, catalog: list[dict[str, 
     if scope.status != "specific" or not 0 < len(scope.revision_ids) <= 2:
         return []
     parts = [part.strip(" 。\n\t") for part in re.split(r"[？?；;]", query) if part.strip(" 。\n\t")]
+    if parts and re.fullmatch(r"请(?:分别依据各自手册回答|分开说明|分别说明|分别回答)", parts[-1]):
+        parts.pop()
     if len(parts) not in {2, 3}:
-        return []
-    if len(parts) == 3 and not re.fullmatch(r"请(?:分别依据各自手册回答|分开说明|分别说明|分别回答)", parts.pop()):
         return []
     if any(not re.search(r"如何|怎么|多少|哪些|什么|是否|能否|可否|怎样", part) for part in parts):
         return []
