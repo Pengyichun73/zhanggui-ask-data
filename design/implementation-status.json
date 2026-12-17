@@ -1144,7 +1144,7 @@
     ],
     "defaultEnabled": false,
     "staticValidation": "32 targeted knowledge retrieval and multi-goal tests passed; approved analytics scope source fingerprint verification passed",
-    "scope": "Candidate-union helper preserves dense anchors and admits at most configured secondary candidates before stable RRF ordering; rerank failures restore the pre-fusion dense baseline and may retain at most one already admitted sparse anchor within top_k; runtime deployment verification pending",
+    "scope": "Candidate-union helper preserves dense anchors and admits at most configured secondary candidates before stable RRF ordering; rerank failures restore the pre-fusion dense baseline and may retain at most one already admitted sparse anchor within top_k; API container synthetic timeout probe passed",
     "defaultMaxWindows": 64,
     "defaultWindowsPerChunk": 4,
     "defaultRerankTimeoutSeconds": 3,
@@ -1154,7 +1154,7 @@
     "pdfAccessedOrChanged": false,
     "commitOrPushPerformed": true,
     "deploymentPerformed": true,
-    "deploymentRevision": "eefc31eb7c1fe9fc070c42eb0cb82007dc9bcd1d",
+    "deploymentRevision": "d7dbbf336db1d5bf6844b47a3434a511acade6ce",
     "apiWorkerRuntimeProbe": "synthetic_rerank_timeout_preserved_dense_and_one_admitted_sparse_anchor"
   },
   "queueSchedulingL4": {
