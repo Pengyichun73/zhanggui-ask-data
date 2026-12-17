@@ -2058,12 +2058,22 @@
       "fullBackendSuiteSkip": "MySQL integration requires explicit opt-in",
       "fullBackendSuiteWarnings": "25 existing datetime.utcnow deprecation warnings",
       "fullBusinessQuestionSetProven": false,
+      "l2FrozenBusinessScopeConfirmed": true,
+      "historicalKnowledgeAnswersHumanScored": {
+        "passed": 11,
+        "partial": 0,
+        "failed": 0,
+        "pendingOutsideCount": 1,
+        "pendingCase": "asus-brightness-transcription",
+        "originalPdfVerified": false
+      },
       "stableCompactLatencyProven": false
     },
     "remainingGates": [
-      "full-library-human-factual-answer-scoring",
       "live-reranker-provider-failure-matrix",
-      "full-l2-business-question-quality"
+      "full-l2-business-question-quality",
+      "stable-compact-latency-evidence",
+      "ga-production-enablement-review"
     ],
     "ready": false,
     "report": "../deploy/release-acceptance-20261218.md"
