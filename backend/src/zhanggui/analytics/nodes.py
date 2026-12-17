@@ -14,7 +14,12 @@ from zhanggui.analytics import prompts
 from zhanggui.analytics.fast_path import identify_query
 from zhanggui.analytics.metric_policy import metric_definition, render_metric_policy
 from zhanggui.analytics.prompt_context import render_compact_schema
-from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent, ensure_query_structure
+from zhanggui.analytics.sql_guard import (
+    ensure_explainable_sql,
+    ensure_grouping_intent,
+    ensure_query_structure,
+    ensure_supported_dimension,
+)
 from zhanggui.analytics.state import DataAgentContext, DataAgentState
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
@@ -388,6 +393,7 @@ async def generate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "生成 SQL", "running")
     try:
+        ensure_supported_dimension(state.get("query", ""))
         raw = await _invoke_text(
             context, prepare_sql_prompt(state, context), sql=True,
         )
@@ -404,11 +410,14 @@ async def validate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     _progress(runtime, "校验 SQL", "running")
     sql = state.get("sql", "")
     try:
+        ensure_supported_dimension(state.get("query", ""))
         ensure_explainable_sql(sql)
         ensure_grouping_intent(state.get("query", ""), sql)
         ensure_query_structure(state.get("query", ""), sql, state.get("table_infos", []))
     except PlatformError as error:
         _progress(runtime, "校验 SQL", "error")
+        if error.code == "SQL_UNSUPPORTED_DIMENSION":
+            raise
         if state.get("correction_attempts", 0) >= SQL_CORRECTION_MAX_ATTEMPTS:
             raise PlatformError(
                 "SQL_VALIDATION_FAILED",

@@ -6,6 +6,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
+import re
 import json
 from pathlib import Path
 from statistics import mean, median
@@ -20,7 +21,12 @@ from sqlglot import exp
 from zhanggui.analytics.deterministic import compile_query, parse_query
 from zhanggui.analytics.nodes import _extract_sql, _invoke_text, prepare_sql_prompt
 from zhanggui.analytics.repository import DataWarehouseRepository, MetaRepository
-from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping_intent, ensure_query_structure
+from zhanggui.analytics.sql_guard import (
+    ensure_explainable_sql,
+    ensure_grouping_intent,
+    ensure_query_structure,
+    ensure_supported_dimension,
+)
 from zhanggui.analytics.state import DataAgentContext
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_analytics_engines, create_session_factory
@@ -114,7 +120,14 @@ def projections(sql: str, schema: list[dict[str, Any]]) -> list[tuple[str, str]]
             return exp.Count(this=exp.Star())
         return node
 
+    projection_aliases = {
+        item.alias_or_name
+        for item in tree.expressions
+        if isinstance(item, exp.Alias)
+    }
     for column in tree.find_all(exp.Column):
+        if not column.table and column.name in projection_aliases:
+            continue
         canonical(column)
     result = []
     for item in tree.expressions:
@@ -126,7 +139,18 @@ def projections(sql: str, schema: list[dict[str, Any]]) -> list[tuple[str, str]]
 
 
 def comparable_rows(rows: list[dict[str, Any]], columns: list[tuple[str, str]]) -> list[Any]:
-    return sorted((tuple(normalize(row[key]) for key, _ in columns) for row in rows), key=repr)
+    """按已校验的投影顺序比较值。别名不参与语义比较，缺失别名时使用结果列顺序。"""
+    comparable = []
+    for row in rows:
+        ordered = list(row.values())
+        if len(ordered) != len(columns):
+            raise ValueError("Result column count differs from the validated projection")
+        if columns and all(key and key in row for key, _ in columns):
+            selected = [row[key] for key, _ in columns]
+        else:
+            selected = ordered
+        comparable.append(tuple(normalize(value) for value in selected))
+    return sorted(comparable, key=repr)
 
 
 def _aggregate_signature(expression: exp.Expression) -> tuple[str, bool, set[str]] | None:
@@ -182,6 +206,11 @@ def _query_shape(sql: str, schema: list[dict[str, Any]]) -> dict[str, Any]:
             column.set("table", exp.to_identifier(possible[0]))
         return _canonical_expression(value.sql(dialect="mysql"))
 
+    projection_aliases = {
+        item.alias_or_name
+        for item in tree.expressions
+        if isinstance(item, exp.Alias)
+    }
     group = tree.args.get("group")
     order = tree.args.get("order")
     joins = {}
@@ -198,10 +227,14 @@ def _query_shape(sql: str, schema: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _requests_result_order(query: str) -> bool:
+    return re.search(r"(排序|从高到低|从低到高|升序|降序|最高|最低|前\s*\d+|top\s*\d+)", query, re.IGNORECASE) is not None
+
+
 def _validate_query_shape(query: str, actual: dict[str, Any], expected: dict[str, Any]) -> None:
     if actual["has_limit"] != expected["has_limit"]:
         raise ValueError("Generated LIMIT differs from the approved reference")
-    if actual["has_order"] != expected["has_order"]:
+    if _requests_result_order(query) and actual["has_order"] != expected["has_order"]:
         raise ValueError("Generated ORDER BY differs from the approved reference")
     if actual["group"] != expected["group"]:
         raise ValueError("Generated GROUP BY differs from the approved reference")
@@ -216,6 +249,15 @@ def _validate_projections(actual: list[tuple[str, str]], expected: list[tuple[st
         not _compatible_projection(found, approved) for found, approved in zip(actual, expected)
     ):
         raise ValueError("Generated projections differ from the approved reference")
+
+
+
+def results_match(actual_rows, actual_columns, expected_rows, expected_columns, actual_truncated, expected_truncated) -> bool:
+    """空参考结果也是有效结果；截断的任一侧都不能当作匹配。"""
+    return (
+        not actual_truncated and not expected_truncated
+        and comparable_rows(actual_rows, actual_columns) == comparable_rows(expected_rows, expected_columns)
+    )
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -274,6 +316,7 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
             try:
                 validation_started = time.perf_counter()
                 ensure_explainable_sql(sql)
+                ensure_supported_dimension(state["query"])
                 ensure_grouping_intent(state["query"], sql)
                 ensure_query_structure(state["query"], sql, state["table_infos"], reject_nested=True)
                 actual_columns = projections(sql, state["table_infos"])
@@ -300,9 +343,8 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
             row_count=len(actual_rows), reference_row_count=len(expected_rows),
             truncated=actual_truncated,
             reference_has_rows=bool(expected_rows),
-            result_matches_reference=(
-                bool(expected_rows) and not expected_truncated and not actual_truncated
-                and comparable_rows(actual_rows, actual_columns) == comparable_rows(expected_rows, expected_columns)
+            result_matches_reference=results_match(
+                actual_rows, actual_columns, expected_rows, expected_columns, actual_truncated, expected_truncated
             ),
         )
     except Exception as error:
@@ -368,9 +410,8 @@ async def run_deterministic_case(state: dict[str, Any], reference: str,
     result.update(
         row_count=len(actual_rows), reference_row_count=len(expected_rows), truncated=actual_truncated,
         reference_has_rows=bool(expected_rows),
-        result_matches_reference=(
-            bool(expected_rows) and not expected_truncated and not actual_truncated
-            and comparable_rows(actual_rows, actual_columns) == comparable_rows(expected_rows, expected_columns)
+        result_matches_reference=results_match(
+            actual_rows, actual_columns, expected_rows, expected_columns, actual_truncated, expected_truncated
         ),
     )
     result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)

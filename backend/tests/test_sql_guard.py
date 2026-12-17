@@ -78,6 +78,10 @@ def test_grouping_intent_rejects_global_aggregate() -> None:
             "按品牌统计销量",
             "SELECT brand, SUM(order_quantity) FROM fact_order GROUP BY brand",
         ),
+        (
+            "按大区统计2025年订单金额合计",
+            "SELECT region_name, SUM(order_amount) FROM fact_order GROUP BY region_name",
+        ),
     ],
 )
 def test_grouping_intent_allows_valid_or_non_grouping_query(query: str, sql: str) -> None:
@@ -125,11 +129,27 @@ def test_query_structure_rejects_unjoined_and_wrong_owner_columns() -> None:
 
 def test_query_structure_allows_direct_aggregate_and_grouped_dimensions() -> None:
     ensure_query_structure(
+        "按大区统计2025年订单金额合计",
+        "SELECT dim_region.region_name, SUM(fact_order.order_amount) FROM fact_order "
+        "LEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id "
+        "LEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+        "WHERE dim_date.year = 2025 GROUP BY dim_region.region_name",
+        TABLE_INFOS,
+    )
+    ensure_query_structure(
         "查询2025年华东地区的订单金额合计和订单数",
         "SELECT SUM(fact_order.order_amount), COUNT(*) FROM fact_order "
         "JOIN dim_region ON fact_order.region_id = dim_region.region_id "
         "JOIN dim_date ON fact_order.date_id = dim_date.date_id "
         "WHERE dim_date.year = 2025 AND dim_region.region_name = '华东'",
+        TABLE_INFOS,
+    )
+    ensure_query_structure(
+        "统计2025年订单金额合计最高的前3个地区",
+        "SELECT dim_region.region_name, SUM(fact_order.order_amount) AS GMV FROM fact_order "
+        "LEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id "
+        "LEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id "
+        "WHERE dim_date.year = 2025 GROUP BY dim_region.region_name ORDER BY GMV DESC LIMIT 3",
         TABLE_INFOS,
     )
 

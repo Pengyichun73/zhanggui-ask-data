@@ -32,12 +32,24 @@ _LITERAL_OR_IDENTIFIER = re.compile(r"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.|\"\"
 _EXPLAIN_PREFIX = re.compile(r"^explain\s+(?:format\s*=\s*\w+\s+)?", re.IGNORECASE)
 
 # 问题含“分组维度”语义时，SQL 必须出现 GROUP BY。
+# “每月/每季/每年”本身既是分组意图，也是时间维度；不能把它们误判成纯筛选聚合。
 # 路由组可能落到不同模型，这一层是确定性的兜底，不依赖模型是否遵守提示词。
-_GROUP_INTENT = re.compile(r"(各|按|每个|每一|分别|分组)")
+_GROUP_INTENT = re.compile(r"(各|按|每个|每一|分别|分组|每月|每季|每年|每日|每天|最高|最低|前\s*\d+|top\s*\d+)", re.IGNORECASE)
 _DIMENSION_TERM = re.compile(
-    r"(地区|区域|省份|城市|品牌|品类|商品|产品|客户|会员|渠道|月份|季度|年份)"
+    r"(地区|区域|大区|省份|城市|国家|品牌|品类|商品|产品|客户|会员|性别|渠道|月份|季度|年份|每月|每季|每年|每日|每天)"
 )
 _GROUP_BY = re.compile(r"\bgroup\s+by\b", re.IGNORECASE)
+_UNSUPPORTED_DIMENSION = re.compile(r"(?:按|各|每个|每一|分别)(?:城市|渠道)")
+
+
+def ensure_supported_dimension(query: str) -> None:
+    """已批准数仓没有城市或渠道字段，禁止改用其他维度继续查询。"""
+    if _UNSUPPORTED_DIMENSION.search(query or ""):
+        raise PlatformError(
+            "SQL_UNSUPPORTED_DIMENSION",
+            "城市或渠道不在已批准维度中，已停止查询，未改用省份、地区或其他字段。",
+            422,
+        )
 
 
 def ensure_readonly_sql(sql: str, *, max_length: int = 20_000) -> str:
