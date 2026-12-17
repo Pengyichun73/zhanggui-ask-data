@@ -971,7 +971,7 @@
     "ready": false
   },
   "answerQualityRoutingN2": {
-    "updatedOn": "2026-12-17",
+    "updatedOn": "2026-12-18",
     "status": "limited_runtime_and_cross_case_owner_gold_confirmed",
     "report": "../deploy/answer-quality-routing-n2.md",
     "routingVersion": "readonly-service.v3",
@@ -1135,20 +1135,20 @@
     }
   },
   "knowledgeRetrievalL3": {
-    "updatedOn": "2026-12-17",
-    "status": "deployed_limited_runtime_acceptance_passed_with_documented_gaps",
+    "updatedOn": "2026-12-18",
+    "status": "targeted_sparse_fallback_regression_passed_deployment_pending",
     "report": "../deploy/knowledge-retrieval-l3.md",
     "flags": [
       "KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED",
       "KNOWLEDGE_RERANK_BUDGET_ENABLED"
     ],
     "defaultEnabled": false,
-    "staticValidation": "retrieval_capability_and_config_python_ast_parsed; implementation_status_json_parsed; git_diff_check_passed; no_application_import_or_network_calls",
-    "scope": "Candidate-union helper preserves dense anchors and admits at most configured secondary candidates before stable RRF ordering; runtime secondary ranking is lexical over dense hits only; fusion/rerank failures restore the pre-fusion dense baseline plus separately authorized governance supplements; bounded rerank windows and cooperative stage timeout remain optional",
+    "staticValidation": "32 targeted knowledge retrieval and multi-goal tests passed; approved analytics scope source fingerprint verification passed",
+    "scope": "Candidate-union helper preserves dense anchors and admits at most configured secondary candidates before stable RRF ordering; rerank failures restore the pre-fusion dense baseline and may retain at most one already admitted sparse anchor within top_k; runtime deployment verification pending",
     "defaultMaxWindows": 64,
     "defaultWindowsPerChunk": 4,
     "defaultRerankTimeoutSeconds": 3,
-    "testsGeneratedModifiedOrRun": false,
+    "testsGeneratedModifiedOrRun": true,
     "servicesStarted": false,
     "realModelOrVectorCalls": false,
     "pdfAccessedOrChanged": false,
@@ -1552,7 +1552,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. The two N2 cross-capability cases are owner-confirmed. Remaining: full-library factual scoring, frozen full L2 business question set, real cached recovery, N3 cross-device continuation, N4 public WAN/browser, public OTP/Turnstile/app revocation. ready=false.",
+  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. The two N2 cross-capability cases are owner-confirmed. The approved L2 scope is frozen in evaluation/analytics/approved-business-scope-v1.json, but full-business question coverage and quality scoring remain incomplete. Remaining: full-library factual scoring, full L2 business question quality scoring, real cached recovery, N3 cross-device continuation, N4 public WAN/browser, public OTP/Turnstile/app revocation. ready=false.",
   "n4IsolatedRerun20261216": {
     "status": "limited_isolated_browser_passed",
     "viewports": [
@@ -1771,10 +1771,14 @@
       "businessHashUnchanged": true,
       "recordsCleaned": true
     },
-    "notes": "允许固定支持题、确定性问数和已授权知识范围的有限使用；两条跨能力案例仍需人工校准，未放开全局GA。",
+    "notes": "允许固定支持题、确定性问数和已授权知识范围的有限使用；两项跨能力案例已由负责人确认，仍未放开全局GA。",
     "multiGoalRetrievalRetest": "16 passed",
     "crossCapabilityLimitedEnablement": true,
-    "humanGoldStandard": false
+    "humanGoldStandard": true,
+    "humanGoldCases": [
+      "catalog-to-manual-two-targets",
+      "service-technical-without-order-write"
+    ]
   },
   "n3LimitedRegression20261216": {
     "status": "limited_readonly_boundary_passed_and_enabled",
