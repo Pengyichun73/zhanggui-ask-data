@@ -72,7 +72,13 @@ class SiliconFlowEmbeddings:
                         raise PlatformError(
                             "EMBEDDING_UNAVAILABLE", "向量服务暂时不可用。", 503
                         ) from exc
-                    vectors.extend(self._parse(response.json(), len(batch)))
+                    try:
+                        body = response.json()
+                    except ValueError as exc:
+                        raise PlatformError(
+                            "EMBEDDING_RESPONSE_INVALID", "向量服务返回格式异常。", 502
+                        ) from exc
+                    vectors.extend(self._parse(body, len(batch)))
         return vectors
 
     def _parse(self, body: Any, expected: int) -> list[list[float]]:
@@ -143,7 +149,11 @@ class SiliconFlowReranker:
                     response.raise_for_status()
             except httpx.HTTPError as exc:
                 raise PlatformError("RERANK_UNAVAILABLE", "重排服务暂时不可用。", 503) from exc
-            return self._parse(response.json(), len(documents), limit)
+            try:
+                body = response.json()
+            except ValueError as exc:
+                raise PlatformError("RERANK_RESPONSE_INVALID", "重排服务返回格式异常。", 502) from exc
+            return self._parse(body, len(documents), limit)
 
     @staticmethod
     def _parse(body: Any, expected: int, limit: int) -> list[tuple[int, float]]:

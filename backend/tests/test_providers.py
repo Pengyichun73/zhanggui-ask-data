@@ -1,3 +1,4 @@
+import httpx
 import pytest
 
 from zhanggui.analytics.providers import SiliconFlowEmbeddings, SiliconFlowReranker
@@ -67,3 +68,33 @@ def test_rerank_sorts_and_limits() -> None:
 def test_rerank_rejects_bad_response(body) -> None:
     with pytest.raises(PlatformError):
         SiliconFlowReranker._parse(body, expected=2, limit=2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider_type", "expected_code"),
+    [
+        (SiliconFlowEmbeddings, "EMBEDDING_RESPONSE_INVALID"),
+        (SiliconFlowReranker, "RERANK_RESPONSE_INVALID"),
+    ],
+)
+async def test_provider_normalizes_invalid_json_response(
+    provider_type, expected_code, monkeypatch
+):
+    original_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"not-json"))
+
+    def offline_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return original_client(*args, **kwargs)
+
+    monkeypatch.setattr("zhanggui.analytics.providers.httpx.AsyncClient", offline_client)
+    provider = provider_type(_settings())
+
+    with pytest.raises(PlatformError) as raised:
+        if provider_type is SiliconFlowEmbeddings:
+            await provider.embed(["synthetic query"])
+        else:
+            await provider.rerank("synthetic query", ["candidate one", "candidate two"], 2)
+
+    assert raised.value.code == expected_code
