@@ -25,6 +25,13 @@
 - 重排回退保留 dense 基线并最多保留一个已准入 sparse 锚点；`top_k=1` 优先保留 dense。合成故障矩阵没有注入真实线上重排服务故障。
 - 线上重排服务的真实故障注入尚未执行，不能据此宣称全库质量或真实故障矩阵完成。
 
+### 最新 API revision 限定实流复核
+
+- 在 `6393c9ff281b3add9f313481ac573343d45acb3a` 容器上重新运行两项已签核跨能力只读流程及三个手册答复样本，共 4 次模型生成。
+- 两台设备各使用 5 条本机型已确认资料证据，文档指纹不同；跨类别规格比较被拒绝。客服技术答复成功，物流以 `CUSTOMER_SCOPE_REQUIRED` 阻断；客户数据库未打开，SQL 写入为 0。
+- Lenovo 待机答复保留琥珀灯、待机和延迟前提；本轮无摘录兜底、平台业务写入、PDF/OCR、入库或索引重建。脱敏摘要：`.deploy/l3-release-20261218/current-runtime-accepted-cases.json`。
+- 这项有限复核不完成 12 条历史模型答复及全库事实准确率的人工评分。
+
 ## 问数与总体状态
 
 - 已冻结并校验当前批准的问数范围：L1 支持题 `8`、不支持或歧义题 `6`、L2 固定题 `4`。
@@ -37,3 +44,19 @@
 
 - 本机旧后端镜像保留为 `zhanggui-backend:before-eefc31e`。
 - 代码回滚使用同一 Git 发布流程；运行容器只替换当前项目 API、Worker 和 Frontend，不影响共享 ECS、SSH Tunnel 或数据卷。
+
+## 后续修复：`8902b9c`
+
+- 已推送提交 `8902b9c5f17f8d558a309ac9a8895204c961072f`，API 与 Worker 当前都运行该 revision；API 健康，Worker 运行中。Frontend 与 SSH Tunnel 未更换。
+- 修复硅基流动 Embedding/重排响应为 HTTP 200 但正文不是 JSON 时，原先解码异常未被归一化的问题。
+- 定向回归 `25 passed`；实际 API 容器内 loopback 替身的不可用、非 JSON、超时、成功排序矩阵 `4/4 passed`。没有触达真实外部推理服务、数据库或业务写入。
+- 该运行验证不注入线上重排提供方故障，也不改变 L2/全库答案质量结论。验证摘要：`.deploy/l3-release-20261218/provider-response-validation.json`。
+- 当前回滚镜像标签为 `zhanggui-backend:before-8902b9c`；历史验收所列旧版本标签仍保留作历史发布记录。
+
+## 后续修复：`8b41354`
+
+- 提交 `8b4135400f8df97b798b7bb027554d2db4c1fea5` 已推送到 GitHub `master`，API 与 Worker 已按该 revision 重建并运行；API 实际端口 `18080` 和前端代理 `5190` 均返回 HTTP 200。
+- SQL 结构守卫新增明确四位年份的过滤一致性检查：缺少年份过滤、年份不一致或以 `date_id` 范围替代年份字段时，在 EXPLAIN/执行前拒绝并进入既有有限修正流程。
+- 定向 SQL 守卫与分析边界回归 `69 passed`；固定 L2 题集连续三轮只读复验为 legacy `12/12`、compact `12/12`、deterministic `3/3`，24 次模型请求均未触发重试。
+- 前端容器和 SSH Tunnel 未更换，知识入库仍关闭，未执行迁移、OCR、索引重建或业务写入。完整后端套件当前仍有既有 Harness/Mock 契约失败，未将其伪报为全套通过。
+- 当前仍未完成全业务题集质量、全库答案事实人工评分和真实线上重排提供方故障注入；总体 `ready=false`。

@@ -2024,6 +2024,39 @@
         "businessWrites": 0
       }
     },
+    "latestRuntimeAcceptedCases": {
+      "report": "../.deploy/l3-release-20261218/current-runtime-accepted-cases.json",
+      "apiRevision": "6393c9ff281b3add9f313481ac573343d45acb3a",
+      "modelAnswerCalls": 4,
+      "crossCapabilityCasesPassed": 2,
+      "catalogDocumentsInScopeAndDistinct": true,
+      "serviceLogisticsBlockedWithoutCustomerDatabase": true,
+      "businessWrites": 0,
+      "otherAnswersHumanFactScored": false
+    },
+    "latestProviderResponseValidation": {
+      "report": "../.deploy/l3-release-20261218/provider-response-validation.json",
+      "apiRevision": "8902b9c5f17f8d558a309ac9a8895204c961072f",
+      "workerRevision": "8902b9c5f17f8d558a309ac9a8895204c961072f",
+      "targetedRegressionPassed": 25,
+      "deployedApiLoopbackCasesPassed": 4,
+      "externalProviderCalls": 0,
+      "databaseCalls": 0,
+      "businessWrites": 0,
+      "liveProviderFaultInjection": false,
+      "fullLibraryAnswerQualityProven": false
+    },
+    "latestL2Validation": {
+      "revision": "8b4135400f8df97b798b7bb027554d2db4c1fea5",
+      "targetedSqlGuardRegressionPassed": 69,
+      "legacyCorrect": "12/12",
+      "compactCorrect": "12/12",
+      "deterministicCorrect": "3/3",
+      "modelCalls": 24,
+      "automaticRetries": 0,
+      "fullBusinessQuestionSetProven": false,
+      "stableCompactLatencyProven": false
+    },
     "remainingGates": [
       "full-library-human-factual-answer-scoring",
       "live-reranker-provider-failure-matrix",
