@@ -27,6 +27,7 @@ function remove(id: string) {
     <div class="selection-models"><article v-for="item in read.data.value" :key="item.sku_id"><a :href="`#/catalog/sku/${item.sku_id}`">{{ item.brand }} · {{ item.model_code }}</a><p>目录版本 {{ item.catalog_version }}</p><SelectionButtons :sku-id="item.sku_id" /><button type="button" class="catalog-text-button" @click="remove(item.sku_id)">从本次对比移除</button></article></div>
     <RequirementComparison :models="read.data.value" />
     <template v-if="comparison.rows.length">
+      <p class="catalog-reading-note" role="status">当前对比 {{ read.data.value.length }} 个型号，展示 {{ rows.length }} / {{ comparison.rows.length }} 项规格。{{ onlyDifferences ? '已隐藏相同项；不同不代表更优。' : '包含相同、不同及待核对项。' }}窄屏可在表格内横向滚动。</p>
       <section class="section-card"><div class="compare-toolbar"><button type="button" class="toggle-chip tactile" :aria-pressed="onlyDifferences" @click="onlyDifferences = !onlyDifferences">仅看不同及未确认项</button><button type="button" class="btn-secondary tactile" @click="read.refresh">重新读取当前目录</button></div>
       <div class="table-wrap" role="region" aria-label="商品规格对比表，可横向滚动" tabindex="0"><table class="spec-table compare-table"><caption class="sr-only">仅使用厂商资料整理的同类规格，不给出优劣或兼容性保证</caption><thead><tr><th scope="col">规格与状态</th><th v-for="item in read.data.value" :key="item.sku_id" scope="col">{{ item.model_code }}</th></tr></thead><tbody><tr v-for="row in rows" :key="row.id" :class="{ 'is-diff': row.status !== 'same' }"><th scope="row">{{ row.label }}<small :class="['comparison-status', row.status]">{{ row.statusLabel }}</small></th><td v-for="(value, index) in row.values" :key="index"><span>{{ value.text }}</span><details v-if="value.spec?.source_title" class="excerpt-details"><summary>资料依据</summary><p>{{ value.spec.source_title }}<span v-if="value.spec.page_start"> · PDF第{{ value.spec.page_start }}<template v-if="value.spec.page_end && value.spec.page_end !== value.spec.page_start">–{{ value.spec.page_end }}</template>页</span></p><blockquote>{{ value.spec.source_excerpt }}</blockquote><a v-if="value.spec.source_url" :href="value.spec.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a></details><small v-else>暂无确定来源</small></td></tr></tbody></table></div>
       <p v-if="!rows.length" class="catalog-reading-note">当前没有不同或未确认的规格；这不代表产品完全等同或可以互换。</p>
@@ -34,3 +35,10 @@ function remove(id: string) {
     </template>
   </template>
 </template>
+
+<style scoped>
+.compare-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg-surface); border-right: 1px solid var(--border); }
+.compare-table thead th:first-child { background: var(--bg-subtle); }
+.compare-table tbody th:first-child { max-width: 180px; }
+.compare-table .comparison-status { display: block; margin-top: var(--space-4); font-weight: var(--weight-regular); }
+</style>

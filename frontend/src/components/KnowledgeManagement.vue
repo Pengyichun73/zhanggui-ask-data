@@ -212,6 +212,7 @@ async function retryOriginalApproval() {
       <ul v-if="detail.figures.length"><li v-for="figure in detail.figures" :key="figure.id">第 {{ figure.page }} 页 · {{ figure.caption }}</li></ul>
     </template>
     <details v-if="writable"><summary>{{ documentId ? '补充或替换这份资料' : '上传新资料' }}</summary>
+      <p class="muted small">先选择操作并准备内容，再检查重复与上传内容，核对后手动确认。提交回执不代表资料已经发布；后续状态以服务端记录为准。</p>
       <form @input="invalidate" @change="invalidate" @submit.prevent="act(preflight)"><fieldset :disabled="busy">
         <label v-if="documentId">操作<select v-model="mode" aria-label="资料治理操作"><option value="new">登记新文档</option><option value="supplement">挂载补充或勘误</option><option value="supersede">整本换代</option></select></label>
         <label v-if="mode === 'supersede'">替换的发布来源<select v-model="source" required><option value="" disabled>选择来源</option><option v-for="id in detail?.published_source_ids" :key="id" :value="id">{{ id }}</option></select></label>

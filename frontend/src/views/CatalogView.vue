@@ -114,8 +114,8 @@ const search = computed(() => route.value.query ? catalogParams(route.value.quer
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 </script>
 <template>
-  <WorkspaceLayout ref="workspace">
-    <template #copilot="{ close }"><section v-if="['administration', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form"><h2>{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2><p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p><button class="button secondary" type="button" @click="close">收起助手</button></section><CatalogCopilot v-else ref="assistant" @close="close" /></template>
+  <WorkspaceLayout ref="workspace" :content-width="['catalog', 'comparison', 'management', 'administration', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
+    <template #copilot="{ close }"><section v-if="['administration', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form"><h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2><p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p><button class="button secondary" type="button" @click="close">收起助手</button></section><CatalogCopilot v-else ref="assistant" @close="close" /></template>
     <p v-if="selection.notice" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
     <section v-if="route.error" class="catalog-read-state" role="status"><h1>目录地址待核对</h1><p>{{ route.error }}</p><a class="button secondary" href="#/catalog">清空地址条件</a></section>
     <CatalogAdminView v-else-if="route.kind === 'management'" :key="route.id ?? 'create'" :sku-id="route.id" />

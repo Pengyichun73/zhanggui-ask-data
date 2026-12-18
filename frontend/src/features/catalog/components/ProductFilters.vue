@@ -14,6 +14,15 @@ const requirementCategories = computed(() => {
 })
 const draft = ref<CatalogQuery>({ ...props.query, filters: props.query.filters.map(item => ({ ...item })) })
 const error = ref('')
+function filterState(query: CatalogQuery) {
+  return JSON.stringify([query.q.trim(), query.domain, query.category_id, query.brand, query.doc_status, query.sort,
+    query.filters.map(item => [item.attribute_id, item.operator, item.value, item.unit])])
+}
+const unapplied = computed(() => filterState(draft.value) !== filterState(props.query))
+function resetDraft() {
+  draft.value = { ...props.query, filters: props.query.filters.map(item => ({ ...item })) }
+  error.value = ''
+}
 function searchKeyword() {
   window.location.hash = catalogHref({ ...props.query, q: draft.value.q.trim(), offset: 0 }).slice(1)
 }
@@ -81,6 +90,10 @@ function submit() {
   </form>
   <RequirementDraft v-if="metadataReady && requirementsEnabled" :query="query" :categories="requirementCategories" />
   <form class="faceted-panel" aria-label="商品搜索与筛选" @submit.prevent="submit">
+    <div class="catalog-filter-status" role="status">
+      <span>{{ unapplied ? '有尚未应用的修改，列表仍按下方已生效条件展示。' : '筛选与当前列表一致。' }}</span>
+      <button v-if="unapplied" type="button" class="catalog-text-button" @click="resetDraft">撤销未应用修改</button>
+    </div>
     <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
     <div class="facet-controls">
       <label class="facet-field">细分类目<select v-model="draft.category_id" class="facet-select" :disabled="!metadataReady" @change="changeCategory"><option :value="null">全部类目</option><option v-if="draft.category_id && !availableCategories.some(item => item.id === draft.category_id)" :value="draft.category_id">所选类目待核对</option><option v-for="category in availableCategories" :key="category.id" :value="category.id">{{ category.name }}</option></select></label>
@@ -99,7 +112,7 @@ function submit() {
       </div>
       <button type="button" class="catalog-text-button" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">添加规格条件</button>
     </details>
-    <div class="facet-footer"><div class="active-chips" role="group" aria-label="已生效筛选条件"><span v-for="chip in chips" :key="chip.id" class="filter-chip">{{ chip.label }}<button type="button" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">×</button></span><a class="reset-link tactile" href="#/catalog">清空条件</a></div><button type="submit" class="btn-primary tactile">应用筛选</button></div>
+    <div class="facet-footer"><div class="active-chips" role="group" aria-label="已生效筛选条件"><span class="catalog-reading-note">已生效 {{ chips.length }} 项</span><span v-for="chip in chips" :key="chip.id" class="filter-chip">{{ chip.label }}<button type="button" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">×</button></span><a class="reset-link tactile" href="#/catalog">清空条件</a></div><button type="submit" class="btn-primary tactile">{{ unapplied ? '应用修改' : '应用筛选' }}</button></div>
     <p class="catalog-reading-note facet-explanation">领域计数为未筛选的全库型号数；“已确认发布”不保证能回答所有问题，规格占比不代表技术优劣。</p>
     <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p>
   </form>

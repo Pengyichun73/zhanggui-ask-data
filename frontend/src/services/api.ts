@@ -44,7 +44,12 @@ function rejectLoginResponse(response: Response): void {
 
 async function responseError(response: Response): Promise<PlatformApiError> {
   let code = 'HTTP_ERROR'
-  let message = `请求失败：HTTP ${response.status}`
+  const fallback = response.status === 401 ? '登录状态需要重新验证，请刷新页面重新进入。'
+    : response.status === 403 ? '当前请求未获授权，请核对登录状态与访问权限。'
+    : response.status === 429 ? '请求较频繁，请稍后再操作；已提交的任务请先读取当前状态。'
+    : response.status >= 500 ? '服务暂时无法返回结果。读取请求可稍后重读；已提交的操作请先核对原状态，避免重复提交。'
+    : '本次请求未完成，请核对输入或读取当前状态。'
+  let message = `${fallback}（HTTP ${response.status}）`
   try {
     const body: unknown = await response.json()
     if (body && typeof body === 'object' && 'error' in body) {

@@ -82,7 +82,7 @@ function vectorModeLabel(mode: string): string {
       <p v-if="page" class="panel" role="status">图示来源：物理第 {{ page }} 页。当前页面显示文档登记信息，不等同于 PDF 原页预览。</p>
       <div class="page-heading">
         <div>
-          <span class="eyebrow plain">文档入库详情</span>
+          <span class="eyebrow plain">文档资料与来源</span>
           <h1>{{ doc.title || doc.name }}</h1>
           <p>{{ knowledgeStatusDescription(doc) }}</p>
         </div>
@@ -92,7 +92,6 @@ function vectorModeLabel(mode: string): string {
         </div>
       </div>
 
-      <KnowledgeManagement :key="documentId" :document-id="documentId" />
       <div v-if="doc.error" class="panel error-panel">
         <h2>处理异常说明</h2>
         <p>{{ doc.error.message }}</p>
@@ -104,6 +103,8 @@ function vectorModeLabel(mode: string): string {
         <p>只读来源目录中当前未检测到该文档的源文件；若已有发布版本，已发布知识仍会保留。</p>
       </div>
 
+      <details class="panel document-processing-details">
+      <summary>处理详情与版本记录 · {{ doc.revisions.length }} 条版本</summary>
       <div class="document-meta-grid">
         <div class="meta-item">
           <span>内容指纹</span>
@@ -154,6 +155,8 @@ function vectorModeLabel(mode: string): string {
         </div>
       </div>
 
+      </details>
+
       <div class="panel">
         <div class="section-heading">
           <h2>来源引用摘要 <span>{{ doc.sources.length }} 条</span></h2>
@@ -187,6 +190,12 @@ function vectorModeLabel(mode: string): string {
           </table>
         </div>
       </div>
+      <KnowledgeManagement :key="documentId" :document-id="documentId" />
     </template>
   </section>
 </template>
+
+<style scoped>
+.document-processing-details > summary { cursor: pointer; color: var(--ink-primary); font-weight: var(--weight-medium); }
+.document-processing-details[open] > summary { margin-bottom: var(--space-16); }
+</style>

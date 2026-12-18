@@ -13,6 +13,18 @@ const trail = ref<(string | null)[]>([])
 const audit = useCatalogRead(signal => readAdminAudit(cursor.value, signal), () => access.data.value?.permissions.includes('audit.read') ? cursor.value ?? 'latest' : null)
 const actions: Record<string, string> = { 'admin.role.set': '维护管理角色', 'catalog.create': '创建商品', 'catalog.update': '更新商品资料', 'catalog.spec.review': '确认商品规格', 'catalog.document.review': '确认适用资料', 'catalog.image.upload': '上传商品图片', 'catalog.gallery.update': '调整商品图库', 'catalog.image.delete': '删除商品图片', 'knowledge.upload.accept': '受理知识资料', 'knowledge.relation.revoke': '撤销补充关系', 'admin.ai.confirmed': '确认商品标签提案', 'admin.ai.rejected': '拒绝商品标签提案', 'admin.ai.conflicted': '商品提案版本冲突' }
 const roleNames = computed(() => access.data.value?.roles.map(role => roleLabels[role]).join('、'))
+const dataCards = computed(() => {
+  const data = readiness.data.value?.data
+  if (!data) return []
+  return [
+    { label: '商品型号', value: data.skus, note: '当前目录登记数量' },
+    { label: '已核实规格', value: `${data.known_specifications} / ${data.applicable_specifications}`, note: '分母含未登记项，不含不适用项' },
+    { label: '待核对手册关联', value: data.without_current_manual, note: '缺少当前版本已确认手册关联的型号' },
+    { label: '缺少默认图', value: data.without_image, note: '不代表没有品类示意或其他图片' },
+    { label: '已发布文档', value: data.published_documents, note: '发布状态不代表逐份人工核验' },
+    { label: '失败处理版本', value: data.failed_revisions, note: '包含历史失败，不等于当前不可用文档数' },
+  ]
+})
 function nextPage() { if (audit.data.value?.next_cursor) { trail.value.push(cursor.value); cursor.value = audit.data.value.next_cursor } }
 function previousPage() { if (trail.value.length) cursor.value = trail.value.pop() ?? null }
 function refreshAccess() { cursor.value = null; trail.value = []; void access.refresh() }
@@ -33,15 +45,15 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
       <p v-else-if="readiness.error.value" role="alert">{{ readiness.error.value.message }}</p>
       <template v-else-if="readiness.data.value">
         <p>统计时间：{{ new Date(readiness.data.value.observed_at).toLocaleString('zh-CN') }}</p>
+        <dl class="readiness-cards"><div v-for="card in dataCards" :key="card.label"><dt>{{ card.label }}</dt><dd>{{ card.value }}</dd><small>{{ card.note }}</small></div></dl>
+        <details class="readiness-details"><summary>处理待办与当前执行策略</summary>
         <ul>
-          <li>商品型号 {{ readiness.data.value.data.skus }} 个；已核实规格 {{ readiness.data.value.data.known_specifications }} / {{ readiness.data.value.data.applicable_specifications }} 项（含未登记项，不适用项不计入分母）。</li>
-          <li>缺少当前版本已确认手册关联 {{ readiness.data.value.data.without_current_manual }} 个；缺少默认图 {{ readiness.data.value.data.without_image }} 个。</li>
-          <li>已发布文档 {{ readiness.data.value.data.published_documents }} 份；失败处理版本 {{ readiness.data.value.data.failed_revisions }} 个（包含历史失败）。</li>
           <li>最新处理版本未发布 {{ readiness.data.value.data.unpublished_latest_revisions }} 个；处理中租约缺失或过期 {{ readiness.data.value.data.expired_processing_leases }} 个。请先检查来源与失败原因，再决定是否恢复处理。</li>
           <li>任务并发配置 {{ readiness.data.value.policy.worker_concurrency }}；模型调用上限 {{ readiness.data.value.policy.maximum_model_calls || '未限定' }} 次，Token 上限 {{ readiness.data.value.policy.maximum_total_tokens || '未限定' }}。</li>
           <li>任务总截止：{{ readiness.data.value.policy.run_timeout_seconds ? readiness.data.value.policy.run_timeout_seconds + ' 秒' : '未配置总截止' }}。首段等待：{{ readiness.data.value.policy.first_text_timeout_seconds ? readiness.data.value.policy.first_text_timeout_seconds + ' 秒' : '未配置截止' }}；有证据原文摘录兜底{{ readiness.data.value.policy.extractive_fallback ? '已开启' : '未开启' }}。</li>
           <li>正文流式交付{{ readiness.data.value.policy.token_delivery ? '已开启' : '未开启' }}；独立业务块提前交付{{ readiness.data.value.policy.progressive_delivery ? '已开启' : '未开启' }}；问数快路径{{ readiness.data.value.policy.analytics_fast_path ? '已开启' : '未开启' }}。</li>
         </ul>
+        </details>
         <p class="catalog-reading-note">不明确的问题先澄清；查询只限本人授权订单；取消后不再交付新正文；缺少适用资料时说明证据不足。摘录不表示故障已解决，不会自动提交售后。</p>
         <p class="catalog-reading-note">耗时观测目前分布在单次任务摘要与结构化日志，尚未形成可比较的聚合样本；不据单次请求自动调整模型路由或缓存。</p>
         <a v-if="access.data.value.permissions.includes('catalog.manage')" class="button secondary" href="#/catalog/manage">查看商品资料待办</a>
@@ -58,3 +70,12 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
     </section>
   </template>
 </template>
+
+<style scoped>
+.readiness-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: var(--space-12); margin-block: var(--space-16); }
+.readiness-cards > div { min-width: 0; padding: var(--space-16); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--r-md); overflow-wrap: anywhere; }
+.readiness-cards dt, .readiness-cards small { color: var(--ink-secondary); font-size: var(--font-auxiliary); }
+.readiness-cards dd { margin: var(--space-8) 0; color: var(--ink-primary); font-size: var(--font-heading); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.readiness-details { margin-block: var(--space-16); }
+.readiness-details summary { cursor: pointer; color: var(--ink-primary); }
+</style>

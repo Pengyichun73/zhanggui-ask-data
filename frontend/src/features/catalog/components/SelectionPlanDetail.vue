@@ -50,7 +50,7 @@ async function revise() {
 </script>
 <template><a href="#/catalog/selection">← 返回清单和已保存方案</a><p v-if="error" role="alert">{{ error }}</p>
   <template v-if="plan"><header class="view-header"><div><h1>{{ plan.purpose }}</h1><p>保存在本机 · {{ new Date(plan.date).toLocaleString() }}</p></div><a v-if="plan.parent" :href="`#/catalog/selection?plan=${plan.parent}`">查看上一版</a></header>
-    <section class="section-card"><h2>当时的选择</h2><p>{{ plan.candidates.find(item => item.skuId === plan?.chosen)?.model }} · {{ plan.reason }}</p>
+    <section class="section-card"><h2>保存时的选择与依据</h2><p class="catalog-reading-note">以下为保存时的快照，不代表当前目录资料。重新核对不会覆盖旧方案，确认后另存新版。</p><p>{{ plan.candidates.find(item => item.skuId === plan?.chosen)?.model }} · {{ plan.reason }}</p>
       <a :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">查看选定型号的资料与支持</a>
       <div v-if="plan.pending.length" class="pending-business" role="status"><span>部分选型条件仍待核对</span><small>可以查看当前型号资料；订单服务查询会重新核验本人授权与订单对应关系。</small><a :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">查看选定型号资料</a></div>
       <ul><li v-for="(row,index) in plan.requirements" :key="index">{{ {required:'必需',preferred:'偏好',review:'待核对'}[row.priority] }} · {{ row.text }}</li></ul>

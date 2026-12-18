@@ -37,7 +37,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 </template>
 
 <style scoped>
-.decision-summary { margin-block: var(--space-16); overflow-wrap: anywhere; }
+.decision-summary { margin-block: var(--space-12); padding: var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--ink-primary); min-width: 0; overflow-wrap: anywhere; }
 summary { cursor: pointer; font-weight: var(--weight-medium); }
 dl { display: grid; gap: var(--space-12); }
 dl > div { min-width: 0; }

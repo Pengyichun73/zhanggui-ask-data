@@ -9,6 +9,7 @@ import { listSessionReferences, removeSessionReference, saveSessionReference } f
 import { createProgressRenderer, isFinalRun, queueWaitLabel, runActivityLabel } from '../services/run-events'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
+import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
@@ -326,7 +327,18 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
           <span class="feature-icon"><Icon name="headset" :size="28" /></span><h2>从一件具体查询开始</h2><p>选择订单详情、物流查询或售后资格检查。订单由后端查询，不混入演示记录。</p><span class="badge subtle">业务写入未开放</span>
         </template>
       </div>
-      <aside class="panel flow-context"><h2>当前办理上下文</h2><span class="text-button">{{ titles[screen] }}</span><p>当前目的：{{ flowName }}</p><p class="muted small">{{ contextRule }}</p><strong class="flow-write-warning">写入操作未开放</strong><p class="muted small">以当前会话返回的问题和选项为准，不推断未取得的信息。</p><dl v-if="!demo && result" class="flow-context-ids"><dt>订单号</dt><dd>{{ orderId }}</dd><dt>版本</dt><dd>{{ result.service?.version ?? result.interaction?.service_version ?? '尚未返回' }}</dd><dt>任务编号</dt><dd>{{ result.runId }}</dd></dl><button v-if="result?.interaction && !exception && !demo" class="text-button" :disabled="cancelling" @click="cancel">放弃本次澄清</button><button v-if="client.sessionId && !demo && !busy && screen !== 'S5' && screen !== 'S6'" class="text-button" @click="refresh">读取当前状态</button></aside>
+      <aside class="panel flow-context">
+        <h2>当前办理上下文</h2><span class="badge">{{ titles[screen] }}</span>
+        <p>当前目的：{{ flowName }}</p><p class="muted small">{{ contextRule }}</p>
+        <strong class="flow-write-warning">写入操作未开放</strong><p class="muted small">以当前会话返回的问题和选项为准，不推断未取得的信息。</p>
+        <template v-if="!demo && result">
+          <dl class="flow-context-ids"><dt>订单号</dt><dd>{{ orderId }}</dd></dl>
+          <details class="flow-diagnostics"><summary>查询记录详情</summary><dl class="flow-context-ids"><dt>版本</dt><dd>{{ result.service?.version ?? result.interaction?.service_version ?? '尚未返回' }}</dd><dt>任务编号</dt><dd>{{ result.runId }}</dd></dl></details>
+        </template>
+        <button v-if="result?.interaction && !exception && !demo" class="text-button" :disabled="cancelling" @click="cancel">放弃本次澄清</button>
+        <button v-if="client.sessionId && !demo && !busy && screen !== 'S5' && screen !== 'S6'" class="text-button" @click="refresh">读取当前状态</button>
+        <RunDecisionSummary v-if="!demo && !exception && result" :run="state.runs.find(run => run.id === result?.runId)" />
+      </aside>
     </div>
     <div v-if="screen === 'S5' || screen === 'S6'" class="panel flow-draft"><span class="eyebrow plain">输入草稿保留 · 本状态不提交</span><p>{{ question || answer || '没有已填写草稿。' }}</p></div>
     <form v-else class="panel flow-composer" @submit.prevent="start()"><label class="sr-only" for="service-question">客服查询问题</label><textarea id="service-question" v-model="question" rows="2" placeholder="描述本次只读查询，例如：查一下我的订单" :disabled="!canStart" /><div class="flow-composer-toolbar"><span class="muted small">{{ result?.displayFrozen ? '已停止本地显示，后端状态以回执为准。' : result?.interaction ? '请先回答当前问题，或放弃本次澄清。' : '仅只读客服查询 · 不上传附件、不切换身份' }}</span><button v-if="client.state?.runId && ['queued', 'running', 'cancelling'].includes(client.state?.status ?? '')" type="button" class="button secondary" :disabled="cancelling" @click="cancel">{{ cancelling ? '正在请求停止' : result?.cancelControl === 'unconfirmed' ? '重试停止' : '停止生成' }}</button><button class="button primary" :disabled="!canStart || !question.trim()">查询 <Icon name="arrow-up" :size="16" /></button></div></form>
@@ -361,6 +373,10 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
 .flow-context-ids { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-10); font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); margin: 0; font-variant-numeric: tabular-nums; }
 .flow-context-ids dt { color: var(--muted); }
 .flow-context-ids dd { margin: 0; overflow-wrap: anywhere; }
+.flow-context > .badge { align-self: flex-start; }
+.flow-diagnostics { border-top: 1px solid var(--border); padding-top: var(--space-12); }
+.flow-diagnostics summary { cursor: pointer; color: var(--muted); font-size: var(--font-auxiliary); }
+.flow-diagnostics[open] summary { margin-bottom: var(--space-12); }
 .flow-slot-form { display: flex; flex-direction: column; gap: var(--space-20); }
 .flow-slot-form label { display: flex; flex-direction: column; gap: var(--space-8); font-size: var(--font-table); }
 .flow-slot-form input { padding: var(--space-10) var(--space-12); min-height: 42px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-size: var(--font-body); }

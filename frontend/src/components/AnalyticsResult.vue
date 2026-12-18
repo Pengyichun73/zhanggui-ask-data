@@ -61,6 +61,11 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
 
 <template>
   <section v-if="data" class="bi-result" aria-label="问数结果展示">
+    <dl class="bi-result-overview">
+      <div><dt>本次返回</dt><dd>{{ data.returnedRows }} 行<span v-if="data.truncated"> · 已截断</span></dd></div>
+      <div><dt>事实粒度</dt><dd>{{ data.scope.factGrain || '未提供' }}</dd></div>
+      <div><dt>时间口径</dt><dd>{{ data.scope.timeBasis || '未提供' }}</dd></div>
+    </dl>
     <div v-if="metrics.length" class="bi-metric-grid"><MetricBlock v-for="block in metrics" :key="block.columnKey" :block="block" :dataset="data" /></div>
     <div class="bi-toolbar">
       <div class="bi-mode-switch" role="group" aria-label="结果展示方式"><button ref="tableButton" class="button secondary" :class="{ selected: mode === 'table' }" :aria-pressed="mode === 'table'" :aria-controls="regionId" @click="mode = 'table'">明细表</button><button v-if="charts.length" class="button secondary" :class="{ selected: mode === 'chart' }" :aria-pressed="mode === 'chart'" :aria-controls="regionId" @click="mode = 'chart'">图表</button></div>
@@ -74,8 +79,15 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
     </div>
     <div class="bi-column-notes"><span v-for="column in columns" :key="column.key" class="muted small">{{ column.label }}：{{ column.unit ?? '单位未确认' }} · {{ column.precision === 'approximate' ? '近似值' : '原始精确数值' }}</span></div>
     <details class="bi-scope"><summary>统计口径与范围</summary><dl><template v-for="[label, value] in scopeItems" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></template></dl><p class="muted small">范围记录来自本次实际 SQL，不代表全量业务覆盖；聚合公式请结合上方 SQL 核对。</p></details>
-    <p class="muted small">CSV 按安全文本导出，非空单元格加入前导单引号，避免公式执行与大数字自动改写；空值导出为空白。</p>
+    <details class="bi-scope"><summary>CSV 导出说明</summary><p class="muted small">导出仅包含已返回明细。CSV 按安全文本导出，非空单元格加入前导单引号，避免公式执行与大数字自动改写；空值导出为空白。</p></details>
     <p v-if="message" class="muted small" role="status">{{ message }}</p>
   </section>
   <TableBlock v-else :block="table" />
 </template>
+
+<style scoped>
+.bi-result-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-12); margin-block: var(--space-12); }
+.bi-result-overview > div { min-width: 0; padding: var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
+.bi-result-overview dt { font-size: var(--font-auxiliary); color: var(--ink-secondary); }
+.bi-result-overview dd { margin: var(--space-4) 0 0; color: var(--ink-primary); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+</style>

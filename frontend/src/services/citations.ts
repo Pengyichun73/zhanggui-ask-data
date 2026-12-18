@@ -4,6 +4,11 @@ export function citationKey(citation: Pick<Citation, 'id' | 'documentId' | 'revi
   return JSON.stringify([citation.id, citation.documentId, citation.revisionId ?? null, citation.pageStart ?? null, citation.pageEnd ?? null])
 }
 
+export function citationDocumentHref(citation: Pick<Citation, 'documentId' | 'pageStart'>): string {
+  const page = citation.pageStart
+  return `#/knowledge/documents/${encodeURIComponent(citation.documentId)}${Number.isSafeInteger(page) && page! > 0 ? `?page=${page}` : ''}`
+}
+
 export function citationPages(citation: Citation): string {
   const start = citation.pageStart
   const end = citation.pageEnd

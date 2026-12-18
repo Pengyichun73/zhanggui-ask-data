@@ -23,8 +23,10 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
     <section class="detail-hero"><ProductGallery :path="detail.data.value.image_path" :images="detail.data.value.images" :name="detail.data.value.name" :category-id="detail.data.value.category_id" :category-name="detail.data.value.category_name" detail /><div class="detail-info"><div class="card-brand">{{ detail.data.value.category_name }} · {{ detail.data.value.brand }} · 厂商资料整理</div><h1>{{ detail.data.value.name }}</h1><p class="card-model">{{ detail.data.value.model_code }} · 目录版本 {{ detail.data.value.catalog_version }}</p><p class="detail-desc">{{ detail.data.value.description }}</p><p class="catalog-reading-note">{{ detail.data.value.source_note }}</p><a v-if="detail.data.value.source_url" :href="detail.data.value.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a><SelectionButtons :sku-id="skuId" /><a v-if="access.data.value?.can_manage" class="detail-back tactile" :href="`#/catalog/manage?sku_id=${encodeURIComponent(skuId)}`">维护此商品与图库</a></div></section>
     <SpecificationTable :specifications="detail.data.value.specifications" :sku-id="skuId" />
     <section class="section-card"><h2>资料与支持</h2><p>{{ detail.data.value.brand }} · {{ detail.data.value.model_code }}</p>
-      <button v-if="catalogCopilotEnabled" class="btn-secondary tactile" type="button" @click="$emit('manual')">咨询此型号手册</button>
-      <button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">我已购买，查询订单服务</button>
+      <div class="product-support-options">
+        <div v-if="catalogCopilotEnabled"><h3>了解规格与用法</h3><p>以当前型号的已登记资料为依据，查看手册说明和引用。</p><button class="btn-secondary tactile" type="button" @click="$emit('manual')">咨询此型号手册</button></div>
+        <div><h3>查询已购设备</h3><p>新建独立会话，按本人授权订单核对设备与服务范围。</p><button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">我已购买，查询订单服务</button></div>
+      </div>
       <p class="catalog-reading-note">点击后打开独立会话并预填只读问题，由你手动发送。订单仅按本人可访问范围查找；历史 SKU 映射可能是演示关系，不代表已核验实物型号。无匹配订单时可继续查看下方厂商资料。</p>
     </section>
     <section v-if="documents.loading.value" class="catalog-read-skeleton" role="status" aria-label="正在读取资料元信息"></section>
@@ -33,3 +35,10 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
     <section v-if="detail.data.value.legacy_links.length" class="section-card"><h2>历史商品对应说明</h2><p class="catalog-reading-note">以下仅为目录与历史 SKU 的对应记录，不授予客户或订单权限。</p><article v-for="link in detail.data.value.legacy_links" :key="`${link.source_system}:${link.source_sku_id}`" class="catalog-document-item"><span class="catalog-demo-label">{{ link.demo_mapping ? '演示映射 · 非实物核验' : '已登记映射，适用性仍须核对' }}</span><p>{{ link.basis }}</p></article></section>
   </template>
 </template>
+
+<style scoped>
+.product-support-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: var(--space-16); margin-block: var(--space-16); }
+.product-support-options > div { min-width: 0; padding: var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
+.product-support-options h3 { font-size: var(--font-table); color: var(--ink-primary); }
+.product-support-options p { color: var(--ink-secondary); font-size: var(--font-auxiliary); line-height: var(--line-body); margin-block: var(--space-8); }
+</style>

@@ -4,6 +4,9 @@ import type { Citation } from '../../../types'
 import Icon from '../../../components/Icon.vue'
 import ResultBlocks from '../../../components/ResultBlocks.vue'
 import RunSteps from '../../../components/RunSteps.vue'
+import RunDecisionSummary from '../../../components/RunDecisionSummary.vue'
+import OriginalAccess from '../../../components/OriginalAccess.vue'
+import { citationDocumentHref } from '../../../services/citations'
 import { catalogContext } from '../context-store'
 import { cancelCatalogRun, catalogCopilotEnabled, copilot, newCatalogThread, restoreCatalogThread, sendCatalogQuestion, stopCatalogObservation } from '../copilot-store'
 import { storefrontUi } from '../ui-actions'
@@ -47,7 +50,15 @@ onBeforeUnmount(stopCatalogObservation)
   <div class="catalog-live-copilot" @keydown="onKey">
     <header class="copilot-header"><div class="copilot-title-wrap"><span class="copilot-badge" aria-hidden="true"><Icon name="book-open" :size="16" /></span><div><h2 id="catalog-copilot-heading">{{ source ? '来源摘录' : 'Copilot · 伴随助手' }}</h2><small>商品与资料咨询 · 只读</small></div></div><button type="button" class="icon-btn tactile" aria-label="关闭伴随助手" @click="$emit('close')"><Icon name="x" :size="18" /></button></header>
     <template v-if="source">
-      <div id="source-preview" class="copilot-messages" tabindex="0" role="region" aria-label="当前回答的来源摘录"><button ref="back" class="reset-link tactile" type="button" @click="hideSource">← 返回咨询</button><h3>{{ source.title }}</h3><p>{{ source.section }}<span v-if="source.pageStart"> · 第{{ source.pageStart }}<template v-if="source.pageEnd && source.pageEnd !== source.pageStart">–{{ source.pageEnd }}</template>页</span></p><blockquote class="catalog-source-quote">{{ source.text }}</blockquote><p class="catalog-reading-note">摘录来自本次回答，资料及原件访问仍须服务端检查，不借用订单权限。</p><a :href="`#/knowledge/documents/${encodeURIComponent(source.documentId)}`">查看文档详情</a></div>
+      <div id="source-preview" class="copilot-messages" tabindex="0" role="region" aria-label="当前回答的来源摘录">
+        <button ref="back" class="reset-link tactile" type="button" @click="hideSource">← 返回咨询</button>
+        <h3>{{ source.title }}</h3>
+        <p>{{ source.section }}<span v-if="source.pageStart"> · PDF 物理第{{ source.pageStart }}<template v-if="source.pageEnd && source.pageEnd !== source.pageStart">–{{ source.pageEnd }}</template>页</span></p>
+        <blockquote class="catalog-source-quote">{{ source.text }}</blockquote>
+        <p class="catalog-reading-note">摘录来自本次回答，资料及原件访问仍须服务端检查，不借用订单权限。</p>
+        <OriginalAccess :key="`${source.originRunId}:${source.id}:${source.revisionId}`" :citation="source" />
+        <a :href="citationDocumentHref(source)">查看文档登记信息</a>
+      </div>
     </template>
     <template v-else>
       <section class="context-bar"><div class="context-top"><span class="context-state">{{ catalogContext.label.value }}</span></div><div class="context-controls"><button type="button" class="ctx-btn tactile" @click="catalogContext.follow">跟随页面</button><button type="button" class="ctx-btn tactile" :disabled="!catalogContext.state.sku_ids.length || catalogContext.state.stale" @click="catalogContext.pin">固定商品</button><button type="button" class="ctx-btn tactile" @click="catalogContext.unbind">解除绑定</button></div><small>提交时保存快照，切换页面不会改变已运行的问题。</small></section>
@@ -58,6 +69,7 @@ onBeforeUnmount(stopCatalogObservation)
           <div class="msg-meta"><span>{{ message.role === 'user' ? '你' : '伴随助手' }}</span></div>
           <RunSteps v-if="message.role === 'assistant' && message.runId && copilot.runs[message.runId]" :run="copilot.runs[message.runId]!" />
           <div :class="message.role === 'user' ? 'msg-user-bubble' : 'msg-answer'"><ResultBlocks :blocks="message.blocks" :origin-run-id="message.runId" :streaming="message.runId ? copilot.runs[message.runId]?.status === 'running' : false" :display-frozen="message.runId ? copilot.runs[message.runId]?.displayFrozen : false" @citation="showSource" /></div>
+          <RunDecisionSummary v-if="message.role === 'assistant' && message.runId" :run="copilot.runs[message.runId]" />
           <p v-if="message.runId && copilot.runs[message.runId]?.error" class="copilot-error">{{ copilot.runs[message.runId]?.error }}</p>
         </article>
       </div>

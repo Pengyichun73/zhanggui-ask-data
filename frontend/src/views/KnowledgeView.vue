@@ -14,6 +14,7 @@ import { useKnowledgeDocuments, useKnowledgeIngestion } from '../composables/use
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
+import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -121,11 +122,13 @@ function ask() {
   <section class="page-view">
     <div class="page-heading">
       <div>
-        <h1>知识自动入库</h1>
-        <p>本地 PDF 自动发现，处理状态在此查看。</p>
+        <h1>知识库</h1>
+        <p>查阅已发布资料、提出问题，并核对回答中的手册与图示来源。</p>
       </div>
     </div>
 
+    <details class="knowledge-operations panel">
+      <summary>资料管理与处理状态</summary>
     <div class="ingestion-banner">
       <div class="ingestion-banner-head">
         <h2>自动扫描 · 来源只读</h2>
@@ -160,6 +163,8 @@ function ask() {
       </div>
     </div>
 
+    </details>
+
     <div class="panel knowledge-ask">
       <div class="section-heading">
         <h2>知识问答 <span>检索现有知识与已发布文档</span></h2>
@@ -172,10 +177,12 @@ function ask() {
       <div v-if="knowledgeReply" class="result-blocks"><ResultBlocks :blocks="knowledgeReply.blocks" :origin-run-id="replyRun?.source === 'backend' ? replyRun.backendRunId : undefined" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" :streaming="replyRun?.status === 'running'" :display-frozen="!!replyRun?.displayFrozen || !!replyRun?.readDenied || replyRun?.status === 'cancelling'" @citation="emit('citation', $event)" /></div>
     </div>
 
+    <RunDecisionSummary v-if="knowledgeReply" :run="replyRun" />
+
     <div class="queue-header">
       <div class="section-heading">
         <h2>
-          文档处理队列
+          知识文档
           <span v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value">共 {{ documentsRead.data.value.total }} 份</span>
         </h2>
       </div>

@@ -79,8 +79,9 @@ function confirm() {
 </script>
 <template>
   <details class="section-card requirement-draft"><summary>描述选型需求</summary>
+    <p class="catalog-reading-note">描述用途 → 整理条件 → 人工核对 → 确认应用。整理结果不会自动生效；只有已确认的必需条件加入筛选，偏好与待核对项仅作记录。</p>
     <label v-if="!query.category_id" class="facet-field">设备类目<select v-model="chosen" class="facet-select"><option value="">请选择</option><option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-    <label class="facet-field">{{ category?.name ?? '设备' }}需求<textarea v-model="description" class="admin-input" maxlength="1000" rows="2" placeholder="例如：必须双频，最好有 MU-MIMO" /></label>
+    <label class="facet-field">{{ category?.name ?? '设备' }}需求<textarea v-model="description" class="admin-textarea" maxlength="1000" rows="2" placeholder="例如：必须双频，最好有 MU-MIMO" /></label>
     <button type="button" class="btn-secondary tactile" :disabled="busy || !category || !description.trim()" @click="extract">{{ busy ? '正在整理…' : '整理条件' }}</button>
     <template v-if="rows.length"><p>确认后将必需条件加入当前筛选。已有手动筛选继续生效，偏好和待核对项仅作记录。</p>
       <div v-for="(row, index) in rows" :key="index" class="requirement-row"><strong>{{ row.quote }}</strong>
