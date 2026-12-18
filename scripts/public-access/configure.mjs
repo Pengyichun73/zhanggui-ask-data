@@ -119,7 +119,7 @@ let tunnel = tunnels.find(item => item.name === tunnelName && !item.deleted_at);
 if (!tunnel) tunnel = await cloud({ method: 'POST', path: account + '/cfd_tunnel', body: { name: tunnelName, config_src: 'cloudflare' } });
 await save('tunnel.json', tunnel);
 await cloud({ method: 'PUT', path: `${account}/cfd_tunnel/${tunnel.id}/configurations`, body: { config: { ingress: [
-  { hostname: manifest.originHost, path: '^/api/v1/', service: 'http://127.0.0.1:19590',
+  { hostname: manifest.originHost, path: '^/(api/v1/|media/(kb/figures/[a-f0-9]{64}|catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/cover)$)', service: 'http://127.0.0.1:19590',
     originRequest: { access: { required: true, teamName: organization.auth_domain.split('.')[0], audTag: [origin.aud] } } },
   { service: 'http_status:404' },
 ] } } });
