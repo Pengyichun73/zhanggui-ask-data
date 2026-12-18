@@ -2010,7 +2010,9 @@
         "catalog-to-manual-two-targets",
         "service-technical-without-order-write"
       ],
-      "globalQualityAccepted": false
+      "globalQualityAccepted": false,
+      "reconfirmedOn": "2026-12-18",
+      "reconfirmationScope": "same listed options only; does not authorize GA publication or production switches"
     },
     "l3Release": {
       "gitRevision": "6393c9ff281b3add9f313481ac573343d45acb3a",
