@@ -7,8 +7,10 @@ import { catalogHref, parseCatalogQuery } from '../../features/catalog/catalog-q
 import { useCatalogRead } from '../../features/catalog/useCatalogRead'
 import { readCatalogAccess } from '../../services/catalog-management'
 import { readAdminAccess } from '../../services/admin'
+import { workbenchNavigation } from '../../services/navigation'
+import { catalogEnabled } from '../../features/catalog/features'
 
-const props = defineProps<{ opened: boolean; modal: boolean }>()
+const props = withDefaults(defineProps<{ opened?: boolean; modal?: boolean; assistantAvailable?: boolean }>(), { opened: false, modal: false, assistantAvailable: true })
 defineEmits<{ toggle: [event: MouseEvent] }>()
 const menu = ref<HTMLDetailsElement>()
 const route = ref(window.location.hash.slice(1))
@@ -17,14 +19,18 @@ const track = ref<HTMLElement>()
 const pill = ref({ width: '0px', transform: 'translate3d(0,0,0)' })
 const access = useCatalogRead(readCatalogAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-access')
 const admin = useCatalogRead(readAdminAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-admin')
-const active = computed(() => route.value.split('?')[0]?.startsWith('/admin') ? 'admin' : route.value.startsWith('/orders') ? 'orders' : route.value.startsWith('/catalog/compare') ? 'compare' : route.value.startsWith('/catalog/selection') ? 'selection' : route.value.startsWith('/catalog/manage') ? 'manage' : 'catalog')
+const workspaceRoute = computed(() => workbenchNavigation.find(item => route.value.startsWith(item.path))?.path ?? (route.value.startsWith('/sessions/') ? '/workspace' : null))
+const active = computed(() => workspaceRoute.value ?? (route.value.split('?')[0]?.startsWith('/admin') ? 'admin' : route.value.startsWith('/orders') ? 'orders' : route.value.startsWith('/catalog/compare') ? 'compare' : route.value.startsWith('/catalog/selection') ? 'selection' : route.value.startsWith('/catalog/manage') ? 'manage' : 'catalog'))
 const tabs = computed(() => [
-  { id: 'catalog', label: '商品货架', href: '#/catalog', count: null },
+  ...(catalogEnabled ? [
+  { id: 'catalog', label: '商品目录', href: '#/catalog', count: null },
   { id: 'compare', label: '规格对比', href: comparisonHref(), count: selection.compareIds.length },
   { id: 'selection', label: '选型清单', href: '#/catalog/selection', count: selection.items.length },
+  ] : []),
   { id: 'orders', label: '本人订单', href: '#/orders', count: null },
   ...(access.data.value?.can_manage ? [{ id: 'manage', label: '商品管理', href: '#/catalog/manage', count: null }] : []),
   ...(admin.data.value?.can_access_admin ? [{ id: 'admin', label: '管理后台', href: '#/admin', count: null }] : []),
+  ...(workspaceRoute.value ? [{ id: workspaceRoute.value, label: workbenchNavigation.find(item => item.path === workspaceRoute.value)!.title, href: `#${workspaceRoute.value}`, count: null }] : []),
 ])
 let observer: ResizeObserver | undefined
 function measure() {
@@ -32,6 +38,7 @@ function measure() {
   if (selected) pill.value = { width: `${selected.offsetWidth}px`, transform: `translate3d(${selected.offsetLeft}px,0,0)` }
 }
 function syncRoute() {
+  if (menu.value) menu.value.open = false
   route.value = window.location.hash.slice(1)
   query.value = new URLSearchParams(route.value.split('?')[1] ?? '').get('q') ?? ''
   void nextTick(measure)
@@ -43,9 +50,15 @@ function search() {
   window.location.hash = catalogHref({ ...existing, q: query.value, offset: 0 }).slice(1)
 }
 watch(tabs, () => void nextTick(measure), { deep: true })
-onMounted(() => { syncRoute(); observer = new ResizeObserver(measure); if (track.value) observer.observe(track.value); window.addEventListener('hashchange', syncRoute) })
-onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('hashchange', syncRoute) })
-const links = [{ label: '知识库', path: '/knowledge' }, { label: '智能问数', path: '/analytics' }, { label: '客服办理', path: '/service' }, { label: '任务记录', path: '/tasks' }]
+function outsideMenu(event: PointerEvent) {
+  if (event.target instanceof Node && menu.value && !menu.value.contains(event.target)) menu.value.open = false
+}
+onMounted(() => { syncRoute(); observer = new ResizeObserver(measure); if (track.value) observer.observe(track.value); window.addEventListener('hashchange', syncRoute); document.addEventListener('pointerdown', outsideMenu) })
+onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('hashchange', syncRoute); document.removeEventListener('pointerdown', outsideMenu) })
+const links = computed(() => [
+  ...tabs.value.map(item => ({ title: item.label, path: item.href.slice(1) })),
+  ...workbenchNavigation.filter(item => !tabs.value.some(tab => tab.href === `#${item.path}`)),
+])
 function closeMenu(event: KeyboardEvent) {
   if (!menu.value?.open) return
   event.preventDefault()
@@ -58,9 +71,17 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
 
 <template>
   <header class="topbar" :inert="modal">
-    <a class="brand" href="#/catalog" aria-label="掌柜智元商品选型空间"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0 选型工作台</span></a>
-    <nav ref="track" class="pill-track" aria-label="选型空间导航"><span class="pill-indicator" :style="pill" aria-hidden="true"></span><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
-    <details ref="menu" class="catalog-mobile-navigation" @keydown.esc="closeMenu"><summary aria-label="展开其他功能导航"><Icon name="list-checks" :size="18" /></summary><nav aria-label="其他功能"><a v-for="link in links" :key="link.path" :href="`#${link.path}`">{{ link.label }}</a></nav></details>
-    <div class="topbar-right"><form class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="16" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form><WorkbenchThemeMenu /><a class="icon-btn tactile" href="#/workspace" aria-label="返回原工作台"><Icon name="arrow-left" :size="16" /><span class="btn-label">原工作台</span></a><button id="catalog-copilot-trigger" :class="['icon-btn', 'tactile', { 'is-active': opened }]" type="button" aria-controls="catalog-copilot" :aria-expanded="opened" :aria-label="opened ? '收起伴随助手' : '展开伴随助手'" @click="$emit('toggle', $event)"><Icon name="book-open" :size="18" /><span class="btn-label">AI 助手</span></button></div>
+    <slot name="leading" />
+    <a class="brand" href="#/workspace" aria-label="掌柜智元工作台"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0 工作台</span></a>
+    <nav ref="track" class="pill-track" aria-label="工作台导航"><span class="pill-indicator" :style="pill" aria-hidden="true"></span><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
+    <details ref="menu" class="catalog-mobile-navigation" @keydown.esc="closeMenu" @focusout="event => { if (menu && !menu.contains(event.relatedTarget as Node)) menu.open = false }"><summary aria-label="展开全部功能导航"><Icon name="list-checks" :size="18" /></summary><nav aria-label="全部功能"><a v-for="link in links" :key="link.path" :href="`#${link.path}`" :aria-current="route.split('?')[0] === link.path.split('?')[0] ? 'page' : undefined">{{ link.title }}</a></nav></details>
+    <div class="topbar-right">
+      <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="16" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
+      <WorkbenchThemeMenu />
+      <a v-if="workspaceRoute !== '/mcp'" class="icon-btn tactile" href="#/mcp" aria-label="MCP 接入控制台，当前版本尚未接入业务服务"><Icon name="file-text" :size="16" /><span class="btn-label">MCP 接入</span></a>
+      <slot name="actions" />
+      <a v-if="!workspaceRoute" class="icon-btn tactile" href="#/workspace" aria-label="进入工作台"><Icon name="arrow-left" :size="16" /><span class="btn-label">工作台</span></a>
+      <button v-if="assistantAvailable" id="catalog-copilot-trigger" :class="['icon-btn', 'tactile', { 'is-active': opened }]" type="button" aria-controls="catalog-copilot" :aria-expanded="opened" :aria-label="opened ? '收起伴随助手' : '展开伴随助手'" @click="$emit('toggle', $event)"><Icon name="book-open" :size="18" /><span class="btn-label">AI 助手</span></button>
+    </div>
   </header>
 </template>

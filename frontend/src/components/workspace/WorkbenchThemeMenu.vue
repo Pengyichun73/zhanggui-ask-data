@@ -10,6 +10,7 @@ async function toggle() { opened.value = !opened.value; if (opened.value) { awai
 function choose(value: string) { selectTheme(value); close(); trigger.value?.focus() }
 function outside(event: PointerEvent) { if (event.target instanceof Node && !root.value?.contains(event.target)) close() }
 function keyboard(event: KeyboardEvent) {
+  if (!opened.value) return
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); trigger.value?.focus(); return }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
   const options = Array.from(root.value?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])

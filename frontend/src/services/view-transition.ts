@@ -2,9 +2,12 @@ export type ViewTransitionKind = 'nav-forward' | 'nav-back' | 'nav-lateral'
 
 type DocumentWithViewTransition = Document & {
   startViewTransition?: (callback: () => void | Promise<void>) => {
+    ready?: Promise<void>
     finished: Promise<void>
   }
 }
+
+let transitionSequence = 0
 
 function routeDepth(hashRoute: string): number {
   const path = hashRoute.split('?')[0] ?? '/'
@@ -41,16 +44,19 @@ export function runViewTransition(previousRoute: string, nextRoute: string, upda
 
   const kind = classifyRouteTransition(previousRoute, nextRoute)
   const root = document.documentElement
+  const sequence = ++transitionSequence
+  const cleanup = () => {
+    if (sequence === transitionSequence) delete root.dataset.vt
+  }
   root.dataset.vt = kind
   try {
     const transition = doc.startViewTransition(() => {
       update()
     })
-    void transition.finished.finally(() => {
-      if (root.dataset.vt === kind) delete root.dataset.vt
-    })
+    void transition.ready?.catch(() => {})
+    void transition.finished.then(cleanup, cleanup)
   } catch {
-    delete root.dataset.vt
+    cleanup()
     update()
   }
 }

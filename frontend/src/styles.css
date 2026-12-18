@@ -108,7 +108,7 @@ strong { font-weight: 500; }
 
 .app-shell { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: start; }
 .app-shell.reference-docked { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--layout-reference-docked); }
-.main-shell { grid-column: 2; min-width: 0; min-height: 100vh; background: var(--color-canvas); }
+.main-shell { grid-column: 2; min-width: 0; min-height: 100vh; background: var(--color-canvas); container-type: inline-size; container-name: workbench-shell; }
 .topbar { position: sticky; top: 0; height: var(--header-height); background: var(--color-surface); border-bottom: 1px solid var(--color-border); display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); padding: 0 var(--layout-content-inset); z-index: var(--z-header); }
 .breadcrumbs { display: flex; align-items: center; gap: 10px; font-size: var(--font-navigation); line-height: var(--line-navigation); color: var(--color-secondary); }
 .breadcrumbs strong { font-weight: 500; color: var(--color-text); }
@@ -429,7 +429,8 @@ tbody tr:hover { background: var(--color-sidebar); }
 }
 
 .toast { position: fixed; bottom: 28px; left: calc(50% + var(--sidebar-width) / 2); transform: translateX(-50%); z-index: var(--z-toast); display: flex; align-items: center; gap: var(--space-10); width: max-content; max-width: min(580px, calc(100% - 40px)); padding: var(--space-12) var(--space-20); border: 1px solid var(--color-inverse-border); border-radius: var(--radius-control); background: var(--color-text); color: var(--color-on-primary); font-size: var(--font-table); line-height: var(--line-table); box-shadow: var(--shadow-floating); }
-.reference-docked .toast { left: calc(50% + (var(--sidebar-width) - var(--layout-reference-docked)) / 2); }
+.toast.toast-reference { left: calc(50% + (var(--sidebar-width) - var(--layout-reference-docked)) / 2); }
+.toast.toast-workspace { left: 50%; }
 
 @keyframes pulse { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 .reference-enter-active, .reference-leave-active { transition: opacity var(--duration-panel) var(--ease-panel); }
