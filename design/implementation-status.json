@@ -2108,23 +2108,39 @@
         "compactFasterPairs": 6,
         "legacyFasterPairs": 24,
         "meanDiffCompactMinusLegacyMs": 4382.7367,
-        "normal95CiMs": [1320.8265, 7444.6469],
-        "bootstrap95CiMs": [1417.5373, 7342.1537],
+        "normal95CiMs": [
+          1320.8265,
+          7444.6469
+        ],
+        "bootstrap95CiMs": [
+          1417.5373,
+          7342.1537
+        ],
         "latencyGainEstablished": false,
         "compactProductionEnabled": false,
         "privateReport": ".deploy/analytics-l2-20261218/approved-metric-dimension-paired-latency.json"
       },
       "twentyPairLatencySummary": {
         "privateReport": ".deploy/analytics-l2-20261218/paired-latency-summary-20.json",
-        "sources": [".deploy/analytics-l2-20261218/year-filter-guard-01.json", ".deploy/analytics-l2-20261218/year-filter-guard-02-03.json", ".deploy/analytics-l2-20261218/paired-20-rounds.json"],
+        "sources": [
+          ".deploy/analytics-l2-20261218/year-filter-guard-01.json",
+          ".deploy/analytics-l2-20261218/year-filter-guard-02-03.json",
+          ".deploy/analytics-l2-20261218/paired-20-rounds.json"
+        ],
         "pairs": 20,
         "allPairsCorrect": true,
         "compactFasterPairs": 15,
         "legacyFasterPairs": 5,
         "ties": 0,
         "meanDiffCompactMinusLegacyMs": -4096.233,
-        "confidenceInterval95Ms": [-9074.33, 881.87],
-        "bootstrap95PercentileMs": [-9481.6, 218.83],
+        "confidenceInterval95Ms": [
+          -9074.33,
+          881.87
+        ],
+        "bootstrap95PercentileMs": [
+          -9481.6,
+          218.83
+        ],
         "stableBenefitProven": false,
         "modelCallsAddedToSummary": 0
       },
@@ -2137,8 +2153,7 @@
         "streamDisconnectResume": "passed over loopback TCP with ordered persisted replay and terminal recovery",
         "cancellationReceiptLoss": "passed via state recovery, idempotent replay and single terminal event",
         "registeredCapabilityRestart": "passed after forced worker termination with attempt fencing and one completion event"
-      }
-      ,
+      },
       "naturalLanguageCombination20261218": {
         "revision": "34914cd26cea3cce2478318b73fe4761bc64d4d6",
         "cases": 6,
@@ -2185,6 +2200,17 @@
           ".deploy/analytics-l2-20261218/ttft-split-analysis.json",
           ".deploy/analytics-l2-20261218/provider-short-prompt-baseline.json"
         ]
+      },
+      "externalProviderLongQueueObservation": {
+        "executed": true,
+        "realRerankerCalls": 1,
+        "successCalls": 1,
+        "durationMs": 180.9,
+        "clientBudgetSeconds": 30,
+        "longQueueObserved": false,
+        "scope": "one bounded synthetic rerank call; early response proves current low queue, not absence of future queues",
+        "ready": true,
+        "privateReport": ".deploy/analytics-l2-20261218/external-provider-long-queue-observation.json"
       }
     },
     "latestL3Continuation": {
@@ -2199,7 +2225,11 @@
       "humanGoldCases": 16,
       "humanGoldDocuments": 3,
       "quotedTitleScopeExact": "82/82",
-      "bareTitleScope": {"specific": 61, "general": 13, "ambiguous": 8},
+      "bareTitleScope": {
+        "specific": 61,
+        "general": 13,
+        "ambiguous": 8
+      },
       "multiTargetBoundaryCases": 8,
       "cacheRepeatPairs": 4,
       "cacheResultsStableAndInScope": true,
@@ -2234,7 +2264,10 @@
         "compactFasterPairs": 7,
         "legacyFasterPairs": 5,
         "meanDiffCompactMinusLegacyMs": -195.73,
-        "confidenceInterval95Ms": [-4456.12, 4064.65],
+        "confidenceInterval95Ms": [
+          -4456.12,
+          4064.65
+        ],
         "stableBenefitProven": false,
         "modelCallsAdded": 0
       },
@@ -2253,10 +2286,20 @@
         "collectionWrites": 0,
         "externalProviderLongQueueProven": false
       },
-      "ready": false
+      "ready": false,
+      "externalProviderLongQueueObservation": {
+        "executed": true,
+        "realRerankerCalls": 1,
+        "successCalls": 1,
+        "durationMs": 180.9,
+        "clientBudgetSeconds": 30,
+        "longQueueObserved": false,
+        "scope": "one bounded synthetic rerank call; early response proves current low queue, not absence of future queues",
+        "ready": true,
+        "privateReport": ".deploy/analytics-l2-20261218/external-provider-long-queue-observation.json"
+      }
     },
     "remainingGates": [
-      "external-provider-long-queue-observation",
       "complex-multi-target-extended-gold",
       "ga-production-enablement-review"
     ],
