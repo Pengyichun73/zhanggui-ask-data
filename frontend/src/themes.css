@@ -1,8 +1,8 @@
 :root[data-theme="nordic"] {
-  --color-canvas: #f2f4f7;
+  --color-canvas: #e8edf4;
   --color-sidebar: #f2f4f7;
   --color-surface: #ffffff;
-  --color-surface-subtle: #e9edf3;
+  --color-surface-subtle: #f3f6fa;
   --color-primary: #4338ca;
   --color-primary-hover: #3730a3;
   --color-primary-active: #312e81;
@@ -11,10 +11,10 @@
   --color-primary-halo: rgba(67, 56, 202, .12);
 }
 :root[data-theme="alabaster"] {
-  --color-canvas: #f6f4ef;
+  --color-canvas: #eeeae1;
   --color-sidebar: #f3f0e8;
   --color-surface: #fffefb;
-  --color-surface-subtle: #ede9e0;
+  --color-surface-subtle: #f8f5ee;
   --color-primary: #b45309;
   --color-primary-hover: #92400e;
   --color-primary-active: #78350f;

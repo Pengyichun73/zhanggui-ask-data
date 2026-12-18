@@ -119,7 +119,7 @@ let tunnel = tunnels.find(item => item.name === tunnelName && !item.deleted_at);
 if (!tunnel) tunnel = await cloud({ method: 'POST', path: account + '/cfd_tunnel', body: { name: tunnelName, config_src: 'cloudflare' } });
 await save('tunnel.json', tunnel);
 await cloud({ method: 'PUT', path: `${account}/cfd_tunnel/${tunnel.id}/configurations`, body: { config: { ingress: [
-  { hostname: manifest.originHost, path: '^/(api/v1/|media/(kb/figures/[a-f0-9]{64}|catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/cover)$)', service: 'http://127.0.0.1:19590',
+  { hostname: manifest.originHost, path: '^/(api/v1/|media/(kb/figures/[a-f0-9]{64}|catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/cover)$)' + (manifest.mcpHost ? '|^/mcp$' : ''), service: 'http://127.0.0.1:19590',
     originRequest: { access: { required: true, teamName: organization.auth_domain.split('.')[0], audTag: [origin.aud] } } },
   { service: 'http_status:404' },
 ] } } });
@@ -134,7 +134,7 @@ try { secrets = await read('secrets.json'); } catch (error) {
 await save('origin.json', { ACCESS_TEAM_DOMAIN: `https://${organization.auth_domain}`, ACCESS_AUDIENCE: website.aud,
   backendOrigin: `http://127.0.0.1:${values.API_PORT || 8000}`, originPort: 19590, gatewaySecret: secrets.gatewaySecret });
 await fs.writeFile(path.join(runtime, 'runtime.env'), `ZHANGGUI_GATEWAY_SECRET=${secrets.gatewaySecret}\n`, { mode: 0o600 });
-const modules = await Promise.all(['worker.mjs', 'routes.mjs', 'access.mjs', 'entry.mjs'].map(async name => ({ name, content: await fs.readFile(path.join(root, 'scripts/public-access', name), 'utf8') })));
+const modules = await Promise.all(['worker.mjs', 'routes.mjs', 'access.mjs', 'entry.mjs', 'mcp-gateway.mjs'].map(async name => ({ name, content: await fs.readFile(path.join(root, 'scripts/public-access', name), 'utf8') })));
 if (!manifest.rateLimit) {
   manifest.rateLimit = { apiNamespace: String(BigInt('0x' + randomBytes(6).toString('hex')) + 1n),
     runNamespace: String(BigInt('0x' + randomBytes(6).toString('hex')) + 1n), requestsPerMinute: 120, tasksPerMinute: 10 };
@@ -148,6 +148,7 @@ const metadata = { main_module: 'worker.mjs', compatibility_date: '2026-12-04', 
   { name: 'API_RATE_LIMITER', type: 'ratelimit', namespace_id: manifest.rateLimit.apiNamespace, simple: { limit: manifest.rateLimit.requestsPerMinute, period: 60 } },
   { name: 'RUN_RATE_LIMITER', type: 'ratelimit', namespace_id: manifest.rateLimit.runNamespace, simple: { limit: manifest.rateLimit.tasksPerMinute, period: 60 } },
   ...Object.entries({ PUBLIC_HOST: manifest.publicHost, API_ORIGIN: `https://${manifest.originHost}`,
+    ...(manifest.mcpHost ? { MCP_HOST: manifest.mcpHost } : {}),
     VERCEL_ORIGIN: manifest.vercelProject.vercelOrigin, ACCESS_TEAM_DOMAIN: `https://${organization.auth_domain}`, ACCESS_AUDIENCE: website.aud,
     TURNSTILE_SITE_KEY: manifest.turnstile.siteKey, TURNSTILE_HOSTNAMES: manifest.turnstile.hostnames.join(',') })
     .map(([name, text]) => ({ name, type: 'plain_text', text })),

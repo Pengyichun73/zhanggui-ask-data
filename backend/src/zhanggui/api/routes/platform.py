@@ -224,7 +224,18 @@ async def stream_run_events(
 
     async def events() -> AsyncIterator[str]:
         nonlocal after_sequence
+        next_auth_check = 0.0
         while not await request.is_disconnected():
+            if request.app.state.settings.app_auth_enabled and time.monotonic() >= next_auth_check:
+                from zhanggui.auth.middleware import COOKIE
+                from zhanggui.auth.service import AuthService
+                try:
+                    account = await AuthService(request.app.state.session_factory).authenticate(request.cookies.get(COOKIE))
+                    if account["must_change_password"] or account["owner_id"] != owner_id:
+                        break
+                except PlatformError:
+                    break
+                next_auth_check = time.monotonic() + 1
             record, rows = await repository.get_run_and_events(owner_id, run_id, after_sequence)
             if rows:
                 for event in rows:

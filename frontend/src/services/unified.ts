@@ -1,3 +1,4 @@
+import { scopedStorageKey } from './storage-scope'
 import type { Block, RunStatus } from '../types'
 import { reconnectDelay } from './reconnect'
 import { readResultBlocks } from './result-contract'
@@ -75,9 +76,9 @@ export class UnifiedClient {
     const saved = listSessionReferences().filter(item => item.mode === 'auto' && item.caseId).at(-1)
     if (saved?.caseId) return saved.caseId
     try {
-      const legacy = localStorage.getItem('zhanggui-last-service-case')
+      const legacy = localStorage.getItem(scopedStorageKey('zhanggui-last-service-case'))
       if (legacy && /^[A-Za-z0-9_-]{1,100}$/.test(legacy)) return legacy
-      if (legacy) localStorage.removeItem('zhanggui-last-service-case')
+      if (legacy) localStorage.removeItem(scopedStorageKey('zhanggui-last-service-case'))
     } catch {}
     return null
   }

@@ -18,7 +18,7 @@ export async function environment() {
 
 export async function fingerprint() {
   const hash = createHash('sha256');
-  for (const file of ['origin.mjs', 'routes.mjs', 'access.mjs', 'stream-lease.mjs']) hash.update(await fs.readFile(path.join(root, 'scripts/public-access', file)));
+  for (const file of ['origin.mjs', 'routes.mjs', 'access.mjs', 'stream-lease.mjs', 'mcp-origin.mjs', 'mcp-gateway.mjs']) hash.update(await fs.readFile(path.join(root, 'scripts/public-access', file)));
   hash.update(await fs.readFile(path.join(runtime, 'origin.json')));
   return hash.digest('hex');
 }
@@ -35,7 +35,7 @@ export async function sourceFingerprint() {
     }
   }
   for (const directory of ['backend/src', 'backend/resources', 'backend/migrations', 'deploy/ssh']) await collect(path.join(root, directory));
-  for (const file of ['backend/pyproject.toml', 'backend/Dockerfile', 'backend/Dockerfile.application-update', 'backend/Dockerfile.catalog-update', 'docker-compose.local.yml', 'docker-compose.public.yml']) hash.update(file).update(await fs.readFile(path.join(root, file)));
+  for (const file of ['backend/pyproject.toml', 'backend/Dockerfile', 'backend/Dockerfile.application-update', 'backend/Dockerfile.catalog-update', 'backend/Dockerfile.mcp', 'docker-compose.local.yml', 'docker-compose.public.yml', 'docker-compose.mcp.yml']) hash.update(file).update(await fs.readFile(path.join(root, file)));
   return hash.digest('hex');
 }
 
@@ -51,7 +51,7 @@ export async function publicFingerprint() {
   }
   for (const directory of ['frontend/src', 'frontend/public', 'scripts/public-access']) await collect(path.join(root, directory));
   for (const file of ['frontend/package.json', 'frontend/package-lock.json', 'frontend/index.html', 'frontend/tsconfig.json', 'frontend/vite.config.ts', 'frontend/vercel.json',
-    'scripts/Zhanggui-Cloud.ps1', 'scripts/Resolve-EcsConnection.ps1', 'scripts/Start-PublicAccess.ps1', 'scripts/Stop-PublicAccess.ps1', 'scripts/Configure-PublicAccess.ps1', 'scripts/Confirm-PublicAccess.ps1']) hash.update(file).update(await fs.readFile(path.join(root, file)));
+    'scripts/Zhanggui-Cloud.ps1', 'scripts/Resolve-EcsConnection.ps1', 'scripts/Start-PublicAccess.ps1', 'scripts/Stop-PublicAccess.ps1', 'scripts/Configure-PublicAccess.ps1', 'scripts/Confirm-PublicAccess.ps1', 'scripts/Start-Mcp.ps1', 'scripts/Stop-Mcp.ps1']) hash.update(file).update(await fs.readFile(path.join(root, file)));
   return hash.digest('hex');
 }
 

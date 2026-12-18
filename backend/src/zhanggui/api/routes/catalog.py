@@ -1,30 +1,20 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
-from pydantic import Field, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.api.dependencies import get_database_session, get_owner_id
-from zhanggui.catalog.schemas import CatalogQuery, Identifier
-from zhanggui.catalog.service import CatalogService, translate_catalog_error
+from zhanggui.catalog.schemas import Identifier, ShelfQuery
+from zhanggui.catalog.application import read_catalog
+from zhanggui.catalog.service import translate_catalog_error
 from zhanggui.catalog.models import Category, SpecAttribute
 from zhanggui.catalog.requirements import RequirementRequest, extract_requirements
 from zhanggui.core.errors import PlatformError
 
 router = APIRouter(prefix="/catalog", dependencies=[Depends(get_owner_id)])
 SkuId = Annotated[str, Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
-
-
-async def read_catalog(session, method, *args, media_enabled=False):
-    try:
-        async with session.begin():
-            if session.get_bind().dialect.name == "mysql":
-                await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-            return await getattr(CatalogService(session, media_enabled), method)(*args)
-    except (SQLAlchemyError, ValueError, ValidationError) as error:
-        raise translate_catalog_error(error) from None
 
 
 @router.get("/categories")
@@ -51,10 +41,6 @@ async def requirement_draft(payload: RequirementRequest, request: Request, sessi
     if len(attributes) > 50:
         raise PlatformError('CATALOG_DATA_LIMIT', '此类目的属性过多，请使用手动筛选。', 422)
     return await extract_requirements(settings, payload.description, attributes)
-
-
-class ShelfQuery(CatalogQuery):
-    summary_attributes: list[Identifier] = Field(default_factory=list, max_length=3)
 
 
 @router.get("/skus")

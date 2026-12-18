@@ -1,3 +1,4 @@
+import { scopedStorageKey } from '../../services/storage-scope'
 import { reactive } from 'vue'
 import { catalogId } from './catalog-query'
 import type { CatalogDetail } from './types'
@@ -25,7 +26,7 @@ export function loadSelection(force = false) {
   if (loaded && !force) return
   loaded = true
   let raw: string | null
-  try { raw = localStorage.getItem(key); storedValue = raw }
+  try { raw = localStorage.getItem(scopedStorageKey(key)); storedValue = raw }
   catch { selection.persistence = 'unavailable'; selection.notice = '浏览器存储不可用，本次改动只保存在页面内存中。'; return }
   try { selection.items = parse(raw); selection.persistence = 'saved'; selection.revision++; selection.notice = '' }
   catch (error) { selection.persistence = 'conflict'; selection.notice = error instanceof Error ? error.message : '本机清单格式无效，未覆盖原记录。' }
@@ -34,7 +35,7 @@ window.addEventListener('storage', event => { if (event.key === key || event.key
 function canEdit(): boolean {
   if (selection.persistence === 'conflict') return false
   try {
-    if (storedValue !== undefined && localStorage.getItem(key) !== storedValue) {
+    if (storedValue !== undefined && localStorage.getItem(scopedStorageKey(key)) !== storedValue) {
       selection.persistence = 'conflict'
       selection.notice = '其他标签页的清单已变化，本次修改未保存，请先重新载入。'
       selection.revision++
@@ -47,7 +48,7 @@ function changed() {
   selection.revision++
   try {
     const value = JSON.stringify({ schemaVersion: 'catalog-selection.v1', items: selection.items })
-    localStorage.setItem(key, value)
+    localStorage.setItem(scopedStorageKey(key), value)
     storedValue = value
     selection.persistence = 'saved'
   } catch { selection.persistence = 'unavailable'; selection.notice = '浏览器保存失败，本次清单仅在内存中；刷新可能丢失。' }

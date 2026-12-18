@@ -27,7 +27,16 @@ try {
         if ($LASTEXITCODE -ne 0 -or $mode -ne 'production') { throw '本项目已有其他模式的进程；请先按项目范围停止，再切换公网模式。' }
     }
     $fingerprints = Invoke-ZhangguiOperation -Action fingerprint
-    if ($manifest.stackFingerprint -ne $fingerprints.public) { throw '公网源码或构建配置已变化，请先重新配置发布，不能复用旧版本验收。' }
+    $releasePath = Join-Path $script:ZhangguiRuntime 'release.json'
+    $release = $null
+    if (Test-Path -LiteralPath $releasePath) {
+        try { $release = Get-Content -LiteralPath $releasePath -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 20 } catch { throw '公网发布记录不可读取，不能判断入口版本。' }
+    }
+    if ($release?.originFingerprint) {
+        if ($release.originFingerprint -ne $fingerprints.origin) { throw '公网入口源码已变化，请先重新配置并发布 Worker/Origin；前端源码变化本身不会阻塞启动。' }
+    } elseif ($manifest.stackFingerprint -ne $fingerprints.public) {
+        throw '缺少可拆分的公网发布指纹，且当前源码已变化；请先运行 Configure-PublicAccess.ps1 完成一次指纹迁移。'
+    }
     if (-not $Build) {
         $stamp = Get-Content -LiteralPath (Join-Path $script:ZhangguiRuntime 'backend-build.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
         if ($stamp.fingerprint -ne $fingerprints.backend) { throw '镜像与当前源码不匹配，请显式使用 -Build。' }

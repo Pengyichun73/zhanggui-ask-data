@@ -1,4 +1,5 @@
 from pathlib import Path
+from ipaddress import IPv4Address
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -14,6 +15,14 @@ class Settings(BaseSettings):
 
     environment: Literal["local", "staging", "production"] = Field("production", validation_alias="APP_ENV")
     trusted_gateway_secret: SecretStr | None = Field(None, validation_alias="TRUSTED_GATEWAY_SECRET")
+    app_auth_enabled: bool = Field(False, validation_alias="APP_AUTH_ENABLED")
+    app_auth_require_gateway: bool = Field(True, validation_alias="APP_AUTH_REQUIRE_GATEWAY")
+    app_auth_cookie_secure: bool = Field(True, validation_alias="APP_AUTH_COOKIE_SECURE")
+    app_auth_origins: str = Field("", validation_alias="APP_AUTH_ORIGINS")
+    mcp_enabled: bool = Field(False, validation_alias="MCP_ENABLED")
+    mcp_key_management_enabled: bool = Field(False, validation_alias="MCP_KEY_MANAGEMENT_ENABLED")
+    mcp_management_origins: str = Field("", validation_alias="MCP_MANAGEMENT_ORIGINS")
+    mcp_container_gateway: IPv4Address | None = Field(None, validation_alias="MCP_CONTAINER_GATEWAY")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
         "INFO", validation_alias="LOG_LEVEL"
     )

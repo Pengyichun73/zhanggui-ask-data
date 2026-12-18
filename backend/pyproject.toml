@@ -29,6 +29,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = [
+    "mcp==2.3.0",
+]
 ingestion = [
     "pypdf>=6.0.0,<7",
     "fonttools>=4.0.0,<5",

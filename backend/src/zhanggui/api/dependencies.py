@@ -17,6 +17,11 @@ def get_owner_id(request: Request) -> str:
 
 def _resolve_owner(request: Request) -> str:
     settings = request.app.state.settings
+    if settings.app_auth_enabled:
+        account = getattr(request.state, "app_account", None)
+        if account is None:
+            raise PlatformError("APP_LOGIN_REQUIRED", "请先登录应用。", 401)
+        return account["owner_id"]
     if settings.environment == "local":
         return "local-user"
     secret = settings.trusted_gateway_secret

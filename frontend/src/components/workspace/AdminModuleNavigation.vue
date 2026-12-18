@@ -9,4 +9,4 @@ const links = computed(() => [
   { path: '/admin/proposals', title: 'AI 商品提案', permission: 'ai.propose' },
 ].filter(link => props.permissions.includes(link.permission)))
 </script>
-<template><nav class="gallery-controls" aria-label="管理模块"><a v-for="link in links" :key="link.path" class="button secondary" :href="`#${link.path}`" :aria-current="current === link.path ? 'page' : undefined">{{ link.title }}</a></nav></template>
+<template><nav class="admin-segmented-tabs" aria-label="管理模块"><a v-for="link in links" :key="link.path" :href="`#${link.path}`" :aria-current="current === link.path ? 'page' : undefined">{{ link.title }}</a></nav></template>

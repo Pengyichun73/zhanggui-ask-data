@@ -1,6 +1,7 @@
 import { inspectAccessToken } from './access.mjs';
 import { businessHeaders, classifyRequest, maximumRequestBytes, safePath } from './routes.mjs';
 import { entryPath, hasEntryClearance, entryCookie, entryPage } from './entry.mjs';
+import { machineGateway } from './mcp-gateway.mjs';
 
 function failure(status, message, diagnostic) {
   return Response.json({ error: { code: 'PUBLIC_GATEWAY_REJECTED', message, ...(diagnostic ? { diagnostic } : {}) } }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -32,6 +33,7 @@ async function verifyTurnstile(request, env, action) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (env.MCP_HOST && url.hostname === env.MCP_HOST) return machineGateway(request, env);
     if (url.hostname !== env.PUBLIC_HOST || !safePath(url.pathname)) return failure(404, 'Not found');
     const certificate = ['GET', 'HEAD'].includes(request.method)
       && /^\/\.well-known\/(acme-challenge|vercel)\/[A-Za-z0-9._-]+$/.test(url.pathname);
@@ -110,7 +112,7 @@ export default {
     if (upstream.protocol !== 'https:' || upstream.username || upstream.password || upstream.pathname !== '/') return failure(503, 'Invalid upstream');
     upstream.pathname = route ? route.upstreamPath : url.pathname;
     upstream.search = url.search;
-    const headers = businessHeaders(request.headers);
+    const headers = businessHeaders(request.headers, route?.upstreamPath);
     if (route) {
       headers.set('CF-Access-Client-Id', env.ORIGIN_CLIENT_ID);
       headers.set('CF-Access-Client-Secret', env.ORIGIN_CLIENT_SECRET);

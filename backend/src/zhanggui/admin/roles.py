@@ -17,7 +17,7 @@ from zhanggui.unified.contracts import check_idempotency, request_hash
 
 
 async def set_role(arguments):
-    if (not re.fullmatch(r"local-user|access:[a-f0-9]{48}", arguments.owner)
+    if (not re.fullmatch(r"local-user|access:[a-f0-9]{48}|account:[a-f0-9]{32}", arguments.owner)
             or not re.fullmatch(r"maintenance:[A-Za-z0-9._-]{1,80}", arguments.actor)
             or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", arguments.command_id)
             or arguments.expected_version < 0 or not 1 <= len(arguments.reason.strip()) <= 255):

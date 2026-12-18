@@ -217,3 +217,7 @@ class CatalogQuery(StrictModel):
     offset: int = Field(0, ge=0, le=1000000)
     sort: Literal["name_asc", "model_asc", "brand_asc", "completeness_desc"] = "name_asc"
     filters: str = Field("[]", max_length=8000)
+
+
+class ShelfQuery(CatalogQuery):
+    summary_attributes: list[Identifier] = Field(default_factory=list, max_length=3)

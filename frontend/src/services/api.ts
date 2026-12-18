@@ -90,6 +90,7 @@ export class PlatformApi {
       signal,
     })
     rejectLoginResponse(response)
+    if (response.status === 401) window.dispatchEvent(new Event('zhanggui:login-required'))
     if (!response.ok) throw await responseError(response)
     const value = await response.json() as Result
     if (method === 'POST' && /\/(runs|inputs|actions)$/.test(path) && value && typeof value === 'object' && 'run_id' in value && typeof value.run_id === 'string') {
@@ -99,6 +100,27 @@ export class PlatformApi {
   }
 
   getCapabilities(signal?: AbortSignal) { return this.request<{ items: CapabilityInfo[] }>('/capabilities', { signal }) }
+  getMcpStatus(signal?: AbortSignal) { return this.request<import('./mcp').McpStatus>('/mcp/status', { signal }) }
+  callMcpTool(name: string, argumentsValue: Record<string, unknown>, key: string, signal: AbortSignal) {
+    return this.request<{ result: unknown; protocol_verified: false }>('/mcp/call', {
+      method: 'POST', headers: { 'X-Mcp-Intent': 'mcp-keys.v1', 'X-Mcp-Key': key },
+      body: JSON.stringify({ name, arguments: argumentsValue }), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    })
+  }
+  getMcpTools(signal?: AbortSignal) { return this.request<{ items: import('./mcp').McpTool[] }>('/mcp/tools', { signal }) }
+  getMcpKeys(before?: string, signal?: AbortSignal) {
+    return this.request<{ items: import('./mcp').McpKey[]; next_cursor: string | null }>(`/mcp/keys${before ? '?before=' + encodeURIComponent(before) : ''}`, { signal })
+  }
+  issueMcpKey(input: { label: string; scopes: string[]; valid_days: number }) {
+    return this.request<{ id: string; key: string; shown_once: boolean }>('/mcp/keys', {
+      method: 'POST', headers: { 'X-Mcp-Intent': 'mcp-keys.v1' }, body: JSON.stringify(input), signal: AbortSignal.timeout(20_000),
+    })
+  }
+  revokeMcpKey(id: string) {
+    return this.request<{ id: string; revoked: boolean }>(`/mcp/keys/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST', headers: { 'X-Mcp-Intent': 'mcp-keys.v1' }, signal: AbortSignal.timeout(20_000),
+    })
+  }
   draftCatalogRequirements(category_id: string, description: string, signal: AbortSignal) {
     return this.request<unknown>('/catalog/requirements/draft', { method: 'POST', body: JSON.stringify({ category_id, description }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]) })
@@ -219,6 +241,7 @@ export class PlatformApi {
     const decoder = new RunEventDecoder(runId, lastSequence, receive)
     const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1/runs/${encodeURIComponent(runId)}/events`, { headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(lastSequence) }, credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal })
     rejectLoginResponse(response)
+    if (response.status === 401) window.dispatchEvent(new Event('zhanggui:login-required'))
     if (!response.ok) throw await responseError(response)
     if (!response.body) throw new PlatformApiError('事件响应没有可读取的内容。', 'EMPTY_EVENT_STREAM', response.status)
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {

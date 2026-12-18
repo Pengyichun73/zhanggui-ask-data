@@ -7,6 +7,7 @@ try {
     Stop-ZhangguiProcess -Name cloudflared -Executable $connector -Identity @($token)
     Stop-ZhangguiProcess -Name origin -Executable (Get-Command node.exe).Source -Identity @((Join-Path $PSScriptRoot 'public-access/origin.mjs'), (Join-Path $script:ZhangguiRuntime 'origin.json'))
     if ($LocalDependencies) {
+        & (Join-Path $PSScriptRoot 'Stop-Mcp.ps1')
         $compose = Get-ZhangguiCompose
         & docker @compose stop worker api frontend tunnel
         if ($LASTEXITCODE -ne 0) { throw '无法确认本项目本机容器全部停止。' }

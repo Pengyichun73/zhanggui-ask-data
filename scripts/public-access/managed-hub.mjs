@@ -29,7 +29,7 @@ export async function call(name, args) {
   for (let depth = 0; depth < 6; depth++) {
     if (result?.isError || result?.error) throw new Error(`Managed operation failed: ${name}`);
     if (result?.structuredContent) { result = result.structuredContent; continue; }
-    if (result?.content) {
+    if (Array.isArray(result?.content)) {
       result = JSON.parse(result.content.filter(item => item.type === 'text').map(item => item.text).join('\n'));
       continue;
     }

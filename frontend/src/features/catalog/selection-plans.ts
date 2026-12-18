@@ -1,3 +1,4 @@
+import { scopedStorageKey } from '../../services/storage-scope'
 import { catalogId } from './catalog-query'
 import { confirmedRequirements } from './requirement-selection'
 import { decisionFacts, type DecisionFact } from './decision-facts'
@@ -17,7 +18,7 @@ export interface Plan {
 }
 export function readPlan(id: string): Plan {
   if (!planId.test(id)) throw new Error('方案地址无效。')
-  const raw = localStorage.getItem(prefix + id)
+  const raw = localStorage.getItem(scopedStorageKey(prefix + id))
   if (!raw) throw new Error('当前浏览器没有这份选型方案。')
   const plan = JSON.parse(raw) as Plan
   if (plan?.id !== id || !(plan.parent === null || planId.test(plan.parent)) || typeof plan.date !== 'string'
@@ -35,7 +36,7 @@ export function readPlan(id: string): Plan {
 export function listPlans() {
   const plans: Plan[] = []
   let unreadable = 0
-  for (const key of Object.keys(localStorage).filter(key => key.startsWith(prefix))) {
+  for (const key of Object.keys(localStorage).filter(key => key.startsWith(scopedStorageKey(prefix)))) {
     try { plans.push(readPlan(key.slice(prefix.length))) } catch { unreadable++ }
   }
   return { plans: plans.sort((a, b) => b.date.localeCompare(a.date)), unreadable }
@@ -43,7 +44,7 @@ export function listPlans() {
 export function savePlan(input: Omit<Plan, 'id' | 'date'>) {
   if (!input.purpose.trim() || !input.reason.trim() || !input.candidates.some(item => item.skuId === input.chosen)) throw new Error('请填写用途、选定型号及选择理由。')
   const plan: Plan = { ...input, id: crypto.randomUUID(), date: new Date().toISOString() }
-  try { localStorage.setItem(prefix + plan.id, JSON.stringify(plan)) }
+  try { localStorage.setItem(scopedStorageKey(prefix + plan.id), JSON.stringify(plan)) }
   catch { throw new Error('浏览器未能保存方案，请检查本机存储空间及权限。') }
   return plan.id
 }

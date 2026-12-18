@@ -16,6 +16,7 @@ import SelectionPlanDetail from '../features/catalog/components/SelectionPlanDet
 import { planId } from '../features/catalog/selection-plans'
 import CatalogPagination from '../features/catalog/components/CatalogPagination.vue'
 import CatalogAdminView from './CatalogAdminView.vue'
+import AccountAdminView from './AccountAdminView.vue'
 import AdminOverview from './AdminOverview.vue'
 import AdminProposals from './AdminProposals.vue'
 import WorkbenchRecords from './WorkbenchRecords.vue'
@@ -56,6 +57,10 @@ const route = computed(() => {
       const order = params.get('order')
       if ([...params.keys()].some(key => key !== 'order') || params.getAll('order').length > 1 || order !== null && !/^[A-Za-z0-9_-]{1,50}$/.test(order)) throw new Error('本人订单地址无效。')
       return { kind: 'orders', query: null, id: order, ids: [], error: '' }
+    }
+    if (path === '/admin/accounts') {
+      if (search) throw new Error('账号管理地址不能携带查询参数。')
+      return { kind: 'accounts', query: null, id: null, ids: [], error: '' }
     }
     if (['/admin/express', '/admin/users', '/admin/products'].includes(path)) {
       if (search) throw new Error('管理列表地址不接受查询参数。')
@@ -114,10 +119,11 @@ const search = computed(() => route.value.query ? catalogParams(route.value.quer
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 </script>
 <template>
-  <WorkspaceLayout ref="workspace" :content-width="['catalog', 'comparison', 'management', 'administration', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
-    <template #copilot="{ close }"><section v-if="['administration', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form"><h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2><p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p><button class="button secondary" type="button" @click="close">收起助手</button></section><CatalogCopilot v-else ref="assistant" @close="close" /></template>
+  <WorkspaceLayout ref="workspace" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
+    <template #copilot="{ close }"><section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form"><h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2><p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p><button class="button secondary" type="button" @click="close">收起助手</button></section><CatalogCopilot v-else ref="assistant" @close="close" /></template>
     <p v-if="selection.notice" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
     <section v-if="route.error" class="catalog-read-state" role="status"><h1>目录地址待核对</h1><p>{{ route.error }}</p><a class="button secondary" href="#/catalog">清空地址条件</a></section>
+    <AccountAdminView v-else-if="route.kind === 'accounts'" />
     <CatalogAdminView v-else-if="route.kind === 'management'" :key="route.id ?? 'create'" :sku-id="route.id" />
     <AdminOverview v-else-if="route.kind === 'administration'" />
     <AdminProposals v-else-if="route.kind === 'proposals'" />

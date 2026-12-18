@@ -31,9 +31,9 @@
   --weight-medium: 500;
   --weight-semibold: 600;
 
-  --color-canvas: #f8fafc;
+  --color-canvas: #eef2f7;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f1f5f9;
+  --color-surface-subtle: #f8fafc;
   --color-sidebar: #f9fafb;
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
@@ -48,7 +48,7 @@
   --color-secondary: #475569;
   --color-text-muted: #64748b;
   --color-placeholder: #64748b;
-  --color-border: rgba(15, 23, 42, .08);
+  --color-border: rgba(15, 23, 42, .12);
   --color-border-strong: #cbd5e1;
   --color-muted: var(--color-surface-subtle);
   --color-success: #166534;
@@ -91,6 +91,7 @@
   --radius-panel: 12px;
   --radius-pill: 999px;
   --shadow-card-hover: 0 2px 8px rgba(15, 23, 42, .04);
+  --shadow-surface: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 12px rgba(15, 23, 42, .03);
   --shadow-drawer: -4px 0 16px rgba(15, 23, 42, .06);
   --shadow-floating: 0 4px 16px rgba(15, 23, 42, .1);
   --focus-color: var(--color-primary);

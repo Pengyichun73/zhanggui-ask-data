@@ -1,0 +1,27 @@
+services:
+  mcp:
+    image: zhanggui-mcp:local
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.mcp
+    profiles: ["mcp"]
+    restart: "no"
+    environment:
+      APP_ENV: production
+      APP_AUTH_ENABLED: ${APP_AUTH_ENABLED:-false}
+      PLATFORM_DATABASE_URL: ${LOCAL_PLATFORM_DATABASE_URL:?Existing platform connection is required}
+      MCP_ENABLED: "true"
+      MCP_CONTAINER_GATEWAY: ${MCP_CONTAINER_GATEWAY:?Use Start-Mcp.ps1 to resolve the current project network gateway}
+      KNOWLEDGE_INGEST_ENABLED: "false"
+      AI_TRACING_ENABLED: "false"
+      APP_DATABASE_POOL_SIZE: "2"
+      APP_DATABASE_MAX_OVERFLOW: "0"
+    ports:
+      - "127.0.0.1:${MCP_HOST_PORT:-8011}:8011"
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - offline

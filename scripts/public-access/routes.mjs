@@ -1,6 +1,8 @@
 export const maximumRequestBytes = 1024 * 1024;
 const identifier = '[A-Za-z0-9_-]{1,128}';
 const routes = [
+  ['GET', '/auth/(status|me)'], ['POST', '/auth/(login|logout|password)'],
+  ['GET', '/admin/accounts'], ['POST', '/admin/accounts'], ['PATCH', '/admin/accounts/[a-f0-9]{32}'],
   ['GET', '/admin/access'], ['GET', '/admin/audit-logs'], ['GET', '/admin/service-readiness'],
   ['GET', '/admin/ai/proposals'], ['POST', '/admin/ai/proposals'],
   ['GET', '/admin/ai/proposals/access'],
@@ -8,6 +10,9 @@ const routes = [
   ['GET', '/admin/(express|users|products)'], ['GET', '/me/order-lines'],
   ['GET', '/me/orders/[A-Za-z0-9_-]{1,50}/logistics'],
   ['GET', '/capabilities'],
+  ['GET', '/mcp/status'], ['GET', '/mcp/tools'], ['GET', '/mcp/keys'],
+  ['POST', '/mcp/keys'], ['POST', '/mcp/keys/[0-9a-f]{32}/revoke'],
+  ['POST', '/mcp/call'],
   ['GET', '/sessions'], ['POST', '/sessions'],
   ['POST', '/service-cases'], ['GET', `/service-cases/${identifier}`],
   ['POST', `/service-cases/${identifier}/(confirm-resolution|close)`],
@@ -56,10 +61,11 @@ export function classifyRequest(method, pathname, external = false) {
   return { upstreamPath, maximumRequestBytes: upload ? 2 * 1024 * 1024 : maximumRequestBytes };
 }
 
-export function businessHeaders(incoming) {
+export function businessHeaders(incoming, upstreamPath) {
   const headers = new Headers();
   if (incoming.has('if-none-match')) headers.set('if-none-match', incoming.get('if-none-match'));
-  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range', 'origin', 'sec-fetch-site', 'x-catalog-intent', 'x-catalog-image-metadata', 'x-knowledge-intent']) {
+  if (upstreamPath === '/api/v1/mcp/call' && incoming.has('x-mcp-key')) headers.set('x-mcp-key', incoming.get('x-mcp-key'));
+  for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range', 'origin', 'sec-fetch-site', 'x-catalog-intent', 'x-catalog-image-metadata', 'x-knowledge-intent', 'x-mcp-intent']) {
     const value = incoming.get(name);
     if (value !== null) headers.set(name, value);
   }

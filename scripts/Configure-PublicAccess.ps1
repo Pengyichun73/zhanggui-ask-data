@@ -38,5 +38,19 @@ try {
     $env:NO_PROXY = (@($env:NO_PROXY, '127.0.0.1', 'localhost', '::1') | Where-Object { $_ }) -join ','
     & node --use-env-proxy (Join-Path $PSScriptRoot 'public-access/configure.mjs')
     if ($LASTEXITCODE -ne 0) { throw '公网配置尚未完成，已保存进度；请按失败层恢复，不要重新创建资源。' }
+    $currentFingerprints = Invoke-ZhangguiOperation -Action fingerprint
+    $releasePath = Join-Path $script:ZhangguiRuntime 'release.json'
+    if (Test-Path -LiteralPath $releasePath) {
+        $release = Get-Content -LiteralPath $releasePath -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 30
+    } else {
+        $release = [pscustomobject]@{}
+    }
+    $release.originFingerprint = $currentFingerprints.origin
+    $release.backendFingerprint = $currentFingerprints.backend
+    $release.publicFingerprint = $currentFingerprints.public
+    $release.source = 'configured_current_source'
+    $release.ready = $false
+    $release.updatedAt = [DateTime]::UtcNow.ToString('O')
+    $release | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $releasePath -Encoding UTF8
 } finally { foreach ($name in $previous.Keys) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') } }
 } finally { $configurationLock.Dispose() }

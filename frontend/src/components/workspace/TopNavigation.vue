@@ -9,6 +9,7 @@ import { readCatalogAccess } from '../../services/catalog-management'
 import { readAdminAccess } from '../../services/admin'
 import { workbenchNavigation } from '../../services/navigation'
 import { catalogEnabled } from '../../features/catalog/features'
+import { auth, logout } from '../../services/auth'
 
 const props = withDefaults(defineProps<{ opened?: boolean; modal?: boolean; assistantAvailable?: boolean }>(), { opened: false, modal: false, assistantAvailable: true })
 defineEmits<{ toggle: [event: MouseEvent] }>()
@@ -27,10 +28,10 @@ const tabs = computed(() => [
   { id: 'compare', label: '规格对比', href: comparisonHref(), count: selection.compareIds.length },
   { id: 'selection', label: '选型清单', href: '#/catalog/selection', count: selection.items.length },
   ] : []),
+  ...workbenchNavigation.map(item => ({ id: item.path, label: item.title, href: `#${item.path}`, count: null })),
   { id: 'orders', label: '本人订单', href: '#/orders', count: null },
   ...(access.data.value?.can_manage ? [{ id: 'manage', label: '商品管理', href: '#/catalog/manage', count: null }] : []),
   ...(admin.data.value?.can_access_admin ? [{ id: 'admin', label: '管理后台', href: '#/admin', count: null }] : []),
-  ...(workspaceRoute.value ? [{ id: workspaceRoute.value, label: workbenchNavigation.find(item => item.path === workspaceRoute.value)!.title, href: `#${workspaceRoute.value}`, count: null }] : []),
 ])
 let observer: ResizeObserver | undefined
 function measure() {
@@ -57,7 +58,6 @@ onMounted(() => { syncRoute(); observer = new ResizeObserver(measure); if (track
 onBeforeUnmount(() => { observer?.disconnect(); window.removeEventListener('hashchange', syncRoute); document.removeEventListener('pointerdown', outsideMenu) })
 const links = computed(() => [
   ...tabs.value.map(item => ({ title: item.label, path: item.href.slice(1) })),
-  ...workbenchNavigation.filter(item => !tabs.value.some(tab => tab.href === `#${item.path}`)),
 ])
 function closeMenu(event: KeyboardEvent) {
   if (!menu.value?.open) return
@@ -77,11 +77,22 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
     <details ref="menu" class="catalog-mobile-navigation" @keydown.esc="closeMenu" @focusout="event => { if (menu && !menu.contains(event.relatedTarget as Node)) menu.open = false }"><summary aria-label="展开全部功能导航"><Icon name="list-checks" :size="18" /></summary><nav aria-label="全部功能"><a v-for="link in links" :key="link.path" :href="`#${link.path}`" :aria-current="route.split('?')[0] === link.path.split('?')[0] ? 'page' : undefined">{{ link.title }}</a></nav></details>
     <div class="topbar-right">
       <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="16" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
+      <slot name="session" />
       <WorkbenchThemeMenu />
-      <a v-if="workspaceRoute !== '/mcp'" class="icon-btn tactile" href="#/mcp" aria-label="MCP 接入控制台，当前版本尚未接入业务服务"><Icon name="file-text" :size="16" /><span class="btn-label">MCP 接入</span></a>
+      <details v-if="auth.user" class="account-menu" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }"><summary :aria-label="`当前用户：${auth.user.display_name}`"><span>{{ auth.user.display_name }}</span><small>{{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small></summary><nav><a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号管理</a><button type="button" @click="logout">退出应用登录</button></nav></details>
       <slot name="actions" />
       <a v-if="!workspaceRoute" class="icon-btn tactile" href="#/workspace" aria-label="进入工作台"><Icon name="arrow-left" :size="16" /><span class="btn-label">工作台</span></a>
       <button v-if="assistantAvailable" id="catalog-copilot-trigger" :class="['icon-btn', 'tactile', { 'is-active': opened }]" type="button" aria-controls="catalog-copilot" :aria-expanded="opened" :aria-label="opened ? '收起伴随助手' : '展开伴随助手'" @click="$emit('toggle', $event)"><Icon name="book-open" :size="18" /><span class="btn-label">AI 助手</span></button>
     </div>
   </header>
 </template>
+
+<style scoped>
+.account-menu { position: relative; }
+.account-menu summary { display: grid; min-width: 0; max-width: 160px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; }
+.account-menu summary span, .account-menu small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu small { color: var(--ink-muted); }
+.account-menu nav { position: absolute; right: 0; z-index: 20; min-width: 180px; padding: 8px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); }
+.account-menu a, .account-menu button { display: block; width: 100%; padding: 10px; color: var(--ink-primary); background: transparent; border: 0; text-align: left; cursor: pointer; }
+.account-menu summary:focus-visible, .account-menu a:focus-visible, .account-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>

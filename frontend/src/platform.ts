@@ -1,3 +1,4 @@
+import { scopedStorageKey } from './services/storage-scope'
 import { computed, reactive, watch } from 'vue'
 import type { Block, KnowledgeDocument, Mode, PendingInput, Run, RunStatus, ServiceBusiness, Session } from './types'
 import { AnalyticsClient } from './services/analytics'
@@ -428,12 +429,12 @@ export async function restoreUnifiedCase() {
     await unifiedClient.restore(caseId, { signal: controller.signal,
       onReference: (sessionId, runId, restoredCaseId) => rememberReference(localId, 'auto', sessionId, runId, restoredCaseId) }, localId)
     if (!ownsRead(localId, controller)) return
-    try { localStorage.removeItem('zhanggui-last-service-case') } catch {}
+    try { localStorage.removeItem(scopedStorageKey('zhanggui-last-service-case')) } catch {}
     needsRecovery.add(localId)
   } catch (error) {
     if (!ownsRead(localId, controller)) return
     if (error instanceof PlatformApiError && error.status === 404) {
-      try { localStorage.removeItem('zhanggui-last-service-case') } catch {}
+      try { localStorage.removeItem(scopedStorageKey('zhanggui-last-service-case')) } catch {}
     }
     sessionRecovery[localId] = { status: 'error', message: recoveryMessage(error) }
     return

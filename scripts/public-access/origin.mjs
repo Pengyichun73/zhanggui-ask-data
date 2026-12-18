@@ -7,13 +7,22 @@ import { Transform } from 'node:stream';
 import { businessHeaders, classifyRequest, maximumRequestBytes } from './routes.mjs';
 import { verifyAccessToken } from './access.mjs';
 import { streamLeaseMs } from './stream-lease.mjs';
+import { forwardMachine } from './mcp-origin.mjs';
 
 const position = process.argv.indexOf('--config');
 if (position < 0 || !process.argv[position + 1]) throw new Error('Private origin configuration required');
 const configurationText = await fs.readFile(process.argv[position + 1], 'utf8');
 const configuration = JSON.parse(configurationText);
+const mcpPortPath = path.join(path.dirname(process.argv[position + 1]), 'mcp-port.json');
+async function readMcpPort() {
+  try {
+    const value = JSON.parse(await fs.readFile(mcpPortPath, 'utf8'));
+    if (Number.isInteger(value.hostPort) && value.hostPort >= 1 && value.hostPort <= 65535) return value.hostPort;
+  } catch {}
+  return 8011;
+}
 const sourceHash = createHash('sha256');
-for (const file of ['origin.mjs', 'routes.mjs', 'access.mjs', 'stream-lease.mjs']) sourceHash.update(await fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), file)));
+for (const file of ['origin.mjs', 'routes.mjs', 'access.mjs', 'stream-lease.mjs', 'mcp-origin.mjs', 'mcp-gateway.mjs']) sourceHash.update(await fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), file)));
 const fingerprint = sourceHash.update(configurationText).digest('hex');
 const backend = new URL(configuration.backendOrigin);
 if (backend.protocol !== 'http:' || backend.hostname !== '127.0.0.1' || backend.pathname !== '/' || !backend.port
@@ -21,6 +30,7 @@ if (backend.protocol !== 'http:' || backend.hostname !== '127.0.0.1' || backend.
 export const server = http.createServer(async (request, response) => {
   function reject(status) { response.writeHead(status, { 'Cache-Control': 'no-store' }).end(); }
   if (request.url === '/_ops/ready' && request.method === 'GET') { response.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' }).end(JSON.stringify({ fingerprint })); return; }
+  if (request.url === '/mcp') { forwardMachine(request,response,await readMcpPort()); return; }
   if (!request.url?.startsWith('/') || request.url.startsWith('//') || request.headers.upgrade) { reject(404); return; }
   const target = new URL(request.url, 'http://127.0.0.1');
   if (target.pathname !== request.url.split('?')[0]) { reject(404); return; }
@@ -35,7 +45,7 @@ export const server = http.createServer(async (request, response) => {
   const requestBytes = route.maximumRequestBytes ?? maximumRequestBytes;
   if (length && (!/^\d+$/.test(length) || Number(length) > requestBytes)) { reject(413); return; }
   const incomingHeaders = new Headers(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, Array.isArray(value) ? value.join(', ') : value]]));
-  const headers = businessHeaders(incomingHeaders);
+  const headers = businessHeaders(incomingHeaders, route.upstreamPath);
   headers.set('X-Zhanggui-Gateway-Key', configuration.gatewaySecret);
   headers.set('X-Zhanggui-Subject', claims.sub);
   let leaseEnded = false;

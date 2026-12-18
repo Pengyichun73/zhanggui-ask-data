@@ -20,10 +20,10 @@ function focusMain() {
 <template>
   <div ref="element" :class="sessionLayout ? 'app-shell' : 'workspace'">
     <button class="workbench-skip" type="button" :inert="modal || contentInert" @click="focusMain">跳至主要内容</button>
-    <slot name="navigation" />
     <div v-if="sessionLayout" class="main-shell" :inert="contentInert">
       <TopNavigation class="workspace workbench-shared-header" :assistant-available="assistantAvailable" :opened="opened" :modal="modal" @toggle="emit('toggle', $event)">
         <template #leading><slot name="header-leading" /></template>
+        <template #session><slot name="session" /></template>
         <template #actions><slot name="header-actions" /></template>
       </TopNavigation>
       <slot />
@@ -31,6 +31,7 @@ function focusMain() {
     <template v-else>
       <TopNavigation :assistant-available="assistantAvailable" :opened="opened" :modal="modal" @toggle="emit('toggle', $event)">
         <template #leading><slot name="header-leading" /></template>
+        <template #session><slot name="session" /></template>
         <template #actions><slot name="header-actions" /></template>
       </TopNavigation>
       <slot />

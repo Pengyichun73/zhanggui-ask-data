@@ -9,6 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from zhanggui.api.routes.platform import router as platform_router
+from zhanggui.api.routes.auth import router as auth_router
+from zhanggui.auth.middleware import ApplicationAuthMiddleware, validate_auth_configuration
+from zhanggui.api.routes.mcp import router as mcp_router
 from zhanggui.api.routes.analytics import router as analytics_router
 from zhanggui.api.routes.knowledge import router as knowledge_router
 from zhanggui.api.routes.catalog import router as catalog_router
@@ -44,10 +47,13 @@ def create_app(
     checkpointer_factory: Any | None = None,
 ) -> FastAPI:
     resolved_settings = settings or load_settings()
+    validate_auth_configuration(resolved_settings)
     configure_logging(resolved_settings, "api")
     registry = capabilities or CapabilityRegistry()
     engine = create_database_engine(resolved_settings)
     session_factory = create_session_factory(engine)
+    if session_factory is not None:
+        session_factory.configure(info={"app_auth_enabled": resolved_settings.app_auth_enabled})
     analytics_engines = create_analytics_engines(resolved_settings)
     analytics_session_factories = {
         name: create_session_factory(analytics_engine)
@@ -81,6 +87,7 @@ def create_app(
         logger.info("api.stopped")
 
     app = FastAPI(title="掌柜智元 API", version="1.0.0", lifespan=lifespan)
+    app.add_middleware(ApplicationAuthMiddleware)
     app.add_middleware(RequestLoggingMiddleware)
     if resolved_settings.cors_origins:
         app.add_middleware(
@@ -135,6 +142,8 @@ def create_app(
     from zhanggui.api.media_router import router as media_router
     app.include_router(media_router)
     app.include_router(platform_router, prefix="/api/v1")
+    app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(mcp_router, prefix="/api/v1")
     app.include_router(analytics_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
     app.include_router(knowledge_upload_router, prefix="/api/v1")

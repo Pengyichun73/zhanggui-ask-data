@@ -1,3 +1,4 @@
+import { scopedStorageKey } from './storage-scope'
 import type { Mode } from '../types'
 
 export interface SessionReference {
@@ -32,14 +33,14 @@ function parseReference(value: unknown): SessionReference | null {
 }
 
 function persist(): void {
-  try { localStorage.setItem(storageKey, JSON.stringify({ version: 1, references })) } catch {}
+  try { localStorage.setItem(scopedStorageKey(storageKey), JSON.stringify({ version: 1, references })) } catch {}
 }
 
 export function listSessionReferences(localId?: string): SessionReference[] {
   if (!references) {
     references = []
     try {
-      const raw = localStorage.getItem(storageKey)
+      const raw = localStorage.getItem(scopedStorageKey(storageKey))
       if (raw && raw.length <= 128 * 1024) {
         const data = JSON.parse(raw)
         if (data?.version === 1 && Array.isArray(data.references)) {

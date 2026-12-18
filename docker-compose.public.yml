@@ -2,7 +2,15 @@ services:
   api:
     environment:
       APP_ENV: production
+      APP_AUTH_ENABLED: ${APP_AUTH_ENABLED:-false}
+      APP_AUTH_REQUIRE_GATEWAY: ${APP_AUTH_REQUIRE_GATEWAY:-true}
+      APP_AUTH_COOKIE_SECURE: ${APP_AUTH_COOKIE_SECURE:-true}
+      APP_AUTH_ORIGINS: ${APP_AUTH_ORIGINS:-}
+      ADMIN_GOVERNANCE_ENABLED: ${ADMIN_GOVERNANCE_ENABLED:-false}
       TRUSTED_GATEWAY_SECRET: ${ZHANGGUI_GATEWAY_SECRET:?Configure the private public-access runtime first}
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_KEY_MANAGEMENT_ENABLED: ${MCP_KEY_MANAGEMENT_ENABLED:-false}
+      MCP_MANAGEMENT_ORIGINS: ${MCP_MANAGEMENT_ORIGINS:-}
   worker:
     environment:
       APP_ENV: production

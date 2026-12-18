@@ -1,0 +1,196 @@
+import asyncio
+import hashlib
+import secrets
+import uuid
+from datetime import timedelta
+
+from sqlalchemy import delete, func, select
+
+from zhanggui.admin.audit import append_audit
+from zhanggui.admin.authorization import ROLE_PERMISSIONS, role_access
+from zhanggui.admin.models import AdminRoleBinding
+from zhanggui.auth.models import AppAccount, AppAuthLock, AppLoginSession, AppLoginThrottle
+from zhanggui.auth.security import hash_password, normalize_username, session_digest, verify_password
+from zhanggui.core.errors import PlatformError
+from zhanggui.storage.models import utc_now_naive
+
+
+DUMMY_PASSWORD = hash_password("not-a-real-account-password")
+
+
+def account_view(account, access):
+    return {"id": account.id, "username": account.username, "display_name": account.display_name,
+            "active": account.active, "must_change_password": account.must_change_password,
+            "roles": access["roles"], "permissions": access["permissions"]}
+
+
+async def account_lock(session):
+    if await session.get(AppAuthLock, 1, with_for_update=True) is None:
+        raise PlatformError("AUTHENTICATION_UNAVAILABLE", "账号迁移尚未准备，请联系维护者。", 503)
+
+
+def audit_account(session, actor, action, account_id, summary):
+    append_audit(session, actor=actor, action=action, target_type="app_account", target_id=account_id,
+                 command_ref=uuid.uuid4().hex, request_hash=hashlib.sha256(action.encode()).hexdigest(), summary=summary)
+
+
+class AuthService:
+    def __init__(self, factory):
+        self.factory = factory
+
+    async def login(self, username, password, address):
+        invalid = PlatformError("LOGIN_INVALID", "账号或密码不正确，或账号暂不可用。", 401)
+        try:
+            username = normalize_username(username)
+        except PlatformError:
+            username = "!invalid"
+        async with self.factory() as session, session.begin():
+            await account_lock(session)
+            now = utc_now_naive()
+            bucket = hashlib.sha256(address.encode()).hexdigest()
+            throttle = await session.get(AppLoginThrottle, bucket)
+            if throttle is None:
+                throttle = AppLoginThrottle(bucket=bucket, window_start=now, attempts=0)
+                session.add(throttle)
+            if now - throttle.window_start >= timedelta(minutes=1):
+                throttle.window_start, throttle.attempts = now, 0
+            if throttle.attempts >= 30:
+                raise PlatformError("LOGIN_RATE_LIMITED", "登录请求较频繁，请稍后再试。", 429)
+            throttle.attempts += 1
+            await session.execute(delete(AppLoginThrottle).where(AppLoginThrottle.window_start < now - timedelta(days=1)))
+            account = await session.scalar(select(AppAccount).where(AppAccount.username == username).with_for_update())
+            matches = await asyncio.to_thread(verify_password, password, account.password_hash if account else DUMMY_PASSWORD)
+            accepted = (account is not None and account.active and matches
+                        and (account.locked_until is None or account.locked_until <= now))
+            if not accepted:
+                if account and account.active and (account.locked_until is None or account.locked_until <= now):
+                    account.failed_attempts += 1
+                    if account.failed_attempts >= 5:
+                        account.locked_until = now + timedelta(minutes=15)
+                        account.failed_attempts = 0
+                result = None
+            else:
+                account.failed_attempts, account.locked_until = 0, None
+                token = secrets.token_urlsafe(32)
+                session.add(AppLoginSession(token_digest=session_digest(token), account_id=account.id,
+                                           created_at=now, expires_at=now + timedelta(hours=8)))
+                await session.execute(delete(AppLoginSession).where(AppLoginSession.expires_at <= now))
+                audit_account(session, account.owner_id, "account.login", account.id, {})
+                result = (token, account_view(account, await role_access(session, account.owner_id)))
+        if result is None:
+            raise invalid
+        return result
+
+    async def authenticate(self, token):
+        if not isinstance(token, str) or len(token) != 43:
+            raise PlatformError("APP_LOGIN_REQUIRED", "请登录掌柜智元后继续。", 401)
+        async with self.factory() as session:
+            record = await session.get(AppLoginSession, session_digest(token))
+            account = await session.get(AppAccount, record.account_id) if record and record.expires_at > utc_now_naive() else None
+            if account is None or not account.active:
+                raise PlatformError("APP_LOGIN_REQUIRED", "登录已失效，请重新登录。", 401)
+            return {**account_view(account, await role_access(session, account.owner_id)), "owner_id": account.owner_id}
+
+    async def logout(self, token):
+        if isinstance(token, str) and len(token) == 43:
+            async with self.factory() as session, session.begin():
+                await session.execute(delete(AppLoginSession).where(AppLoginSession.token_digest == session_digest(token)))
+
+    async def change_password(self, account_id, old_password, new_password):
+        encoded = await asyncio.to_thread(hash_password, new_password)
+        async with self.factory() as session, session.begin():
+            await account_lock(session)
+            account = await session.get(AppAccount, account_id, with_for_update=True)
+            if account is None or not account.active or not await asyncio.to_thread(verify_password, old_password, account.password_hash):
+                raise PlatformError("PASSWORD_CHANGE_DENIED", "原密码不正确或账号不可用。", 403)
+            if await asyncio.to_thread(verify_password, new_password, account.password_hash):
+                raise PlatformError("PASSWORD_UNCHANGED", "新密码不能与原密码相同。", 422)
+            account.password_hash, account.must_change_password = encoded, False
+            account.failed_attempts, account.locked_until, account.updated_at = 0, None, utc_now_naive()
+            await session.execute(delete(AppLoginSession).where(AppLoginSession.account_id == account.id))
+            audit_account(session, account.owner_id, "account.password.changed", account.id, {})
+
+    async def require_super(self, session, actor_id):
+        actor = await session.get(AppAccount, actor_id, with_for_update=True)
+        if actor is None or not actor.active or actor.must_change_password:
+            raise PlatformError("ADMIN_PERMISSION_REQUIRED", "当前账号不能维护用户。", 403)
+        access = await role_access(session, actor.owner_id, lock=True)
+        if "accounts.manage" not in access["permissions"]:
+            raise PlatformError("ADMIN_PERMISSION_REQUIRED", "此操作仅允许超级管理员。", 403)
+        return actor
+
+    async def list_accounts(self, actor_id, offset):
+        async with self.factory() as session:
+            await self.require_super(session, actor_id)
+            accounts = list(await session.scalars(select(AppAccount).order_by(AppAccount.created_at, AppAccount.id).offset(offset).limit(21)))
+            items = [account_view(account, await role_access(session, account.owner_id)) for account in accounts[:20]]
+            return {"items": items, "more": len(accounts) > 20}
+
+    async def create(self, *, username, display_name, password, roles, actor_id=None, bootstrap=False, owner_id=None):
+        username = normalize_username(username)
+        encoded = await asyncio.to_thread(hash_password, password)
+        async with self.factory() as session, session.begin():
+            await account_lock(session)
+            if bootstrap:
+                if await session.scalar(select(func.count()).select_from(AppAccount)):
+                    raise PlatformError("BOOTSTRAP_CLOSED", "已有账号，不能重复初始化。", 409)
+                actor_owner = "maintenance:account-bootstrap"
+                roles = ["super_admin"]
+            else:
+                actor_owner = (await self.require_super(session, actor_id)).owner_id
+            if not bootstrap and (not roles or "super_admin" in roles):
+                raise PlatformError("ACCOUNT_ROLE_RESTRICTED", "超管不能通过普通创建接口授予超级管理员。", 422)
+            if await session.scalar(select(AppAccount.id).where(AppAccount.username == username)):
+                raise PlatformError("ACCOUNT_EXISTS", "该账号已存在，请读取列表核对。", 409)
+            identifier = uuid.uuid4().hex
+            account = AppAccount(id=identifier, username=username, display_name=display_name,
+                                 owner_id=owner_id or "account:" + identifier, password_hash=encoded,
+                                 active=True, must_change_password=not bootstrap, failed_attempts=0)
+            session.add(account)
+            self.set_roles(session, account.owner_id, roles, actor_owner, [])
+            audit_account(session, actor_owner, "account.created", identifier, {"roles": roles, "legacy_owner_bound": owner_id is not None})
+            await session.flush()
+            return {**account_view(account, await role_access(session, account.owner_id)), "version": current_version if "current_version" in locals() else 1}
+
+    def set_roles(self, session, owner, roles, actor, existing):
+        records = {record.role: record for record in existing}
+        for role in set(roles) | set(records):
+            record = records.get(role)
+            if record is None:
+                record = AdminRoleBinding(owner_id=owner, role=role, version=0, created_at=utc_now_naive())
+                session.add(record)
+            record.active, record.version = role in roles, record.version + 1
+            record.granted_by, record.reason, record.updated_at = actor, "应用账号角色维护", utc_now_naive()
+
+    async def update(self, actor_id, identifier, *, active=None, roles=None, expected_version=None, password=None):
+        encoded = await asyncio.to_thread(hash_password, password) if password else None
+        async with self.factory() as session, session.begin():
+            await account_lock(session)
+            actor = await self.require_super(session, actor_id)
+            account = await session.get(AppAccount, identifier, with_for_update=True)
+            if account is None:
+                raise PlatformError("ACCOUNT_NOT_FOUND", "账号不存在。", 404)
+            existing = list(await session.scalars(select(AdminRoleBinding).where(AdminRoleBinding.owner_id == account.owner_id).with_for_update()))
+            current_version = max((record.version for record in existing), default=1)
+            if expected_version is not None and expected_version != current_version:
+                raise PlatformError("ACCOUNT_VERSION_CONFLICT", "账号角色版本已变化，请重新读取后再提交。", 409)
+            removing_super = active is False or roles is not None and "super_admin" not in roles
+            if account.active and any(record.role == "super_admin" and record.active for record in existing) and removing_super:
+                count = await session.scalar(select(func.count()).select_from(AppAccount).join(
+                    AdminRoleBinding, AdminRoleBinding.owner_id == AppAccount.owner_id).where(
+                    AppAccount.active.is_(True), AdminRoleBinding.role == "super_admin", AdminRoleBinding.active.is_(True)))
+                if count <= 1:
+                    raise PlatformError("LAST_SUPER_ADMIN", "不能停用或降权最后一个有效超管。", 409)
+            if active is not None:
+                account.active = active
+            if roles is not None:
+                self.set_roles(session, account.owner_id, roles, actor.owner_id, existing)
+            if encoded:
+                account.password_hash, account.must_change_password = encoded, True
+                account.failed_attempts, account.locked_until = 0, None
+            account.updated_at = utc_now_naive()
+            await session.execute(delete(AppLoginSession).where(AppLoginSession.account_id == identifier))
+            audit_account(session, actor.owner_id, "account.updated", identifier,
+                          {"active": account.active, "roles_changed": roles is not None, "password_reset": encoded is not None})
+            await session.flush()
+            return account_view(account, await role_access(session, account.owner_id))

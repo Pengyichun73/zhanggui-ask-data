@@ -16,6 +16,26 @@ const trail = ref<(string | null)[]>([])
 const notice = ref('')
 const page = useCatalogRead(signal => readWorkbenchPage(props.kind, cursor.value, exact.value, signal), () => allowed.value ? JSON.stringify([props.kind, exact.value, cursor.value]) : null)
 const title = computed(() => ({ express: '快递关联台账', users: '业务客户', products: '商品主数据', orders: '本人订单与物流', logistics: '本人订单关联物流' })[props.kind])
+const orderGroups = computed(() => {
+  const groups: { id: string; items: typeof page.data.value extends infer T ? T extends { items: infer I } ? I : never : never }[] = []
+  for (const item of page.data.value?.items ?? []) {
+    const id = item.values[0] ?? item.reference
+    const group = groups.find(value => value.id === id)
+    if (group) group.items.push(item)
+    else groups.push({ id, items: [item] })
+  }
+  return groups
+})
+const expanded = ref('')
+const logistics = ref<Record<string, { loading: boolean; error: string; items: { reference: string; values: (string | null)[] }[] }>>({})
+async function copyOrder(id: string) { try { await navigator.clipboard.writeText(id); notice.value = `订单编号 ${id} 已复制。` } catch { notice.value = '复制未完成，请手动选择订单编号。' } }
+async function toggleLogistics(id: string) {
+  expanded.value = expanded.value === id ? '' : id
+  if (!expanded.value || logistics.value[id]) return
+  logistics.value[id] = { loading: true, error: '', items: [] }
+  try { const value = await readWorkbenchPage('logistics', null, id, AbortSignal.timeout(15_000)); logistics.value[id] = { loading: false, error: '', items: value.items } }
+  catch (failure) { logistics.value[id] = { loading: false, error: failure instanceof Error ? failure.message : '物流暂不可读', items: [] } }
+}
 const columns = computed(() => ({ express: ['订单编号', '物流编号', '创建时间（源库）', '签收时间（源库）', '物流类别'], users: ['脱敏客户引用', '资料范围'], products: ['商品编号', '商品名称', '品牌', '型号', '目录版本'], orders: ['订单编号', '订单行编号', '商品名称', '数量', '订单状态', '创建时间（源库）', '订单物流汇总'], logistics: ['订单编号', '物流编号', '创建时间（源库）', '签收时间（源库）', '物流类别'] })[props.kind])
 function filter() {
   const input = draft.value.trim()
@@ -37,14 +57,22 @@ function restart() { cursor.value = null; trail.value = []; void page.refresh() 
   <template v-else>
     <AdminModuleNavigation v-if="admin && access.data.value" :permissions="access.data.value.permissions" :current="`/admin/${kind}`" />
     <p v-if="kind === 'users'" class="catalog-reading-note">这里是交易库业务客户，不是网站登录账号。现有源表仅登记客户编号；不提供姓名、电话、地址或冻结状态。</p>
-    <p v-else-if="kind === 'express' || kind === 'logistics' || kind === 'orders'" class="catalog-reading-note">物流属于订单关联，不能证明某件商品被分配到特定包裹；类别为空不代表运输异常。未登记实时快递轨迹。时间保留源库含义，不推断时区。</p>
+    <details v-else-if="kind === 'express' || kind === 'logistics' || kind === 'orders'" class="catalog-reading-note"><summary>数据口径说明</summary><p>物流属于订单关联，不能证明某件商品被分配到特定包裹；类别为空不代表运输异常。未登记实时快递轨迹。时间保留源库含义，不推断时区。</p></details>
     <form v-if="kind !== 'logistics'" class="workbench-record-filter" @submit.prevent="filter"><label>完整{{ kind === 'users' ? '客户' : kind === 'products' ? '商品' : '订单' }}编号<input v-model="draft" maxlength="64" autocomplete="off" placeholder="留空读取全部授权范围" /></label><button class="button secondary" type="submit">查询</button></form>
     <p v-if="notice" role="alert">{{ notice }}</p>
     <a v-if="kind === 'logistics'" href="#/orders">返回本人订单列表</a>
     <section v-if="page.loading.value" class="catalog-read-state" role="status">正在读取记录…</section>
     <section v-else-if="page.error.value" class="catalog-read-state" role="alert"><h2>记录暂不可读</h2><p>{{ page.error.value.message }}</p><button class="button secondary" type="button" @click="page.refresh">重读本页</button><button class="button secondary" type="button" @click="restart">返回第一页</button></section>
     <template v-else-if="page.data.value">
-      <div v-if="page.data.value.items.length" class="admin-audit-scroll" tabindex="0" role="region" :aria-label="`${title}，可横向滚动`"><table class="admin-audit-table"><thead><tr><th v-for="column in columns" :key="column" scope="col">{{ column }}</th><th v-if="kind === 'orders' || kind === 'products'" scope="col">详情</th></tr></thead><tbody><tr v-for="item in page.data.value.items" :key="item.reference"><td v-for="(cell, index) in item.values" :key="index">{{ cell ?? '未登记' }}</td><td v-if="kind === 'orders'"><a :href="`#/orders?order=${encodeURIComponent(item.values[0]!)}`">查看订单物流</a></td><td v-else-if="kind === 'products'"><a :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">查看商品资料</a></td></tr></tbody></table></div>
+      <div v-if="kind === 'orders' && page.data.value.items.length" class="order-card-list">
+        <article v-for="group in orderGroups" :key="group.id" class="order-card">
+          <header><code>{{ group.id }}</code><button type="button" class="button secondary" @click="copyOrder(group.id)">复制订单编号</button><span>{{ group.items[0]?.values[5] ?? '时间未登记' }}</span><span class="badge">{{ group.items[0]?.values[4] ?? '状态未登记' }}</span></header>
+          <div v-for="item in group.items" :key="item.reference" class="order-line"><strong>{{ item.values[2] ?? '商品名称未登记' }}</strong><span>订单行 {{ item.values[1] ?? '未登记' }}</span><b>数量 {{ item.values[3] ?? '未登记' }}</b></div>
+          <footer><p>{{ group.items[0]?.values[6] ?? '物流汇总未登记' }}</p><button type="button" class="button secondary" @click="toggleLogistics(group.id)">展开物流明细</button><a :href="`#/orders?order=${encodeURIComponent(group.id)}`">查看独立物流页</a></footer>
+          <section v-if="expanded === group.id" class="logistics-inline"><p v-if="logistics[group.id]?.loading" role="status">正在读取物流…</p><p v-else-if="logistics[group.id]?.error" role="alert">{{ logistics[group.id]?.error }}</p><article v-for="entry in logistics[group.id]?.items ?? []" :key="entry.reference"><p>物流编号 {{ entry.values[1] ?? '未登记' }}</p><p>类别 {{ entry.values[4] ?? '未登记' }}</p><p>创建 {{ entry.values[2] ?? '未登记' }}</p><p>签收 {{ entry.values[3] ?? '未登记' }}</p><small>未登记实时快递轨迹。</small></article><p v-if="logistics[group.id] && !logistics[group.id].loading && !logistics[group.id].items.length">当前订单没有关联物流记录。</p></section>
+        </article>
+      </div>
+      <div v-else-if="page.data.value.items.length" class="admin-audit-scroll" tabindex="0" role="region" :aria-label="`${title}，可横向滚动`"><table class="admin-audit-table"><thead><tr><th v-for="column in columns" :key="column" scope="col">{{ column }}</th><th v-if="kind === 'products'" scope="col">详情</th></tr></thead><tbody><tr v-for="item in page.data.value.items" :key="item.reference"><td v-for="(cell, index) in item.values" :key="index">{{ cell ?? '未登记' }}</td><td v-if="kind === 'products'"><a :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">查看商品资料</a></td></tr></tbody></table></div>
       <section v-else class="catalog-read-state"><h2>当前范围暂无记录</h2><p>{{ kind === 'orders' ? '可能尚未授权业务客户或没有匹配订单；不会自动读取默认演示客户。' : '可以调整完整编号条件或返回第一页。' }}</p></section>
     </template>
     <div class="gallery-controls"><button type="button" :disabled="!trail.length || page.loading.value" @click="previous">上一页</button><button type="button" :disabled="!page.data.value?.next_cursor || page.loading.value" @click="next">下一页</button><button type="button" :disabled="page.loading.value" @click="restart">重读第一页</button></div>
