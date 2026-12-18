@@ -2083,6 +2083,37 @@
         "latencyGainEstablished": false,
         "privateReport": ".deploy/analytics-l2-20261218/approved-dimensions-all-metrics.json"
       },
+      "approvedMetricDimensionMatrix": {
+        "dimensions": 6,
+        "metrics": 5,
+        "cases": 30,
+        "legacyCalls": 30,
+        "compactCalls": 30,
+        "legacyCorrect": "30/30",
+        "compactCorrect": "30/30",
+        "modelCalls": 61,
+        "automaticRetries": 1,
+        "failedCases": 0,
+        "legacyMedianModelRoundTripMs": 10489.86,
+        "legacyP90ModelRoundTripMs": 13003.21,
+        "compactMedianModelRoundTripMs": 14267.55,
+        "compactP90ModelRoundTripMs": 26778.58,
+        "meanPromptReductionPercent": 8.6585,
+        "stableCompactLatencyBenefitProven": false,
+        "privateReport": ".deploy/analytics-l2-20261218/approved-metric-dimension-matrix.json"
+      },
+      "approvedMetricDimensionPairedLatency": {
+        "pairs": 30,
+        "allPairsCorrect": true,
+        "compactFasterPairs": 6,
+        "legacyFasterPairs": 24,
+        "meanDiffCompactMinusLegacyMs": 4382.7367,
+        "normal95CiMs": [1320.8265, 7444.6469],
+        "bootstrap95CiMs": [1417.5373, 7342.1537],
+        "latencyGainEstablished": false,
+        "compactProductionEnabled": false,
+        "privateReport": ".deploy/analytics-l2-20261218/approved-metric-dimension-paired-latency.json"
+      },
       "twentyPairLatencySummary": {
         "privateReport": ".deploy/analytics-l2-20261218/paired-latency-summary-20.json",
         "sources": [".deploy/analytics-l2-20261218/year-filter-guard-01.json", ".deploy/analytics-l2-20261218/year-filter-guard-02-03.json", ".deploy/analytics-l2-20261218/paired-20-rounds.json"],
@@ -2178,8 +2209,8 @@
     },
     "remainingGates": [
       "external-provider-long-queue-observation",
-      "full-l2-business-question-quality",
-      "stable-compact-latency-evidence",
+      "natural-language-l2-variation-and-combination-coverage",
+      "investigate-compact-latency-regression-with-provider-network-telemetry",
       "complex-multi-target-extended-gold",
       "ga-production-enablement-review"
     ],

@@ -34,9 +34,9 @@ _EXPLAIN_PREFIX = re.compile(r"^explain\s+(?:format\s*=\s*\w+\s+)?", re.IGNORECA
 # 问题含“分组维度”语义时，SQL 必须出现 GROUP BY。
 # “每月/每季/每年”本身既是分组意图，也是时间维度；不能把它们误判成纯筛选聚合。
 # 路由组可能落到不同模型，这一层是确定性的兜底，不依赖模型是否遵守提示词。
-_GROUP_INTENT = re.compile(r"(各|按|每个|每一|分别|分组|每月|每季|每年|每日|每天|最高|最低|前\s*\d+|top\s*\d+)", re.IGNORECASE)
+_GROUP_INTENT = re.compile(r"(各|按|每个|每一|分别|分组|每月|每个月|每季|每季度|每年|每日|每天|最高|最低|前\s*\d+|top\s*\d+)", re.IGNORECASE)
 _DIMENSION_TERM = re.compile(
-    r"(地区|区域|大区|省份|城市|国家|品牌|品类|商品|产品|客户|会员|性别|渠道|月份|季度|年份|每月|每季|每年|每日|每天)"
+    r"(地区|区域|大区|省份|城市|国家|品牌|品类|商品|产品|客户|会员|性别|渠道|月份|季度|年份|每月|每个月|每季|每季度|每年|每日|每天)"
 )
 _GROUP_BY = re.compile(r"\bgroup\s+by\b", re.IGNORECASE)
 _UNSUPPORTED_DIMENSION = re.compile(r"(?:按|各|每个|每一|分别)(?:城市|渠道)")
