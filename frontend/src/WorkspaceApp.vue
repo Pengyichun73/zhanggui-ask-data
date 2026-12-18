@@ -125,6 +125,9 @@ function showContext() {
   contextOpen.value = true
   void nextTick(() => drawer.value?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }))
 }
+function closeSessionMenu() {
+  if (sessionMenu.value) sessionMenu.value.open = false
+}
 </script>
 
 <template>
@@ -134,10 +137,10 @@ function showContext() {
   <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
     <template #session>
       <div class="session-capsule" aria-label="会话切换">
-        <details ref="sessionMenu" class="session-history">
+        <details ref="sessionMenu" class="session-history" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open = false; (event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus({ preventScroll: true }) }" @focusout="event => { if (sessionMenu && !sessionMenu.contains(event.relatedTarget as Node)) sessionMenu.open = false }">
           <summary><span>当前会话</span><strong>{{ session.title }}</strong><Icon name="chevron-down" :size="14" /></summary>
           <nav aria-label="最近会话">
-            <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button" :class="{ selected: item.id === state.sessionId }" @click="selectSession(item.id)">{{ item.title }}</button>
+            <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button" :class="{ selected: item.id === state.sessionId }" @click="selectSession(item.id); closeSessionMenu()">{{ item.title }}</button>
           </nav>
         </details>
         <button class="session-new" type="button" aria-label="新建会话" @click="createSession">＋ 新建</button>
