@@ -147,7 +147,7 @@ class ModelObservationCallback(AsyncCallbackHandler):
 
     def __init__(self, state: ExecutionState) -> None:
         self.state = state
-        self.active: dict[uuid.UUID, tuple[float, dict[str, Any]]] = {}
+        self.active: dict[uuid.UUID, list[float, dict[str, Any], float | None]] = {}
 
     async def on_chat_model_start(
         self, serialized: dict[str, Any], messages: list[Any], *, run_id: uuid.UUID,
@@ -174,14 +174,14 @@ class ModelObservationCallback(AsyncCallbackHandler):
             "prompt_version": (metadata or {}).get("prompt_version"),
             "model": settings.llm_model, "provider": settings.llm_provider,
         }
-        self.active[run_id] = (time.monotonic(), fields)
+        self.active[run_id] = [time.monotonic(), fields, None]
         logger.info("ai.model.started", extra=fields)
 
     async def on_llm_end(self, response: LLMResult, *, run_id: uuid.UUID, **kwargs: Any) -> None:
         observation = self.active.pop(run_id, None)
         if observation is None:
             return
-        started, fields = observation
+        started, fields, ttft_ms = observation
         counts, response_model = _usage(response)
         reported = counts["total_tokens"] is not None
         if reported:
@@ -193,12 +193,20 @@ class ModelObservationCallback(AsyncCallbackHandler):
             **fields, **counts, "response_model": response_model, "usage_reported": reported,
             "duration_ms": round((time.monotonic() - started) * 1000, 2),
             "llm_total_ms": round((time.monotonic() - started) * 1000, 2),
+            "llm_ttft_ms": ttft_ms,
         })
+
+    async def on_llm_new_token(
+        self, token: str, chunk: Any, *, run_id: uuid.UUID, **kwargs: Any,
+    ) -> None:
+        observation = self.active.get(run_id)
+        if observation is not None and observation[2] is None:
+            observation[2] = round((time.monotonic() - observation[0]) * 1000, 2)
 
     async def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
         observation = self.active.pop(run_id, None)
         if observation is not None:
-            started, fields = observation
+            started, fields, _ = observation
             logger.warning("ai.model.failed", extra={
                 **fields, "exception_type": type(error).__name__, "error_code": safe_error_code(error),
                 "duration_ms": round((time.monotonic() - started) * 1000, 2),

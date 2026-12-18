@@ -62,6 +62,33 @@ async def test_real_sdk_callbacks_record_usage_without_prompt_or_answer(recorded
 
 
 @pytest.mark.asyncio
+async def test_streaming_first_token_records_ttft_and_non_streaming_stays_null(recorded_logs, logging_settings):
+    streaming_model = GenericFakeChatModel(messages=iter([AIMessage(content="synthetic-private-answer")]))
+
+    async def stream_execute(payload, context):
+        async for _ in streaming_model.astream("synthetic-private-prompt", config=invocation_config()):
+            pass
+        return {}
+
+    await execute_function(stream_execute, logging_settings)
+    completed = next(record for record in recorded_logs.records() if record["event"] == "ai.model.completed")
+    assert isinstance(completed["llm_ttft_ms"], (int, float)) and completed["llm_ttft_ms"] >= 0
+    assert completed["llm_ttft_ms"] <= completed["llm_total_ms"]
+
+    recorded_logs.stream.seek(0)
+    recorded_logs.stream.truncate(0)
+    non_streaming_model = GenericFakeChatModel(messages=iter([AIMessage(content="synthetic-private-answer")]))
+
+    async def invoke_execute(payload, context):
+        await non_streaming_model.ainvoke("synthetic-private-prompt", config=invocation_config())
+        return {}
+
+    await execute_function(invoke_execute, logging_settings)
+    completed = next(record for record in recorded_logs.records() if record["event"] == "ai.model.completed")
+    assert completed["llm_ttft_ms"] is None and completed["llm_total_ms"] >= 0
+
+
+@pytest.mark.asyncio
 async def test_model_call_limit_prevents_second_provider_invocation(recorded_logs, logging_settings):
     model = offline_model(count=2)
     settings = logging_settings.model_copy(update={"ai_max_model_calls": 1})
