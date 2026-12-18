@@ -2138,6 +2138,25 @@
         "cancellationReceiptLoss": "passed via state recovery, idempotent replay and single terminal event",
         "registeredCapabilityRestart": "passed after forced worker termination with attempt fencing and one completion event"
       }
+      ,
+      "naturalLanguageCombination20261218": {
+        "revision": "34914cd26cea3cce2478318b73fe4761bc64d4d6",
+        "cases": 6,
+        "legacyCorrect": "6/6",
+        "compactCorrect": "6/6",
+        "modelRequests": 12,
+        "automaticRetries": 0,
+        "legacyMedianModelRoundTripMs": 10354.78,
+        "compactMedianModelRoundTripMs": 8645.65,
+        "fixedGuardDefect": "每个月 was not recognized as grouping intent",
+        "guardRegressionPassed": 36,
+        "analyticsBoundaryPassed": 33,
+        "deployedApiWorkerRevisionMatch": true,
+        "healthz": 200,
+        "productionSwitchesChanged": false,
+        "fullBusinessQuestionSetProven": false,
+        "privateReport": ".deploy/analytics-l2-20261218/natural-language-combination-v1.json"
+      }
     },
     "latestL3Continuation": {
       "privateReport": ".deploy/analytics-l2-20261218/l3-current-continuation.json",
@@ -2209,7 +2228,6 @@
     },
     "remainingGates": [
       "external-provider-long-queue-observation",
-      "natural-language-l2-variation-and-combination-coverage",
       "investigate-compact-latency-regression-with-provider-network-telemetry",
       "complex-multi-target-extended-gold",
       "ga-production-enablement-review"
