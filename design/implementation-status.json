@@ -1,5 +1,5 @@
 {
-  "updatedOn": "2026-12-16",
+  "updatedOn": "2026-12-18",
   "dualWorkbenchD4": {
     "status": "core_runtime_acceptance_passed_publication_and_design_pending",
     "report": "../docs/redesign-v2/15-dual-workbench-d4-acceptance.md",
@@ -1554,7 +1554,7 @@
     "pdfAccessedOrGenerated": false,
     "ready": false
   },
-  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. The two N2 cross-capability cases are owner-confirmed. The approved L2 scope is frozen in evaluation/analytics/approved-business-scope-v1.json, but full-business question coverage and quality scoring remain incomplete. Remaining: full-library factual scoring, full L2 business question quality scoring, real cached recovery, N3 cross-device continuation, N4 public WAN/browser, public OTP/Turnstile/app revocation. ready=false.",
+  "nextPhase": "Limited acceptance recorded for N1, N2, N3, N4, L1, BM25/Hybrid and rerank budget. The owner confirmed all review options and the approved L2 scope. Current fixed, expanded, business-gap and six-dimension L2 samples pass correctness, but the 20-pair compact latency summary still crosses zero and full-business answer quality remains unproven. L3 now has a fresh 82-document runtime metadata/scope audit, an 8-case decomposition boundary matrix, four single-process paired cache observations, real-provider HTTP 400/client-timeout coverage, and a 12-case service-side delay/non-JSON safe-fallback matrix; full-library human factual scoring, complex multi-target evidence quality, real external provider long-queue behavior and multi-replica cache distribution remain open. Public invited-access authentication and scoped lifecycle acceptance are recorded for the 2026-12-04 version; later source changes require re-acceptance. Also remaining: real cached recovery, N3 cross-device continuation, N4 public WAN/browser and GA review. ready=false.",
   "n4IsolatedRerun20261216": {
     "status": "limited_isolated_browser_passed",
     "viewports": [
@@ -2067,12 +2067,120 @@
         "pendingCase": "asus-brightness-transcription",
         "originalPdfVerified": false
       },
-      "stableCompactLatencyProven": false
+      "stableCompactLatencyProven": false,
+      "humanConfirmedAllReviewOptions": true,
+      "currentRevisionBusinessGapMatrix": {
+        "legacyCorrect": "5/5",
+        "compactCorrect": "5/5"
+      },
+      "approvedDimensionMatrix": {
+        "dimensions": 6,
+        "metrics": 5,
+        "legacyCorrect": "6/6",
+        "compactCorrect": "6/6",
+        "deterministicCorrect": "1/1",
+        "modelCalls": 12,
+        "latencyGainEstablished": false,
+        "privateReport": ".deploy/analytics-l2-20261218/approved-dimensions-all-metrics.json"
+      },
+      "twentyPairLatencySummary": {
+        "privateReport": ".deploy/analytics-l2-20261218/paired-latency-summary-20.json",
+        "sources": [".deploy/analytics-l2-20261218/year-filter-guard-01.json", ".deploy/analytics-l2-20261218/year-filter-guard-02-03.json", ".deploy/analytics-l2-20261218/paired-20-rounds.json"],
+        "pairs": 20,
+        "allPairsCorrect": true,
+        "compactFasterPairs": 15,
+        "legacyFasterPairs": 5,
+        "ties": 0,
+        "meanDiffCompactMinusLegacyMs": -4096.233,
+        "confidenceInterval95Ms": [-9074.33, 881.87],
+        "bootstrap95PercentileMs": [-9481.6, 218.83],
+        "stableBenefitProven": false,
+        "modelCallsAddedToSummary": 0
+      },
+      "l4FaultMatrix20261218": {
+        "privateReport": ".deploy/l4-fault-matrix-20261218/report.json",
+        "allPassed": true,
+        "cleanupComplete": true,
+        "modelCalls": 0,
+        "tradeDatabaseWrites": 0,
+        "streamDisconnectResume": "passed over loopback TCP with ordered persisted replay and terminal recovery",
+        "cancellationReceiptLoss": "passed via state recovery, idempotent replay and single terminal event",
+        "registeredCapabilityRestart": "passed after forced worker termination with attempt fencing and one completion event"
+      }
+    },
+    "latestL3Continuation": {
+      "privateReport": ".deploy/analytics-l2-20261218/l3-current-continuation.json",
+      "humanConfirmationOptionsAccepted": true,
+      "apiRunning": true,
+      "workerRunning": true,
+      "publishedRevisions": 82,
+      "publishedPages": 6407,
+      "publishedChunks": 23539,
+      "embeddedIndexedMismatch": 0,
+      "humanGoldCases": 16,
+      "humanGoldDocuments": 3,
+      "quotedTitleScopeExact": "82/82",
+      "bareTitleScope": {"specific": 61, "general": 13, "ambiguous": 8},
+      "multiTargetBoundaryCases": 8,
+      "cacheRepeatPairs": 4,
+      "cacheResultsStableAndInScope": true,
+      "cacheStableLatencyBenefitProven": false,
+      "rerankInjectedFailures": 12,
+      "safeFallbacks": 12,
+      "completeGoldRetained": "3/12",
+      "externalModelGenerations": 0,
+      "businessWrites": 0,
+      "collectionWrites": 0,
+      "ingestionEnabled": false,
+      "fullLibraryAnswerQualityProven": false,
+      "liveProviderFaultInjected": true,
+      "liveProviderFaultMatrix": {
+        "report": ".deploy/analytics-l2-20261218/real-provider-rerank-fault-matrix.json",
+        "mode": "real-provider-endpoint-http-400-and-client-timeout",
+        "cases": 8,
+        "safeScopeFallbacks": "8/8",
+        "successBaselineComplete": "4/4",
+        "completeGoldRetainedHttp400": "2/4",
+        "completeGoldRetainedClientTimeout": "2/4",
+        "realExternalRerankerCalls": 12,
+        "embeddingCalls": 18,
+        "businessWrites": 0,
+        "collectionWrites": 0,
+        "coversServiceSideQueueFault": false,
+        "coversHttp200NonJson": false
+      },
+      "compactPairedLatencySummary": {
+        "report": ".deploy/analytics-l2-20261218/compact-paired-latency-summary.json",
+        "pairs": 12,
+        "compactFasterPairs": 7,
+        "legacyFasterPairs": 5,
+        "meanDiffCompactMinusLegacyMs": -195.73,
+        "confidenceInterval95Ms": [-4456.12, 4064.65],
+        "stableBenefitProven": false,
+        "modelCallsAdded": 0
+      },
+      "rerankServiceSideFaultMatrix": {
+        "report": ".deploy/analytics-l2-20261218/rerank-service-side-fault-matrix.json",
+        "controlledService": "loopback_http_inside_deployed_api",
+        "cases": 12,
+        "safeScopeFallbacks": "12/12",
+        "completeGoldRetainedSuccess": "1/4",
+        "completeGoldRetainedServerSideDelay": "1/4",
+        "completeGoldRetainedHttp200NonJson": "1/4",
+        "rerankerCalls": 18,
+        "embeddingCalls": 18,
+        "externalGenerationModelCalls": 0,
+        "businessWrites": 0,
+        "collectionWrites": 0,
+        "externalProviderLongQueueProven": false
+      },
+      "ready": false
     },
     "remainingGates": [
-      "live-reranker-provider-failure-matrix",
+      "external-provider-long-queue-observation",
       "full-l2-business-question-quality",
       "stable-compact-latency-evidence",
+      "complex-multi-target-extended-gold",
       "ga-production-enablement-review"
     ],
     "ready": false,
