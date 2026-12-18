@@ -66,10 +66,21 @@
     { "id": "ga01_source_review", "status": "completed_static_only", "evidence": "deploy/catalog-ga-review.md" },
     { "id": "ga02_data_provenance", "status": "completed_static_only", "evidence": "deploy/catalog-ga-review.md" },
     { "id": "ga03_release_runbook", "status": "completed_static_only", "evidence": "deploy/catalog-ga-runbook.md" },
-    { "id": "migration_and_seed_import", "status": "pending", "reason": "No database operation authorized for this phase" },
+    { "id": "migration_and_seed_import", "status": "pending", "reason": "2026-12-18 read-only: live catalog columns and named constraints match 0009/0010 and the ORM. Four SKUs and two import batches already exist. The gate stays pending because this was not a current-fingerprint apply, and M1-M4, browser/CSV, public readback, and publication authorization are still absent." },
     { "id": "m1_m4_runtime_acceptance", "status": "pending", "reason": "No services, tests, model or vector calls authorized for this phase" },
     { "id": "browser_and_csv_acceptance", "status": "pending", "reason": "No browser or spreadsheet acceptance performed" },
     { "id": "public_identity_and_release_readback", "status": "pending", "reason": "No public release or identity flow exercised" },
     { "id": "ga04_user_publication_authorization", "status": "pending", "reason": "Starting GA preparation is not authorization to commit, push, migrate or publish" }
   ]
+  ,
+  "schemaReadback20261218": {
+    "mode": "read-only information_schema via running API",
+    "apiRevision": "8a9205c843fb64aa9eab7ee149c9d1f52b36095e",
+    "tablesMatched": ["catalog_categories", "catalog_products", "catalog_skus", "catalog_spec_attributes", "catalog_spec_values", "catalog_document_links", "catalog_legacy_sku_links", "catalog_import_batches", "catalog_images", "catalog_galleries", "catalog_admin_commands"],
+    "columnMismatch": [],
+    "namedConstraintsPresent": true,
+    "skuCount": 4,
+    "importBatches": 2,
+    "closesGate": false
+  }
 }
