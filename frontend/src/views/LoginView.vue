@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { auth, authRequest, notifyAccountChange, readLogin } from '../services/auth'
 import WorkbenchThemeMenu from '../components/workspace/WorkbenchThemeMenu.vue'
+import { catalogEnabled } from '../features/catalog/features'
 
 const username = ref('')
 const password = ref('')
@@ -19,7 +20,7 @@ async function submit() {
     if (changing.value) await authRequest('/auth/password', { method: 'POST', body: JSON.stringify({ old_password: password.value, new_password: newPassword.value }) })
     else await authRequest('/auth/login', { method: 'POST', body: JSON.stringify({ username: username.value, password: password.value }) })
     notifyAccountChange()
-    if (window.location.hash === '#/login') window.location.hash = '/workspace'
+    if (window.location.hash === '#/login') window.location.hash = catalogEnabled ? '/catalog' : '/workspace'
     window.location.reload()
   } catch (value) { error.value = value instanceof Error ? value.message : '登录未完成，请稍后重试。' }
   finally { password.value = ''; newPassword.value = ''; confirmation.value = ''; busy.value = false }
