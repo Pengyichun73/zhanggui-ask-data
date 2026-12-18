@@ -2211,6 +2211,20 @@
         "scope": "one bounded synthetic rerank call; early response proves current low queue, not absence of future queues",
         "ready": true,
         "privateReport": ".deploy/analytics-l2-20261218/external-provider-long-queue-observation.json"
+      },
+      "complexMultiTargetExtendedGold": {
+        "executed": true,
+        "approvedCases": ["lenovo-multi-goal", "two-manuals"],
+        "approvedReviewStatus": "all approved with evidence and scope checked",
+        "scope": "specific",
+        "selectedEvidence": "2/2 reference chunks retained for each case",
+        "modelGenerationCalls": 0,
+        "externalEmbeddingCalls": 4,
+        "externalRerankerCalls": 4,
+        "businessWrites": 0,
+        "collectionWrites": 0,
+        "ready": true,
+        "privateReport": ".deploy/analytics-l2-20261218/complex-multi-target-extended-gold.json"
       }
     },
     "latestL3Continuation": {
@@ -2297,10 +2311,26 @@
         "scope": "one bounded synthetic rerank call; early response proves current low queue, not absence of future queues",
         "ready": true,
         "privateReport": ".deploy/analytics-l2-20261218/external-provider-long-queue-observation.json"
+      },
+      "complexMultiTargetExtendedGold": {
+        "executed": true,
+        "approvedCases": [
+          "lenovo-multi-goal",
+          "two-manuals"
+        ],
+        "approvedReviewStatus": "all approved with evidence and scope checked",
+        "scope": "specific",
+        "selectedEvidence": "2/2 reference chunks retained for each case",
+        "modelGenerationCalls": 0,
+        "externalEmbeddingCalls": 4,
+        "externalRerankerCalls": 4,
+        "businessWrites": 0,
+        "collectionWrites": 0,
+        "ready": true,
+        "privateReport": ".deploy/analytics-l2-20261218/complex-multi-target-extended-gold.json"
       }
     },
     "remainingGates": [
-      "complex-multi-target-extended-gold",
       "ga-production-enablement-review"
     ],
     "ready": false,
