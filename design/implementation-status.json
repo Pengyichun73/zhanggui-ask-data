@@ -2014,6 +2014,25 @@
       "reconfirmedOn": "2026-12-18",
       "reconfirmationScope": "same listed options only; does not authorize GA publication or production switches"
     },
+    "runtimeFlagReadback20261218": {
+      "apiRevision": "8a9205c843fb64aa9eab7ee149c9d1f52b36095e",
+      "workerRevision": "8a9205c843fb64aa9eab7ee149c9d1f52b36095e",
+      "healthz": 200,
+      "analyticsDeterministicEnabled": true,
+      "analyticsCompactContextEnabled": false,
+      "knowledgeRerankBudgetEnabled": true,
+      "knowledgeHybridRetrievalEnabled": true,
+      "knowledgeNativeBm25Enabled": true,
+      "knowledgeIngestEnabled": false,
+      "latestPublishedDocuments": 82,
+      "publishedPages": 6407,
+      "publishedChunks": 23539,
+      "embeddedOrIndexedMismatch": 0,
+      "catalogSkus": 4,
+      "catalogImportBatches": 2,
+      "catalogCountsCloseGa": false,
+      "privateReport": "../.deploy/analytics-l2-20261218/runtime-flag-readback.json"
+    },
     "l3Release": {
       "gitRevision": "6393c9ff281b3add9f313481ac573343d45acb3a",
       "focusedRegressionPassed": 83,

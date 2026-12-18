@@ -29,7 +29,7 @@
 - 公网认证闭环已有项目级验收记录：2026-12-04 `acceptance.json` ready 为 true，包含真人登录、匿名拒绝、应用撤销后重新认证、Vercel/源站防绕过、生产资源哈希、业务只读、SSE、Tunnel 失败关闭、重复启动与范围化停止。该记录只证明当时版本；后续代码或云配置变更仍需重新验收。
 - 2026-12-15 的 L1–L4 一轮报告记录了 Vercel、Worker 和本机 API/Worker 部署，但来源是当时未提交的本机源码直发；Stage 4/5 的追加结果是在其后产生。该发布记录不能自动证明所有追加代码已部署或由 Git 追踪。
 - 工作区基线为 `4005d35`，当天相关实现、测试文件和报告目前有大量未提交改动。计划阶段不据此推断当前线上源代码版本；执行发布前需重新计算工作区与各部署目标指纹。
-- `ANALYTICS_DETERMINISTIC_ENABLED`、`ANALYTICS_COMPACT_CONTEXT_ENABLED` 与 `KNOWLEDGE_RERANK_BUDGET_ENABLED` 按现有记录保持关闭。Milvus 原生 BM25 旁路与知识 Hybrid 开关的部署/配置记录需在下一次运行验收时回读确认，不能根据状态文件单独推断当前实时值。
+- 2026-12-18 已从当前 API 与 Worker 进程回读配置，不输出连接串或密钥：`ANALYTICS_DETERMINISTIC_ENABLED=true`、`KNOWLEDGE_RERANK_BUDGET_ENABLED=true`、`KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED=true`、`KNOWLEDGE_NATIVE_BM25_ENABLED=true`；`ANALYTICS_COMPACT_CONTEXT_ENABLED=false`、`KNOWLEDGE_INGEST_ENABLED=false`。两侧镜像 revision 都是 `8a9205c`。最新资料修订 82/82 已发布，页数 6,407、切片 23,539，嵌入和索引差异为 0；失败、排队、解析中和需 OCR 的记录只存在于旧修订。目录现有 4 个 SKU、2 个导入批次、13 条规格值和 4 条文档链接。这些计数不关闭 GA 门禁。
 - `ready=false` 继续保留；不因某一算法题集通过或容器健康就宣布 GA。
 
 ## 2. 执行顺序
