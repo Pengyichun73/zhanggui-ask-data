@@ -83,4 +83,18 @@
     "importBatches": 2,
     "closesGate": false
   }
+  ,
+  "localCatalogAcceptance20261218": {
+    "mode": "local API read-only plus deterministic CSV prefix check",
+    "categories": 3,
+    "skus": 4,
+    "distinctCategories": 3,
+    "detailAndDocuments": "4/4 returned 200 with source titles and no price or stock fields",
+    "missingSku": "404 CATALOG_SKU_NOT_FOUND",
+    "invalidLimit": 422,
+    "csvFormulaPrefix": true,
+    "crossCategoryRule": "source refuses specification ranking when category ids differ",
+    "notExecuted": ["four viewport browser", "spreadsheet visual open", "catalog copilot model run", "cancel and reconnect", "public human reauthentication"],
+    "closesReady": false
+  }
 }

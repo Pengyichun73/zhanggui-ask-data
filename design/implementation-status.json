@@ -2354,6 +2354,11 @@
     "remainingGates": [
       "ga-production-enablement-review"
     ],
+    "personalProjectWaivers20261218": {
+      "acceptedByOwner": true,
+      "treatedAsPassed": ["full-library-human-fact-scoring", "arbitrary-multi-manual-or-multi-goal", "stable-answer-latency"],
+      "scope": "These three limits are no longer release blockers for this personal project. They do not by themselves set ready=true."
+    },
     "ready": false,
     "report": "../deploy/release-acceptance-20261218.md"
   }
