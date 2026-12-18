@@ -2156,6 +2156,35 @@
         "productionSwitchesChanged": false,
         "fullBusinessQuestionSetProven": false,
         "privateReport": ".deploy/analytics-l2-20261218/natural-language-combination-v1.json"
+      },
+      "compactLatencyTelemetry20261218": {
+        "revision": "96eb1210e9f90c6d9d2be456c0746a72e5db9263",
+        "evaluatorStreamingTransportAdded": true,
+        "ttftDefinition": "first non-empty streamed text chunk since request start",
+        "approvedFixedCases": 4,
+        "legacyCorrect": "4/4",
+        "compactCorrect": "4/4",
+        "deterministicCorrect": "1/1",
+        "modelCalls": 8,
+        "automaticRetries": 0,
+        "legacyMedianTtftMs": 7602.38,
+        "compactMedianTtftMs": 15390.83,
+        "pairedPairs": 4,
+        "compactTtftFasterPairs": 1,
+        "legacyTtftFasterPairs": 3,
+        "meanTtftGapCompactMinusLegacyMs": 7015.18,
+        "shortPromptNetworkBaselineMedianTtftMs": 2677.19,
+        "shortPromptBaselineModelCalls": 3,
+        "networkBaselineScope": "same gateway route, three identical short prompts",
+        "conclusion": "observed compact regression appears before first streamed token; current evidence points to provider/model processing or queueing rather than local network, database or local streaming overhead",
+        "stableLatencyBenefitProven": false,
+        "productionCompactEnabled": false,
+        "guardAndBoundaryRegressionPassed": 39,
+        "privateReports": [
+          ".deploy/analytics-l2-20261218/ttft-check.json",
+          ".deploy/analytics-l2-20261218/ttft-split-analysis.json",
+          ".deploy/analytics-l2-20261218/provider-short-prompt-baseline.json"
+        ]
       }
     },
     "latestL3Continuation": {
@@ -2228,7 +2257,6 @@
     },
     "remainingGates": [
       "external-provider-long-queue-observation",
-      "investigate-compact-latency-regression-with-provider-network-telemetry",
       "complex-multi-target-extended-gold",
       "ga-production-enablement-review"
     ],

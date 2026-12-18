@@ -121,6 +121,14 @@
 - 当前配置 `KNOWLEDGE_INGEST_ENABLED=false`，入库容器未运行；接口中的 `actual_enabled=true` 属于最近一次心跳记录，心跳已过期，不能当作当前任务仍在运行。本轮不启动 OCR、入库、Embedding 或索引重建。
 - 宿主机只读审计脚本因独立客服 MySQL 连接缺少安全连接参数而未完成，未修改该连接配置；平台知识状态以 API 只读接口为准。该连接参数问题属于后续运维审计工具适配项，不改变当前已发布知识结论。
 
+## 2026-12-18 Compact 首块延迟拆分
+
+- 已为 L2 评估器接入流式传输首块计时（`llm_ttft_ms`），并保持 SQL 完整性、用法、返回模型和错误处理契约不变。`scripts/evaluate-analytics-l2.py` 已包含该能力。
+- 在 4 个已批准固定题上完成一轮 Legacy/Compact 对照：Legacy `4/4`、Compact `4/4`、确定性 `1/1` 正确，8 次模型请求均未触发自动重试。该项改动已完成定向守卫与上下文边界回归 `39 passed`。
+- 4 组配对中，Compact 仅 `1` 对更快，Legacy `3` 对更快；Legacy 首块中位 `7,602ms`，Compact `15,391ms`，配对均值差为 Compact 慢约 `7,015ms`。同一网关短提示三次基线首块中位约 `2,677ms`，说明 Compact 观察到的回归主要发生在首个流式 Token 之前，当前证据指向模型/提供方处理或排队，而非本地网络、数据库或本地流式开销。
+- 本次结果仍是一个单轮固定题集观察，不证明稳定延迟分布；网关不单独暴露提供方处理与网络传输耗时，因此该拆分不能把处理与网络完全分离。生产 Compact 开关未启用，总体 `ready=false` 保持不变。
+- 脱敏运行报告位于 `.deploy/analytics-l2-20261218/ttft-check.json`、`.deploy/analytics-l2-20261218/ttft-split-analysis.json` 与 `.deploy/analytics-l2-20261218/provider-short-prompt-baseline.json`，均不入 Git。
+
 ## 2026-12-18 自然语言 L2 首轮扩展与部署
 
 - 新增 6 个自然语言改写、明确取值过滤和组合维度案例。修复前发现“每个月”被守卫误判为非分组查询；扩展守卫正则后，完整复跑结果为 Legacy `6/6`、Compact `6/6`，共 12 次模型请求且无自动重试。

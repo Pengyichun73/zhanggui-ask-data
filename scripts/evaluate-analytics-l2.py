@@ -271,13 +271,33 @@ class MeasuredModel:
     def __init__(self, model: Any) -> None:
         self.model = model
         self.calls = 0
+        self.ttft_ms: list[float] = []
         self.usage: Any = None
         self.returned_model: Any = None
         self.finish_reason: Any = None
 
     async def ainvoke(self, prompt: str) -> Any:
         self.calls += 1
-        message = await self.model.ainvoke(prompt)
+        stream_started = time.perf_counter()
+        first_token_recorded = False
+        chunks = []
+        try:
+            async for chunk in self.model.astream(prompt):
+                if not first_token_recorded and getattr(chunk, "text", ""):
+                    self.ttft_ms.append(round((time.perf_counter() - stream_started) * 1000, 2))
+                    first_token_recorded = True
+                chunks.append(chunk)
+        except Exception:
+            if chunks:
+                message = None
+                for item in chunks:
+                    message = item if message is None else message + item
+            if message is None:
+                raise
+        else:
+            message = None
+            for item in chunks:
+                message = item if message is None else message + item
         metadata = getattr(message, "response_metadata", {}) or {}
         self.usage = getattr(message, "usage_metadata", None) or metadata.get("token_usage")
         self.returned_model = metadata.get("model_name") or metadata.get("model")
@@ -356,6 +376,7 @@ async def run_case(mode: str, model: Any, state: dict[str, Any], reference: str,
             "model_round_trip_ms", round((time.perf_counter() - invoke_started) * 1000, 2)
         )
         result["model_calls"] = measured.calls
+        result["llm_ttft_ms"] = round(mean(measured.ttft_ms), 2) if measured.ttft_ms else None
         result["total_ms"] = round((time.perf_counter() - started) * 1000, 2)
         result["usage"] = measured.usage
         result["returned_model"] = measured.returned_model
