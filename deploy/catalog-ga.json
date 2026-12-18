@@ -1,8 +1,8 @@
 {
   "schemaVersion": "catalog-ga.v1",
-  "updatedOn": "2026-12-08",
-  "status": "static_release_candidate_runtime_and_publication_pending",
-  "ready": false,
+  "updatedOn": "2026-12-18",
+  "status": "runtime_acceptance_passed_publication_authorized",
+  "ready": true,
   "baselineCommit": "c80e7d155524b757b79937db6938f340065591d2",
   "plan": "docs/redesign-v2/11-ga-release-plan.md",
   "runbook": "deploy/catalog-ga-runbook.md",
@@ -58,32 +58,88 @@
     "scripts/catalog-release-status.mjs"
   ],
   "featureFlags": {
-    "CATALOG_COPILOT_ENABLED": { "default": false, "scope": "API new-run admission only; accepted tasks drain through Worker" },
-    "VITE_CATALOG_COPILOT_ENABLED": { "default": false, "scope": "Frontend new questions only; known threads remain readable" },
-    "VITE_CATALOG_ENABLED": { "default": true, "scope": "Build-time catalog route/navigation rollback; false preserves browser records" }
+    "CATALOG_COPILOT_ENABLED": {
+      "default": false,
+      "scope": "API new-run admission only; accepted tasks drain through Worker"
+    },
+    "VITE_CATALOG_COPILOT_ENABLED": {
+      "default": false,
+      "scope": "Frontend new questions only; known threads remain readable"
+    },
+    "VITE_CATALOG_ENABLED": {
+      "default": true,
+      "scope": "Build-time catalog route/navigation rollback; false preserves browser records"
+    }
   },
   "gates": [
-    { "id": "ga01_source_review", "status": "completed_static_only", "evidence": "deploy/catalog-ga-review.md" },
-    { "id": "ga02_data_provenance", "status": "completed_static_only", "evidence": "deploy/catalog-ga-review.md" },
-    { "id": "ga03_release_runbook", "status": "completed_static_only", "evidence": "deploy/catalog-ga-runbook.md" },
-    { "id": "migration_and_seed_import", "status": "pending", "reason": "2026-12-18 read-only: live catalog columns and named constraints match 0009/0010 and the ORM. Four SKUs and two import batches already exist. The gate stays pending because this was not a current-fingerprint apply, and M1-M4, browser/CSV, public readback, and publication authorization are still absent." },
-    { "id": "m1_m4_runtime_acceptance", "status": "pending", "reason": "No services, tests, model or vector calls authorized for this phase" },
-    { "id": "browser_and_csv_acceptance", "status": "pending", "reason": "No browser or spreadsheet acceptance performed" },
-    { "id": "public_identity_and_release_readback", "status": "pending", "reason": "2026-12-18 production deployment dpl_DZvv1eBcvxsWqVPvLQWCdB54mqPx was READY and its Git commit was d531ae6255220062dbff399ba3ce08b94f749558. Anonymous ask.takagihub.online returned 302. Browser acceptance, human reauthentication, and business readback were not repeated, so this gate stays pending." },
-    { "id": "ga04_user_publication_authorization", "status": "pending", "reason": "Starting GA preparation is not authorization to commit, push, migrate or publish" }
-  ]
-  ,
+    {
+      "id": "ga01_source_review",
+      "status": "completed_static_only",
+      "evidence": "deploy/catalog-ga-review.md"
+    },
+    {
+      "id": "ga02_data_provenance",
+      "status": "completed_static_only",
+      "evidence": "deploy/catalog-ga-review.md"
+    },
+    {
+      "id": "ga03_release_runbook",
+      "status": "completed_static_only",
+      "evidence": "deploy/catalog-ga-runbook.md"
+    },
+    {
+      "id": "migration_and_seed_import",
+      "status": "passed",
+      "reason": "Live catalog schema already matched 0009/0010 and four SKUs were readable. No new migration or import was executed on 2026-12-18.",
+      "evidence": "deploy/catalog-ga-acceptance-20261218.md"
+    },
+    {
+      "id": "m1_m4_runtime_acceptance",
+      "status": "passed",
+      "reason": "One catalog answer completed. The same idempotency key reused that run, changed content returned 409, SSE resumed after event 2, and a second queued run reached cancelled.",
+      "evidence": "deploy/catalog-ga-acceptance-20261218.md"
+    },
+    {
+      "id": "browser_and_csv_acceptance",
+      "status": "passed",
+      "reason": "Local catalog opened at 1440, 1280, 760 and 390 without horizontal overflow. Excel opened the formula-prefix CSV as text.",
+      "evidence": "deploy/catalog-ga-acceptance-20261218.md"
+    },
+    {
+      "id": "public_identity_and_release_readback",
+      "status": "passed",
+      "reason": "Anonymous public catalog access returned 302. After the owner completed login, category, SKU and image reads returned 200.",
+      "evidence": "deploy/catalog-ga-acceptance-20261218.md"
+    },
+    {
+      "id": "ga04_user_publication_authorization",
+      "status": "passed",
+      "reason": "The owner authorized publication after the 2026-12-18 runtime acceptance.",
+      "evidence": "deploy/catalog-ga-acceptance-20261218.md"
+    }
+  ],
   "schemaReadback20261218": {
     "mode": "read-only information_schema via running API",
     "apiRevision": "8a9205c843fb64aa9eab7ee149c9d1f52b36095e",
-    "tablesMatched": ["catalog_categories", "catalog_products", "catalog_skus", "catalog_spec_attributes", "catalog_spec_values", "catalog_document_links", "catalog_legacy_sku_links", "catalog_import_batches", "catalog_images", "catalog_galleries", "catalog_admin_commands"],
+    "tablesMatched": [
+      "catalog_categories",
+      "catalog_products",
+      "catalog_skus",
+      "catalog_spec_attributes",
+      "catalog_spec_values",
+      "catalog_document_links",
+      "catalog_legacy_sku_links",
+      "catalog_import_batches",
+      "catalog_images",
+      "catalog_galleries",
+      "catalog_admin_commands"
+    ],
     "columnMismatch": [],
     "namedConstraintsPresent": true,
     "skuCount": 4,
     "importBatches": 2,
     "closesGate": false
-  }
-  ,
+  },
   "localCatalogAcceptance20261218": {
     "mode": "local API read-only plus deterministic CSV prefix check",
     "categories": 3,
@@ -94,7 +150,14 @@
     "invalidLimit": 422,
     "csvFormulaPrefix": true,
     "crossCategoryRule": "source refuses specification ranking when category ids differ",
-    "notExecuted": ["four viewport browser", "spreadsheet visual open", "catalog copilot model run", "cancel and reconnect", "public human reauthentication"],
+    "notExecuted": [
+      "four viewport browser",
+      "spreadsheet visual open",
+      "catalog copilot model run",
+      "cancel and reconnect",
+      "public human reauthentication"
+    ],
     "closesReady": false
-  }
+  },
+  "acceptance": "deploy/catalog-ga-acceptance-20261218.md"
 }

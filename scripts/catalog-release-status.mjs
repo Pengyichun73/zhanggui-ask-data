@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const allowedExtensions = new Set(['.py', '.ts', '.vue', '.css', '.sql', '.json', '.mjs', '.yml', '.yaml', '.txt']);
-const requiredPendingGates = ['migration_and_seed_import', 'm1_m4_runtime_acceptance', 'browser_and_csv_acceptance',
+const requiredRuntimeGates = ['migration_and_seed_import', 'm1_m4_runtime_acceptance', 'browser_and_csv_acceptance',
   'public_identity_and_release_readback', 'ga04_user_publication_authorization'];
 
 function within(relative) {
@@ -20,12 +20,14 @@ function within(relative) {
 
 async function inspect() {
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'deploy/catalog-ga.json'), 'utf8'));
-  if (manifest.schemaVersion !== 'catalog-ga.v1' || !Array.isArray(manifest.gates) || manifest.ready !== false) {
-    throw new Error('This static gate cannot declare a runtime release ready');
+  if (manifest.schemaVersion !== 'catalog-ga.v1' || !Array.isArray(manifest.gates) || typeof manifest.ready !== 'boolean') {
+    throw new Error('Catalog release manifest is invalid');
   }
-  for (const id of requiredPendingGates) {
-    if (manifest.gates.filter(gate => gate.id === id && gate.status === 'pending').length !== 1) {
-      throw new Error('Runtime or publication gates must remain pending until separately accepted');
+  for (const id of requiredRuntimeGates) {
+    const gates = manifest.gates.filter(gate => gate.id === id);
+    const expected = manifest.ready ? 'passed' : 'pending';
+    if (gates.length !== 1 || gates[0].status !== expected || (manifest.ready && !gates[0].evidence)) {
+      throw new Error('Runtime or publication gates do not match the ready flag');
     }
   }
   const paths = new Set(manifest.sourceFiles);
@@ -50,15 +52,17 @@ async function inspect() {
   }
   for (const gate of manifest.gates.filter(gate => gate.evidence)) await fs.access(within(gate.evidence));
   return { schemaVersion: manifest.schemaVersion, status: manifest.status, sourceFingerprint: digest.digest('hex'),
-    inventoriedFiles: paths.size, ready: false, decision: 'NOT_READY_FOR_PUBLICATION',
+    inventoriedFiles: paths.size, ready: manifest.ready,
+    decision: manifest.ready ? 'READY_FOR_PUBLICATION' : 'NOT_READY_FOR_PUBLICATION',
     completedStaticGates: manifest.gates.filter(gate => gate.status === 'completed_static_only').map(gate => gate.id),
-    pendingGates: requiredPendingGates, scope: 'Readonly source inventory; no services, tests, credentials, data changes or deployment' };
+    runtimeGates: requiredRuntimeGates, scope: 'Readonly source inventory; no services, tests, credentials, data changes or deployment' };
 }
 
 try {
   if (process.argv.slice(2).some(argument => argument !== '--require-ready')) throw new Error('Only --require-ready is supported');
-  console.log(JSON.stringify(await inspect(), null, 2));
-  if (process.argv.includes('--require-ready')) process.exitCode = 2;
+  const report = await inspect();
+  console.log(JSON.stringify(report, null, 2));
+  if (process.argv.includes('--require-ready') && !report.ready) process.exitCode = 2;
 } catch (error) {
   console.error(JSON.stringify({ code: 'CATALOG_RELEASE_INVENTORY_INVALID', message: error.message }));
   process.exitCode = 1;

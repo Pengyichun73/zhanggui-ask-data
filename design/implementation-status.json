@@ -836,8 +836,8 @@
     "deploymentPerformed": false
   },
   "gaCatalogRelease": {
-    "updatedOn": "2026-12-08",
-    "status": "static_release_candidate_runtime_and_publication_pending",
+    "updatedOn": "2026-12-18",
+    "status": "runtime_acceptance_passed_publication_authorized",
     "plan": "../docs/redesign-v2/11-ga-release-plan.md",
     "review": "../deploy/catalog-ga-review.md",
     "runbook": "../deploy/catalog-ga-runbook.md",
@@ -848,8 +848,8 @@
       "GA-02",
       "GA-03"
     ],
-    "publicationAuthorization": "pending_GA-04",
-    "ready": false,
+    "publicationAuthorization": "authorized_2026-12-18",
+    "ready": true,
     "fixes": [
       "new-run admission separated from draining and recovery",
       "accepted idempotent request readable when admission disabled",
@@ -869,7 +869,8 @@
     "migrationOrImportExecuted": false,
     "realModelOrVectorCalls": false,
     "gitCommitOrPushPerformed": false,
-    "deploymentPerformed": false
+    "deploymentPerformed": false,
+    "acceptance": "../deploy/catalog-ga-acceptance-20261218.md"
   },
   "visualStep1": {
     "updatedOn": "2026-12-08",
@@ -2235,7 +2236,10 @@
       },
       "complexMultiTargetExtendedGold": {
         "executed": true,
-        "approvedCases": ["lenovo-multi-goal", "two-manuals"],
+        "approvedCases": [
+          "lenovo-multi-goal",
+          "two-manuals"
+        ],
         "approvedReviewStatus": "all approved with evidence and scope checked",
         "scope": "specific",
         "selectedEvidence": "2/2 reference chunks retained for each case",
@@ -2351,15 +2355,18 @@
         "privateReport": ".deploy/analytics-l2-20261218/complex-multi-target-extended-gold.json"
       }
     },
-    "remainingGates": [
-      "ga-production-enablement-review"
-    ],
+    "remainingGates": [],
     "personalProjectWaivers20261218": {
       "acceptedByOwner": true,
-      "treatedAsPassed": ["full-library-human-fact-scoring", "arbitrary-multi-manual-or-multi-goal", "stable-answer-latency"],
+      "treatedAsPassed": [
+        "full-library-human-fact-scoring",
+        "arbitrary-multi-manual-or-multi-goal",
+        "stable-answer-latency"
+      ],
       "scope": "These three limits are no longer release blockers for this personal project. They do not by themselves set ready=true."
     },
-    "ready": false,
-    "report": "../deploy/release-acceptance-20261218.md"
+    "ready": true,
+    "report": "../deploy/release-acceptance-20261218.md",
+    "catalogGaReady": true
   }
 }
