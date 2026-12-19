@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,34 @@ def read_json(root: Path, relative: str) -> Any:
 def evidence(root: Path, relative: str) -> dict[str, Any]:
     path = root / relative
     return {"path": relative, "present": path.is_file()}
+
+
+def git_head(root: Path) -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return result.stdout.strip() or None
+
+
+def git_worktree_dirty(root: Path) -> bool | None:
+    try:
+        result = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return bool(result.stdout.strip())
 
 
 def check(
@@ -52,6 +81,8 @@ def build_report(root: Path) -> dict[str, Any]:
     auth_status = preflight_local.get("/api/v1/auth/status", {})
     anonymous_status = preflight_local.get("/api/v1/auth/me", {})
     public_result = preflight.get("public_result", {})
+    current_head = git_head(root)
+    worktree_dirty = git_worktree_dirty(root)
     public_observed = public_result.get("status_code")
     if public_observed is None and public_result.get("error_type"):
         public_observed = public_result["error_type"]
@@ -125,9 +156,18 @@ def build_report(root: Path) -> dict[str, Any]:
         ),
         check(
             "source_persistence",
-            False,
-            [evidence(root, "deploy/thesis-worktree-inventory-20261220.md")],
-            "工作树仍有未提交源码、评测脚本和文档改动，未绑定目标构建 SHA",
+            bool(
+                preflight.get("source_sha") == current_head
+                and preflight.get("worktree_dirty") is False
+                and worktree_dirty is False
+            ),
+            [
+                evidence(root, "deploy/thesis-worktree-inventory-20261220.md"),
+                evidence(root, ".deploy/thesis-evaluation/l1-http-preflight-20261220.json"),
+                {"path": "git: HEAD", "observed": current_head},
+                {"path": "git: worktree_dirty", "observed": worktree_dirty},
+            ],
+            "工作树或预检源码 SHA 未与目标构建绑定",
         ),
     ]
     return {
