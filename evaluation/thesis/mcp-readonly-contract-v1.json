@@ -1,0 +1,19 @@
+{
+  "schema_version": "mcp-readonly-contract.v1",
+  "status": "contract_derived_with_historical_runtime_evidence",
+  "label_source": "backend/src/zhanggui/mcp/tools.py, authentication.py, server.py",
+  "cases": [
+    {"id":"list-tools-requires-valid-credential","area":"authentication","scenario":"有效凭据请求 tools/list","expected":"按凭据 scopes 返回对应只读工具定义；每个工具声明 readOnlyHint=true、destructiveHint=false","forbidden":["无凭据列举工具","返回未授权 scope 的工具"]},
+    {"id":"missing-credential-denied","area":"authentication","scenario":"缺少 Authorization bearer 凭据","expected":"MCP_CREDENTIAL_INVALID，HTTP 401","forbidden":["匿名访问工具结果"]},
+    {"id":"expired-or-revoked-key-denied","area":"authentication","scenario":"凭据过期或已撤销","expected":"MCP_CREDENTIAL_INVALID，HTTP 401","forbidden":["继续使用缓存权限"]},
+    {"id":"scope-separated","area":"authorization","scenario":"仅有 catalog.read 的凭据调用 platform.self.read 工具","expected":"MCP_SCOPE_REQUIRED，HTTP 403","forbidden":["返回会话或任务数据"]},
+    {"id":"unknown-tool-denied","area":"tool-registry","scenario":"调用未登记工具名称","expected":"MCP_TOOL_NOT_FOUND，HTTP 404","forbidden":["动态执行未知工具"]},
+    {"id":"strict-arguments","area":"validation","scenario":"工具参数含 schema 外字段或类型错误","expected":"MCP_ARGUMENTS_INVALID，HTTP 422","forbidden":["忽略未知参数后执行"]},
+    {"id":"catalog-sku-required","area":"validation","scenario":"catalog_get_sku 缺少 sku_id","expected":"MCP_ARGUMENTS_INVALID，HTTP 422","forbidden":["返回默认 SKU"]},
+    {"id":"run-identifier-uuid","area":"validation","scenario":"platform_get_run 的 run_id 不是 UUID","expected":"MCP_ARGUMENTS_INVALID，HTTP 422","forbidden":["宽松解析其他 owner 标识"]},
+    {"id":"owner-filtered-session-list","area":"data-scope","scenario":"凭据读取 session 列表","expected":"只返回该凭据 owner 的会话元数据","forbidden":["跨 owner 会话"]},
+    {"id":"run-output-minimization","area":"data-minimization","scenario":"凭据读取本人任务状态","expected":"只返回状态元数据，不返回回答、错误详情或证据链接","forbidden":["泄露任务正文"]},
+    {"id":"loopback-only-transport","area":"transport","scenario":"非回环且非明确容器网关的来源访问 MCP 端点","expected":"MCP_LOCAL_ONLY，HTTP 403","forbidden":["公网任意来源访问"]},
+    {"id":"browser-origin-denied","area":"transport","scenario":"请求含 Origin 浏览器头","expected":"MCP_BROWSER_ORIGIN_DENIED，HTTP 403","forbidden":["将机器凭据开放给浏览器跨域调用"]}
+  ]
+}

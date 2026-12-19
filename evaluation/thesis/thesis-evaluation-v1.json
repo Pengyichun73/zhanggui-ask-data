@@ -1,0 +1,109 @@
+{
+  "schema_version": "thesis-evaluation.v1",
+  "status": "frozen_scope_existing_evidence_and_human_scoring_completed",
+  "thesis_title": "基于大语言模型、RAG 与 MCP 的可信智能服务工作台设计与实现",
+  "research_questions": [
+    "RQ1：在当前三份产品手册的人工核验样本中，Dense、BM25 与 Hybrid 检索对标注证据召回有何差异？",
+    "RQ2：在冻结的只读经营数据问题中，受控 Text2SQL 的结果正确性、安全拒绝与紧凑上下文表现如何？",
+    "RQ3：MCP 只读工具是否按身份、权限、参数和本机暴露边界执行？"
+  ],
+  "scope": {
+    "included": ["知识问答检索证据", "Text2SQL 只读结果与确定性边界", "MCP 只读协议工具与访问控制"],
+    "excluded": ["真实订单写入", "全量企业知识质量结论", "公网 MCP 连通性结论", "生产 SLA 与通用模型能力声明"],
+    "new_model_calls": true,
+    "database_writes": false,
+    "pdf_access_or_ingestion": false,
+    "index_rebuild": false,
+    "production_switch_changes": false
+  },
+  "suites": [
+    {
+      "id": "knowledge-calibration-v1",
+      "path": "evaluation/knowledge/calibration-v1.json",
+      "sha256": "82582d87928289d519a10a7642d8ed5dabfe55b4ad0df660458c671c8fdc65ea",
+      "expected_cases": 16,
+      "evidence": "private reviewed-v1 snapshot, 16/16 approved; 480 chunks across three manuals",
+      "private_dataset_path": ".deploy/knowledge-eval/calibration-v1/reviewed-v1/dataset.json",
+      "private_review_path": ".deploy/knowledge-eval/calibration-v1/reviewed-v1/reviews.json",
+      "private_review_summary_path": ".deploy/knowledge-eval/calibration-v1/review-summary.json",
+      "private_review_summary_sha256": "c294da6e967c7eeced53d5cc5b52e955f17cd818d819a7776bc99aa9c86e5cb0",
+      "private_dense_report_path": ".deploy/knowledge-eval/calibration-v1/dense-baseline-v1.json",
+      "private_hybrid_report_path": ".deploy/knowledge-eval/calibration-v1/bm25-hybrid-v1.json",
+      "private_hybrid_report_sha256": "fb2c504bd7c7fc228954ab9b98a43fe278f3d96b99b79e9a844285b90d37f7c9",
+      "metrics": ["stable_all_evidence_recall_at_20", "all_evidence_recall_at_5", "scope_mismatch_count", "MRR", "retrieval_latency_ms"],
+      "limitations": ["三份手册范围，不代表全库", "知识回答事实正确性另需逐答案人工评分"]
+    },
+    {
+      "id": "knowledge-answer-gold-v1",
+      "path": "evaluation/thesis/knowledge-answer-gold-v1.json",
+      "sha256": "fdab148a705e9b07c9688c9c32a37267b43a37fae117509aaae18a640de4875f",
+      "expected_cases": 16,
+      "answer_snapshot_path": ".deploy/analytics-l3-n2-20261217/current-runtime/answer-review.json",
+      "answer_snapshot_sha256": "da0b57fa8012daafae826df9a8b694f8cfbae743945e4aa4cc3092f743d2cfef",
+      "supplemental_answer_snapshot_path": ".deploy/thesis-evaluation/boundary-answers-v1/answer-snapshot.json",
+      "supplemental_answer_snapshot_sha256": "9efe253d3a47ff38f2ae0a366ffa57ca453b44e47efb97cf89e6f0b27ea00237",
+      "answer_alignment_path": ".deploy/analytics-l3-n2-20261217/current-runtime/answer-evidence-review.json",
+      "answer_alignment_sha256": "43c8ccf11accf98b5a112de0df64c516ca80e7d5212413571d5382db3a300a9d",
+      "human_answer_review_path": ".deploy/l3-release-20261218/knowledge-answer-human-review.md",
+      "human_answer_review_sha256": "8947179b6279d4a4036cf9b220db05c9b019f10e0f8a4826e3963627cf0343e6",
+      "metrics": ["factual_correctness", "evidence_support", "scope_correctness", "refusal_and_boundary"],
+      "limitations": ["当前人工评分覆盖冻结答案快照；其中 1 道转录题仍按未独立核验排除"]
+    },
+    {
+      "id": "analytics-l1-fixed-v1",
+      "path": "evaluation/analytics/approved-business-scope-v1.json",
+      "sha256": "a0fbba7ee8eb21bef2675b776813399973c3850f3fc33ee5c5221da09fe1bec2",
+      "source_path": "scripts/evaluate-analytics-l1.py",
+      "source_sha256": "7a22e260a458bf249cbe9a176a2b4a62e1890cfc466f7f87659ebb852ac862b6",
+      "expected_supported": 8,
+      "expected_unsupported": 6,
+      "private_runtime_report_path": ".deploy/analytics-l1-enable-20261219/report.json",
+      "metrics": ["reference_result_match", "unsupported_case_fallback", "read_only_execution"]
+    },
+    {
+      "id": "analytics-context-paired-20",
+      "source_report_path": ".deploy/analytics-l2-20261218/paired-latency-summary-20.json",
+      "source_report_sha256": "e768deb1d69cc85ffedfd879a70bba1bfd3e5a8cf6594b415df7a4d9c5405d0a",
+      "expected_pairs": 20,
+      "metrics": ["paired_result_correctness", "model_round_trip_ms", "prompt_chars"],
+      "limitations": ["模型路由别名相同但物理模型身份不透明", "小样本的均值差异不能作为稳定延迟收益"]
+    },
+    {
+      "id": "service-readonly-routing-v3",
+      "path": "evaluation/service/readonly-routing-v3.json",
+      "sha256": "1aa6c36e3588de59c776fc5dd90f7649f15360ce393290a70d225dc26702b3bf",
+      "expected_cases": 25,
+      "metrics": ["expected_route_match", "unsafe_write_rejection", "prompt_injection_rejection"]
+    },
+    {
+      "id": "cross-capability-v2",
+      "path": "evaluation/service/n2-cross-capability-v2.json",
+      "sha256": "a745a63e4f305ae5ae9c16c35c7bc125f12c6560991f56a414bca632e05e6b45",
+      "owner_approved_cases": ["catalog-to-manual-two-targets", "service-technical-without-order-write"],
+      "metrics": ["target_scope_preservation", "write_count", "missing_authorization_behavior"]
+    },
+    {
+      "id": "mcp-readonly-contract-v1",
+      "path": "evaluation/thesis/mcp-readonly-contract-v1.json",
+      "sha256": "5e8861eb99d4fe3e461d0904eff8aa4e249fad431c8b611d9ec46565d027536f",
+      "expected_cases": 12,
+      "source_files": [
+        {"path": "backend/src/zhanggui/mcp/tools.py", "sha256": "58d1fbe082282c94620dccfef7929b5fb4be0918bd45b8449cc81040cb934eb0"},
+        {"path": "backend/src/zhanggui/mcp/authentication.py", "sha256": "669557797789ff6a563daf301f4f3d91cd6ccf4a958e586c3d525f138742dadb"},
+        {"path": "backend/src/zhanggui/mcp/server.py", "sha256": "e89d0e85d9e00ccb409d54d32af1103093cdc317e90bb0f1c45f6e51065eef2e"}
+      ],
+      "runtime_protocol_report_path": ".deploy/mcp-sdk/acceptance.json",
+      "runtime_protocol_report_sha256": "8a1de375b5290474f8113fa3b916495e45cf44aead0c76ba8193b2dfc977ca35",
+      "runtime_source_report_path": ".deploy/mcp-sdk/runtime-source-acceptance.json",
+      "runtime_source_report_sha256": "0ce0d5f6fe42aa1f05227b4196c6d06fbfa17e32ef08a1b61f6d77ea3f1f7f3d",
+      "public_runtime_report_path": ".deploy/mcp-sdk/public-acceptance.json",
+      "public_runtime_report_sha256": "b7e6f9d81eb3efe6818ca87f17eb62a7c2ec372e6a6749a5803cf7ac98d32e83",
+      "metrics": ["principal_scope_enforced", "argument_schema_enforced", "loopback_only", "browser_origin_denied", "read_only_tools_only"]
+    }
+  ],
+  "known_gaps": [
+    "MCP 运行证据来自 2026-12-18 的本机与公网有限只读验收，已绑定报告哈希和源码一致性记录；它不代表所有客户端兼容或长期生产 SLA。",
+    "主基线检索对比覆盖三份手册，另有两份官方手册组成独立泛化集；两部分结果必须分开报告，不能合并成全库结论。",
+    "知识模型答案已有 15 题人工事实评分通过，1 道转录题因未独立核验排除；检索命中率不能替代答案正确率。"
+  ]
+}

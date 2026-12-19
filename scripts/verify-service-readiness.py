@@ -22,7 +22,7 @@ from zhanggui.workers.runner import RunWorker
 
 
 async def verify(real_model, scenario="all"):
-    settings = load_settings().model_copy(update={"ai_run_timeout_seconds": 180, "ai_max_total_tokens": 32000,
+    settings = load_settings().model_copy(update={"app_auth_enabled": False, "ai_run_timeout_seconds": 180, "ai_max_total_tokens": 32000,
         "knowledge_ingest_enabled": False, "knowledge_ocr_enabled": False})
     app = create_app(settings)
     owner = "readiness-validation-" + str(uuid.uuid4())

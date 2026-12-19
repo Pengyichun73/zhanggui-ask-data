@@ -59,6 +59,7 @@ def child_worker(ready_event):
 
 async def run_crash_worker(ready_event):
     settings = load_settings().model_copy(update={
+        "app_auth_enabled": False,
         "analytics_deterministic_enabled": True,
         "worker_concurrency": 3,
         "worker_lease_seconds": 6,
@@ -183,6 +184,7 @@ async def verify_tcp_resume(app, repository, worker, owner, run_id):
 async def run_acceptance():
     owner = "l4-fault-verify-" + uuid.uuid4().hex
     settings = load_settings().model_copy(update={
+        "app_auth_enabled": False,
         "analytics_deterministic_enabled": True,
         "worker_concurrency": 3,
         "worker_lease_seconds": 6,

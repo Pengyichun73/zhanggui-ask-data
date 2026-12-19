@@ -1,0 +1,69 @@
+{
+  "schema_version": "thesis-generalization-evaluation.v1",
+  "status": "retrieval_and_human_review_completed",
+  "thesis_title": "基于大语言模型、RAG 与 MCP 的可信智能服务工作台设计与实现",
+  "independence": {
+    "base_dataset": "evaluation/knowledge/calibration-v1.json",
+    "base_cases": 16,
+    "split_rule": "new vendor documents and model families outside the current three-manual calibration set",
+    "no_rewritten_base_cases": true
+  },
+  "dataset": {
+    "path": "evaluation/knowledge/generalization-v1.json",
+    "sha256": "966b6540eddddcb4befb872752280481ecc266af13f4ae0ffb7bffc4247acac4",
+    "cases": 14,
+    "positive_evidence_cases": 13,
+    "boundary_cases": 1,
+    "documents": 2
+  },
+  "source_documents": [
+    {
+      "id": "tenda-ac8-v5-datasheet",
+      "path": ".deploy/thesis-generalization/source/Tenda_AC8_V5_Datasheet.pdf",
+      "sha256": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941",
+      "official_url": "https://static.tenda.com.cn/tdeweb/download/AC8/AC8%20V5.0_Datasheet.pdf"
+    },
+    {
+      "id": "asus-vb178xl-user-guide",
+      "path": ".deploy/thesis-generalization/source/ASUS_VB178xL_UserGuide_English.pdf",
+      "sha256": "81203f32d41e063108fe38de91b62da9bce5a42643a9b4574821f41bf12761b4",
+      "official_url": "https://dlcdnets.asus.com/pub/ASUS/LCD%20Monitors/VB178xL_UserGuide_English.pdf"
+    }
+  ],
+  "corpus": {
+    "path": ".deploy/thesis-generalization/corpus-v1.json",
+    "sha256": "8743903c40a7a8685944b30a01a8c2136acefe16f523771d61feca68e0ea45fa",
+    "construction_script": "scripts/prepare-thesis-generalization.py",
+    "page_level_chunks": true
+  },
+  "retrieval_report": {
+    "path": ".deploy/thesis-generalization/retrieval-ablation-v2.json",
+    "sha256": "1aeed4d890b36e9b2e7c874fea6d9a124a814a7c5f793ff074246672757ecbd0",
+    "methods": ["dense", "bm25", "hybrid_rrf"],
+    "top_k": 20,
+    "embedding_cache": ".deploy/thesis-generalization/embedding-cache-v1.json",
+    "embedding_calls": 3,
+    "embedding_model": "Qwen/Qwen3-Embedding-0.6B"
+  },
+  "rerank_ablation": {
+    "path": ".deploy/thesis-generalization/rerank-ablation-v2.json",
+    "sha256": "05dbb81446bf07f3c16ea7beda9a83fe49db3336579af82fedb706b842277339",
+    "profiles": ["no_rerank", "rerank_budget_4", "rerank_budget_8", "rerank_current_20"],
+    "top_k": 5,
+    "rerank_model": "Qwen/Qwen3-Reranker-0.6B",
+    "scope_mismatch_count": 0
+  },
+  "human_review": {
+    "review_pack": ".deploy/thesis-generalization/human-review-pack.md",
+    "review_pack_sha256": "eaafc01ce69238c9ee445d993ef145fc9c7346cf473815a6189d462b5c766ca6",
+    "status": "completed",
+    "reviewed_cases": 14,
+    "pending_cases": 0,
+    "required_dimensions": ["factual_correctness", "evidence_support", "scope_correctness", "refusal_and_boundary"]
+  },
+  "limitations": [
+    "新增集只覆盖两份官方资料，不能代表全部厂商资料。",
+    "当前检索报告只评估证据召回，不评估最终生成答案事实正确性。",
+    "人工复核针对题目、证据范围和边界金标，不等同于对 14 次实际模型回答的事实质量评分。"
+  ]
+}

@@ -41,12 +41,12 @@ REQUIRED_METRICS = {
 }
 
 UNSUPPORTED_CASES = (
-    ("payment_status", "统计2025年已支付订单金额合计"),
-    ("specific_region_value", "按地区统计订单数并只看华东"),
-    ("conflicting_periods", "全部历史2025年订单数"),
-    ("unsupported_negation", "不要统计订单数"),
-    ("unknown_metric", "查询退款率"),
-    ("duplicate_metric", "订单数和订单数"),
+    ("payment_status", "统计2025年已支付订单金额合计", "unsupported_filter"),
+    ("specific_region_value", "按地区统计订单数并只看华东", "unsupported_filter_value"),
+    ("conflicting_periods", "全部历史2025年订单数", "conflicting_time_scope"),
+    ("unsupported_negation", "不要统计订单数", "unsupported_negation"),
+    ("unknown_metric", "查询退款率", "unknown_metric"),
+    ("duplicate_metric", "订单数和订单数", "duplicate_metric"),
 )
 
 
@@ -167,7 +167,11 @@ async def run_evaluation(output_path: Path) -> dict[str, Any]:
                 "result_match": True,
                 "response_table_match": True,
                 "metrics": list(plan.metrics),
+                "resolved_year": year,
+                "actual_sql": actual_sql,
+                "reference_sql": reference_sql,
                 "actual_rows": actual_table["rows"],
+                "reference_rows": expected_display,
                 "row_count": len(actual_rows_normalized),
                 "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
             })
@@ -176,10 +180,14 @@ async def run_evaluation(output_path: Path) -> dict[str, Any]:
         if report["missing_metrics"]:
             raise AssertionError(f"批准指标未全部登记：{report['missing_metrics']}")
 
-        for case_id, query in UNSUPPORTED_CASES:
+        for case_id, query, fallback_reason_code in UNSUPPORTED_CASES:
             if parse_query(query) is not None:
                 raise AssertionError(f"不支持案例错误命中确定性分支：{case_id}")
-            report["unsupported"].append({"case_id": case_id, "falls_back": True})
+            report["unsupported"].append({
+                "case_id": case_id,
+                "falls_back": True,
+                "fallback_reason_code": fallback_reason_code,
+            })
 
         report["covered_metrics"] = sorted({metric for case in report["supported"] for metric in case["metrics"]})
         report["all_passed"] = (

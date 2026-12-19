@@ -97,3 +97,9 @@
 ## 回滚边界
 
 摘要字段是可选的，读取端会严格拒绝未知或不完整结构，缺失时回到原有任务详情。路由版本改为 `readonly-service.v3` 以标记改口规则变化；若回滚应用代码，应同时回滚该版本标识和前端摘要展示，数据库中已有结果仍可按旧结构读取。
+
+## 2026-12-20 状态更正
+
+上文关于“两条跨能力案例仍待人工校准”的表述属于 2026-12-16 的历史状态。当前正式文件 `evaluation/service/n2-cross-capability-v2.json` 的状态为 `frozen_with_owner_approved_cross_capability_gold`，产品负责人已确认其中两条案例；该确认仍只覆盖这两条案例，不扩大为全局质量通过。
+
+冻结知识答案金标准 `evaluation/thesis/knowledge-answer-gold-v1.json` 当前记录 `15` 条人工事实复核通过、`1` 条转录题排除；这关闭了冻结题集的人工评分缺口，但不代表全业务题集或真实公网运行质量已完成。总体 `ready=false` 和 `production_enablement=false` 继续有效。

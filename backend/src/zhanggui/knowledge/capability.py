@@ -20,7 +20,7 @@ from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
 from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, technical_query_terms
-from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
+from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_device_model_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
 from zhanggui.knowledge.ingestion.repository import IngestionRepository
@@ -111,13 +111,20 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dic
     if figures:
         blocks.append({'type': 'figure_gallery', 'figures': list(figures)})
     references: list[dict[str, Any]] = []
-    for index, chunk in enumerate(chunks, start=1):
+    cited_numbers = {int(match.group(1)) for match in re.finditer(r"\[([1-9]\d*)\]", text)}
+    if cited_numbers:
+        visible_chunks = [(index, chunk) for index, chunk in enumerate(chunks, start=1) if index in cited_numbers]
+    elif re.search(r"现有资料未覆盖|没有(?:记载|对应(?:数值)?|足够依据)|未检索到可回答", text):
+        visible_chunks = []
+    else:
+        visible_chunks = list(enumerate(chunks, start=1))
+    for source_number, chunk in visible_chunks:
         blocks.append(
             {
                 "type": "citation",
                 "citation": {
-                    "id": chunk.chunk_id or f"chunk-{index}",
-                    "sourceNumber": index,
+                    "id": chunk.chunk_id or f"chunk-{source_number}",
+                    "sourceNumber": source_number,
                     "title": chunk.title or chunk.item_name or "知识库片段",
                     "section": chunk.parent_title or chunk.title or "",
                     "text": (chunk.evidence_excerpt or chunk.content)[:800],
@@ -129,11 +136,11 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dic
             }
         )
         citation = blocks[-1]["citation"]
-        references.append({"number": index, **{
+        references.append({"number": source_number, **{
             key: citation[key] for key in ("id", "documentId", "revisionId", "pageStart", "pageEnd")
             if key in citation
         }})
-    if text and references and re.search(r"\[[1-9]\d*\]", text):
+    if text and references and cited_numbers:
         blocks[0]["citations"] = references
     if not blocks:
         blocks.append({"type": "text", "text": "未检索到可回答该问题的资料。"})
@@ -172,6 +179,12 @@ class KnowledgeExecutor:
             scope = resolve_scope(query, catalog)
         if scope.status == "missing":
             return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"}}
+        if requires_device_model_clarification(query, scope):
+            return {
+                "blocks": [{"type": "text", "text": "请先提供设备的品牌和完整型号。我目前无法确认应使用哪一份手册，因此不会根据其他型号资料给出连接步骤。"}],
+                "answer_kind": "scope_clarification",
+                "knowledge_scope": {"status": scope.status, "clarification_required": True},
+            }
         if scope.status == "ambiguous":
             identifier = str(uuid.uuid4())
             options = [{"value": str(uuid.uuid4()), "label": document["title"], "revision_ids": [document["revision_id"]],

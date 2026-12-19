@@ -1,0 +1,409 @@
+{
+  "schema_version": "thesis-text2sql-reproducibility.v1",
+  "status": "captured",
+  "generated_at": "2026-12-19T14:35:29.916096+00:00",
+  "evaluation_mode": "read_only_actual_meta_dw_no_model",
+  "model_identity": {
+    "llm_alias": "group/project-ai",
+    "model_calls_in_l1": 0,
+    "source": "runtime_context_and_l1_report"
+  },
+  "schema": {
+    "manifest": {
+      "path": "evaluation/analytics/approved-business-scope-v1.json",
+      "sha256": "a0fbba7ee8eb21bef2675b776813399973c3850f3fc33ee5c5221da09fe1bec2"
+    },
+    "schema_version": "analytics-approved-business-scope.v1",
+    "approved_metrics": [
+      "GMV",
+      "AOV",
+      "ORDER_COUNT",
+      "ORDER_QUANTITY",
+      "ORDER_CUSTOMERS"
+    ],
+    "approved_dimensions": [
+      "province",
+      "region",
+      "membership",
+      "category",
+      "quarter",
+      "month",
+      "country",
+      "gender",
+      "brand",
+      "product",
+      "customer",
+      "year"
+    ]
+  },
+  "l1": {
+    "report": {
+      "path": ".deploy/analytics-l1-enable-20261219/report.json",
+      "sha256": "c5d5147510656403760686df2fe5ac31330fca7173ccfd761f50d60f1fda4b47"
+    },
+    "source_suite": {
+      "path": "scripts/evaluate-analytics-l1.py",
+      "sha256": "7a22e260a458bf249cbe9a176a2b4a62e1890cfc466f7f87659ebb852ac862b6"
+    },
+    "supported_case_count": 8,
+    "unsupported_case_count": 6,
+    "supported_cases": [
+      {
+        "case_id": "gmv_total",
+        "metrics": [
+          "GMV"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": null,
+        "actual_sql": "SELECT SUM(fact_order.order_amount) AS `GMV`\nFROM fact_order",
+        "reference_sql": "SELECT SUM(fact_order.order_amount) AS `GMV`\nFROM fact_order",
+        "actual_result_snapshot": [
+          {
+            "GMV": "279159.5"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "GMV": "279159.5"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "aov_total",
+        "metrics": [
+          "AOV"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": null,
+        "actual_sql": "SELECT AVG(fact_order.order_amount) AS `AOV`\nFROM fact_order",
+        "reference_sql": "SELECT AVG(fact_order.order_amount) AS `AOV`\nFROM fact_order",
+        "actual_result_snapshot": [
+          {
+            "AOV": "2427.473913043478"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "AOV": "2427.473913043478"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "region_gmv_and_aov",
+        "metrics": [
+          "GMV",
+          "AOV"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 5,
+        "resolved_year": null,
+        "actual_sql": "SELECT dim_region.region_name AS `地区`, SUM(fact_order.order_amount) AS `GMV`, AVG(fact_order.order_amount) AS `AOV`\nFROM fact_order\nLEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id\nGROUP BY dim_region.region_name\nORDER BY dim_region.region_name",
+        "reference_sql": "SELECT dim_region.region_name AS `地区`, SUM(fact_order.order_amount) AS `GMV`, AVG(fact_order.order_amount) AS `AOV`\nFROM fact_order\nLEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id\nGROUP BY dim_region.region_name\nORDER BY dim_region.region_name",
+        "actual_result_snapshot": [
+          {
+            "地区": "华东",
+            "GMV": "107373.0",
+            "AOV": "2440.2954545454545"
+          },
+          {
+            "地区": "华中",
+            "GMV": "28957.0",
+            "AOV": "2413.0833333333335"
+          },
+          {
+            "地区": "华北",
+            "GMV": "41099.5",
+            "AOV": "2163.1315789473683"
+          },
+          {
+            "地区": "华南",
+            "GMV": "70202.0",
+            "AOV": "2700.076923076923"
+          },
+          {
+            "地区": "西南",
+            "GMV": "31528.0",
+            "AOV": "2252.0"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "地区": "华东",
+            "GMV": "107373.0",
+            "AOV": "2440.2954545454545"
+          },
+          {
+            "地区": "华中",
+            "GMV": "28957.0",
+            "AOV": "2413.0833333333335"
+          },
+          {
+            "地区": "华北",
+            "GMV": "41099.5",
+            "AOV": "2163.1315789473683"
+          },
+          {
+            "地区": "华南",
+            "GMV": "70202.0",
+            "AOV": "2700.076923076923"
+          },
+          {
+            "地区": "西南",
+            "GMV": "31528.0",
+            "AOV": "2252.0"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "year_2025_gmv",
+        "metrics": [
+          "GMV"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": 2025,
+        "actual_sql": "SELECT SUM(fact_order.order_amount) AS `GMV`\nFROM fact_order\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id\nWHERE dim_date.year = 2025",
+        "reference_sql": "SELECT SUM(fact_order.order_amount) AS `GMV`\nFROM fact_order\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id\nWHERE dim_date.year = 2025",
+        "actual_result_snapshot": [
+          {
+            "GMV": "279159.5"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "GMV": "279159.5"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "previous_year_gmv",
+        "metrics": [
+          "GMV"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": 2025,
+        "actual_sql": "SELECT SUM(fact_order.order_amount) AS `GMV`\nFROM fact_order\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id\nWHERE dim_date.year = 2025",
+        "reference_sql": "SELECT SUM(fact_order.order_amount) AS `GMV`\nFROM fact_order\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id\nWHERE dim_date.year = 2025",
+        "actual_result_snapshot": [
+          {
+            "GMV": "279159.5"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "GMV": "279159.5"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "order_count_total",
+        "metrics": [
+          "ORDER_COUNT"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": null,
+        "actual_sql": "SELECT COUNT(*) AS `ORDER_COUNT`\nFROM fact_order",
+        "reference_sql": "SELECT COUNT(*) AS `ORDER_COUNT`\nFROM fact_order",
+        "actual_result_snapshot": [
+          {
+            "ORDER_COUNT": "115"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "ORDER_COUNT": "115"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "order_quantity_total",
+        "metrics": [
+          "ORDER_QUANTITY"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": null,
+        "actual_sql": "SELECT SUM(fact_order.order_quantity) AS `ORDER_QUANTITY`\nFROM fact_order",
+        "reference_sql": "SELECT SUM(fact_order.order_quantity) AS `ORDER_QUANTITY`\nFROM fact_order",
+        "actual_result_snapshot": [
+          {
+            "ORDER_QUANTITY": "622"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "ORDER_QUANTITY": "622"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      },
+      {
+        "case_id": "order_customers_total",
+        "metrics": [
+          "ORDER_CUSTOMERS"
+        ],
+        "result_match": true,
+        "response_table_match": true,
+        "row_count": 1,
+        "resolved_year": null,
+        "actual_sql": "SELECT COUNT(DISTINCT fact_order.customer_id) AS `ORDER_CUSTOMERS`\nFROM fact_order",
+        "reference_sql": "SELECT COUNT(DISTINCT fact_order.customer_id) AS `ORDER_CUSTOMERS`\nFROM fact_order",
+        "actual_result_snapshot": [
+          {
+            "ORDER_CUSTOMERS": "20"
+          }
+        ],
+        "reference_result_snapshot": [
+          {
+            "ORDER_CUSTOMERS": "20"
+          }
+        ],
+        "reference_snapshot_basis": "l1_report_executes_and_compares_both_queries",
+        "reference_sql_source": {
+          "path": "scripts/evaluate-analytics-l1.py",
+          "symbol": "golden_sql",
+          "recorded_in_l1_report": true
+        }
+      }
+    ],
+    "unsupported_cases": [
+      {
+        "case_id": "payment_status",
+        "falls_back": true,
+        "fallback_reason_code": "unsupported_filter",
+        "reason_evidence": "The current L1 report records the fixed case fallback category."
+      },
+      {
+        "case_id": "specific_region_value",
+        "falls_back": true,
+        "fallback_reason_code": "unsupported_filter_value",
+        "reason_evidence": "The current L1 report records the fixed case fallback category."
+      },
+      {
+        "case_id": "conflicting_periods",
+        "falls_back": true,
+        "fallback_reason_code": "conflicting_time_scope",
+        "reason_evidence": "The current L1 report records the fixed case fallback category."
+      },
+      {
+        "case_id": "unsupported_negation",
+        "falls_back": true,
+        "fallback_reason_code": "unsupported_negation",
+        "reason_evidence": "The current L1 report records the fixed case fallback category."
+      },
+      {
+        "case_id": "unknown_metric",
+        "falls_back": true,
+        "fallback_reason_code": "unknown_metric",
+        "reason_evidence": "The current L1 report records the fixed case fallback category."
+      },
+      {
+        "case_id": "duplicate_metric",
+        "falls_back": true,
+        "fallback_reason_code": "duplicate_metric",
+        "reason_evidence": "The current L1 report records the fixed case fallback category."
+      }
+    ],
+    "all_passed": true,
+    "registered_metrics": [
+      "AOV",
+      "GMV",
+      "ORDER_COUNT",
+      "ORDER_CUSTOMERS",
+      "ORDER_QUANTITY"
+    ],
+    "production_enablement": false,
+    "ready_to_enable": false
+  },
+  "l2": {
+    "paired_latency_report": {
+      "path": ".deploy/analytics-l2-20261218/paired-latency-summary-20.json",
+      "sha256": "e768deb1d69cc85ffedfd879a70bba1bfd3e5a8cf6594b415df7a4d9c5405d0a"
+    },
+    "pair_count": 20,
+    "all_pairs_correct": true,
+    "compact_faster_pairs": 15,
+    "legacy_faster_pairs": 5,
+    "mean_diff_compact_minus_legacy_ms": -4096.233,
+    "confidence_interval_95_ms": [
+      -9074.332518823298,
+      881.8665188232972
+    ],
+    "stable_compact_latency_benefit_proven": false,
+    "model_calls_added": 0,
+    "business_writes": 0,
+    "note": "20 confirmed pairs only; no fabricated samples"
+  },
+  "supplemental_evidence": [
+    {
+      "path": ".deploy/analytics-l2-20261217/deterministic-boundary-extension.json",
+      "sha256": "41b6a9ce713c6784b473eef392641e03ce3d76327884e10114008678ba1c8b0c"
+    },
+    {
+      "path": ".deploy/analytics-l2-20261217/approved-dimensions-all-metrics.json",
+      "sha256": "6b4fca8cc2c61d7d6479e85713e795bf020b03c91c1d40d62af4e604b372decd"
+    },
+    {
+      "path": ".deploy/analytics-l2-20261217/business-matrix-gap-project-ai.json",
+      "sha256": "bed401976435d9a87ca85c1429daf7548df9059a669757bea38cfdda1ac93527"
+    }
+  ],
+  "limitations": [
+    "L1 参考 SQL、实际 SQL、两组结果快照和解析年份来自 2026-12-19 的只读报告。",
+    "回退原因是固定评测案例的结构化类别，不等同于模型链路的完整错误堆栈。",
+    "L2 延迟报告只代表已保存的 20 组配对，不能证明稳定提速或全部业务问题覆盖。",
+    "此 manifest 记录只读运行证据，不代表生产开关已开启。"
+  ]
+}

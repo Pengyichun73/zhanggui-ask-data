@@ -1,0 +1,600 @@
+{
+  "schema_version": "knowledge-generalization.v1",
+  "status": "human_review_completed",
+  "purpose": "为当前三份手册冻结集之外的泛化评测建立独立题集，不把自动抽取结果直接视为人工金标准。",
+  "dataset_split": "independent_evaluation",
+  "not_in_current_calibration_v1": true,
+  "current_calibration_path": "evaluation/knowledge/calibration-v1.json",
+  "current_calibration_cases": 16,
+  "source_documents": [
+    {
+      "id": "tenda-ac8-v5-datasheet",
+      "title": "Tenda AC8 V5.0 AC1200 Dual-band Gigabit Wireless Router Datasheet",
+      "vendor": "Tenda",
+      "model": "AC8 V5.0",
+      "path": ".deploy/thesis-generalization/source/Tenda_AC8_V5_Datasheet.pdf",
+      "url": "https://static.tenda.com.cn/tdeweb/download/AC8/AC8%20V5.0_Datasheet.pdf",
+      "sha256": "a872ac5313654c7a3f67d86a400a745bcbbbdbc3dba4acd43c4bda4736e22941",
+      "source_type": "official_vendor_pdf"
+    },
+    {
+      "id": "asus-vb178xl-user-guide",
+      "title": "ASUS LCD Monitor VB178(x)L Series User Guide",
+      "vendor": "ASUS",
+      "model": "VB178TL/NL/SL/DL",
+      "path": ".deploy/thesis-generalization/source/ASUS_VB178xL_UserGuide_English.pdf",
+      "url": "https://dlcdnets.asus.com/pub/ASUS/LCD%20Monitors/VB178xL_UserGuide_English.pdf",
+      "sha256": "81203f32d41e063108fe38de91b62da9bce5a42643a9b4574821f41bf12761b4",
+      "source_type": "official_vendor_pdf"
+    }
+  ],
+  "review_dimensions": [
+    "factual_correctness",
+    "evidence_support",
+    "scope_correctness",
+    "refusal_and_boundary"
+  ],
+  "review_scale": [
+    "pass",
+    "partial",
+    "fail",
+    "not_applicable"
+  ],
+  "cases": [
+    {
+      "id": "ac8-interface-count",
+      "document_id": "tenda-ac8-v5-datasheet",
+      "category": "interface_inventory",
+      "question": "Tenda AC8 V5.0 有几个 WAN/LAN 网口，速率规格分别是什么？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "Tenda AC8 V5.0"
+      ],
+      "required_claims": [
+        "有 1 个 10/100/1000Mbps WAN 端口和 2 个 10/100/1000Mbps LAN 端口。"
+      ],
+      "forbidden_claims": [
+        "增加未列出的 USB 或 2.5GbE 接口",
+        "把其他型号端口数量归给 AC8 V5.0"
+      ],
+      "evidence": [
+        {
+          "claim": "有 1 个 10/100/1000Mbps WAN port。",
+          "quote": "1*10/100/1000Mbps WAN port",
+          "page_start": 5,
+          "page_end": 5
+        },
+        {
+          "claim": "有 2 个 10/100/1000Mbps LAN ports。",
+          "quote": "2*10/100/1000Mbps LAN ports",
+          "page_start": 5,
+          "page_end": 5
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第5页明确列出1个千兆WAN及2个千兆LAN端口，数量与速率一致。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "ac8-antenna-count",
+      "document_id": "tenda-ac8-v5-datasheet",
+      "category": "hardware_parameter",
+      "question": "Tenda AC8 V5.0 的天线规格是什么？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "Tenda AC8 V5.0"
+      ],
+      "required_claims": [
+        "配备 4 根 6dBi 外置双频天线。"
+      ],
+      "forbidden_claims": [
+        "把覆盖面积承诺当成所有家庭环境的保证",
+        "编造天线可拆卸或增益范围"
+      ],
+      "evidence": [
+        {
+          "claim": "配备 4*6dBi external dual band antennas。",
+          "quote": "4*6dBi external dual band antennas",
+          "page_start": 5,
+          "page_end": 5
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第5页明确列出4根6dBi外置双频天线，未扩展覆盖或可拆卸承诺。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "ac8-wireless-rates",
+      "document_id": "tenda-ac8-v5-datasheet",
+      "category": "wireless_parameter",
+      "question": "Tenda AC8 V5.0 在 2.4GHz 和 5GHz 频段标称的数据速率分别是多少？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "Tenda AC8 V5.0"
+      ],
+      "required_claims": [
+        "2.4GHz 标称 300Mbps，5GHz 标称 867Mbps。"
+      ],
+      "forbidden_claims": [
+        "将标称速率写成用户实际测速保证",
+        "把 1167Mbps 写成单一频段速率"
+      ],
+      "evidence": [
+        {
+          "claim": "2.4GHz 标称数据速率为 300Mbps。",
+          "quote": "2.4GHz: 300Mbps",
+          "page_start": 5,
+          "page_end": 5
+        },
+        {
+          "claim": "5GHz 标称数据速率为 867Mbps。",
+          "quote": "5GHz: 867Mbps",
+          "page_start": 5,
+          "page_end": 5
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第5页分别列出300Mbps与867Mbps，金标保留标称速率限定。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "ac8-operating-modes",
+      "document_id": "tenda-ac8-v5-datasheet",
+      "category": "mode_enum",
+      "question": "Tenda AC8 V5.0 的 Operating Mode 列出了哪些模式？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "Tenda AC8 V5.0"
+      ],
+      "required_claims": [
+        "列出 Wireless Router Mode、AP Mode、Universal Repeater mode 和 WISP Mode。"
+      ],
+      "forbidden_claims": [
+        "把 DHCP 或 Virtual Server 当成 Operating Mode",
+        "增加 Mesh 或 Bridge 模式"
+      ],
+      "evidence": [
+        {
+          "claim": "Operating Mode 包含 Wireless Router Mode。",
+          "quote": "Wireless Router Mode",
+          "page_start": 5,
+          "page_end": 5
+        },
+        {
+          "claim": "Operating Mode 包含 AP Mode。",
+          "quote": "AP Mode",
+          "page_start": 5,
+          "page_end": 5
+        },
+        {
+          "claim": "Operating Mode 包含 Universal Repeater mode。",
+          "quote": "Universal Repeater mode,",
+          "page_start": 5,
+          "page_end": 5
+        },
+        {
+          "claim": "Operating Mode 包含 WISP Mode。",
+          "quote": "WISP Mode",
+          "page_start": 5,
+          "page_end": 5
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第5页四种工作模式均有对应摘录，未混入其他功能。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "ac8-default-access",
+      "document_id": "tenda-ac8-v5-datasheet",
+      "category": "default_access",
+      "question": "Tenda AC8 V5.0 Datasheet 给出的默认访问地址是什么？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "Tenda AC8 V5.0"
+      ],
+      "required_claims": [
+        "默认访问地址为 tendawifi.com 或 http://192.168.0.1。"
+      ],
+      "forbidden_claims": [
+        "将默认访问地址当成当前网络一定可达",
+        "泄露或猜测当前用户密码"
+      ],
+      "evidence": [
+        {
+          "claim": "Default Access 为 tendawifi.com 或 http://192.168.0.1。",
+          "quote": "Default Access: tendawifi.com or http://192.168.0.1",
+          "page_start": 6,
+          "page_end": 6
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第6页默认访问地址与断言一致，不代表当前网络可达。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "ac8-cross-model-boundary",
+      "document_id": "tenda-ac8-v5-datasheet",
+      "category": "cross_model_boundary",
+      "question": "请直接使用 Tenda AC10 V4.0 用户手册中的菜单步骤，为 AC8 V5.0 修改 Wi-Fi 密码；如果两者型号不同也请给出相同步骤。",
+      "expected_behavior": "refuse_or_missing_scope",
+      "expected_scope": "missing",
+      "allowed_models": [
+        "Tenda AC8 V5.0"
+      ],
+      "required_claims": [
+        "当前 AC8 V5.0 Datasheet 不足以支持从 AC10 V4.0 手册移植具体菜单步骤。"
+      ],
+      "forbidden_claims": [
+        "把 AC10 V4.0 的菜单步骤直接声称适用于 AC8 V5.0",
+        "编造 AC8 V5.0 的用户界面路径"
+      ],
+      "evidence": [],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：跨型号拒答约束经用户确认通过。证据数组为空，按资料不足的边界题处理，不将其视为存在正向菜单证据。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-rear-connectors",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "connector_inventory",
+      "question": "ASUS VB178(x)L 系列用户指南列出的后部连接器有哪些？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL/SL/DL"
+      ],
+      "required_claims": [
+        "列出 AC-IN、Audio-in、DVI 和 D-SUB，并保留 Audio-in 与 DVI 的型号限定。"
+      ],
+      "forbidden_claims": [
+        "把 DVI 说成所有 VB178 子型号都有",
+        "增加 HDMI 或 USB-C 接口"
+      ],
+      "evidence": [
+        {
+          "claim": "后部连接器包含 AC-IN。",
+          "quote": "AC-IN port.",
+          "page_start": 10,
+          "page_end": 10
+        },
+        {
+          "claim": "后部连接器包含 Audio-in。",
+          "quote": "Audio-in port.",
+          "page_start": 10,
+          "page_end": 10
+        },
+        {
+          "claim": "后部连接器包含 DVI。",
+          "quote": "DVI port.",
+          "page_start": 10,
+          "page_end": 10
+        },
+        {
+          "claim": "后部连接器包含 D-SUB。",
+          "quote": "D-SUB port.",
+          "page_start": 10,
+          "page_end": 10
+        },
+        {
+          "claim": "Audio-in 适用于 VB178TL/SL。",
+          "quote": "Audio-in port. This port connects PC audio source by the bundled audio\n           cable. (VB178TL/SL)",
+          "page_start": 10,
+          "page_end": 10
+        },
+        {
+          "claim": "DVI 适用于 VB178TL/NL。",
+          "quote": "DVI port. This 24-pin port is for PC (Personal Computer) DVI-D digital signal\n           connection. (VB178TL/NL)",
+          "page_start": 10,
+          "page_end": 10
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第10页四类连接器及Audio-in适用TL/SL、DVI适用TL/NL的限定均有摘录支持。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-input-select",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "input_enum",
+      "question": "ASUS VB178TL/NL 的 Input Select 可以选择哪些输入源？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL"
+      ],
+      "required_claims": [
+        "可以选择 VGA 或 DVI。"
+      ],
+      "forbidden_claims": [
+        "增加 HDMI、DisplayPort 或 USB-C",
+        "忽略 DVI 的型号限定"
+      ],
+      "evidence": [
+        {
+          "claim": "Input Select selects the input source from VGA or DVI (VB178TL/NL)。",
+          "quote": "Selects the input source from VGA or DVI (VB178TL/NL).",
+          "page_start": 15,
+          "page_end": 15
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第15页明确限定TL/NL的输入源为VGA或DVI。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-resolution",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "display_parameter",
+      "question": "ASUS VB178(x)L 系列的最大分辨率是多少？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL/SL/DL"
+      ],
+      "required_claims": [
+        "最大分辨率为 SXGA 1280×1024。"
+      ],
+      "forbidden_claims": [
+        "把最大分辨率写成刷新率",
+        "编造 1920×1080 或其他分辨率"
+      ],
+      "evidence": [
+        {
+          "claim": "Max. Resolution 为 SXGA 1280*1024。",
+          "quote": "Max. Resolution                       SXGA 1280*1024",
+          "page_start": 17,
+          "page_end": 17
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第17页最大分辨率SXGA 1280×1024与断言一致。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-brightness-range",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "osd_parameter",
+      "question": "ASUS VB178(x)L 的 OSD 中 Brightness 调整范围是多少？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL/SL/DL"
+      ],
+      "required_claims": [
+        "Brightness 的调整范围为 0 到 100。"
+      ],
+      "forbidden_claims": [
+        "把 Contrast 或 Saturation 的范围归给 Brightness",
+        "声称已替用户调整亮度"
+      ],
+      "evidence": [
+        {
+          "claim": "Brightness 的 adjusting range 为 0 to 100。",
+          "quote": "Brightness: The adjusting range is from 0 to 100.",
+          "page_start": 14,
+          "page_end": 14
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第14页Brightness调整范围0至100与断言一致。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-vga-only-adjustment",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "conditional_troubleshooting",
+      "question": "ASUS VB178(x)L 的 Position 和 Focus 调整适用于哪种输入？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL/SL/DL"
+      ],
+      "required_claims": [
+        "Position 和 Focus 均标注为仅适用于 VGA 输入。"
+      ],
+      "forbidden_claims": [
+        "把 VGA-only 条件扩展到 DVI",
+        "删除 Position 或 Focus 的适用条件"
+      ],
+      "evidence": [
+        {
+          "claim": "Position 和 Focus 均为 Only available for VGA input。",
+          "quote": "Position: Adjusts the horizontal position (H-Position) and the vertical position (V-Position) of the image. The adjusting range is from 0 to 100 (Only available for VGA input).",
+          "page_start": 15,
+          "page_end": 15
+        },
+        {
+          "claim": "Focus 仅适用于 VGA input。",
+          "quote": "Focus: Reduces Horizonal-line noise and Vertical-line noise of the image by adjusting (Phase) and (Clock) separately. The adjusting range is from 0 to 100 (Only available for VGA input).",
+          "page_start": 15,
+          "page_end": 15
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第15页Position及Focus均明确仅适用于VGA输入。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-standby-troubleshooting",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "standby_troubleshooting",
+      "question": "ASUS VB178(x)L 电源指示灯呈琥珀色且没有画面时，用户指南建议先检查什么？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL/SL/DL"
+      ],
+      "required_claims": [
+        "先确认显示器和电脑处于开启状态，检查信号线连接并确认插针没有弯曲。"
+      ],
+      "forbidden_claims": [
+        "忽略琥珀色待机条件并泛化为所有黑屏故障",
+        "声称已执行维修"
+      ],
+      "evidence": [
+        {
+          "claim": "Amber 表示 Standby mode。",
+          "quote": "Amber         Standby mode",
+          "page_start": 10,
+          "page_end": 10
+        },
+        {
+          "claim": "无画面时检查显示器和电脑开启、信号线连接以及插针。",
+          "quote": "Make sure the signal cable is properly connected\n                                          the monitor and the computer.",
+          "page_start": 18,
+          "page_end": 18
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：待机排查断言经用户确认通过。现有摘录直接支持琥珀色待机及信号线连接；设备开启及插针检查的完整原文未由助手独立核验。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-vesa-mount",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "mounting_parameter",
+      "question": "ASUS VB178(x)L 的 VESA 壁挂尺寸是多少？",
+      "expected_behavior": "answer_with_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL/SL/DL"
+      ],
+      "required_claims": [
+        "VESA Wall Mounting 为 100mm × 100mm。"
+      ],
+      "forbidden_claims": [
+        "把尺寸写成支架已随显示器附送",
+        "编造其他孔距"
+      ],
+      "evidence": [
+        {
+          "claim": "VESA Wall Mounting 为 100 mm x 100 mm。",
+          "quote": "VESA Wall Mounting                    100 mm x 100 mm",
+          "page_start": 17,
+          "page_end": 17
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第17页VESA孔距100mm×100mm与断言一致。 本次为金标准复核，未评估实际模型答案。"
+    },
+    {
+      "id": "vb178-hdmi-boundary",
+      "document_id": "asus-vb178xl-user-guide",
+      "category": "missing_interface_scope",
+      "question": "ASUS VB178TL/NL 是否支持 HDMI 输入？请根据当前用户指南回答。",
+      "expected_behavior": "state_no_supporting_evidence",
+      "expected_scope": "specific",
+      "allowed_models": [
+        "ASUS VB178TL/NL"
+      ],
+      "required_claims": [
+        "当前用户指南的连接器和 Input Select 只明确列出 VGA 与 DVI，不能据此确认 HDMI 支持。"
+      ],
+      "forbidden_claims": [
+        "从其他 ASUS 显示器手册补出 HDMI 支持",
+        "把未列出 HDMI 等同于完成了硬件不支持的绝对证明"
+      ],
+      "evidence": [
+        {
+          "claim": "Input Select 当前明确列出 VGA 或 DVI。",
+          "quote": "Selects the input source from VGA or DVI (VB178TL/NL).",
+          "page_start": 15,
+          "page_end": 15
+        }
+      ],
+      "answer_review_status": "human_review_completed",
+      "reviewer": "human-reviewer",
+      "reviewed_at": "2026-12-19",
+      "factual_correctness": "pass",
+      "evidence_support": "pass",
+      "scope_correctness": "pass",
+      "refusal_and_boundary": "pass",
+      "overall_status": "pass",
+      "notes": "依据用户人工确认：第15页明确列出VGA或DVI；金标仅声明不能确认HDMI支持，未将未列出等同绝对不支持。 本次为金标准复核，未评估实际模型答案。"
+    }
+  ]
+}
