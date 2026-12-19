@@ -7,7 +7,7 @@ import { catalogHref, parseCatalogQuery } from '../../features/catalog/catalog-q
 import { useCatalogRead } from '../../features/catalog/useCatalogRead'
 import { readCatalogAccess } from '../../services/catalog-management'
 import { readAdminAccess } from '../../services/admin'
-import { workbenchNavigation } from '../../services/navigation'
+import { catalogRoute, workbenchNavigation } from '../../services/navigation'
 import { catalogEnabled } from '../../features/catalog/features'
 import { auth, logout } from '../../services/auth'
 
@@ -23,12 +23,12 @@ const admin = useCatalogRead(readAdminAccess, () => route.value.split('?')[0] ==
 const workspaceRoute = computed(() => workbenchNavigation.find(item => route.value.startsWith(item.path))?.path ?? (route.value.startsWith('/sessions/') ? '/workspace' : null))
 const active = computed(() => workspaceRoute.value ?? (route.value.split('?')[0]?.startsWith('/admin') ? 'admin' : route.value.startsWith('/orders') ? 'orders' : route.value.startsWith('/catalog/compare') ? 'compare' : route.value.startsWith('/catalog/selection') ? 'selection' : route.value.startsWith('/catalog/manage') ? 'manage' : 'catalog'))
 const tabs = computed(() => [
-  ...workbenchNavigation.map(item => ({ id: item.path, label: item.title, href: `#${item.path}`, count: null })),
   ...(catalogEnabled ? [
-  { id: 'catalog', label: '商品目录', href: '#/catalog', count: null },
+  { id: 'catalog', label: '商品目录', href: `#${catalogRoute}`, count: null },
   { id: 'compare', label: '规格对比', href: comparisonHref(), count: selection.compareIds.length },
   { id: 'selection', label: '选型清单', href: '#/catalog/selection', count: selection.items.length },
   ] : []),
+  ...workbenchNavigation.map(item => ({ id: item.path, label: item.title, href: `#${item.path}`, count: null })),
   { id: 'orders', label: '本人订单', href: '#/orders', count: null },
   ...(access.data.value?.can_manage ? [{ id: 'manage', label: '商品管理', href: '#/catalog/manage', count: null }] : []),
   ...(admin.data.value?.can_access_admin ? [{ id: 'admin', label: '管理后台', href: '#/admin', count: null }] : []),
@@ -72,7 +72,7 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
 <template>
   <header class="topbar" :inert="modal">
     <slot name="leading" />
-    <a class="brand" href="#/catalog" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0 工作台</span></a>
+    <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0 工作台</span></a>
     <nav ref="track" class="pill-track" aria-label="工作台导航"><span class="pill-indicator" :style="pill" aria-hidden="true"></span><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
     <details ref="menu" class="catalog-mobile-navigation" @keydown.esc="closeMenu" @focusout="event => { if (menu && !menu.contains(event.relatedTarget as Node)) menu.open = false }"><summary aria-label="展开全部功能导航"><Icon name="list-checks" :size="18" /></summary><nav aria-label="全部功能"><a v-for="link in links" :key="link.path" :href="`#${link.path}`" :aria-current="route.split('?')[0] === link.path.split('?')[0] ? 'page' : undefined">{{ link.title }}</a></nav></details>
     <div class="topbar-right">

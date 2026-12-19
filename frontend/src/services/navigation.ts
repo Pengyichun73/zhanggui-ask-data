@@ -1,3 +1,5 @@
+export const catalogRoute = '/catalog'
+
 export const workbenchNavigation = [
   { path: '/workspace', title: '工作台', icon: 'layout-dashboard' },
   { path: '/knowledge', title: '知识库', icon: 'book-open' },

@@ -15,6 +15,7 @@ import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
+import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -203,7 +204,7 @@ function ask() {
         <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
         <button class="text-button" type="button" @click="refreshAll">重新读取</button>
       </div>
-      <div v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length" class="queue-empty">{{ statusFilter ? '当前筛选状态下暂无文档。' : '尚未发现文档。' }}</div>
+       <div v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length" class="queue-empty"><WorkbenchEmptyState icon="book-open" :title="statusFilter ? '当前筛选状态下暂无文档' : '尚未发现可用文档'" description="知识问答只使用已发布资料；可先刷新状态，或返回工作台开始其他只读任务。" action-label="返回工作台" action-href="#/workspace" /><button class="text-button" type="button" @click="refreshAll">刷新文档状态</button></div>
       <div v-else class="table-scroll management-table-scroll" tabindex="0" role="region" aria-label="文档处理队列表格，可横向滚动">
       <table class="document-table">
         <thead>

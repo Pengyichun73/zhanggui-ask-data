@@ -10,7 +10,7 @@ import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
 import AsyncPage from './components/AsyncPage.vue'
 import WorkbenchFrame from './layouts/WorkbenchFrame.vue'
-import { workbenchNavigation } from './services/navigation'
+import { catalogRoute, workbenchNavigation } from './services/navigation'
 import { catalogEnabled } from './features/catalog/features'
 
 const pages = {
@@ -25,7 +25,7 @@ const pages = {
 }
 
 function readRoute() {
-  return window.location.hash.slice(1) || (catalogEnabled ? '/catalog' : '/workspace')
+  return window.location.hash.slice(1) || (catalogEnabled ? catalogRoute : '/workspace')
 }
 const route = ref(readRoute())
 const catalogPreview = computed(() => route.value.split('?')[0] === '/catalog-preview')
@@ -102,7 +102,7 @@ const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.spl
 const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
 watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
 onMounted(() => {
-  if (!window.location.hash) window.location.hash = catalogEnabled ? '/catalog' : '/workspace'
+  if (!window.location.hash) window.location.hash = catalogEnabled ? catalogRoute : '/workspace'
   if (!catalogMode.value) void restoreSession()
 })
 watch(() => state.sessionId, id => { if (!catalogMode.value) void restoreSession(id) })

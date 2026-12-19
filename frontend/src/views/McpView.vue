@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref } from 'vue'
 import { PlatformApi } from '../services/api'
+import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import { resolveBaseUrl } from '../services/analytics'
 import type { McpKey, McpStatus, McpTool } from '../services/mcp'
 
@@ -165,7 +166,7 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
       </div>
     </section>
     <div class="mcp-sections">
-      <section class="panel mcp-capabilities"><h2>受控工具目录</h2><div class="mcp-boundary"><strong>A 批 · 首期只读</strong><p>商品目录、本人会话与任务状态。不触发模型调用；基础设施与网络费用仍按原配置计算。</p></div><p v-if="!tools.length">尚无可读取的工具定义。</p><article v-for="tool in tools" :key="tool.name" class="mcp-tool"><h3>{{ tool.name }}</h3><p>{{ tool.description }}</p><p class="muted small">需要权限：{{ tool.required_scope }}</p><details><summary>查看真实参数定义</summary><pre>{{ JSON.stringify(tool.input_schema, null, 2) }}</pre></details></article><div class="mcp-boundary"><strong>B 批 · AI 任务默认关闭</strong><p>不开放问答提交或计费模型调用。</p></div><div class="mcp-boundary"><strong>C 批 · 原图原件延后</strong><p>不通过当前 MCP 提供知识库原件与签名资源。</p></div><p class="muted small">工具目录描述不等于执行授权。实际机器调用按Key权限与本人资源归属再次校验；当前未开放AI提交和业务写入。</p></section>
+       <section class="panel mcp-capabilities"><h2>受控工具目录</h2><div class="mcp-boundary"><strong>A 批 · 首期只读</strong><p>商品目录、本人会话与任务状态。不触发模型调用；基础设施与网络费用仍按原配置计算。</p></div><WorkbenchEmptyState v-if="!tools.length" icon="file-text" title="暂未读取到工具定义" description="当前页面不使用演示工具代替真实状态。请先读取 MCP 状态；配置或权限未就绪时不会展示可执行入口。" action-label="回到工作台" action-href="#/workspace" /><article v-for="tool in tools" :key="tool.name" class="mcp-tool"><h3>{{ tool.name }}</h3><p>{{ tool.description }}</p><p class="muted small">需要权限：{{ tool.required_scope }}</p><details><summary>查看真实参数定义</summary><pre>{{ JSON.stringify(tool.input_schema, null, 2) }}</pre></details></article><div class="mcp-boundary"><strong>B 批 · AI 任务默认关闭</strong><p>不开放问答提交或计费模型调用。</p></div><div class="mcp-boundary"><strong>C 批 · 原图原件延后</strong><p>不通过当前 MCP 提供知识库原件与签名资源。</p></div><p class="muted small">工具目录描述不等于执行授权。实际机器调用按Key权限与本人资源归属再次校验；当前未开放AI提交和业务写入。</p></section>
       <section class="panel mcp-capabilities"><h2>只读请求与响应</h2><p>手动调用已登记工具，校验本人Key与网页身份一致。此处复用工具服务，不代表独立MCP协议连通。</p>
         <p v-if="!status?.console_read_enabled" class="muted">当前配置未开放控制台调用。</p>
         <form v-else class="mcp-key-form" @submit.prevent="callTool">

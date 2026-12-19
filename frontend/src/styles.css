@@ -222,6 +222,15 @@ tbody tr:hover { background: var(--color-sidebar); }
 .recent-copy small { color: var(--color-text-muted); font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); }
 .recent-list > button > .badge { flex-shrink: 0; }
 .recent-icon { width: 32px; height: 32px; flex-shrink: 0; display: grid; place-items: center; color: var(--color-primary); background: var(--color-selected); border-radius: var(--radius-control); }
+.workbench-empty-state { display: flex; align-items: center; gap: var(--space-16); min-width: 0; padding: var(--space-20); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-panel); background: var(--color-surface-subtle); }
+.workbench-empty-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 42px; height: 42px; border-radius: var(--radius-control); background: var(--color-selected); color: var(--color-primary); }
+.workbench-empty-copy { min-width: 0; flex: 1; }
+.workbench-empty-copy h3 { font-size: var(--font-table); line-height: var(--line-table); font-weight: 500; color: var(--color-text); }
+.workbench-empty-copy p { margin-top: var(--space-4); color: var(--color-secondary); font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); }
+.workbench-empty-state > .button { flex: 0 0 auto; white-space: nowrap; }
+.analytics-suggestion-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-12); }
+.analytics-suggestion-grid .button { justify-content: space-between; min-width: 0; text-align: left; white-space: normal; }
+.task-empty-panel { padding: var(--space-20); }
 
 .composer-wrap { position: sticky; bottom: 0; z-index: var(--z-composer); margin-top: auto; padding-top: var(--space-12); background: var(--color-canvas); padding-bottom: var(--space-4); }
 .composer { padding: var(--space-16) var(--space-18) var(--space-12); border: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius-panel); transition: border-color var(--duration-micro) var(--ease-micro); }
@@ -489,6 +498,10 @@ tbody tr:hover { background: var(--color-sidebar); }
   .panel { padding: 18px; }
   .knowledge-ask-form { flex-direction: column; align-items: stretch; }
   .knowledge-ask-form .button { width: 100%; }
+  .workbench-empty-state { align-items: flex-start; flex-wrap: wrap; }
+  .workbench-empty-copy { flex-basis: calc(100% - 58px); }
+  .workbench-empty-state > .button { margin-left: 58px; }
+  .analytics-suggestion-grid { grid-template-columns: 1fr; }
   .document-meta-grid { grid-template-columns: 1fr; }
   .table-scroll table { min-width: var(--layout-table-min); }
   .toast { left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
