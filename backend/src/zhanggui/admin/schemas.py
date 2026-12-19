@@ -3,8 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Role = Literal["platform_admin", "catalog_admin", "knowledge_admin", "auditor", "operations_reader"]
-Permission = Literal["admin.access", "catalog.manage", "knowledge.manage", "audit.read", "express.read", "customers.read", "catalog.read", "ai.propose", "ai.confirm"]
+Role = Literal["super_admin", "customer_user", "platform_admin", "catalog_admin", "knowledge_admin", "auditor", "operations_reader"]
+Permission = Literal["accounts.manage", "admin.access", "catalog.manage", "knowledge.manage", "audit.read", "express.read", "customers.read", "catalog.read", "ai.propose", "ai.confirm"]
 
 
 class AdminAccess(BaseModel):
