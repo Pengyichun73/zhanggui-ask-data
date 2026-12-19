@@ -3,6 +3,14 @@
   "domains": [
     { "id": "network", "name": "网络与通信", "category_ids": ["routers"] },
     { "id": "compute", "name": "计算与终端", "category_ids": ["laptops"] },
-    { "id": "display", "name": "显示与视觉", "category_ids": ["monitors"] }
+    { "id": "display", "name": "显示与视觉", "category_ids": ["monitors"] },
+    { "id": "business-clothing", "name": "服饰鞋包", "category_ids": ["clothing"] },
+    { "id": "business-digital", "name": "数码家电", "category_ids": ["digital"] },
+    { "id": "business-beauty", "name": "美妆个护", "category_ids": ["beauty"] },
+    { "id": "business-food", "name": "食品饮料", "category_ids": ["food"] },
+    { "id": "business-furniture", "name": "家具家居", "category_ids": ["furniture"] },
+    { "id": "business-books", "name": "图书教育", "category_ids": ["books"] },
+    { "id": "business-mother-baby", "name": "母婴用品", "category_ids": ["mother-baby"] },
+    { "id": "business-sports", "name": "运动户外", "category_ids": ["sports"] }
   ]
 }
