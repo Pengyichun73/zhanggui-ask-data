@@ -13,6 +13,8 @@ x-local-common: &local-common
   env_file:
     - path: .env
       required: true
+    - path: .deploy/public-access/runtime.env
+      required: false
   extra_hosts:
     - "host.docker.internal:host-gateway"
   restart: "no"
@@ -20,6 +22,7 @@ x-local-common: &local-common
     disable: true
   environment: &local-environment
     APP_ENV: local
+    TRUSTED_GATEWAY_SECRET: ${ZHANGGUI_GATEWAY_SECRET:-}
     PLATFORM_DATABASE_URL: ${LOCAL_PLATFORM_DATABASE_URL:-}
     ANALYTICS_META_DATABASE_URL: ${LOCAL_ANALYTICS_META_DATABASE_URL:-}
     ANALYTICS_DW_DATABASE_URL: ${LOCAL_ANALYTICS_DW_DATABASE_URL:-}
@@ -59,6 +62,9 @@ services:
         VITE_CATALOG_ENABLED: ${VITE_CATALOG_ENABLED:-true}
         VITE_CATALOG_COPILOT_ENABLED: ${VITE_CATALOG_COPILOT_ENABLED:-false}
     restart: "no"
+    env_file:
+      - path: .deploy/public-access/runtime.env
+        required: false
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5190}:80"
     depends_on:

@@ -23,6 +23,10 @@ try {
     } else {
         if (!(Test-Path -LiteralPath (Join-Path $projectRoot '.env'))) { throw '请先按照 deploy/local.env.example 配置本机根 .env。' }
         $baseArgs = @('compose', '--env-file', '.env', '-f', 'docker-compose.local.yml')
+        $runtimeEnv = Join-Path $projectRoot '.deploy/public-access/runtime.env'
+        if (Test-Path -LiteralPath $runtimeEnv -PathType Leaf) {
+            $baseArgs = @('compose', '--env-file', '.env', '--env-file', $runtimeEnv, '-f', 'docker-compose.local.yml')
+        }
         if ($OcrGpu -and $OcrCpu) { throw '-OcrGpu 和 -OcrCpu 不能同时使用。' }
         if ($Ingest) {
             $ocrConfiguration = & $pythonPath -c "import json; from zhanggui.core.config import load_settings; settings=load_settings(); print(json.dumps({'device':settings.knowledge_ocr_device,'enabled':settings.knowledge_ocr_enabled}))"

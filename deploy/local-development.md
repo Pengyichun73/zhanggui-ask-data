@@ -10,9 +10,9 @@
 .\scripts\start-platform.ps1 -Build
 ```
 
-已有根 `.env` 与专用 SSH 密钥继续使用；首次配置参考 `local.env.example`。脚本只启动 `tunnel`、`api`、`worker`、`frontend`，不迁移数据、不重建索引、不导入 PDF。所有本机容器为 `restart: "no"`，Docker 重启后手动启动。不必另开 uvicorn 或 Vite 终端。
+已有根 `.env` 与专用 SSH 密钥继续使用；若存在公网接入生成的私有 `.deploy/public-access/runtime.env`，启动脚本会一并加载其中的受控网关密钥；首次配置参考 `local.env.example`。脚本只启动 `tunnel`、`api`、`worker`、`frontend`，不迁移数据、不重建索引、不导入 PDF。所有本机容器为 `restart: "no"`，Docker 重启后手动启动。不必另开 uvicorn 或 Vite 终端。
 
-Nginx 将 `/api/`、`/healthz` 转发给 Docker 内的 `api:8000`，保留 SSE 流式响应。前端容器构建使用相对 API 地址；本机 5190/8000 均只绑定 `127.0.0.1`。本机隧道不接受 API 反向转发参数，即使旧 `.env` 仍有相关键也不会重新公开接口。
+Nginx 将 `/api/`、`/healthz` 转发给 Docker 内的 `api:8000`，保留 SSE 流式响应。应用账号开启网关校验时，前端容器从可选的私有 `.deploy/public-access/runtime.env` 读取 `ZHANGGUI_GATEWAY_SECRET`，只在容器内向 API 注入固定本机 subject；密钥不会进入浏览器资源。前端容器构建使用相对 API 地址；本机 5190/8000 均只绑定 `127.0.0.1`。本机隧道不接受 API 反向转发参数，即使旧 `.env` 仍有相关键也不会重新公开接口。
 
 只读查看运行状态和日志：
 
