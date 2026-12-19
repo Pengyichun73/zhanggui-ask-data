@@ -101,7 +101,10 @@ const documentPage = computed(() => {
 const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.split('/')[2] : undefined)
 const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
 watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
-onMounted(() => { if (!catalogMode.value) void restoreSession() })
+onMounted(() => {
+  if (!window.location.hash) window.location.hash = catalogEnabled ? '/catalog' : '/workspace'
+  if (!catalogMode.value) void restoreSession()
+})
 watch(() => state.sessionId, id => { if (!catalogMode.value) void restoreSession(id) })
 watch(catalogMode, (value, previous) => {
   if (value) { source.value = undefined; contextOpen.value = false }
