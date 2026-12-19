@@ -6,6 +6,7 @@ from zhanggui.core.errors import PlatformError
 
 ROLE_PERMISSIONS = {
     "super_admin": frozenset({"accounts.manage", "admin.access", "audit.read", "catalog.manage", "knowledge.manage", "express.read", "customers.read", "catalog.read", "ai.propose", "ai.confirm"}),
+    "customer_user": frozenset(),
     "platform_admin": frozenset({"admin.access", "audit.read", "catalog.manage", "knowledge.manage", "express.read", "customers.read", "catalog.read", "ai.propose", "ai.confirm"}),
     "catalog_admin": frozenset({"admin.access", "catalog.manage", "catalog.read", "ai.propose", "ai.confirm"}),
     "knowledge_admin": frozenset({"admin.access", "knowledge.manage"}),

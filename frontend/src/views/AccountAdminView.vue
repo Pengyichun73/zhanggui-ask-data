@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { authRequest } from '../services/auth'
-const roles = ['super_admin', 'platform_admin', 'catalog_admin', 'knowledge_admin', 'auditor', 'operations_reader'] as const
-const labels: Record<string, string> = { super_admin: '超级管理员', platform_admin: '平台管理员', catalog_admin: '商品管理员', knowledge_admin: '知识管理员', auditor: '审计只读', operations_reader: '运营只读' }
+const roles = ['customer_user', 'super_admin', 'platform_admin', 'catalog_admin', 'knowledge_admin', 'auditor', 'operations_reader'] as const
+const labels: Record<string, string> = { customer_user: '普通用户', super_admin: '超级管理员', platform_admin: '平台管理员', catalog_admin: '商品管理员', knowledge_admin: '知识管理员', auditor: '审计只读', operations_reader: '运营只读' }
 interface Account { id: string; username: string; display_name: string; active: boolean; roles: string[] }
 const records = ref<Account[]>([])
 const error = ref(''); const notice = ref(''); const loading = ref(false); const busy = ref(false)

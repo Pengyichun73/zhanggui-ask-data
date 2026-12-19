@@ -2,7 +2,7 @@ import { PlatformApi } from './api'
 import { resolveBaseUrl } from './analytics'
 
 const api = new PlatformApi(resolveBaseUrl())
-export const roleLabels: Record<string, string> = { platform_admin: '平台管理员', catalog_admin: '商品管理员', knowledge_admin: '知识管理员', auditor: '审计只读人员', operations_reader: '运营只读人员' }
+export const roleLabels: Record<string, string> = { customer_user: '普通用户', platform_admin: '平台管理员', catalog_admin: '商品管理员', knowledge_admin: '知识管理员', auditor: '审计只读人员', operations_reader: '运营只读人员' }
 export const permissionLabels: Record<string, string> = { 'admin.access': '进入管理后台', 'catalog.manage': '商品维护', 'knowledge.manage': '知识治理', 'audit.read': '读取管理审计', 'express.read': '读取快递关联台账', 'customers.read': '读取业务客户', 'catalog.read': '读取商品主数据', 'ai.propose': '整理本人商品提案', 'ai.confirm': '确认本人商品提案' }
 export type AdminAccess = { enabled: boolean; can_access_admin: boolean; roles: string[]; permissions: string[] }
 export type AuditRecord = { id: string; action: string; target_type: string; target_id: string; actor_label: string; created_at: string }
