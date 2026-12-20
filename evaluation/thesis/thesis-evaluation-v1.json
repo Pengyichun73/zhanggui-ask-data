@@ -78,7 +78,7 @@
     {
       "id": "cross-capability-v2",
       "path": "evaluation/service/n2-cross-capability-v2.json",
-      "sha256": "a745a63e4f305ae5ae9c16c35c7bc125f12c6560991f56a414bca632e05e6b45",
+      "sha256": "49f53edba454051e53aaf5eda9bc79a35bb5960c6c48b83d5c996c78d8a3b219",
       "owner_approved_cases": ["catalog-to-manual-two-targets", "service-technical-without-order-write"],
       "metrics": ["target_scope_preservation", "write_count", "missing_authorization_behavior"]
     },
