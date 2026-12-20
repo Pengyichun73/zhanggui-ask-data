@@ -317,3 +317,8 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 - 双手册题 `619b43ee-cd1e-49b6-994b-ffa4c40c70bc` 完成，模型调用 `1` 次；FA507NU 与 ThinkVision T27i-30 分开作答，引用各自当前发布 revision。路由器需求草案返回双频 `required`、MU-MIMO `preferred`，没有执行筛选，也没有把未知规格解释成满足或不满足。
 - “只看华东”的问数 `111e2627-936d-4815-86d8-b4ca4f818247` 以 `SQL_UNSUPPORTED_FILTER` 失败，模型调用 `0`，没有返回 SQL；系统说明该地区值未在契约中确认且未静默忽略。这只证明安全停止，不是成功澄清或全量问数通过。
 - 脱敏证据见 `.deploy/thesis-evaluation/n2-cross-capability-real-browser-phase8-20261220.json`。冻结跨能力题已有真实登录观察，但人工复核、完整服务题集和问数成功路径仍不完整，`quality_gate_passed=false`、`ready=false`、`production_enablement=false` 保持不变。
+
+## 2026-12-20 N3 未登记资料复筛
+
+- 用当前 82 份已发布资料标题对照 `backend/resources/catalog/kb-published-models-20261220.json` 已登记型号。排除已登记标题后，剩余 54 份中 13 份是系列手册，41 份标题没有“路由器、笔记本、显示器、MateBook”这类已经使用的明确设备类别。分类清单见 `.deploy/thesis-evaluation/n3-title-classification-20261220.txt`。
+- 因此本轮没有新增目录型号，没有推断擎云、打印机、网关或网桥的类别，也没有补写规格或图片。N3 仍未通过；550 个型号缺当前手册、583 个型号缺默认图片的缺口不能自动填平。
