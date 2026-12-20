@@ -35,5 +35,5 @@
     <path d="M183 308 V360 M480 308 V360 M777 308 V360" stroke="#8a94a6" stroke-width="2"/>
   </g>
   <text x="48" y="520" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">ready=false · quality_gate_passed=false · production_enablement=false</text>
-  <text x="48" y="556" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">未完成且不能用本图代替：owner 隔离、真实 WAN 恢复、N3 逐项确认、源码与构建一致。</text>
+  <text x="48" y="556" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">未完成且不能用本图代替：真实 WAN 恢复、N1 单份恢复、N2 有限样本门禁、N3 逐项确认、源码提交对齐。</text>
 </svg>

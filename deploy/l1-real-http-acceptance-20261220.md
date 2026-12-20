@@ -109,6 +109,8 @@
 
 - 当前管理员会话只读账号清单接口返回 `200`，但没有第二个可直接使用的应用会话；未创建账号、未读取密码、未猜测凭据，因此 owner 隔离保持未通过。
 - 在同一真实 admin 会话下，向既有任务和 SSE 请求附加伪造 `owner_id` 查询参数仍只能回到当前认证上下文；去掉浏览器凭据后由 Cloudflare Access 拦截，未暴露任务或事件内容。该证据只证明客户端参数不能覆盖服务端 owner，不能替代第二真实账号的跨身份隔离，脱敏记录见 `.deploy/thesis-evaluation/l1-owner-binding-boundary-20261220.json`。
+- **L1 跨身份隔离已核对**：Chrome DevTools 同时存在 customer02（page 3）和 admin（page 15）。customer02 读取 admin 的 run 与 SSE 均为 404，伪造 owner 查询仍返回 0 条，管理账号接口 403，跨身份取消返回 404 且原 run 仍为 completed。为形成反向样本，只创建了一条空的 knowledge session，没有创建 run，也没有调用模型；admin 读取该 session 为 404，且列表中不可见。证据见 `.deploy/thesis-evaluation/l1-owner-isolation-20261220.json`。该结果不包含 WAN 恢复，不能把 ready 或 production_enablement 改为 true。
+- **L1 当前会话复核补充**：在当前仍有效的 Chrome DevTools page `12`（admin）与 page `5`（customer02）上，admin 读取同一 completed run、SSE 和 session 均为 `200`；customer02 读取同一资源均为 `404`，`/admin/access` 返回 `can_access_admin=false`、角色 `customer_user`、权限数 `0`。证据见 `.deploy/thesis-evaluation/l1-owner-isolation-live-20261220.json`。该结果只更新 owner 隔离证据，不包含 WAN 恢复。
 - 当前 Chrome DevTools 工具没有暴露网络离线模拟；本机 connector 停止时仍有其他入口可返回 Access/业务响应，因此不能将本次动作写成完整 WAN 中断通过。
 - 已完成的 SSE 客户端断线与 `Last-Event-ID` 续读只能证明事件恢复协议，不能替代公网全路径 WAN 故障证据。
 - 脱敏边界记录：`.deploy/thesis-evaluation/l1-owner-wan-boundary-20261220.json`。

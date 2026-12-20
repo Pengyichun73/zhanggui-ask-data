@@ -6,7 +6,7 @@ from contextlib import aclosing, asynccontextmanager, suppress
 from typing import Any
 
 from zhanggui.analytics import prompts
-from zhanggui.analytics.deterministic import compile_query, parse_query
+from zhanggui.analytics.deterministic import compile_query, ensure_query_contract, parse_query
 from zhanggui.analytics.presentation import build_presentation
 from zhanggui.analytics.result_contract import RESULT_VERSION
 from zhanggui.analytics.es_repository import ValueIndex
@@ -175,6 +175,7 @@ class AnalyticsExecutor:
                 "请配置 ANALYTICS_META_DATABASE_URL 与 ANALYTICS_DW_DATABASE_URL。",
                 503,
             )
+        ensure_query_contract(query)
 
         try:
             deterministic_result = await self._deterministic(query)

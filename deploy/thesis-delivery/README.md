@@ -9,4 +9,4 @@
 - `defense-script.md`：按“方法—对照—结果—限制”组织的答辩稿。
 - `fixed-demo.md`：固定只读演示。只复述已落盘快照，不重新调用模型。
 
-数字来自 `.deploy/thesis-evaluation/baseline-v3.json`、`.deploy/analytics-l2-20261220/l2-rounds-5.json`、`evaluation/knowledge/generalization-v1.json`，以及 N2 phase3 的知识和问数快照。`ready`、`quality_gate_passed`、`production_enablement` 保持 false。
+数字来自 `.deploy/thesis-evaluation/baseline-v3.json`、`.deploy/analytics-l2-20261220/l2-rounds-5.json`、`evaluation/knowledge/generalization-v1.json`，以及 N2 phase3 的知识和问数快照。目录历史基线仍按各报告的原始分母表述；当前管理员页面已回读到 `583` 个目录型号，但这不等于资料确认完成。`ready`、`quality_gate_passed`、`production_enablement` 保持 false。

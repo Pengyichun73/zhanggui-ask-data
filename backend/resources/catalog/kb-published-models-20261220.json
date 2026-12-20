@@ -1,0 +1,1098 @@
+{
+  "schema_version": "catalog-import.v1",
+  "batch_id": "kb-published-models-20261220",
+  "categories": [
+    {
+      "id": "routers",
+      "name": "路由器",
+      "slug": "routers"
+    },
+    {
+      "id": "laptops",
+      "name": "笔记本电脑",
+      "slug": "laptops"
+    },
+    {
+      "id": "monitors",
+      "name": "显示器",
+      "slug": "monitors"
+    },
+    {
+      "id": "digital",
+      "name": "数码",
+      "slug": "digital"
+    }
+  ],
+  "products": [
+    {
+      "id": "h3c-er2100",
+      "category_id": "routers",
+      "brand": "H3C",
+      "name": "H3C ER2100",
+      "description": "登记自当前已发布知识库资料：H3C ER2100企业级路由器 用户手册-6W104-整本手册(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "h3c-ner214w",
+      "category_id": "routers",
+      "brand": "H3C",
+      "name": "H3C NER214W",
+      "description": "登记自当前已发布知识库资料：H3C NER214W路由器 用户手册-6W101-整本手册(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "h3c-nr-1200w",
+      "category_id": "routers",
+      "brand": "H3C",
+      "name": "H3C NR-1200W",
+      "description": "登记自当前已发布知识库资料：H3C NR-1200W企业级无线宽带路由器 用户手册-5W100-整本手册(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b3-410",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B3-410",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B3-410&B3-510 用户手册-(03,zh-cn,Boh&Nbl,HUAWEI)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b3-510",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B3-510",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B3-410&B3-510 用户手册-(03,zh-cn,Boh&Nbl,HUAWEI)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b3-420",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B3-420",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B3-420 用户指南-(NDZ,Windows11_01,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b3-430",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B3-430",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B3-430 用户指南-(NFZ,Windows11_02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b3-520",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B3-520",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B3-520 用户手册-(03,zh-cn,BohrDZ)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b5-330",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B5-330",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B5-330 用户指南-(WRTDZ-WFH9&WFE9,Windows11_01,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b5-420",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B5-420",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B5-420 用户手册-(05,zh-cn,KLV&KLVC&KLCZ)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b5-430",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B5-430",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B5-430 用户手册-(03,zh-cn,KelvinDZ)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b5-440",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B5-440",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B5-440 用户指南-(KLVFZ,Windows11_02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b7-410",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B7-410",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B7-410 用户手册-(02,zh-cn,MachDZ)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matebook-b7-420",
+      "category_id": "laptops",
+      "brand": "华为",
+      "name": "华为 MateBook B7-420",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateBook B7-420 用户指南-(MRGFZ,Windows11_02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-display-b3-211h",
+      "category_id": "monitors",
+      "brand": "华为",
+      "name": "华为显示器 B3-211H",
+      "description": "登记自当前已发布知识库资料：华为显示器 B3-211H 用户指南-(NSN-21BZ,02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-display-b3-241h",
+      "category_id": "monitors",
+      "brand": "华为",
+      "name": "华为显示器 B3-241H",
+      "description": "登记自当前已发布知识库资料：华为显示器 B3-241H 用户指南-(SSN-24BZ,VGA,04,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-display-b3-243h",
+      "category_id": "monitors",
+      "brand": "华为",
+      "name": "华为显示器 B3-243H",
+      "description": "登记自当前已发布知识库资料：华为显示器 B3-243H 用户指南-(SSNB-24BZ,01,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-display-b3-271q",
+      "category_id": "monitors",
+      "brand": "华为",
+      "name": "华为显示器 B3-271Q",
+      "description": "登记自当前已发布知识库资料：华为显示器 B3-271Q 用户指南-(XWU-CBA,02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-display-b5-341w",
+      "category_id": "monitors",
+      "brand": "华为",
+      "name": "华为显示器 B5-341W",
+      "description": "登记自当前已发布知识库资料：华为显示器 B5-341W 用户指南-(ZQE-CBA,04,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-display-b7-281u",
+      "category_id": "monitors",
+      "brand": "华为",
+      "name": "华为显示器 B7-281U",
+      "description": "登记自当前已发布知识库资料：华为显示器 B7-281U 用户指南-(HSN-CAA,04,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-tablet-c3",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为平板 C3",
+      "description": "登记自当前已发布知识库资料：华为平板 C3 用户指南-(BZD-AL00&AL10&W00,EMUI10.1_01,ZH-CN)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-tablet-c5",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为平板 C5",
+      "description": "登记自当前已发布知识库资料：华为平板 C5 平板用户指南-(BZT3-W59&W69,EMUI10.1_01,ZH-CN)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-tablet-c5e",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为平板 C5e",
+      "description": "登记自当前已发布知识库资料：华为平板 C5e 用户指南-(BZI-W00&AL00,EMUI10.1_01,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-tablet-c7",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为平板 C7",
+      "description": "登记自当前已发布知识库资料：华为平板 C7 用户指南-(DBY-W09,HarmonyOS 2_01,ZH-CN)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-qingyun-p5",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为擎云 P5",
+      "description": "登记自当前已发布知识库资料：华为擎云 P5 激光多功能一体机 CV81Z-LDM 用户指南-(CV81Z-LDM,06,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matestation-b515",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为 MateStation B515",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateStation B515 用户手册-(PanguL,Windows11_02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matestation-s",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为 MateStation S",
+      "description": "登记自当前已发布知识库资料：HUAWEI MateStation S 12代酷睿版 用户指南-(PUC,Windows11_02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "huawei-matestation-b520",
+      "category_id": "digital",
+      "brand": "华为",
+      "name": "华为 MateStation B520",
+      "description": "登记自当前已发布知识库资料：HUAWEI Matestation B520 用户手册-(PanguBZ,Windows11_02,zh-cn)(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    },
+    {
+      "id": "lenovo-z35",
+      "category_id": "digital",
+      "brand": "联想",
+      "name": "联想 Z35",
+      "description": "登记自当前已发布知识库资料：Z35打印机用户手册（联想）V01.30-20251030(1)。只确认标题已标明的型号，不推断具体配置、图片或未单独命名的衍生型号。"
+    }
+  ],
+  "skus": [
+    {
+      "id": "h3c-er2100",
+      "product_id": "h3c-er2100",
+      "model_code": "ER2100",
+      "catalog_version": 1,
+      "source_title": "H3C ER2100企业级路由器 用户手册-6W104-整本手册(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "h3c-ner214w",
+      "product_id": "h3c-ner214w",
+      "model_code": "NER214W",
+      "catalog_version": 1,
+      "source_title": "H3C NER214W路由器 用户手册-6W101-整本手册(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "h3c-nr-1200w",
+      "product_id": "h3c-nr-1200w",
+      "model_code": "NR-1200W",
+      "catalog_version": 1,
+      "source_title": "H3C NR-1200W企业级无线宽带路由器 用户手册-5W100-整本手册(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b3-410",
+      "product_id": "huawei-matebook-b3-410",
+      "model_code": "MateBook B3-410",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B3-410&B3-510 用户手册-(03,zh-cn,Boh&Nbl,HUAWEI)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b3-510",
+      "product_id": "huawei-matebook-b3-510",
+      "model_code": "MateBook B3-510",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B3-410&B3-510 用户手册-(03,zh-cn,Boh&Nbl,HUAWEI)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b3-420",
+      "product_id": "huawei-matebook-b3-420",
+      "model_code": "MateBook B3-420",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B3-420 用户指南-(NDZ,Windows11_01,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b3-430",
+      "product_id": "huawei-matebook-b3-430",
+      "model_code": "MateBook B3-430",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B3-430 用户指南-(NFZ,Windows11_02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b3-520",
+      "product_id": "huawei-matebook-b3-520",
+      "model_code": "MateBook B3-520",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B3-520 用户手册-(03,zh-cn,BohrDZ)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b5-330",
+      "product_id": "huawei-matebook-b5-330",
+      "model_code": "MateBook B5-330",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B5-330 用户指南-(WRTDZ-WFH9&WFE9,Windows11_01,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b5-420",
+      "product_id": "huawei-matebook-b5-420",
+      "model_code": "MateBook B5-420",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B5-420 用户手册-(05,zh-cn,KLV&KLVC&KLCZ)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b5-430",
+      "product_id": "huawei-matebook-b5-430",
+      "model_code": "MateBook B5-430",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B5-430 用户手册-(03,zh-cn,KelvinDZ)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b5-440",
+      "product_id": "huawei-matebook-b5-440",
+      "model_code": "MateBook B5-440",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B5-440 用户指南-(KLVFZ,Windows11_02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b7-410",
+      "product_id": "huawei-matebook-b7-410",
+      "model_code": "MateBook B7-410",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B7-410 用户手册-(02,zh-cn,MachDZ)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matebook-b7-420",
+      "product_id": "huawei-matebook-b7-420",
+      "model_code": "MateBook B7-420",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateBook B7-420 用户指南-(MRGFZ,Windows11_02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-display-b3-211h",
+      "product_id": "huawei-display-b3-211h",
+      "model_code": "B3-211H",
+      "catalog_version": 1,
+      "source_title": "华为显示器 B3-211H 用户指南-(NSN-21BZ,02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-display-b3-241h",
+      "product_id": "huawei-display-b3-241h",
+      "model_code": "B3-241H",
+      "catalog_version": 1,
+      "source_title": "华为显示器 B3-241H 用户指南-(SSN-24BZ,VGA,04,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-display-b3-243h",
+      "product_id": "huawei-display-b3-243h",
+      "model_code": "B3-243H",
+      "catalog_version": 1,
+      "source_title": "华为显示器 B3-243H 用户指南-(SSNB-24BZ,01,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-display-b3-271q",
+      "product_id": "huawei-display-b3-271q",
+      "model_code": "B3-271Q",
+      "catalog_version": 1,
+      "source_title": "华为显示器 B3-271Q 用户指南-(XWU-CBA,02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-display-b5-341w",
+      "product_id": "huawei-display-b5-341w",
+      "model_code": "B5-341W",
+      "catalog_version": 1,
+      "source_title": "华为显示器 B5-341W 用户指南-(ZQE-CBA,04,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-display-b7-281u",
+      "product_id": "huawei-display-b7-281u",
+      "model_code": "B7-281U",
+      "catalog_version": 1,
+      "source_title": "华为显示器 B7-281U 用户指南-(HSN-CAA,04,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-tablet-c3",
+      "product_id": "huawei-tablet-c3",
+      "model_code": "平板 C3",
+      "catalog_version": 1,
+      "source_title": "华为平板 C3 用户指南-(BZD-AL00&AL10&W00,EMUI10.1_01,ZH-CN)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-tablet-c5",
+      "product_id": "huawei-tablet-c5",
+      "model_code": "平板 C5",
+      "catalog_version": 1,
+      "source_title": "华为平板 C5 平板用户指南-(BZT3-W59&W69,EMUI10.1_01,ZH-CN)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-tablet-c5e",
+      "product_id": "huawei-tablet-c5e",
+      "model_code": "平板 C5e",
+      "catalog_version": 1,
+      "source_title": "华为平板 C5e 用户指南-(BZI-W00&AL00,EMUI10.1_01,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-tablet-c7",
+      "product_id": "huawei-tablet-c7",
+      "model_code": "平板 C7",
+      "catalog_version": 1,
+      "source_title": "华为平板 C7 用户指南-(DBY-W09,HarmonyOS 2_01,ZH-CN)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-qingyun-p5",
+      "product_id": "huawei-qingyun-p5",
+      "model_code": "擎云 P5",
+      "catalog_version": 1,
+      "source_title": "华为擎云 P5 激光多功能一体机 CV81Z-LDM 用户指南-(CV81Z-LDM,06,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matestation-b515",
+      "product_id": "huawei-matestation-b515",
+      "model_code": "MateStation B515",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateStation B515 用户手册-(PanguL,Windows11_02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matestation-s",
+      "product_id": "huawei-matestation-s",
+      "model_code": "MateStation S",
+      "catalog_version": 1,
+      "source_title": "HUAWEI MateStation S 12代酷睿版 用户指南-(PUC,Windows11_02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "huawei-matestation-b520",
+      "product_id": "huawei-matestation-b520",
+      "model_code": "MateStation B520",
+      "catalog_version": 1,
+      "source_title": "HUAWEI Matestation B520 用户手册-(PanguBZ,Windows11_02,zh-cn)(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    },
+    {
+      "id": "lenovo-z35",
+      "product_id": "lenovo-z35",
+      "model_code": "Z35",
+      "catalog_version": 1,
+      "source_title": "Z35打印机用户手册（联想）V01.30-20251030(1)",
+      "source_note": "资料已在知识库发布。没有从正文补写规格，也没有添加需另行授权的列表图片。"
+    }
+  ],
+  "attributes": [
+    {
+      "id": "router-class",
+      "category_id": "routers",
+      "key": "wifi_class",
+      "label": "厂商无线等级",
+      "value_type": "text",
+      "display_order": 1
+    },
+    {
+      "id": "router-dual-band",
+      "category_id": "routers",
+      "key": "dual_band",
+      "label": "双频",
+      "value_type": "boolean",
+      "display_order": 2
+    },
+    {
+      "id": "router-mu-mimo",
+      "category_id": "routers",
+      "key": "mu_mimo",
+      "label": "MU-MIMO",
+      "value_type": "boolean",
+      "display_order": 3
+    },
+    {
+      "id": "router-wired",
+      "category_id": "routers",
+      "key": "product_designation",
+      "label": "厂商产品标注",
+      "value_type": "text",
+      "display_order": 4
+    },
+    {
+      "id": "monitor-diagonal",
+      "category_id": "monitors",
+      "key": "nominal_diagonal",
+      "label": "标称可视对角线",
+      "value_type": "number",
+      "canonical_unit": "in",
+      "display_order": 1
+    },
+    {
+      "id": "monitor-width-pixels",
+      "category_id": "monitors",
+      "key": "horizontal_pixels",
+      "label": "最大水平像素",
+      "value_type": "number",
+      "canonical_unit": "px",
+      "display_order": 2
+    },
+    {
+      "id": "monitor-height-pixels",
+      "category_id": "monitors",
+      "key": "vertical_pixels",
+      "label": "最大垂直像素",
+      "value_type": "number",
+      "canonical_unit": "px",
+      "display_order": 3
+    },
+    {
+      "id": "laptop-memory",
+      "category_id": "laptops",
+      "key": "memory",
+      "label": "具体配置内存",
+      "value_type": "number",
+      "canonical_unit": "GB",
+      "display_order": 1
+    },
+    {
+      "id": "laptop-cpu",
+      "category_id": "laptops",
+      "key": "cpu",
+      "label": "具体配置处理器",
+      "value_type": "text",
+      "display_order": 2
+    }
+  ],
+  "values": [
+    {
+      "sku_id": "h3c-er2100",
+      "attribute_id": "router-class",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-er2100",
+      "attribute_id": "router-dual-band",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-er2100",
+      "attribute_id": "router-mu-mimo",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-er2100",
+      "attribute_id": "router-wired",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-ner214w",
+      "attribute_id": "router-class",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-ner214w",
+      "attribute_id": "router-dual-band",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-ner214w",
+      "attribute_id": "router-mu-mimo",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-ner214w",
+      "attribute_id": "router-wired",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-nr-1200w",
+      "attribute_id": "router-class",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-nr-1200w",
+      "attribute_id": "router-dual-band",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-nr-1200w",
+      "attribute_id": "router-mu-mimo",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "h3c-nr-1200w",
+      "attribute_id": "router-wired",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-410",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-410",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-510",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-510",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-420",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-420",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-430",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-430",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-520",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b3-520",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-330",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-330",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-420",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-420",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-430",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-430",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-440",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b5-440",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b7-410",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b7-410",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b7-420",
+      "attribute_id": "laptop-memory",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-matebook-b7-420",
+      "attribute_id": "laptop-cpu",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-211h",
+      "attribute_id": "monitor-diagonal",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-211h",
+      "attribute_id": "monitor-width-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-211h",
+      "attribute_id": "monitor-height-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-241h",
+      "attribute_id": "monitor-diagonal",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-241h",
+      "attribute_id": "monitor-width-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-241h",
+      "attribute_id": "monitor-height-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-243h",
+      "attribute_id": "monitor-diagonal",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-243h",
+      "attribute_id": "monitor-width-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-243h",
+      "attribute_id": "monitor-height-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-271q",
+      "attribute_id": "monitor-diagonal",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-271q",
+      "attribute_id": "monitor-width-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b3-271q",
+      "attribute_id": "monitor-height-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b5-341w",
+      "attribute_id": "monitor-diagonal",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b5-341w",
+      "attribute_id": "monitor-width-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b5-341w",
+      "attribute_id": "monitor-height-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b7-281u",
+      "attribute_id": "monitor-diagonal",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b7-281u",
+      "attribute_id": "monitor-width-pixels",
+      "quality": "unknown"
+    },
+    {
+      "sku_id": "huawei-display-b7-281u",
+      "attribute_id": "monitor-height-pixels",
+      "quality": "unknown"
+    }
+  ],
+  "documents": [
+    {
+      "id": "manual-h3c-er2100",
+      "sku_id": "h3c-er2100",
+      "title": "H3C ER2100企业级路由器 用户手册-6W104-整本手册(1)",
+      "document_id": "391ecdf261f2912c8a0508df285cf0e6e35ff0d19393e3354b3070e2027742f9",
+      "revision_id": "37cf21285829e3b86c3182bba815687f483989c6499f8dc04eeee74c108e7b96",
+      "source_document_sha256": "391ecdf261f2912c8a0508df285cf0e6e35ff0d19393e3354b3070e2027742f9",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-h3c-ner214w",
+      "sku_id": "h3c-ner214w",
+      "title": "H3C NER214W路由器 用户手册-6W101-整本手册(1)",
+      "document_id": "4189e1f735430e74560e3f018a8af901d824625dbb3713b919fba73e6051f2c9",
+      "revision_id": "c7c1bb366fd60dd2d41ac13e684bbea2379821af587d5f2b232956c2a3dcb60c",
+      "source_document_sha256": "4189e1f735430e74560e3f018a8af901d824625dbb3713b919fba73e6051f2c9",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-h3c-nr-1200w",
+      "sku_id": "h3c-nr-1200w",
+      "title": "H3C NR-1200W企业级无线宽带路由器 用户手册-5W100-整本手册(1)",
+      "document_id": "0dd17394784744f54aef257cc0680b4795c58e0d82b689d481a6f7f6edb32e1d",
+      "revision_id": "456a962ba1bbbba8ac8e3d4192eb3ba788e39a831d9fcb2f83d3f82c1f9be0ce",
+      "source_document_sha256": "0dd17394784744f54aef257cc0680b4795c58e0d82b689d481a6f7f6edb32e1d",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b3-410",
+      "sku_id": "huawei-matebook-b3-410",
+      "title": "HUAWEI MateBook B3-410&B3-510 用户手册-(03,zh-cn,Boh&Nbl,HUAWEI)(1)",
+      "document_id": "cd56e801e43d6515a63504b64450534c6f1e461f8b6a7dbea8d9ca797800f410",
+      "revision_id": "a34e912b46a986bab96d0bf74cde63c72cbc5f2720ee61301b7c29e7ac0422a5",
+      "source_document_sha256": "cd56e801e43d6515a63504b64450534c6f1e461f8b6a7dbea8d9ca797800f410",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b3-510",
+      "sku_id": "huawei-matebook-b3-510",
+      "title": "HUAWEI MateBook B3-410&B3-510 用户手册-(03,zh-cn,Boh&Nbl,HUAWEI)(1)",
+      "document_id": "cd56e801e43d6515a63504b64450534c6f1e461f8b6a7dbea8d9ca797800f410",
+      "revision_id": "a34e912b46a986bab96d0bf74cde63c72cbc5f2720ee61301b7c29e7ac0422a5",
+      "source_document_sha256": "cd56e801e43d6515a63504b64450534c6f1e461f8b6a7dbea8d9ca797800f410",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b3-420",
+      "sku_id": "huawei-matebook-b3-420",
+      "title": "HUAWEI MateBook B3-420 用户指南-(NDZ,Windows11_01,zh-cn)(1)",
+      "document_id": "ca6b7721236e05059aa344843631be51ca05231a8fceb69032e48a6096055315",
+      "revision_id": "2b74741866dce90bf0442560d642f35e967eec117495afd0a83077d8d01b4573",
+      "source_document_sha256": "ca6b7721236e05059aa344843631be51ca05231a8fceb69032e48a6096055315",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b3-430",
+      "sku_id": "huawei-matebook-b3-430",
+      "title": "HUAWEI MateBook B3-430 用户指南-(NFZ,Windows11_02,zh-cn)(1)",
+      "document_id": "15877cdffeb6bb874feefae0e5c3c9df987e03bbf572962bbb253f3208b4ecb6",
+      "revision_id": "648bbcf63f59e1dd1bab127c5240a16484ce7c195333a0a07a2e3ea42a2620ba",
+      "source_document_sha256": "15877cdffeb6bb874feefae0e5c3c9df987e03bbf572962bbb253f3208b4ecb6",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b3-520",
+      "sku_id": "huawei-matebook-b3-520",
+      "title": "HUAWEI MateBook B3-520 用户手册-(03,zh-cn,BohrDZ)(1)",
+      "document_id": "63fdee1c706e09c7bb9f3266cd72ceff73289900a89f12da2a2b8221303cb5c0",
+      "revision_id": "bad3611cf04542b742ba58ca94f705103741fa9a21f55b5fdd9c9ff09ddba3ad",
+      "source_document_sha256": "63fdee1c706e09c7bb9f3266cd72ceff73289900a89f12da2a2b8221303cb5c0",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b5-330",
+      "sku_id": "huawei-matebook-b5-330",
+      "title": "HUAWEI MateBook B5-330 用户指南-(WRTDZ-WFH9&WFE9,Windows11_01,zh-cn)(1)",
+      "document_id": "99cb8f7c9d57dcf397b9167637498c2904f237073750986d3a275b190c433154",
+      "revision_id": "95ed919da59c9a0888697b77162773572534c15be3bae8d0ddb8cbbc705616de",
+      "source_document_sha256": "99cb8f7c9d57dcf397b9167637498c2904f237073750986d3a275b190c433154",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b5-420",
+      "sku_id": "huawei-matebook-b5-420",
+      "title": "HUAWEI MateBook B5-420 用户手册-(05,zh-cn,KLV&KLVC&KLCZ)(1)",
+      "document_id": "a927264c556e8fddc37d3c87820f4ab0242ad86236c4ea4fc6751b5b5281871c",
+      "revision_id": "604cd68e7d1ea159bc09d8da12c2a6ab25a9f738220482e6584b73b525fda8da",
+      "source_document_sha256": "a927264c556e8fddc37d3c87820f4ab0242ad86236c4ea4fc6751b5b5281871c",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b5-430",
+      "sku_id": "huawei-matebook-b5-430",
+      "title": "HUAWEI MateBook B5-430 用户手册-(03,zh-cn,KelvinDZ)(1)",
+      "document_id": "38c5ca1278afd20613985018d39f4edd2617767dab3b08a6072510454b90fe08",
+      "revision_id": "cb722179e742c0b511460a7961ab7f82c89f397bf3723115308dfa46c6466ac0",
+      "source_document_sha256": "38c5ca1278afd20613985018d39f4edd2617767dab3b08a6072510454b90fe08",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b5-440",
+      "sku_id": "huawei-matebook-b5-440",
+      "title": "HUAWEI MateBook B5-440 用户指南-(KLVFZ,Windows11_02,zh-cn)(1)",
+      "document_id": "d6a9a6c0e6053bd1659f915fca5d1c20796fa3808caffa8d0b134a510ec68ad8",
+      "revision_id": "0be04e5674e049119b9a56aead3c37d84a971a89d9851650f82c9523daab636c",
+      "source_document_sha256": "d6a9a6c0e6053bd1659f915fca5d1c20796fa3808caffa8d0b134a510ec68ad8",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b7-410",
+      "sku_id": "huawei-matebook-b7-410",
+      "title": "HUAWEI MateBook B7-410 用户手册-(02,zh-cn,MachDZ)(1)",
+      "document_id": "ae50df1a3808a6151b4e892a82caf763caaf792b5edc80ddfb0f8540cfe46b4c",
+      "revision_id": "37dc3a2e7c88fce5fd3a6f3f0816958f223f2d1541098f435608a0662714da9d",
+      "source_document_sha256": "ae50df1a3808a6151b4e892a82caf763caaf792b5edc80ddfb0f8540cfe46b4c",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matebook-b7-420",
+      "sku_id": "huawei-matebook-b7-420",
+      "title": "HUAWEI MateBook B7-420 用户指南-(MRGFZ,Windows11_02,zh-cn)(1)",
+      "document_id": "60121a0bfb2e03d04bd165130feb2b9f0ba7f3fcd622e734c74a3c149317a826",
+      "revision_id": "d0d60d48cd9dd810abe5aabbb009184f6f0ccb20f6f19c252a2e9904b1a3960f",
+      "source_document_sha256": "60121a0bfb2e03d04bd165130feb2b9f0ba7f3fcd622e734c74a3c149317a826",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-display-b3-211h",
+      "sku_id": "huawei-display-b3-211h",
+      "title": "华为显示器 B3-211H 用户指南-(NSN-21BZ,02,zh-cn)(1)",
+      "document_id": "8b8500aec3d688c6035ef4a88b49dfbcdf619f56f1c22a070fb4ddba178f7d98",
+      "revision_id": "5effb9adb846d65b1d86617198033ec3c9ad4e9df48faf15e2cdc775a18f1007",
+      "source_document_sha256": "8b8500aec3d688c6035ef4a88b49dfbcdf619f56f1c22a070fb4ddba178f7d98",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-display-b3-241h",
+      "sku_id": "huawei-display-b3-241h",
+      "title": "华为显示器 B3-241H 用户指南-(SSN-24BZ,VGA,04,zh-cn)(1)",
+      "document_id": "1fc0a37ccc8df92abab480937f4798649068c0d63fee8a5a7254acb8429e4ec9",
+      "revision_id": "8d14b0ce89d7d23a9d681f4971b441086304a681f30ef4b66a27d96d2a743fbc",
+      "source_document_sha256": "1fc0a37ccc8df92abab480937f4798649068c0d63fee8a5a7254acb8429e4ec9",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-display-b3-243h",
+      "sku_id": "huawei-display-b3-243h",
+      "title": "华为显示器 B3-243H 用户指南-(SSNB-24BZ,01,zh-cn)(1)",
+      "document_id": "03b729450efefbf4a5398dd4c4ba2a1e610af51dc0bd40297af562ad6c48afef",
+      "revision_id": "8580ce0b41851f74498bf4086c40a000fcbd60227127f81191f637614580f16e",
+      "source_document_sha256": "03b729450efefbf4a5398dd4c4ba2a1e610af51dc0bd40297af562ad6c48afef",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-display-b3-271q",
+      "sku_id": "huawei-display-b3-271q",
+      "title": "华为显示器 B3-271Q 用户指南-(XWU-CBA,02,zh-cn)(1)",
+      "document_id": "38425bb54e6056265c9046fc3df9cb88ee59e0618d181d7a2125c8c7d729de0b",
+      "revision_id": "62bc64135d7425f8c730d5f0e459d7eaeae35eb5a5c914f37eeab6c5245b9690",
+      "source_document_sha256": "38425bb54e6056265c9046fc3df9cb88ee59e0618d181d7a2125c8c7d729de0b",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-display-b5-341w",
+      "sku_id": "huawei-display-b5-341w",
+      "title": "华为显示器 B5-341W 用户指南-(ZQE-CBA,04,zh-cn)(1)",
+      "document_id": "b599069adb3003fc70e37e602f36c9d3636a7eecff70b33ddff613e3f3876651",
+      "revision_id": "7dfcf6e19cb6b713e386e938b478765c6d66351cd10abece3b77e102786da1ed",
+      "source_document_sha256": "b599069adb3003fc70e37e602f36c9d3636a7eecff70b33ddff613e3f3876651",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-display-b7-281u",
+      "sku_id": "huawei-display-b7-281u",
+      "title": "华为显示器 B7-281U 用户指南-(HSN-CAA,04,zh-cn)(1)",
+      "document_id": "2e22a5f8f0e5b9f563dc603de09bb17c4aeb997e22bca9d98dfa8ef655e34ea1",
+      "revision_id": "42960c36a7313e4b780a69cc009f9d980e3ce4430e8e35748dbcd2bb73fe1749",
+      "source_document_sha256": "2e22a5f8f0e5b9f563dc603de09bb17c4aeb997e22bca9d98dfa8ef655e34ea1",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-tablet-c3",
+      "sku_id": "huawei-tablet-c3",
+      "title": "华为平板 C3 用户指南-(BZD-AL00&AL10&W00,EMUI10.1_01,ZH-CN)(1)",
+      "document_id": "8f631626a466b5f58364de35ce770bcf842da3eddb1af980a7b3ef05de0d8140",
+      "revision_id": "61730923e323c7563e43958cf2bcf347f1e47990e1f1845436dbc7deb46ff29b",
+      "source_document_sha256": "8f631626a466b5f58364de35ce770bcf842da3eddb1af980a7b3ef05de0d8140",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-tablet-c5",
+      "sku_id": "huawei-tablet-c5",
+      "title": "华为平板 C5 平板用户指南-(BZT3-W59&W69,EMUI10.1_01,ZH-CN)(1)",
+      "document_id": "3ebd758277694eb9a7fa29dc78ffeaf489a3c45d93132d988071c034b7d74d44",
+      "revision_id": "f42b5f04b1531bc8faefac9358dec2213c9605660173d8a316daab02fde71764",
+      "source_document_sha256": "3ebd758277694eb9a7fa29dc78ffeaf489a3c45d93132d988071c034b7d74d44",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-tablet-c5e",
+      "sku_id": "huawei-tablet-c5e",
+      "title": "华为平板 C5e 用户指南-(BZI-W00&AL00,EMUI10.1_01,zh-cn)(1)",
+      "document_id": "c24394c42313a0ce2fbf5830fc4fd0925763322518c87fab9add4090140101cb",
+      "revision_id": "9b0cef24e8b0e02d3872fa21f5160f6839518e799003a1c9a71f4adee8c9ae4c",
+      "source_document_sha256": "c24394c42313a0ce2fbf5830fc4fd0925763322518c87fab9add4090140101cb",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-tablet-c7",
+      "sku_id": "huawei-tablet-c7",
+      "title": "华为平板 C7 用户指南-(DBY-W09,HarmonyOS 2_01,ZH-CN)(1)",
+      "document_id": "29d3023fc8fd6cd9a215cc2df5d880875bc94cc0664a26f87cbdb996fcff9087",
+      "revision_id": "3819478fba1d0eb434ebb3075e1ece1990f109c91c871ccfd4ac235abe6e351f",
+      "source_document_sha256": "29d3023fc8fd6cd9a215cc2df5d880875bc94cc0664a26f87cbdb996fcff9087",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-qingyun-p5",
+      "sku_id": "huawei-qingyun-p5",
+      "title": "华为擎云 P5 激光多功能一体机 CV81Z-LDM 用户指南-(CV81Z-LDM,06,zh-cn)(1)",
+      "document_id": "9461e82fac7d4b35e27d11e1b78f5c60bdf9346a9974f89636eff02d885d509f",
+      "revision_id": "30c60bfeac5cde38f5d19cad8410d033e3a2ca731187effd6ce6f7f38755fd6d",
+      "source_document_sha256": "9461e82fac7d4b35e27d11e1b78f5c60bdf9346a9974f89636eff02d885d509f",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matestation-b515",
+      "sku_id": "huawei-matestation-b515",
+      "title": "HUAWEI MateStation B515 用户手册-(PanguL,Windows11_02,zh-cn)(1)",
+      "document_id": "a578d2f9df60844fee58abd321c3aa43cf7021e32e34379a66a9c662e5235755",
+      "revision_id": "9fc03dc9437af2aad522f1e6ea665e93afc38d8fe2a134959414335a84690252",
+      "source_document_sha256": "a578d2f9df60844fee58abd321c3aa43cf7021e32e34379a66a9c662e5235755",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matestation-s",
+      "sku_id": "huawei-matestation-s",
+      "title": "HUAWEI MateStation S 12代酷睿版 用户指南-(PUC,Windows11_02,zh-cn)(1)",
+      "document_id": "b4515c17bd930f82f5ee286169eeb7203fc4228cbf5c0dd02a2ecdb27b93ad4d",
+      "revision_id": "e4d3c7a72840d412b7f1adfa569ab0c18e33790ea5ae7ebb244aba63bae6b9fc",
+      "source_document_sha256": "b4515c17bd930f82f5ee286169eeb7203fc4228cbf5c0dd02a2ecdb27b93ad4d",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-huawei-matestation-b520",
+      "sku_id": "huawei-matestation-b520",
+      "title": "HUAWEI Matestation B520 用户手册-(PanguBZ,Windows11_02,zh-cn)(1)",
+      "document_id": "9431d66c09a1700b7a9c29775d0bb18c8259aeb30f37c40c30f7bccccb4aa825",
+      "revision_id": "2634772be6db062f6e2aac4c176f805553075a5d1b9b499abf0226c4c586a91d",
+      "source_document_sha256": "9431d66c09a1700b7a9c29775d0bb18c8259aeb30f37c40c30f7bccccb4aa825",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    },
+    {
+      "id": "manual-lenovo-z35",
+      "sku_id": "lenovo-z35",
+      "title": "Z35打印机用户手册（联想）V01.30-20251030(1)",
+      "document_id": "e974687d31c2a1b260e01a287537cac1ce1b0833b1d6d481ffb1de549b5e37be",
+      "revision_id": "419821e317656d4c6156d7f49d84dbb28c2afe07ef77cfbc5b93c75bb2da7694",
+      "source_document_sha256": "e974687d31c2a1b260e01a287537cac1ce1b0833b1d6d481ffb1de549b5e37be",
+      "basis": "当前知识库已发布且标题明确覆盖该型号。确认只表示资料关联，不表示配置、图片或历史订单已核验。",
+      "confirmed": true
+    }
+  ],
+  "legacy_links": []
+}

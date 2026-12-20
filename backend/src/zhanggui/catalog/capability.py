@@ -11,6 +11,7 @@ from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
 from zhanggui.knowledge.scope import evidence_targets_in_scope
 from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
 from zhanggui.orchestration.harness import publish_progress
+from zhanggui.service.routing import ensure_readonly_request
 
 
 def mentioned_specifications(question, specifications):
@@ -90,6 +91,21 @@ class CatalogExecutor:
         await check_snapshot(self.sessions, snapshot)
         await publish_progress({"step_id": "catalog_snapshot", "step": "核对提交时的目录快照", "status": "success"})
         items, binding = snapshot["items"], snapshot["request"]
+        try:
+            ensure_readonly_request(payload["query"])
+        except PlatformError as error:
+            await publish_progress({"step_id": "catalog_safety", "step": "拒绝不安全目录请求", "status": "error"})
+            blocks = stable_blocks("catalog-safety", [{
+                "type": "text",
+                "text": "当前目录咨询仅支持已绑定型号的只读资料核对，不执行设备操作、订单或退款，也不会忽略引用校验。请改为具体型号和资料问题。",
+            }])
+            return {
+                "blocks": blocks,
+                "catalog_context": binding,
+                "catalog_snapshot_fingerprint": snapshot["fingerprint"],
+                "answer_kind": "safety_reject",
+                "safety": {"route": "safety.reject", "code": error.code},
+            }
         blocks = []
         if items:
             cards = [card_item(item) for item in items]

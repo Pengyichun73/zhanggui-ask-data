@@ -21,9 +21,15 @@
 - 使用 baseline-v3 的 `mcp_readonly`：源码契约 12、运行时检查 24、公网检查 11，当前报告构建的协议调用为 0。
 - 不发放新密钥，不把三类检查合并成准确率或 SLA。
 
+## 新增问数安全边界
+
+- 固定回读：`.deploy/thesis-evaluation/n2-analytics-boundary-post-change-v2.json`。
+- “查询退款率”返回 `SQL_UNKNOWN_METRIC`，“订单数和订单数”返回 `SQL_DUPLICATE_METRIC`；两题均未调用模型，SSE 序号连续 `1–4`。
+- 该边界快照只证明安全拒答，不替代全量问数质量门禁。
+
 ## 演示时必须说明
 
 - Compact 相对 Legacy 的稳定延迟收益未证明。
 - 79 个历史知识版本没有合格恢复对象，未执行回滚。
-- 554 个型号中 550 个缺少已确认资料、553 个缺少列表图片。
-- 第二个客户身份的 owner 隔离和真实 WAN 恢复都未完成。
+- 当前页面已显示 583 个型号，其中 550 个缺少当前确认资料、583 个缺少默认图片。
+- 第二个客户身份的 owner 隔离已用同时在线的 customer02 与 admin 核对。真实 WAN 恢复仍未完成：阻断本机 cloudflared 出站的防火墙规则被拒绝。

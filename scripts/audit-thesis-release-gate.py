@@ -50,6 +50,32 @@ def git_worktree_dirty(root: Path) -> bool | None:
     return bool(result.stdout.strip())
 
 
+def owner_isolation_passed(root: Path) -> bool:
+    report = read_json(root, ".deploy/thesis-evaluation/l1-owner-isolation-20261220.json") or {}
+    required = {
+        "schema_version": "l1-owner-isolation.v1",
+        "customer_username": "customer02",
+        "admin_username": "admin",
+        "simultaneous_sessions": True,
+        "customer_cannot_read_admin_run": True,
+        "customer_admin_run_status": 404,
+        "customer_admin_sse_status": 404,
+        "customer_admin_run_leaked": False,
+        "customer_admin_sse_leaked": False,
+        "customer_forged_owner_query_count": 0,
+        "customer_admin_accounts_status": 403,
+        "customer_cancel_admin_run_status": 404,
+        "admin_run_status_after_cross_cancel": "completed",
+        "admin_cannot_read_customer_session": True,
+        "admin_customer_session_status": 404,
+        "admin_list_contains_customer_session": False,
+        "customer_can_read_own_session": True,
+        "model_calls": 0,
+        "run_created": False,
+    }
+    return all(report.get(key) == value for key, value in required.items())
+
+
 def check(
     check_id: str,
     achieved: bool,
@@ -154,7 +180,7 @@ def build_report(root: Path) -> dict[str, Any]:
         "api_restart": api_restart.get("gate_interpretation", {}).get("api_restart_recovery") is True,
         "worker_restart": worker_restart.get("gate_interpretation", {}).get("worker_restart_recovery") is True,
         "lease_takeover": lease_takeover.get("takeover_observed") is True or lease_takeover.get("recovery_observation", {}).get("takeover_observed") is True,
-        "owner_isolation": False,
+        "owner_isolation": owner_isolation_passed(root),
         "wan_recovery": False,
     }
     l1_missing = [name for name, achieved in l1_evidence_state.items() if not achieved]
@@ -198,9 +224,13 @@ def build_report(root: Path) -> dict[str, Any]:
                 evidence(root, ".deploy/thesis-evaluation/l1-origin-stop-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-origin-authenticated-stop-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-lease-takeover-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-owner-isolation-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-owner-isolation-live-reread-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-owner-wan-boundary-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-owner-binding-boundary-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-live-baseline-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-owner-isolation-browser-reread-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-wan-recovery-attempt-20261220-reread.json"),
                 {"path": "derived: l1_evidence_state", "observed": l1_evidence_state},
             ],
             f"真实 L1/L4 矩阵仍缺少：{', '.join(l1_missing)}" if l1_missing else "",
@@ -224,13 +254,27 @@ def build_report(root: Path) -> dict[str, Any]:
         check(
             "n2_quality_gate",
             n2.get("quality_gate_passed") is True,
-            [evidence(root, ".deploy/thesis-evaluation/n2-cross-capability-phase2.json"), evidence(root, "evaluation/thesis/knowledge-answer-gold-v1.json")],
+            [
+                evidence(root, ".deploy/thesis-evaluation/n2-cross-capability-phase2.json"),
+                evidence(root, ".deploy/thesis-evaluation/n2-quality-gap-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/n2-knowledge-real-browser-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/n2-analytics-readiness-phase3.json"),
+                evidence(root, ".deploy/thesis-evaluation/n2-knowledge-real-browser-phase5-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/n2-catalog-safety-reject-reread-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/n2-cross-capability-real-browser-phase6-20261220.json"),
+                evidence(root, "evaluation/thesis/knowledge-answer-gold-v1.json"),
+            ],
             "跨能力运行只有有限样本，quality_gate_passed 仍为 false",
         ),
         check(
             "n3_data_confirmation",
             False,
-            [evidence(root, ".deploy/thesis-evaluation/n1-current-data-phase1.json"), evidence(root, "deploy/selection-service-loop-n3.md")],
+            [
+                evidence(root, ".deploy/thesis-evaluation/n1-current-data-phase1.json"),
+                evidence(root, ".deploy/thesis-evaluation/n3-published-model-registration-20261220.json"),
+                evidence(root, "backend/resources/catalog/kb-published-models-20261220.json"),
+                evidence(root, "deploy/selection-service-loop-n3.md"),
+            ],
             "SKU 手工关联和默认图片仍存在未确认缺口，不能自动补填",
         ),
         check(

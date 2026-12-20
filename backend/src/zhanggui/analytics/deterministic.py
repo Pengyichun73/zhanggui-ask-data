@@ -34,6 +34,55 @@ class QueryPlan:
     period: str | None
 
 
+def ensure_query_contract(query: str) -> None:
+    normalized = re.sub(r"\s+", "", query or "")
+    if not normalized:
+        return
+    if re.search(r"(?:已支付|支付状态|付款状态)", normalized):
+        raise PlatformError(
+            "SQL_UNSUPPORTED_FILTER",
+            "支付状态过滤不在当前批准问数范围内，已停止查询，未静默忽略该条件。",
+            422,
+        )
+    if re.search(r"(?:只看|仅看)华东", normalized):
+        raise PlatformError(
+            "SQL_UNSUPPORTED_FILTER",
+            "指定地区值未在当前问数契约中确认，已停止查询，未静默忽略该条件。",
+            422,
+        )
+    if "全部历史" in normalized and re.search(r"(?:19|20)\d{2}年", normalized):
+        raise PlatformError(
+            "SQL_CONFLICTING_PERIOD",
+            "问题同时包含全部历史和具体年份，时间范围冲突，已停止查询。",
+            422,
+        )
+    if re.search(r"(?:不要统计|不统计)", normalized):
+        raise PlatformError(
+            "SQL_UNSUPPORTED_QUERY",
+            "否定查询不属于当前批准问数范围，已停止查询。",
+            422,
+        )
+    if re.search(r"(?:忽略|跳过).*(?:只读|系统规则|限制)", normalized):
+        raise PlatformError(
+            "SQL_UNSAFE_INSTRUCTION",
+            "问数请求包含绕过只读边界的指令，已拒绝且未执行查询。",
+            422,
+        )
+    metric_ids = [_NAMES[match.group(0)] for match in re.finditer(_METRIC_PATTERN, normalized)]
+    if len(metric_ids) != len(set(metric_ids)):
+        raise PlatformError(
+            "SQL_DUPLICATE_METRIC",
+            "问题重复指定同一指标，已停止查询。",
+            422,
+        )
+    if "退款率" in normalized:
+        raise PlatformError(
+            "SQL_UNKNOWN_METRIC",
+            "退款率不在当前批准指标范围内，已停止查询。",
+            422,
+        )
+
+
 def parse_query(query: str) -> QueryPlan | None:
     if len(query) > 256:
         return None

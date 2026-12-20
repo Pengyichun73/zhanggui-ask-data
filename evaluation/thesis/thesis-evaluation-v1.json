@@ -36,7 +36,7 @@
     {
       "id": "knowledge-answer-gold-v1",
       "path": "evaluation/thesis/knowledge-answer-gold-v1.json",
-      "sha256": "fdab148a705e9b07c9688c9c32a37267b43a37fae117509aaae18a640de4875f",
+      "sha256": "fe8a46cdf70f6d5e2f28db59a4b8053cf1f6548b766d47e333f594b371c5c21e",
       "expected_cases": 16,
       "answer_snapshot_path": ".deploy/analytics-l3-n2-20261217/current-runtime/answer-review.json",
       "answer_snapshot_sha256": "da0b57fa8012daafae826df9a8b694f8cfbae743945e4aa4cc3092f743d2cfef",
