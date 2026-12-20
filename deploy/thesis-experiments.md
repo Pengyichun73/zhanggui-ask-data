@@ -303,3 +303,10 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 - 当前最新门禁为 `.deploy/thesis-evaluation/release-gate-audit-20261220-v2.json`，仍保持 `ready=false`、`quality_gate_passed=false`、`production_enablement=false`。L1 仅剩 WAN 恢复，其他未通过项为 `compact_stability`、`n1_restore_and_rollback`、`n2_quality_gate` 和 `n3_data_confirmation`。
 - 后续执行边界保持不变：N1 没有合格历史缓存时不执行单份恢复或回滚，N2 继续补充真实登录只读样本但不把有限样本改写成全量门禁，L2 保持 Compact 关闭，N3 只登记当前知识库中有明确资料和型号边界的型号。
 - 论文交付稿已同步当前证据。`deploy/thesis-delivery/defense-script.md` 引用 owner 隔离 v2 和最新门禁，`deploy/thesis-delivery/system-boundary.svg` 删除已通过的源码提交对齐阻塞项。
+
+## 2026-12-20 N2 真实登录跨能力扩样 phase7
+
+- Chrome DevTools page `9` 的 `admin` 会话完成已批准的双型号对照。首次运行 `cf144ab9-9416-4dc5-8143-62ba05b3cb2d` 因 Worker 临时无法解析 `api.siliconflow.cn` 返回 `EMBEDDING_UNAVAILABLE`，模型调用为 `0`；DNS 恢复后的重试 `aee1dd52-abe5-407a-b2b2-58677453a755` 完成，模型调用 `2` 次，约 `65.70s`。AC10 与 ThinkVision 的引用分别落在各自当前发布 revision，未跨型号共用；接口说明均明确标出未覆盖部分。
+- Chrome DevTools page `1` 的 `customer02` 会话完成已批准的“手册加物流、不改订单”样本。运行 `467fc208-642d-4394-9c3b-65ef66da9b6f` 完成，模型调用 `1` 次，约 `48.96s`；手册回答只引用 AC10 V4.0 当前发布 revision，物流因该登录没有授权客户范围而未查询，也没有读取默认演示客户或修改订单。
+- 无型号提示的前一次客服运行在进入手册检索前被客户范围守卫返回，只保留为排除对照，不计入本批通过样本。脱敏证据见 `.deploy/thesis-evaluation/n2-cross-capability-real-browser-phase7-20261220.json`。
+- 本批仍是两条真实登录样本，不覆盖完整跨能力题集，不改变 `quality_gate_passed=false`、`ready=false` 或 `production_enablement=false`。
