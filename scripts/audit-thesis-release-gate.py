@@ -51,6 +51,38 @@ def git_worktree_dirty(root: Path) -> bool | None:
 
 
 def owner_isolation_passed(root: Path) -> bool:
+    live_reread = read_json(root, ".deploy/thesis-evaluation/l1-owner-isolation-live-reread-20261220-v2.json") or {}
+    live_required = {
+        "schema_version": "l1-owner-isolation-live-reread.v2",
+        "admin_username": "admin",
+        "customer_username": "customer02",
+        "admin_auth_me_status": 200,
+        "admin_access_status": 200,
+        "admin_can_access_admin": True,
+        "customer_auth_me_status": 200,
+        "customer_access_status": 200,
+        "customer_can_access_admin": False,
+        "customer_roles": ["customer_user"],
+        "customer_permissions_count": 0,
+        "customer_cross_owner_reads": {
+            "run_status_code": 404,
+            "events_status_code": 404,
+            "session_status_code": 404,
+            "admin_accounts_status_code": 403,
+            "run_leaked": False,
+            "session_leaked": False,
+        },
+        "side_effect_boundary": {
+            "run_created": False,
+            "model_calls": 0,
+            "business_writes": 0,
+            "cancel_requested": False,
+            "owner_id_or_trusted_header_forged": False,
+        },
+    }
+    if (all(live_reread.get(key) == value for key, value in live_required.items())
+            and live_reread.get("interpretation", {}).get("owner_isolation") is True):
+        return True
     report = read_json(root, ".deploy/thesis-evaluation/l1-owner-isolation-20261220.json") or {}
     required = {
         "schema_version": "l1-owner-isolation.v1",
@@ -226,6 +258,7 @@ def build_report(root: Path) -> dict[str, Any]:
                 evidence(root, ".deploy/thesis-evaluation/l1-lease-takeover-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-owner-isolation-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-owner-isolation-live-reread-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-owner-isolation-live-reread-20261220-v2.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-owner-wan-boundary-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-owner-binding-boundary-20261220.json"),
                 evidence(root, ".deploy/thesis-evaluation/l1-live-baseline-20261220.json"),
