@@ -300,6 +300,7 @@ def build_report(root: Path) -> dict[str, Any]:
             [
                 evidence(root, "deploy/thesis-worktree-inventory-20261220.md"),
                 evidence(root, ".deploy/thesis-evaluation/l1-http-preflight-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/source-image-binding-20261220.json"),
                 {"path": "git: HEAD", "observed": current_head},
                 {"path": "git: worktree_dirty", "observed": worktree_dirty},
             ],
