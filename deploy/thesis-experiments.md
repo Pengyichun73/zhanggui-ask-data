@@ -295,3 +295,11 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 - Chrome DevTools page `12` 的 `admin` 会话读取任务列表返回 `23` 条、活动任务 `0`；page `5` 的真实 `customer02` 会话读取同一管理员 run、SSE 和 session 均为 `404`，管理权限为 `false`。脱敏证据见 `.deploy/thesis-evaluation/l1-owner-isolation-browser-reread-20261220.json`；该结果支持 `owner_isolation=true`。
 - Windows 防火墙规则创建被操作系统拒绝，未留下规则。随后使用 Tunnel 网络命名空间内的临时 helper 做了默认路由 blackhole 和 `eth0` down/up 两次受控窗口；真实浏览器请求分别延迟后返回 `200`，没有产生 5xx 或网络失败，因此两次都不记为 `wan_recovery` 通过。脱敏记录见 `.deploy/thesis-evaluation/l1-wan-recovery-attempt-20261220-reread.json`。
 - 当前身份清理脚本在磁盘上不存在，未冒充执行；只读盘点记录见 `.deploy/thesis-evaluation/l1-owner-cleanup-inventory-reread-20261220.json`。这不替代 N1、N2、N3、L2 或源持久化门槛。
+
+## 2026-12-20 跳过 WAN 后的最新阶段状态
+
+- 按用户要求，本轮不再执行公网/WAN 链路中断演练。该项继续保留为 `l1_fault_matrix` 的未通过项，不以停止 Connector、浏览器离线或 Tunnel 内部网络扰动替代真实公网故障证据。
+- L1 owner 隔离已使用同时在线的 `admin` 与 `customer02` 会话实时复读。客户读取管理员既有 run、SSE、session 和 session runs 均为 `404`，管理账号接口为 `403`，证据见 `.deploy/thesis-evaluation/l1-owner-isolation-live-reread-20261220-v2.json`。发布门禁脚本已优先采用该证据，`owner_isolation=true`。
+- 当前最新门禁为 `.deploy/thesis-evaluation/release-gate-audit-20261220-v2.json`，仍保持 `ready=false`、`quality_gate_passed=false`、`production_enablement=false`。L1 仅剩 WAN 恢复，其他未通过项为 `compact_stability`、`n1_restore_and_rollback`、`n2_quality_gate` 和 `n3_data_confirmation`。
+- 后续执行边界保持不变：N1 没有合格历史缓存时不执行单份恢复或回滚，N2 继续补充真实登录只读样本但不把有限样本改写成全量门禁，L2 保持 Compact 关闭，N3 只登记当前知识库中有明确资料和型号边界的型号。
+- 论文交付稿已同步当前证据。`deploy/thesis-delivery/defense-script.md` 引用 owner 隔离 v2 和最新门禁，`deploy/thesis-delivery/system-boundary.svg` 删除已通过的源码提交对齐阻塞项。
