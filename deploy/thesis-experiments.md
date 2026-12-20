@@ -310,3 +310,10 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 - Chrome DevTools page `1` 的 `customer02` 会话完成已批准的“手册加物流、不改订单”样本。运行 `467fc208-642d-4394-9c3b-65ef66da9b6f` 完成，模型调用 `1` 次，约 `48.96s`；手册回答只引用 AC10 V4.0 当前发布 revision，物流因该登录没有授权客户范围而未查询，也没有读取默认演示客户或修改订单。
 - 无型号提示的前一次客服运行在进入手册检索前被客户范围守卫返回，只保留为排除对照，不计入本批通过样本。脱敏证据见 `.deploy/thesis-evaluation/n2-cross-capability-real-browser-phase7-20261220.json`。
 - 本批仍是两条真实登录样本，不覆盖完整跨能力题集，不改变 `quality_gate_passed=false`、`ready=false` 或 `production_enablement=false`。
+
+## 2026-12-20 N2 真实登录边界扩样 phase8
+
+- 使用 Chrome DevTools page `9` 的 `admin` 会话补齐四条只读边界。未知型号 `d6253476-9d36-4342-ab83-7d78e333c486` 完成且模型调用 `0`，只要求补充型号或手册。FA507NU 内存题 `e0cfd274-2415-463b-9b9b-bf2fae572afb` 完成，模型调用 `1` 次，明确拒绝大概值，并引用当前发布 revision。
+- 双手册题 `619b43ee-cd1e-49b6-994b-ffa4c40c70bc` 完成，模型调用 `1` 次；FA507NU 与 ThinkVision T27i-30 分开作答，引用各自当前发布 revision。路由器需求草案返回双频 `required`、MU-MIMO `preferred`，没有执行筛选，也没有把未知规格解释成满足或不满足。
+- “只看华东”的问数 `111e2627-936d-4815-86d8-b4ca4f818247` 以 `SQL_UNSUPPORTED_FILTER` 失败，模型调用 `0`，没有返回 SQL；系统说明该地区值未在契约中确认且未静默忽略。这只证明安全停止，不是成功澄清或全量问数通过。
+- 脱敏证据见 `.deploy/thesis-evaluation/n2-cross-capability-real-browser-phase8-20261220.json`。冻结跨能力题已有真实登录观察，但人工复核、完整服务题集和问数成功路径仍不完整，`quality_gate_passed=false`、`ready=false`、`production_enablement=false` 保持不变。
