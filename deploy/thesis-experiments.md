@@ -258,8 +258,8 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 - **N1**：只读盘点仍确认没有合格的单份历史缓存恢复候选；79 个历史版本已由当前发布版本替代，未执行恢复、OCR、向量写入或发布指针变更。该阶段保持阻塞，不以缺失缓存强行重建。
 - **N3**：当前知识库可明确登记的 29 个型号已完成资料关联，实时目录为 `583` 个型号，其中 `33` 个有当前发布手册、`550` 个仍缺当前手册、`583` 个仍缺默认图片。未再从不明确类别或系列资料推断型号，也未补造规格或图片。
 - **L2 Compact**：五轮交替样本中 Compact `20/20` 正确，但仅 `8/20` 配对更快，经验 p95 高于 Legacy `2152.71ms`；稳定收益门槛未满足，保持关闭。
-- **源码持久化**：当前工作树仍有未提交修改，不能把本机容器健康或本次审计当作目标源码已持久化。未执行 commit、push 或部署。
-- **最新审计**：`.deploy/thesis-evaluation/release-gate-audit-20261220-current.json` 仍为 `ready=false`、`production_enablement=false`；失败项为 `l1_fault_matrix`、`compact_stability`、`n1_restore_and_rollback`、`n2_quality_gate`、`n3_data_confirmation` 和 `source_persistence`。公网 WAN 中断任务继续按用户要求跳过。
+- **源码持久化**：已提交 `f8fb365`（`chore: align thesis release evidence`）；只读预检显示 `source_sha` 与当前 `HEAD` 一致且 `worktree_dirty=false`。本次未推送或部署，镜像/部署来源仍需单独绑定记录。
+- **最新审计**：`.deploy/thesis-evaluation/release-gate-audit-20261220.json` 仍为 `ready=false`、`production_enablement=false`；剩余失败项为 `l1_fault_matrix`、`compact_stability`、`n1_restore_and_rollback`、`n2_quality_gate` 和 `n3_data_confirmation`。公网 WAN 恢复仍未通过。
 
 ## 2026-12-20 L1 owner 隔离实时复读
 
