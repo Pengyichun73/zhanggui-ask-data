@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560">
+  <rect width="960" height="560" fill="#f7f6f2"/>
+  <text x="48" y="58" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="28" font-weight="700">RQ1 稳定全证据命中</text>
+  <text x="48" y="92" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">分母为当前标定集 12 题；只统计稳定命中全部标注证据的题数</text>
+  <line x1="96" y1="430" x2="860" y2="430" stroke="#d5d8df"/>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" fill="#8b95a3">
+    <text x="64" y="434">0</text>
+    <text x="64" y="349">4</text>
+    <text x="64" y="265">8</text>
+    <text x="56" y="180">12</text>
+  </g>
+  <g>
+    <rect x="180" y="261" width="120" height="169" fill="#2457a6"/>
+    <rect x="400" y="324" width="120" height="106" fill="#8a94a6"/>
+    <rect x="620" y="218" width="120" height="212" fill="#0f6e6b"/>
+  </g>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="22" font-weight="700" fill="#1c2430" text-anchor="middle">
+    <text x="240" y="248">8/12</text>
+    <text x="460" y="312">5/12</text>
+    <text x="680" y="206">10/12</text>
+  </g>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16" fill="#1c2430" text-anchor="middle">
+    <text x="240" y="462">Dense</text>
+    <text x="460" y="462">BM25</text>
+    <text x="680" y="462">Hybrid</text>
+  </g>
+  <text x="48" y="520" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">来源：.deploy/thesis-evaluation/baseline-v3.json。独立泛化集 14/14 通过，不并入这 12 题。</text>
+</svg>

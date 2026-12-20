@@ -107,6 +107,9 @@ def validate_answer_gold_suite(path: Path, expected: int) -> dict[str, Any]:
         "answer_review_passed_cases": passed,
         "answer_review_excluded_cases": excluded,
         "answer_review_missing_snapshot_cases": missing,
+        "answer_review_coverage_cases": passed + excluded + missing,
+        "answer_review_pending_cases": missing,
+        "answer_review_coverage_complete": passed + excluded + missing == len(cases),
         "label_status": suite.get("status"),
     }
     result.update(answer_review_metrics(cases))
@@ -170,7 +173,7 @@ def extract_baseline_metrics(suite_id: str, path: str, data: Any) -> dict[str, A
         return {
             "answer_snapshot_cases": len(rows),
             "answer_snapshot_model_answers": data.get("model_answers"),
-            "answer_snapshot_human_fact_scoring_complete": data.get("human_fact_scoring_complete"),
+            "answer_snapshot_report_human_fact_scoring_complete": data.get("human_fact_scoring_complete"),
         }
     if suite_id == "knowledge-answer-gold-v1" and Path(path).name == "answer-snapshot.json":
         cases = data.get("cases", [])
@@ -188,7 +191,7 @@ def extract_baseline_metrics(suite_id: str, path: str, data: Any) -> dict[str, A
             "answer_alignment_full": data.get("full"),
             "answer_alignment_partial": data.get("partial"),
             "answer_alignment_must_not_clear": data.get("must_not_clear"),
-            "answer_alignment_human_fact_scoring_complete": data.get("human_fact_scoring_complete"),
+            "answer_alignment_report_human_fact_scoring_complete": data.get("human_fact_scoring_complete"),
         }
     if suite_id == "analytics-l1-fixed-v1":
         supported = data.get("supported", [])
@@ -368,9 +371,9 @@ def evaluate(manifest: dict[str, Any]) -> dict[str, Any]:
             "supplemental_human_review_complete": answer_gold_suite.get("supplemental_human_review_complete"),
             "supplemental_human_review_overall_status_counts": answer_gold_suite.get("supplemental_human_review_overall_status_counts"),
             "conclusion": (
-                "已有 11 题人工事实通过；转录题排除；新增边界题人工评分已完成。"
+                "已有 15/16 题人工事实复核通过；1 题转录题因未独立核验排除；新增边界题 4/4 已完成。"
                 if answer_gold_suite.get("supplemental_human_review_complete")
-                else "已有 11 题人工事实通过；转录题排除；新增边界题仍等待人工复核。"
+                else "已有 15/16 题人工事实复核通过；1 题转录题因未独立核验排除；新增边界题仍等待人工复核。"
             ),
         },
         "mcp_readonly": {

@@ -54,6 +54,78 @@
 
 本文件是验收模板和身份门禁记录，不是通过报告。L1-01 至 L1-10 尚未形成完整真实身份 HTTP 证据前，继续保持：
 
+## 2026-12-20 真实浏览器进展
+
+- Chrome DevTools 已使用当前真实登录应用会话完成一个批准的只读问数任务；创建 session/run 均返回 `200`，模型调用为 `0`，未写交易表。
+- SSE 首次读取返回事件序号 `1–9`，终态为 `run.completed`；使用 `Last-Event-ID: 4` 续读只返回 `5–9`，没有重复或旧事件。
+- 工作台、知识库、智能问数、客服办理、任务记录和 MCP 接入六个真实页面均完成只读回读，当前 URL 已恢复默认目录入口；关键身份与能力接口均返回 `200`。
+- 脱敏证据：`.deploy/thesis-evaluation/l1-real-browser-http-20261220.json`。
+- 该进展只覆盖 L1-01 的部分任务创建/owner 运行证据与页面回读，不代表 L1-04 至 L1-10、WAN、owner 隔离、取消回执丢失或完整发布门禁通过。
+
+## 2026-12-20 取消协议进展
+
+- 第一次“客户端中止取消响应”未通过：任务创建前状态为 `running`，客户端观察为 `AbortError`，但服务端最终为 `completed`；该结果不能证明取消请求已被服务端接收。
+- 第二次在确认 `running` 后正常调用取消接口通过：取消接口为 `200/cancelling`，事件顺序包含 `run.cancellation_requested`、`blocks.reset`、`run.cancelled`，最终状态为 `cancelled`，结果为空。
+- 对已取消任务重复调用取消接口返回 `200/cancelled`，事件序列保持不变，没有第二个终态。
+- 第三次在确认 `running` 后将取消请求的客户端等待窗口截断：客户端未收到响应，但服务端回读经历 `running → cancelling → cancelled`，最终结果为空；该场景作为一条真实“取消回执丢失”通过证据记录。
+- 脱敏证据：`.deploy/thesis-evaluation/l1-cancellation-20261220.json`。
+- 取消协议和“取消回执丢失”均已有一条真实认证会话证据，但仍不代表 owner 隔离、租约接管和 WAN 矩阵通过。
+
+## 2026-12-20 origin/Tunnel 故障进展
+
+- 按一次一个故障原则执行 `Stop-PublicAccess.ps1`，只停止当前项目 origin 与本机 connector；故障期间本机 connector 不可用，但公网根路径和 `auth/status` 仍返回 Cloudflare Access 登录 HTML 的 `200`。
+- 该结果说明仍有其他 Tunnel/入口连接可返回 Access 层，不构成公网业务故障通过；脱敏证据：`.deploy/thesis-evaluation/l1-origin-stop-20261220.json`。
+- 随后执行 `Start-PublicAccess.ps1 -ForSetup`，connector 恢复、ready connections 为 `1`；Chrome DevTools 页面恢复 `#/catalog`，`auth/me`、目录、知识库、能力和 MCP 状态均为 `200`，控制台无恢复后错误。
+
+## 2026-12-20 Worker 任务恢复进展
+
+- 在真实登录会话下创建只读问数任务，初始状态为 `running`；仅重启 `zhanggui-offline-worker-1`，API、origin 和 Cloudflare 配置未变更。
+- 回读事件出现 `blocks.reset` 和新的 `run.started`，最终状态为 `completed`，`attempt=2`，结果非空，业务写入为 `0`。
+- 脱敏证据：`.deploy/thesis-evaluation/l1-worker-restart-task-20261220.json`。
+- 该结果通过 Worker 重启后的单任务恢复观察，但不替代租约失联接管、owner 隔离、WAN 故障和完整清理证据。
+
+## 2026-12-20 API 任务恢复进展
+
+- 在真实登录会话下创建只读问数任务并确认初始状态为 `running`，随后仅重启 `zhanggui-offline-api-1`；容器恢复 `healthy`。
+- 同一 run 的 SSE 事件序号连续为 `1–9`，最终 `run.completed`，`attempt=1`，结果非空，业务写入为 `0`。
+- 脱敏证据：`.deploy/thesis-evaluation/l1-api-restart-task-20261220.json`。
+- 该结果通过 API 重启后的单任务恢复观察，但不替代租约失联接管、owner 隔离、WAN 故障和完整清理证据。
+
+## 2026-12-20 API 与 Cloudflare 入口恢复
+
+- `zhanggui-offline-api-1` 本次重启后于 `07:36:04Z` 恢复为 `running/healthy`；本机 API `/healthz` 返回 `200`。
+- Cloudflare connector 的本地 `/ready` 返回 `200`；Chrome DevTools page `5` 保持认证上下文，默认入口为 `https://ask.takagihub.online/#/catalog`，页面身份显示为 `admin`，六个左上导航入口存在，当前控制台无错误或警告。
+- 该结果说明本轮“Cloudflare 服务未打开”导致的入口不可用问题已恢复；它只证明 API/Tunnel/登录只读链路恢复，不代表发布门禁、owner 隔离、完整 WAN 故障、N1/N2/N3 或生产启用已通过。
+- 脱敏证据：`.deploy/thesis-evaluation/l1-api-restart-live-20261220.json`。
+
+## 2026-12-20 租约接管进展
+
+- 真实任务在 `running/attempt=1` 时停止当前 Worker，等待超过源码配置的 `60s` 租约有效期后恢复 Worker。
+- 同一 run 的事件序列出现 `blocks.reset` 和第二次 `run.started`，最终为 `completed/attempt=2`，结果非空，业务写入为 `0`。
+- 脱敏证据：`.deploy/thesis-evaluation/l1-lease-takeover-20261220.json`。
+- 该场景通过一次真实租约接管观察；仍需 owner 隔离和完整 WAN 故障证据。
+
+## 2026-12-20 owner/WAN 边界
+
+- 当前管理员会话只读账号清单接口返回 `200`，但没有第二个可直接使用的应用会话；未创建账号、未读取密码、未猜测凭据，因此 owner 隔离保持未通过。
+- 在同一真实 admin 会话下，向既有任务和 SSE 请求附加伪造 `owner_id` 查询参数仍只能回到当前认证上下文；去掉浏览器凭据后由 Cloudflare Access 拦截，未暴露任务或事件内容。该证据只证明客户端参数不能覆盖服务端 owner，不能替代第二真实账号的跨身份隔离，脱敏记录见 `.deploy/thesis-evaluation/l1-owner-binding-boundary-20261220.json`。
+- 当前 Chrome DevTools 工具没有暴露网络离线模拟；本机 connector 停止时仍有其他入口可返回 Access/业务响应，因此不能将本次动作写成完整 WAN 中断通过。
+- 已完成的 SSE 客户端断线与 `Last-Event-ID` 续读只能证明事件恢复协议，不能替代公网全路径 WAN 故障证据。
+- 脱敏边界记录：`.deploy/thesis-evaluation/l1-owner-wan-boundary-20261220.json`。
+
+## 2026-12-20 私有数据 Tunnel 故障恢复
+
+- 按一次一个故障原则停止 `zhanggui-offline-tunnel-1`，未停止其他项目、未修改 Cloudflare 配置；停止后真实认证接口仍为 `200`，但目录数据接口 `/backend/api/v1/catalog/skus?limit=1` 返回 `503`，并产生一条资源失败记录。
+- 重新启动同一 Tunnel 后容器恢复 `running/healthy`，本机 Cloudflare connector `/ready=200`；Chrome DevTools page `5` 的认证、目录、知识、能力和 MCP 接口均恢复为 `200`。
+- reload 后默认入口恢复为 `https://ask.takagihub.online/#/catalog`，目录显示 `554` 个型号，控制台无错误或警告；本轮未产生业务写入或模型任务。
+- 该证据覆盖项目私有数据 Tunnel 故障恢复，不等同于完整 Cloudflare/WAN 物理中断验收；脱敏证据：`.deploy/thesis-evaluation/l1-private-tunnel-fault-recovery-20261220.json`。
+
+## 2026-12-20 API 停止边界
+
+- 仅停止 `zhanggui-offline-api-1` 后，公网认证、目录权限、目录数据、知识权限和服务状态接口仍返回 `200`；这说明当前公网路径存在其他可用源站路径，不能将该动作记为 `origin_fault` 通过。
+- 随后恢复同一 API 容器至 `running/healthy`，本机 `/healthz=200`，Chrome DevTools 页面仍在 `#/catalog`，目录显示 `554` 个型号且控制台无错误或警告。
+- 脱敏边界证据：`.deploy/thesis-evaluation/l1-api-stop-public-path-boundary-20261220.json`。
+
 ```text
 production_enablement=false
 ready=false

@@ -32,7 +32,7 @@ try {
     if (Test-Path -LiteralPath $releasePath) {
         try { $release = Get-Content -LiteralPath $releasePath -Raw -Encoding UTF8 | ConvertFrom-Json -Depth 20 } catch { throw '公网发布记录不可读取，不能判断入口版本。' }
     }
-    if ($release?.originFingerprint) {
+    if ($null -ne $release -and $release.PSObject.Properties['originFingerprint'] -and $release.originFingerprint) {
         if ($release.originFingerprint -ne $fingerprints.origin) { throw '公网入口源码已变化，请先重新配置并发布 Worker/Origin；前端源码变化本身不会阻塞启动。' }
     } elseif ($manifest.stackFingerprint -ne $fingerprints.public) {
         throw '缺少可拆分的公网发布指纹，且当前源码已变化；请先运行 Configure-PublicAccess.ps1 完成一次指纹迁移。'

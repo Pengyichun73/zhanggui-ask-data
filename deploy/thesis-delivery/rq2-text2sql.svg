@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560">
+  <rect width="960" height="560" fill="#f7f6f2"/>
+  <text x="48" y="54" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="28" font-weight="700">RQ2 受控问数：正确性与延迟</text>
+  <text x="48" y="86" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">正确性已对齐；Compact 平均更快，但稳定收益未被证明</text>
+  <rect x="48" y="118" width="420" height="300" rx="12" fill="#ffffff" stroke="#e4e1d8"/>
+  <text x="72" y="156" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="18" font-weight="700">结果对照</text>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16" fill="#1c2430">
+    <text x="72" y="204">支持范围内结果匹配</text>
+    <text x="360" y="204" font-weight="700">8/8</text>
+    <text x="72" y="248">不支持问题安全回退</text>
+    <text x="360" y="248" font-weight="700">6/6</text>
+    <text x="72" y="292">Legacy 正确配对</text>
+    <text x="360" y="292" font-weight="700">20/20</text>
+    <text x="72" y="336">Compact 正确配对</text>
+    <text x="360" y="336" font-weight="700">20/20</text>
+    <text x="72" y="384" fill="#5c6b7a" font-size="14">更快的配对：Compact 15，Legacy 5</text>
+  </g>
+  <rect x="492" y="118" width="420" height="300" rx="12" fill="#ffffff" stroke="#e4e1d8"/>
+  <text x="516" y="156" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="18" font-weight="700">模型往返中位数</text>
+  <line x1="536" y1="360" x2="860" y2="360" stroke="#d5d8df"/>
+  <rect x="590" y="227" width="88" height="133" fill="#2457a6"/>
+  <rect x="742" y="223" width="88" height="137" fill="#a15c07"/>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" text-anchor="middle" fill="#1c2430">
+    <text x="634" y="214" font-size="16" font-weight="700">13.3s</text>
+    <text x="786" y="210" font-size="16" font-weight="700">13.7s</text>
+    <text x="634" y="388" font-size="15">Legacy</text>
+    <text x="786" y="388" font-size="15">Compact</text>
+  </g>
+  <text x="48" y="460" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">平均差 Compact−Legacy 为 -4.1s；95% 置信区间 [-9.1s, +0.9s]，跨过 0。</text>
+  <text x="48" y="500" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">来源：baseline-v3.json 与 .deploy/analytics-l2-20261220/l2-rounds-5.json。latency_improvement_established=false。</text>
+</svg>

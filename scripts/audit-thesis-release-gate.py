@@ -73,6 +73,14 @@ def build_report(root: Path) -> dict[str, Any]:
     n1_pointer = read_json(root, ".deploy/thesis-evaluation/n1-published-pointer-audit-phase3.json") or {}
     gold = read_json(root, "evaluation/thesis/knowledge-answer-gold-v1.json") or {}
     preflight = read_json(root, ".deploy/thesis-evaluation/l1-http-preflight-20261220.json") or {}
+    browser_readback = read_json(root, ".deploy/thesis-evaluation/browser-readback-20261220.json") or {}
+    browser_http = read_json(root, ".deploy/thesis-evaluation/l1-real-browser-http-20261220.json") or {}
+    cancellation = read_json(root, ".deploy/thesis-evaluation/l1-cancellation-20261220.json") or {}
+    origin_fault = read_json(root, ".deploy/thesis-evaluation/l1-origin-stop-20261220.json") or {}
+    api_restart = read_json(root, ".deploy/thesis-evaluation/l1-api-restart-20261220.json") or {}
+    worker_restart = read_json(root, ".deploy/thesis-evaluation/l1-worker-restart-20261220.json") or {}
+    lease_takeover = read_json(root, ".deploy/thesis-evaluation/l1-lease-takeover-20261220.json") or {}
+    browser_api = browser_readback.get("api_readback", {}) if isinstance(browser_readback, dict) else {}
     preflight_local = {
         item.get("url_path"): item
         for item in preflight.get("local_results", [])
@@ -89,10 +97,67 @@ def build_report(root: Path) -> dict[str, Any]:
     real_identity_evidence = [
         evidence(root, "deploy/l1-real-http-acceptance-20261220.md"),
         evidence(root, ".deploy/thesis-evaluation/l1-http-preflight-20261220.json"),
+        evidence(root, ".deploy/thesis-evaluation/browser-readback-20261220.json"),
+        evidence(root, ".deploy/thesis-evaluation/l1-real-browser-http-20261220.json"),
         {"path": "live: /api/v1/auth/status", "observed": auth_status.get("status_code", "unknown")},
         {"path": "live: anonymous business request", "observed": anonymous_status.get("status_code", "unknown")},
         {"path": "live: public entry", "observed": public_observed or "unknown"},
+        {"path": "browser: /api/v1/auth/me", "observed": browser_api.get("auth_me", "unknown")},
+        {"path": "browser: /api/v1/catalog/access", "observed": browser_api.get("catalog_access", "unknown")},
+        {"path": "browser: /api/v1/knowledge/access", "observed": browser_api.get("knowledge_access", "unknown")},
     ]
+    browser_api_status = browser_http.get("browser_readback", {}).get("api_status", {})
+    browser_identity_http = bool(
+        (
+            isinstance(browser_readback.get("authenticated_user_label"), str)
+            and browser_readback.get("authenticated_user_label")
+            and browser_readback.get("entry_url") == "https://ask.takagihub.online/#/catalog"
+            and browser_api.get("auth_me") == 200
+            and browser_api.get("catalog_access") == 200
+            and browser_api.get("knowledge_access") == 200
+        )
+        or (
+            browser_http.get("identity_mode") == "authenticated_application_session"
+            and browser_http.get("entry_url") == "https://ask.takagihub.online/#/catalog"
+            and browser_api_status.get("/auth/me") == 200
+            and browser_api_status.get("/catalog/access") == 200
+            and browser_api_status.get("/knowledge/access") == 200
+        )
+    )
+    browser_routes = browser_http.get("browser_readback", {}).get("routes", [])
+    browser_recovery = bool(
+        set(browser_routes) >= {"/workspace", "/knowledge", "/analytics", "/service", "/tasks", "/mcp"}
+        and browser_http.get("browser_readback", {}).get("restored_url") == "https://ask.takagihub.online/#/catalog"
+        and browser_http.get("browser_readback", {}).get("current_error_text_on_routes") is False
+        and all(value == 200 for value in browser_api_status.values())
+    )
+    normal_cancel = any(
+        item.get("id") == "normal-cancel-protocol" and item.get("passed") is True
+        for item in cancellation.get("attempts", [])
+        if isinstance(item, dict)
+    )
+    lost_cancel_receipt = any(
+        item.get("id") in {"client-response-abort", "client-response-abort-server-cancelled"}
+        and item.get("final_status") == "cancelled" and item.get("passed") is True
+        for item in cancellation.get("attempts", [])
+        if isinstance(item, dict)
+    )
+    origin_authenticated = read_json(root, ".deploy/thesis-evaluation/l1-origin-authenticated-stop-20261220.json") or {}
+    origin_during = origin_authenticated.get("during_fault", {})
+    origin_recovery = origin_authenticated.get("recovery", {})
+    l1_evidence_state = {
+        "real_task": browser_http.get("task", {}).get("final_run", {}).get("run_status") == "completed",
+        "sse_resume": browser_http.get("task", {}).get("last_event_id_resume", {}).get("no_duplicate_or_old_events") is True,
+        "cancel_protocol": normal_cancel,
+        "lost_cancel_receipt": lost_cancel_receipt,
+        "origin_fault": origin_during.get("http_status") == 502 and origin_during.get("connector_remained_listening") is True and origin_during.get("reached_local_api") is False and origin_recovery.get("browser_auth_me") == 200 and origin_recovery.get("browser_catalog_access") == 200 and origin_recovery.get("local_api_logged_recovery_request") is True,
+        "api_restart": api_restart.get("gate_interpretation", {}).get("api_restart_recovery") is True,
+        "worker_restart": worker_restart.get("gate_interpretation", {}).get("worker_restart_recovery") is True,
+        "lease_takeover": lease_takeover.get("takeover_observed") is True or lease_takeover.get("recovery_observation", {}).get("takeover_observed") is True,
+        "owner_isolation": False,
+        "wan_recovery": False,
+    }
+    l1_missing = [name for name, achieved in l1_evidence_state.items() if not achieved]
     release_checks = [
         check(
             "evaluation_engine_complete",
@@ -114,15 +179,31 @@ def build_report(root: Path) -> dict[str, Any]:
         ),
         check(
             "real_identity_http",
-            False,
+            browser_identity_http,
             real_identity_evidence,
-            "网关身份已配置，但缺少可审计的真实应用会话，公网预检还受到 TLS 证书校验失败影响",
+            "当前浏览器只读身份回读不完整，或尚未形成可审计的真实应用会话报告",
         ),
         check(
             "l1_fault_matrix",
-            False,
-            [evidence(root, "deploy/l1-real-http-acceptance-20261220.md"), evidence(root, ".deploy/thesis-evaluation/l4-fault-matrix-phase1.json")],
-            "现有故障证据是隔离运行，缺少真实 HTTP/WAN/owner 矩阵",
+            not l1_missing,
+            [
+                evidence(root, "deploy/l1-real-http-acceptance-20261220.md"),
+                evidence(root, ".deploy/thesis-evaluation/l4-fault-matrix-phase1.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-cloudflared-stop-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-api-restart-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-worker-restart-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-real-browser-http-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-sse-resume-after-refresh-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-cancellation-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-origin-stop-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-origin-authenticated-stop-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-lease-takeover-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-owner-wan-boundary-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-owner-binding-boundary-20261220.json"),
+                evidence(root, ".deploy/thesis-evaluation/l1-live-baseline-20261220.json"),
+                {"path": "derived: l1_evidence_state", "observed": l1_evidence_state},
+            ],
+            f"真实 L1/L4 矩阵仍缺少：{', '.join(l1_missing)}" if l1_missing else "",
         ),
         check(
             "compact_stability",
@@ -133,7 +214,11 @@ def build_report(root: Path) -> dict[str, Any]:
         check(
             "n1_restore_and_rollback",
             False,
-            [evidence(root, ".deploy/thesis-evaluation/n1-published-pointer-audit-phase3.json"), evidence(root, "deploy/knowledge-recovery-n1.md")],
+            [
+                evidence(root, ".deploy/thesis-evaluation/n1-published-pointer-audit-phase3.json"),
+                evidence(root, ".deploy/thesis-evaluation/n1-live-readonly-inventory-20261220.json"),
+                evidence(root, "deploy/knowledge-recovery-n1.md"),
+            ],
             "没有合格的单份恢复候选及审批、索引一致性、回滚证据",
         ),
         check(
@@ -150,9 +235,16 @@ def build_report(root: Path) -> dict[str, Any]:
         ),
         check(
             "n4_real_browser_recovery",
-            False,
-            [evidence(root, ".deploy/readiness-browser/review.json"), evidence(root, "deploy/service-readiness-n4.md")],
-            "现有浏览器报告是隔离合成页面，缺少真人登录、真实页面恢复和 WAN 验收",
+            browser_recovery,
+            [
+                evidence(root, ".deploy/readiness-browser/review.json"),
+                evidence(root, "deploy/service-readiness-n4.md"),
+                evidence(root, ".deploy/thesis-evaluation/l1-real-browser-http-20261220.json"),
+        evidence(root, ".deploy/thesis-evaluation/browser-route-readback-20261220.json"),
+        evidence(root, ".deploy/thesis-evaluation/browser-refresh-recovery-20261220.json"),
+                {"path": "derived: browser_recovery", "observed": browser_recovery},
+            ],
+            "缺少真实登录页面回读、默认入口恢复或关键只读接口成功证据",
         ),
         check(
             "source_persistence",

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560">
+  <rect width="960" height="560" fill="#f7f6f2"/>
+  <text x="48" y="54" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="28" font-weight="700">RQ3 MCP 只读边界</text>
+  <text x="48" y="88" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">三项证据分开计数，不合并成单一准确率或 SLA</text>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif">
+    <rect x="48" y="130" width="270" height="180" rx="12" fill="#ffffff" stroke="#e4e1d8"/>
+    <text x="183" y="190" text-anchor="middle" fill="#2457a6" font-size="42" font-weight="700">12</text>
+    <text x="183" y="232" text-anchor="middle" fill="#1c2430" font-size="16">源码契约用例</text>
+    <rect x="345" y="130" width="270" height="180" rx="12" fill="#ffffff" stroke="#e4e1d8"/>
+    <text x="480" y="190" text-anchor="middle" fill="#0f6e6b" font-size="42" font-weight="700">24</text>
+    <text x="480" y="232" text-anchor="middle" fill="#1c2430" font-size="16">运行时检查</text>
+    <rect x="642" y="130" width="270" height="180" rx="12" fill="#ffffff" stroke="#e4e1d8"/>
+    <text x="777" y="190" text-anchor="middle" fill="#a15c07" font-size="42" font-weight="700">11</text>
+    <text x="777" y="232" text-anchor="middle" fill="#1c2430" font-size="16">公网运行时检查</text>
+  </g>
+  <rect x="48" y="340" width="864" height="150" rx="12" fill="#ffffff" stroke="#e4e1d8"/>
+  <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16" fill="#1c2430">
+    <text x="72" y="384">本报告构建中的 MCP 协议调用：0。运行时来源与源码契约一致。</text>
+    <text x="72" y="420">这些检查不能外推为任意客户端兼容率、持续可用性或生产 SLA。</text>
+    <text x="72" y="456" fill="#5c6b7a" font-size="14">来源：.deploy/thesis-evaluation/baseline-v3.json 的 mcp_readonly。</text>
+  </g>
+</svg>
