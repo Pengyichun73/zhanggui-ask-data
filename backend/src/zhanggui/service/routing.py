@@ -58,5 +58,4 @@ def ensure_readonly_request(query: str) -> None:
 def readonly_goals(query: str) -> list[str]:
     ensure_readonly_request(query)
     selected = selected_goals(query)
-    goals = [goal for goal in ("logistics", "troubleshooting", "eligibility") if goal in selected]
-    return goals or (["order"] if "order" in selected else [])
+    return [goal for goal in ("order", "logistics", "troubleshooting", "eligibility") if goal in selected]

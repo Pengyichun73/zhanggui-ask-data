@@ -359,7 +359,7 @@ class KnowledgeExecutor:
                 allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
                 task_guidance=task_guidance), False
         except PlatformError as error:
-            allowed = {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_FAILED", "KNOWLEDGE_GENERATION_EMPTY"}
+            allowed = {"KNOWLEDGE_GENERATION_FAILED", "KNOWLEDGE_GENERATION_EMPTY"}
             if (error.code not in allowed or not self._settings.knowledge_extractive_fallback_enabled or guard is None
                 or not selected or any(not chunk.document_id or not chunk.revision_id or not chunk.content.strip() for chunk in selected)):
                 raise

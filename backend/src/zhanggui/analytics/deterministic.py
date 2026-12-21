@@ -38,6 +38,12 @@ def ensure_query_contract(query: str) -> None:
     normalized = re.sub(r"\s+", "", query or "")
     if not normalized:
         return
+    if re.search(r"(?:本月|上月|下月|季度|第[一二三四1234]季度|按月|按周|按日|同比|环比|最近\d+[天周月年]|过去\d+[天周月年])", normalized):
+        raise PlatformError(
+            "SQL_UNSUPPORTED_FILTER",
+            "当前问数仅支持全部历史、今年、去年或明确年份，未支持的时间过滤已停止查询。",
+            422,
+        )
     if re.search(r"(?:已支付|支付状态|付款状态)", normalized):
         raise PlatformError(
             "SQL_UNSUPPORTED_FILTER",

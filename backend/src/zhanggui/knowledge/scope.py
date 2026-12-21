@@ -96,7 +96,7 @@ def requires_device_model_clarification(query: str, scope: ScopeResolution) -> b
         return False
     unknown_device = re.search(r"(?:不记得|不知道|不清楚|不确定|无法提供|没有|没记住|忘了).{0,12}(?:品牌|型号|机型|设备信息)", query)
     device_specific_intent = re.search(r"(?:设备|电脑|显示器|笔记本|路由器|手机|产品).{0,16}(?:连接|接入|接口|端口|分辨率|刷新率|按键|设置|配置|安装|拆卸|兼容)", query)
-    return bool(unknown_device and device_specific_intent)
+    return bool((unknown_device and device_specific_intent) or device_specific_intent)
 
 
 def semantic_query(query: str, scope: ScopeResolution) -> str:

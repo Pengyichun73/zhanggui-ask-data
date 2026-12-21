@@ -17,6 +17,7 @@ from zhanggui.service.repository import CustomerRepository
 from zhanggui.unified.contracts import CapabilityResult, demo_mapping, evaluate_eligibility, explicit_order_id, query_goals, technical_question
 from zhanggui.unified.repository import CaseRepository, ScopeRepository
 from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
+from zhanggui.service.routing import ensure_readonly_request
 
 
 class ServiceState(TypedDict, total=False):
@@ -112,6 +113,7 @@ class UnifiedServiceExecutor:
                 raise PlatformError("INVALID_INPUT", "当前交互不接受此输入。", 400)
         else:
             query = str(payload.get("query") or "").strip()
+            ensure_readonly_request(query)
             plan = {"query": query, "goals": query_goals(query)}
             for field, source in (("customer_id", "customer_ref"), ("order_id", "order_ref"), ("line_id", "order_line_ref")):
                 if case.get(source):
