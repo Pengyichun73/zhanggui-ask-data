@@ -20,7 +20,7 @@ from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
 from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, technical_query_terms
-from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_device_model_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
+from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
 from zhanggui.knowledge.ingestion.repository import IngestionRepository
@@ -179,9 +179,9 @@ class KnowledgeExecutor:
             scope = resolve_scope(query, catalog)
         if scope.status == "missing":
             return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"}}
-        if requires_device_model_clarification(query, scope):
+        if requires_item_scope_clarification(query, scope, catalog):
             return {
-                "blocks": [{"type": "text", "text": "请先提供设备的品牌和完整型号。我目前无法确认应使用哪一份手册，因此不会根据其他型号资料给出连接步骤。"}],
+                "blocks": [{"type": "text", "text": "请先指定具体商品、型号或资料范围。我目前无法确认应使用哪份资料，因此不会根据其他商品的资料生成操作步骤。"}],
                 "answer_kind": "scope_clarification",
                 "knowledge_scope": {"status": scope.status, "clarification_required": True},
             }
@@ -359,8 +359,7 @@ class KnowledgeExecutor:
                 allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
                 task_guidance=task_guidance), False
         except PlatformError as error:
-            allowed = {"KNOWLEDGE_GENERATION_FAILED", "KNOWLEDGE_GENERATION_EMPTY"}
-            if (error.code not in allowed or not self._settings.knowledge_extractive_fallback_enabled or guard is None
+            if (error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None
                 or not selected or any(not chunk.document_id or not chunk.revision_id or not chunk.content.strip() for chunk in selected)):
                 raise
             await guard()

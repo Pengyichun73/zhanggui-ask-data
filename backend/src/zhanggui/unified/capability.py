@@ -93,10 +93,15 @@ class UnifiedServiceExecutor:
         }
 
     async def resolve(self, payload: dict[str, Any], context: Any) -> ServiceState:
+        query = str(payload.get("query") or "").strip()
+        if query:
+            ensure_readonly_request(query)
+        pending = payload.get("pending_action") or {}
+        if pending.get("field") == "query":
+            ensure_readonly_request(str(payload.get("answer") or ""))
         case = await self.cases.get(context.owner_id, str(payload.get("case_id") or ""))
         if case["session_id"] != context.session_id:
             raise PlatformError("CASE_NOT_FOUND", "服务问题与会话不匹配。", 404)
-        pending = payload.get("pending_action") or {}
         if pending:
             plan = dict(pending["context"])
             answer = str(payload.get("answer") or "")
@@ -112,8 +117,6 @@ class UnifiedServiceExecutor:
             else:
                 raise PlatformError("INVALID_INPUT", "当前交互不接受此输入。", 400)
         else:
-            query = str(payload.get("query") or "").strip()
-            ensure_readonly_request(query)
             plan = {"query": query, "goals": query_goals(query)}
             for field, source in (("customer_id", "customer_ref"), ("order_id", "order_ref"), ("line_id", "order_line_ref")):
                 if case.get(source):

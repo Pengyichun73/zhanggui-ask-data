@@ -18,6 +18,12 @@ _NAMES = {name: metric for metric, (_, names) in _METRICS.items() for name in na
 _METRIC_PATTERN = "(?:" + "|".join(re.escape(name) for name in sorted(_NAMES, key=len, reverse=True)) + ")"
 _SEPARATOR = r"(?:以及|和|与|及|、|，|,)"
 _DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区)"
+_TIME_SCOPE = re.compile(
+    r"(?:(?:19|20)\d{2}年(?:\d{1,2}月|第?[一二三四1234]季度)|"
+    r"(?:19|20)\d{2}年|今年|去年|(?:本|上|下)(?:个)?(?:年|财年|季度|月|周|日)|"
+    r"(?:最近|过去)\s*(?:\d+|[一二三四五六七八九十]+)\s*(?:天|周|月|季度|年)|"
+    r"按\s*(?:年|财年|季度|月|周|日)|同比|环比)"
+)
 _QUERY = re.compile(
     rf"(?:请帮我|帮我|请)?(?P<group_before>{_DIMENSION})?"
     rf"(?:统计|查询|计算|查看)?(?P<period>全部历史|所有历史|全部|所有|历史|(?:19|20)\d{{2}}年|今年|去年)?"
@@ -38,7 +44,10 @@ def ensure_query_contract(query: str) -> None:
     normalized = re.sub(r"\s+", "", query or "")
     if not normalized:
         return
-    if re.search(r"(?:本月|上月|下月|季度|第[一二三四1234]季度|按月|按周|按日|同比|环比|最近\d+[天周月年]|过去\d+[天周月年])", normalized):
+    supported_time_scopes = {"今年", "去年", *re.findall(r"(?<!\d)(?:19|20)\d{2}年(?!\d|\s*(?:\d{1,2}月|第?[一二三四1234]季度))", normalized)}
+    unsupported_time_scopes = [match.group(0) for match in _TIME_SCOPE.finditer(normalized)
+                               if match.group(0) not in supported_time_scopes]
+    if unsupported_time_scopes:
         raise PlatformError(
             "SQL_UNSUPPORTED_FILTER",
             "当前问数仅支持全部历史、今年、去年或明确年份，未支持的时间过滤已停止查询。",
