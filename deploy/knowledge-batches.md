@@ -45,6 +45,49 @@ docker compose --env-file .env -f docker-compose.local.yml --profile ingest stop
 
 单批通过不代表全量文档和 OCR 已完成。不得以已有旧知识回答成功替代新文档发布验收。
 
+## 2026-12-21 87 份核心 PDF 与网页增量发布
+
+- 当前核心资料清单为 87 份：81 份单型号 `manual.pdf` 和 6 份系列/组合 review PDF；系列/组合资料未拆成单型号证据。
+- 81 个单型号商品均已存在于 220 商品目录，SHA-256 不匹配为 0；当前 81/81 个单型号 PDF 均有已发布知识关联。
+- 本轮通过受控管理员上传补充了 36 个确认资料，随后补充 4 个 MatePad 资料和 3 个只有官方网页的商品资料；上传任务均已回读为 `published`，未重复上传 `partial` 或系列资料。
+- 当前 API 全量回读为 134 个已发布文档，134 个完成分块、Embedding 和索引，绑定到 124 个 SKU；完整机器回读保存在 `.deploy/knowledge-upload/published-links.json`。
+- 仅有网页的资料保存为带来源链接和访问日期的 Markdown，不声明为厂商原版 PDF；当前 87 份核心 PDF 商品清单保存在 `知识库/catalog-pdf-87-product-data-v1.json` 和 `知识库/catalog-pdf-87-product-data-v1.md`。
+- 源氏木语橡木床官方页面本次返回的是依赖脚本的页面壳，正文脚本被拒绝且未出现型号/尺寸/材质标记，因此未提升为商品证据。
+
+## 2026-12-21 87 份核心 PDF 结构化商品清单
+
+- 已根据 `知识库/catalog-pdf-87-product-data-v1.json` 选取 81 份单型号 `manual.pdf`，生成 `知识库/catalog-pdf-87-structured-product-data-v1.json`。
+- 结构化清单包含 81 个商品、81 个 SKU、38 个类目属性、466 个属性值和 81 个当前发布资料关联；其中 136 个值有 PDF 原文摘录、物理页码和原始 PDF SHA-256，330 个值明确保留为 `unknown`。
+- 6 份系列/组合 review PDF 没有拆入具体型号；图片字段保持为空，因为这批 PDF 不能单独证明图片展示许可。
+- `知识库/catalog-pdf-87-structured-product-data-v1.meta.json` 保存抽取规则和按商品统计；`知识库/catalog-pdf-87-structured-product-data-v1.md` 提供人工审阅摘要。
+- 主 JSON 已按现有 `CatalogImport` schema 做结构校验，并通过版本化批次 `kb-catalog-pdf-87-structured-20261221-v2` 写入当前目录；本次没有重新上传 PDF 或调用 Embedding。批次结果为 81 个 SKU 更新、463 个字段写入、3 个已有已知值按来源保护、81 个资料关联核对；抽取清单中的 `unknown` 仍表示当前 PDF 未安全定位到字段值，不表示商品没有该规格。
+
+## 2026-12-21 官方网页增量：海澜之家、贝亲、兰蔻
+
+- 新增核验并整理 4 个官方商品页：海澜之家 `HNCGD3Y040A`、`HKXAD5F015A`，贝亲 `AA273`，兰蔻 `LAN00008`；网页正文均保存为对应商品目录下的 `official-web.md`，不伪装为厂商 PDF。
+- 目录名称与官方标题存在规范化差异的字段已写入资料边界：海澜之家页面未出现“修身/休闲”，兰蔻页面未明确出现“第二代”；未将这些词当作已确认规格。
+- 百雀羚页面显示 `50ml` 而目录请求为 `50g`，波司登页面仅为“极寒系列”入口；两项保留为 partial 审查，不入库、不移除缺口。
+- 两个增量上传批次均为 `published`，回读显示两份资料均已分块、Embedding、索引并绑定确认 SKU；随后全量回读索引更新为 138 份已发布资料、138 份完成分块/Embedding/索引，0 个缺失链接。
+- 阶段抓取、推广、回读证据分别保存在 `.deploy/official-source-research/phase43-hla*`、`.deploy/official-source-research/phase45-*` 和 `.deploy/knowledge-upload/phase43-hla*`、`.deploy/knowledge-upload/phase45-*`；全量证据为 `.deploy/knowledge-upload/published-links.json`。
+
+## 2026-12-21 官方网页增量：溪木源
+
+- 溪木源官方单品页 `https://www.simcaregroup.com/shanchahuaxilie/49` 明确显示“山茶花特修水乳”、`120ml+100ml` 规格、1%/2.5% RedSnow PRO 山茶花精萃及精萃水/精萃乳成分表。
+- 目录名称“山茶花沁透舒缓水乳套装”作为规范化名称保留，官方标题差异和网页宣传边界已写入 `知识库/beauty/simpcare-camellia-set/official-web.md` 与 `notes.md`；未生成或伪装 PDF。
+- 上传回执为 `published`，单文档回读显示已分块、Embedding、索引并绑定 SKU；全量回读更新为 139 份已发布资料、139 份完成分块/Embedding/索引，0 个缺失链接。
+
+## 2026-12-21 食品官方来源复核与飞鹤去重回读
+
+- `phase50` 复核确认：海普诺凯 FAQ 只分别出现荷致 3 段和 800g 大罐，未形成同一完整 SKU 证据；伊利候选 PDF 实际为 2019 年年度报告，未作为金典纯牛奶资料。
+- `phase52` 抓取结果：统一页面因 TLS EOF 失败；旺旺官方页面确认 245ml 保久乳，但未直接确认目录字段“复原乳”；卫龙官方页面确认“大面筋”，但未出现 65g 净含量。三项均保持 `partial`，未入库。
+- 飞鹤星飞帆卓睿 1 段/3 段 750g 已执行管理员上传预检，两个 Markdown 均 `deduplicated`；API 回执显示原发布版本已存在，每份 6 个切片。
+- 全量 API 回读仍为 139 份 `published`，分块、Embedding、索引和 SKU 绑定均为 139，缺失链接为 0。详细记录见 `.deploy/official-source-research/phase52-reconciliation.json` 和 `.deploy/knowledge-upload/phase53-feihe-upload.json`。
+
+## 2026-12-21 图书网页资料补充
+
+- 复旦大学图书馆候选《逐鹿》页面重定向到错误提示，未形成可用证据。
+- 掌阅页面成功同时出现《双天至尊》、新星出版社和 ISBN `978-7-5133-6383-9`；已保存为 `知识库/books/book-04-shuangtianzhizun/official-web.md`，状态保持 `partial`，因为来源是阅读平台而不是出版社官方商品页，未上传和向量化。
+
 ## 2026-12-04 单份试入记录
 
 - 全目录清单：170 个 PDF，78 份唯一内容，92 个重复副本；53 份可解析，25 份需 OCR。本次清单仅批准 1 份，其余 52 份 deferred。

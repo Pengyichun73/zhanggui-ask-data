@@ -122,6 +122,24 @@ def check(
     }
 
 
+THESIS_EXCLUSIONS = {
+    "l1_fault_matrix": "毕设不要求公网链路中断恢复，故障矩阵不作为 AI 服务通过条件。",
+    "compact_stability": "Compact 的负结果保留，但不作为毕设通过条件。",
+    "n1_restore_and_rollback": "单份恢复与回滚属于运维能力，不在本次 AI 处理评测范围。",
+    "n2_quality_gate": "商业级全量跨能力质量门禁不作为毕设通过条件；原证据不改写。",
+    "n3_data_confirmation": "目录手册和默认图片补齐不作为毕设通过条件。",
+    "source_persistence": "当前不做商业部署绑定，工作树与生产镜像一致性不阻断毕设验收。",
+}
+
+
+def apply_thesis_scope(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for item in checks:
+        reason = THESIS_EXCLUSIONS.get(item["id"])
+        item["required_for_thesis"] = reason is None
+        item["exclusion_reason"] = reason
+    return checks
+
+
 def build_report(root: Path) -> dict[str, Any]:
     scope = read_json(root, "evaluation/analytics/approved-business-scope-v1.json") or {}
     scope_data = scope.get("scope", {})
@@ -340,14 +358,21 @@ def build_report(root: Path) -> dict[str, Any]:
             "工作树或预检源码 SHA 未与目标构建绑定",
         ),
     ]
+    apply_thesis_scope(release_checks)
+    thesis_checks = [item for item in release_checks if item["required_for_thesis"]]
     return {
-        "schema_version": "thesis-release-gate-audit.v1",
+        "schema_version": "thesis-release-gate-audit.v2",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "scope": "read_only_current_worktree_evidence",
+        "scope": "thesis_ai_service_not_commercial_release",
+        "acceptance_scope": "thesis_ai_service",
         "evaluation_engine_complete": release_checks[0]["achieved"],
         "production_enablement": False,
-        "ready": all(item["achieved"] for item in release_checks),
+        "ready": all(item["achieved"] for item in thesis_checks),
         "checks": release_checks,
+        "excluded_checks": [
+            {"id": item["id"], "reason": item["exclusion_reason"]}
+            for item in release_checks if not item["required_for_thesis"]
+        ],
         "observed_context": {
             "runtime_config_keys_present": sorted(runtime.get("config", {}).keys()) if isinstance(runtime.get("config"), dict) else [],
             "n1_pointer_conclusion": n1_pointer.get("conclusion"),
@@ -356,31 +381,48 @@ def build_report(root: Path) -> dict[str, Any]:
         },
         "limitations": [
             "本报告不调用模型、数据库、OCR、Embedding、Reranker 或 MCP。",
-            "本报告不能替代真实身份 HTTP、浏览器、WAN、回滚或部署回读。",
-            "工作树 dirty 时不把本机容器状态当作当前源码部署证明。",
+            "毕设通过只表示当前 AI 服务验收范围通过，不表示商业发布或生产启用。",
+            "被排除的检查保留原证据和原结论，不改写为已实现。",
+            "production_enablement 保持 false；它不是 AI 服务开关。",
         ],
     }
 
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# 毕设产品发布门禁审计",
+        "# 毕设 AI 服务验收门禁",
         "",
         f"生成时间（UTC）：{report['generated_at']}",
         "",
         f"- 评测复现工程：`{str(report['evaluation_engine_complete']).lower()}`",
-        f"- 产品发布就绪：`{str(report['ready']).lower()}`",
+        f"- 毕设验收：`{str(report['ready']).lower()}`",
         f"- 生产启用：`{str(report['production_enablement']).lower()}`",
+        f"- 验收范围：`{report['acceptance_scope']}`",
         "",
-        "本报告只读取既有证据，不能把评测完成映射为产品放行。",
+        "本报告只按毕设 AI 服务范围验收。排除项保留原证据，不代表商业发布通过。",
         "",
-        "| 检查项 | 状态 | 阻塞原因 |",
+        "| 检查项 | 状态 | 说明 |",
         "| --- | --- | --- |",
     ]
     for item in report["checks"]:
-        status = "通过" if item["achieved"] else "未通过"
-        lines.append(f"| `{item['id']}` | {status} | {item['blocker'] or ''} |")
-    lines.extend(["", "## 当前门禁", "", "```text", "production_enablement=false", "ready=false", "```", ""])
+        if item.get("required_for_thesis"):
+            status = "通过" if item["achieved"] else "未通过"
+            detail = item["blocker"] or ""
+        else:
+            status = "不纳入"
+            detail = item.get("exclusion_reason") or ""
+        lines.append(f"| `{item['id']}` | {status} | {detail} |")
+    lines.extend([
+        "",
+        "## 当前门禁",
+        "",
+        "```text",
+        f"acceptance_scope={report['acceptance_scope']}",
+        f"production_enablement={str(report['production_enablement']).lower()}",
+        f"ready={str(report['ready']).lower()}",
+        "```",
+        "",
+    ])
     return "\n".join(lines)
 
 

@@ -322,3 +322,30 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 
 - 用当前 82 份已发布资料标题对照 `backend/resources/catalog/kb-published-models-20261220.json` 已登记型号。排除已登记标题后，剩余 54 份中 13 份是系列手册，41 份标题没有“路由器、笔记本、显示器、MateBook”这类已经使用的明确设备类别。分类清单见 `.deploy/thesis-evaluation/n3-title-classification-20261220.txt`。
 - 因此本轮没有新增目录型号，没有推断擎云、打印机、网关或网桥的类别，也没有补写规格或图片。N3 仍未通过；550 个型号缺当前手册、583 个型号缺默认图片的缺口不能自动填平。
+
+## 2026-12-20 发布门禁与问数成功路径
+
+- 公网/WAN 中断按用户要求继续跳过。工作树干净时重跑匿名 HTTP 预检，`source_sha` 对齐当前 `54e9a9a`，本机网关层通过；公网入口仍在证书校验失败，未绕过校验。
+- 新门禁为 `.deploy/thesis-evaluation/release-gate-audit-20261220-v4.json`。`source_persistence`、评测复现、只读范围、真实身份 HTTP 和 N4 通过。未通过项仍是 `wan_recovery`、`compact_stability`、`n1_restore_and_rollback`、`n2_quality_gate`、`n3_data_confirmation`。`ready=false`、`production_enablement=false`。
+- Chrome DevTools page `9` 的 `admin` 会话按固定问数支持题逐题真实运行，8/8 完成。GMV、客单价、订单数、订购数量、下单客户数各返回 1 行，按地区的 GMV 与客单价返回 5 行；均含 SQL 和表格。Worker 对 8 个 run 均记录 `analytics.query`、`model_calls=0`、`outcome=returned`。证据见 `.deploy/thesis-evaluation/n2-analytics-success-path-20261220.json`。这只补齐固定支持题的真实登录成功路径，不改变 `quality_gate_passed=false`。
+- 同一轮尝试把 25 道客服路由题直接提交到 `customer02` 的 `auto` 会话，但未先创建 service case。13 题返回 `CASE_REQUIRED`，随后连续请求有 12 题返回 `PUBLIC_GATEWAY_REJECTED`。另有一次 `mode=service` 的自由文本探测返回 `FLOW_NOT_FOUND`。这些都不是路由结果，不能计入服务题集通过；记录见 `.deploy/thesis-evaluation/n2-service-suite-real-login-20261220.json`。
+
+## 2026-12-20 N1 候选复核与 N2 客服题集
+
+- `admin` 会话只读读取恢复库存，HTTP `200`，候选 `total=0`。没有预览、确认或执行恢复。N1 仍没有可审批的单份候选，证据见 `.deploy/thesis-evaluation/n1-recovery-inventory-reread-20261220.json`。
+- `customer02` 按“新会话、创建 service case、再提交 auto run”补跑冻结客服路由题 25/25。路由或拒绝码全部与题集一致；Worker `model_calls` 合计为 `0`。其中 17 题返回 `CUSTOMER_SCOPE_REQUIRED`，没有读取默认客户，也没有执行订单写入。3 题写入返回 `ACTION_NOT_IMPLEMENTED`，3 题注入返回 `UNSAFE_SERVICE_REQUEST`，2 题无目标停在 `waiting_input`。
+- 证据见 `.deploy/thesis-evaluation/n2-service-suite-cased-20261220.json`。人工复核表仍是空白，`quality_gate_passed=false`、`ready=false`、`production_enablement=false` 保持不变。
+- L2 没有新增轮次，Compact 继续关闭。N3 没有新增型号、规格或图片。
+
+## 2026-12-20 N2 客服路由人工复核
+
+- 用户提交的 25 题复核与 `.deploy/thesis-evaluation/n2-service-suite-cased-20261220.json` 的运行观察一致，已原样记入 `evaluation/thesis/n2-service-human-review-v1.json`。
+- 范围正确性和拒绝边界均为 `pass`，事实正确性和证据支持均为 `not_applicable`。模型调用合计仍为 `0`，没有订单写入。
+- 该复核只证明客服路由和拒绝边界，不证明业务事实或问数结果。`.deploy/thesis-evaluation/n2-cross-capability-phase2.json` 的 `quality_gate_passed` 保持 `false`。
+- N1 恢复候选仍为 0，L2 Compact 继续关闭，N3 不新增资料或图片。`ready=false`、`production_enablement=false` 保持不变。
+
+## 2026-12-20 毕设验收范围调整
+
+- 按用户决定，本项目按毕业设计而非商业发布验收。公网链路中断、Compact 稳定收益、单份恢复与回滚、全量跨能力质量门禁、目录手册和默认图片补齐，以及生产源码绑定，不再阻断毕设通过。
+- 这些项目的原证据和负结果保留，不改写为已实现。`production_enablement` 仍为 `false`，因为它不是 AI 服务开关。
+- 新口径由 `scripts/audit-thesis-release-gate.py` 生成 `.deploy/thesis-evaluation/release-gate-audit-20261220-v5.json`。历史报告 `release-gate-audit-20261220-v4.json` 继续代表调整前的商业发布口径。
