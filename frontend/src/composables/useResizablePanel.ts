@@ -1,22 +1,22 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
 export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
-  const storageKey = 'zhanggui.v2.layout.v1'
+  const storageKey = 'zhanggui.v2.layout.v2'
   let savedWidth: number | undefined
   let savedCollapsed = false
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     if (saved && typeof saved === 'object') {
       const value = saved as Record<string, unknown>
-      if (typeof value.width === 'number' && Number.isFinite(value.width) && value.width >= 340 && value.width <= 440) savedWidth = value.width
+      if (typeof value.width === 'number' && Number.isFinite(value.width) && value.width >= 380 && value.width <= 620) savedWidth = value.width
       savedCollapsed = value.collapsed === true
     }
   } catch {}
   const available = ref(window.innerWidth)
-  const mode = computed(() => available.value > 920 ? 'docked' : 'overlay')
-  const maximum = computed(() => Math.max(340, Math.min(440, available.value - 480)))
-  const minimum = 340
-  const defaultWidth = () => Math.min(maximum.value, 396)
+  const mode = computed(() => available.value > 980 ? 'docked' : 'overlay')
+  const maximum = computed(() => Math.max(380, Math.min(620, available.value - 520)))
+  const minimum = 380
+  const defaultWidth = () => Math.min(maximum.value, available.value >= 1600 ? 500 : 468)
   const width = ref(savedWidth ?? defaultWidth())
   const opened = ref(mode.value === 'docked' && !savedCollapsed)
   const dragging = ref(false)

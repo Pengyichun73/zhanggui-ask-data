@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Citation, Message, Mode, Run } from '../types'
-import { activeRun, askService, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, serviceCases, session, state } from '../platform'
+import type { Citation, Message, Run } from '../types'
+import { activeRun, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, serviceCases, session, state } from '../platform'
 import Icon from '../components/Icon.vue'
 import Composer from '../components/Composer.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
@@ -55,19 +55,17 @@ onMounted(() => {
   scrollToBottom()
 })
 onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(scrollFrame) })
-const landing = computed(() => !session.value.messages.length && session.value.mode === 'auto' && !props.analytics)
-const features: { mode: Mode; title: string; description: string; question: string; icon: string; number: string }[] = [
-  { mode: 'knowledge', title: '知识问答', description: '检索产品手册与企业文档，提供可追溯引用。', question: '根据设备操作手册，说明启动前的检查事项', icon: 'book-open', number: '01' },
-  { mode: 'analytics', title: '智能问数', description: '用自然语言查询销售数仓中的地区、商品与订单指标。', question: '统计去年各地区的销售总额', icon: 'chart-column', number: '02' },
-  { mode: 'service', title: '客服办理', description: '查询订单、物流与售后资格；写入类业务办理暂未开放。', question: '查询订单的物流信息', icon: 'headset', number: '03' },
-  { mode: 'auto', title: '统一服务', description: '关联授权订单、产品资料与售后规则；缺少依据时明确说明。', question: '查询设备订单物流，提供联网故障排查依据，并检查售后资格', icon: 'list-checks', number: '04' },
+const landing = computed(() => !session.value.messages.length)
+const features: { tone: 'indigo' | 'sky' | 'emerald' | 'amber'; tag: string; title: string; description: string; question: string; icon: string; number: string }[] = [
+  { tone: 'indigo', tag: '资料与手册', title: '知识检索与图示溯源', description: '自动检索产品手册与企业文档，附带原文引用与原图证据。', question: '根据设备操作手册，说明启动前的检查事项', icon: 'book-open', number: '01' },
+  { tone: 'sky', tag: '数据与指标', title: '经营数据自然语言分析', description: '自动生成只读 SQL、数据表格与趋势图表，指标口径可核对。', question: '统计去年各地区的销售总额', icon: 'chart-column', number: '02' },
+  { tone: 'emerald', tag: '订单与售后', title: '订单、物流与资格查询', description: '在本人授权范围内查询订单、物流进度与售后办理条件。', question: '查询订单的物流信息', icon: 'headset', number: '03' },
+  { tone: 'amber', tag: '跨能力协同', title: '多源综合问题排查', description: '单次提问自动联动资料、数据与订单规则，缺依据时明确说明。', question: '查询设备订单物流，提供联网故障排查依据，并检查售后资格', icon: 'list-checks', number: '04' },
 ]
-const analyticsSuggestions = [
-  '统计去年各地区的销售总额',
-  '统计去年订单数',
-  '按地区统计去年平均订单金额',
-]
-function choose(mode: Mode, question: string) { if (mode === 'service') void askService(question); else { prepare(mode, question); document.getElementById('task-input')?.focus() } }
+function choose(question: string) {
+  prepare('auto', question)
+  document.getElementById('task-input')?.focus()
+}
 function messageSource(message: Message): string {
   if (!message.runId) return ''
   const run = messageRun(message)
@@ -97,14 +95,30 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
     <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">← 返回此型号的资料与支持</a>
     <ServiceCaseCard />
     <template v-if="landing">
-      <div class="welcome"><span class="eyebrow plain">工作台</span><h1>让知识与业务，<br class="title-break" />在同一处开始。</h1><p>从知识检索、数据问答和只读客服查询开始，结果来自实际服务返回。</p></div>
-      <button class="text-button" @click="restoreUnifiedCase()">恢复本浏览器上次的服务问题</button>
-      <div class="feature-grid"><button v-for="feature in features" :key="feature.mode" class="feature-card" @click="choose(feature.mode, feature.question)"><span class="feature-heading"><span class="feature-icon"><Icon :name="feature.icon" :size="23" /></span><strong>{{ feature.title }}</strong><span class="feature-number">{{ feature.number }}</span></span><span class="feature-description">{{ feature.description }}</span><span class="feature-example">{{ feature.question }}<Icon name="chevron-right" :size="15" /></span></button></div>
-       <div class="recent-section"><div class="section-heading"><h2>最近处理 <span>当前浏览器记录</span></h2><button class="text-button" @click="navigate('/tasks')">查看记录 <Icon name="chevron-right" :size="16" /></button></div><div v-if="state.runs.length" class="recent-list"><button v-for="run in state.runs.slice(0, 2)" :key="run.id" @click="navigate(`/tasks/${run.id}`)"><span class="recent-icon"><Icon :name="run.mode === 'analytics' ? 'chart-column' : 'file-text'" :size="19" /></span><span class="recent-copy"><span class="recent-title">{{ run.title }}</span><small>{{ sourceLabel(run.source) }}</small></span><span class="badge">{{ run.mode === 'document' ? '文档处理' : modeLabels[run.mode] }}</span><Icon name="chevron-right" :size="16" /></button></div><WorkbenchEmptyState v-else icon="list-checks" title="还没有本地任务记录" description="从上面的入口开始一次知识问答、问数或只读客服查询，完成后可在任务记录中回看。" action-label="打开任务记录" action-href="#/tasks" /></div>
+      <div class="welcome-banner">
+        <div class="welcome-copy">
+          <span class="eyebrow">AI 统一工作台 · 4 合一智能路由</span>
+          <h1>一次提问，协同资料、数据与业务服务</h1>
+          <p>无需手动切换模式，系统自动路由至知识检索、经营数据分析或只读订单服务，所有结果均来自真实后端返回。</p>
+        </div>
+        <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
+      </div>
+      <div class="feature-grid feature-grid-unified">
+        <button v-for="feature in features" :key="feature.number" :class="['feature-card', `tone-${feature.tone}`]" @click="choose(feature.question)">
+          <span class="feature-heading">
+            <span class="feature-icon"><Icon :name="feature.icon" :size="20" /></span>
+            <span class="feature-tag">{{ feature.tag }}</span>
+            <span class="feature-number">{{ feature.number }}</span>
+          </span>
+          <strong>{{ feature.title }}</strong>
+          <span class="feature-description">{{ feature.description }}</span>
+          <span class="feature-example">{{ feature.question }}<Icon name="chevron-right" :size="15" /></span>
+        </button>
+      </div>
+      <div class="recent-section"><div class="section-heading"><h2>最近处理 <span>当前浏览器记录</span></h2><button class="text-button" @click="navigate('/tasks')">查看全部记录 <Icon name="chevron-right" :size="16" /></button></div><div v-if="state.runs.length" class="recent-list"><button v-for="run in state.runs.slice(0, 3)" :key="run.id" @click="navigate(`/tasks/${run.id}`)"><span class="recent-icon"><Icon :name="run.mode === 'analytics' ? 'chart-column' : 'file-text'" :size="18" /></span><span class="recent-copy"><span class="recent-title">{{ run.title }}</span><small>{{ sourceLabel(run.source) }}</small></span><span class="badge">{{ run.mode === 'document' ? '文档处理' : modeLabels[run.mode] }}</span><Icon name="chevron-right" :size="16" /></button></div><WorkbenchEmptyState v-else icon="list-checks" title="还没有本地任务记录" description="点击上方任意场景示例或在底部直接提问，系统将自动完成路由并保留可追溯记录。" action-label="打开任务记录" action-href="#/tasks" /></div>
     </template>
     <template v-else>
-      <div class="page-heading compact"><div><span class="eyebrow plain">{{ analytics ? '数据智能' : session.mode === 'knowledge' ? '知识服务 · 资料问答' : '同一问题 · 统一服务' }}</span><h1>{{ analytics ? '用自然语言，查询业务数据' : session.title }}</h1><p>{{ analytics ? '结果、SQL 与口径各有位置，数值始终可追溯。' : session.mode === 'knowledge' ? '依据本次检索到的资料回答，底部可核对来源并在线查看原文。' : '统一服务按授权范围组合订单、资料和资格检查；执行完成不等于问题已解决。' }}</p></div><span class="badge">{{ analytics ? '问数会话' : session.mode === 'knowledge' ? '知识问答会话' : '工作台会话' }}</span></div>
-       <div v-if="analytics && !session.messages.length" class="question-suggestions"><p class="muted small">从一个具体问题开始</p><div class="analytics-suggestion-grid"><button v-for="suggestion in analyticsSuggestions" :key="suggestion" class="button secondary" @click="prepare('analytics', suggestion)">{{ suggestion }} <Icon name="arrow-up" :size="16" /></button></div></div>
+      <div class="page-heading compact"><div><span class="eyebrow">AI 统一工作台</span><h1>{{ session.title }}</h1><p>按问题自动协同资料检索、经营数据分析与授权订单服务，所有依据均可核对。</p></div><span class="badge">统一路由会话</span></div>
       <div v-if="business && business.step !== 'done'" class="pending-business"><span><Icon name="headset" :size="18" />{{ business.suspended ? '原办理已挂起' : '有待继续的办理' }}</span><button class="text-button" @click="navigate('/service')">继续办理 <Icon name="chevron-right" :size="15" /></button></div>
       <div class="messages">
         <article v-for="message in session.messages" :key="message.id" :class="['message', message.role]">

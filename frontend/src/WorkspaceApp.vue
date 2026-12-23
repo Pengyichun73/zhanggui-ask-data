@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Citation, Mode } from './types'
+import type { Citation } from './types'
 import { activeRun, createSession, currentServiceContext, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
@@ -104,7 +104,6 @@ onBeforeUnmount(() => {
   overlayQuery.removeEventListener('change', updateOverlayMode)
 })
 const routePath = computed(() => route.value.split('?')[0] ?? '')
-const legacyModes: Record<string, Mode> = { '/knowledge': 'knowledge', '/analytics': 'analytics', '/service': 'service' }
 const active = computed(() => {
   if (routePath.value.startsWith('/knowledge/documents/')) return '/document'
   if (routePath.value === '/knowledge/governance') return '/knowledge-governance'
@@ -112,13 +111,6 @@ const active = computed(() => {
   if (routePath.value === '/mcp') return '/mcp'
   return '/workspace'
 })
-const workbenchMode = computed<Mode>(() => legacyModes[routePath.value] ?? session.value.mode)
-const modeChoices: { id: Mode; label: string; description: string }[] = [
-  { id: 'auto', label: '自动判断', description: '按问题选择受控业务、资料或问数路径。' },
-  { id: 'knowledge', label: '知识问答', description: '检索当前可用资料并展示可核对的引用。' },
-  { id: 'analytics', label: '智能问数', description: '查询批准口径下的经营数据；条件不完整时继续走受控流程。' },
-  { id: 'service', label: '只读客服', description: '查询本人授权范围内的订单、物流与售后资格。' },
-]
 const contextQuery = window.matchMedia('(min-width: 761px)')
 const contextNarrow = ref(window.innerWidth < 761)
 const contextSidebarOpen = ref(!contextNarrow.value)
@@ -135,15 +127,11 @@ watch(() => contextOverlay.value && contextSidebarOpen.value, (modal, _, onClean
   document.body.style.overflow = 'hidden'
   onCleanup(() => { document.body.style.overflow = previousOverflow })
 })
-const modeLocked = computed(() => !!activeRun.value || !!state.inputs[session.value.id] || !!serviceCases[session.value.id])
-function selectMode(mode: Mode) {
-  if (modeLocked.value && mode !== workbenchMode.value) return
-  session.value.mode = mode
-  navigate('/workspace')
-}
 function applyLegacyMode(path: string) {
-  const mode = legacyModes[path.split('?')[0] ?? '']
-  if (mode && !activeRun.value && !state.inputs[session.value.id] && !serviceCases[session.value.id]) session.value.mode = mode
+  const clean = path.split('?')[0] ?? ''
+  if (['/knowledge', '/analytics', '/service', '/workspace'].includes(clean) && !activeRun.value && !state.inputs[session.value.id] && !serviceCases[session.value.id]) {
+    session.value.mode = 'auto'
+  }
 }
 const documentId = computed(() => route.value.split('?')[0]?.split('/')[3] ?? '')
 const documentPage = computed(() => {
@@ -214,33 +202,29 @@ function syncSessionOverlay(event: Event) {
   <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
   <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
   <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
-    <template #toolbar>
-      <div class="session-capsule" aria-label="会话切换">
-        <details ref="sessionMenu" class="session-history" @toggle="syncSessionOverlay" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open = false; (event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus({ preventScroll: true }) }" @focusout="event => { if (sessionMenu && !sessionMenu.contains(event.relatedTarget as Node)) sessionMenu.open = false }">
-          <summary><span>当前会话</span><strong>{{ session.title }}</strong><Icon name="chevron-down" :size="14" /></summary>
-          <nav aria-label="最近会话">
-            <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button" :class="{ selected: item.id === state.sessionId }" @click="selectSession(item.id); closeSessionMenu()">{{ item.title }}</button>
-          </nav>
-        </details>
-        <button class="session-new" type="button" aria-label="新建会话" @click="createSession">＋ 新建</button>
-      </div>
-    </template>
     <template #header-actions><button v-if="active === '/workspace' && serviceCases[session.id]" class="button secondary context-trigger" :aria-expanded="contextOpen" aria-controls="service-context-panel" @click="showContext">服务上下文</button></template>
       <main id="main-content" tabindex="-1">
         <section v-if="active === '/workspace'" class="unified-workbench">
-          <nav class="workbench-mode-strip" aria-label="选择工作模式">
-            <button v-for="choice in modeChoices" :key="choice.id" type="button" :aria-pressed="workbenchMode === choice.id" :disabled="modeLocked && workbenchMode !== choice.id" @click="selectMode(choice.id)">{{ choice.label }}</button>
-            <span class="workbench-mode-description">{{ modeChoices.find(choice => choice.id === workbenchMode)?.description }}</span>
-            <button class="context-panel-toggle" type="button" :aria-expanded="contextSidebarOpen" aria-controls="workbench-context-panel" @click="contextSidebarOpen = !contextSidebarOpen"><Icon name="panel-right" :size="16" /><span>{{ contextSidebarOpen ? '收起上下文' : '上下文' }}</span></button>
-          </nav>
+          <div class="workbench-compact-bar">
+            <div class="session-capsule" aria-label="会话切换">
+              <details ref="sessionMenu" class="session-history" @toggle="syncSessionOverlay" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open = false; (event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus({ preventScroll: true }) }" @focusout="event => { if (sessionMenu && !sessionMenu.contains(event.relatedTarget as Node)) sessionMenu.open = false }">
+                <summary><span>当前会话</span><strong>{{ session.title }}</strong><Icon name="chevron-down" :size="14" /></summary>
+                <nav aria-label="最近会话">
+                  <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button" :class="{ selected: item.id === state.sessionId }" @click="selectSession(item.id); closeSessionMenu()">{{ item.title }}</button>
+                </nav>
+              </details>
+              <button class="session-new" type="button" aria-label="新建会话" @click="createSession">＋ 新建会话</button>
+            </div>
+            <span class="workbench-unified-pill">4 合一智能路由 · 自动协同资料、数据与服务</span>
+            <button class="context-panel-toggle" type="button" :aria-expanded="contextSidebarOpen" aria-controls="workbench-context-panel" @click="contextSidebarOpen = !contextSidebarOpen"><Icon name="panel-right" :size="16" /><span>{{ contextSidebarOpen ? '收起上下文' : '展开上下文' }}</span></button>
+          </div>
           <div class="unified-workbench-body" :class="{ 'context-is-open': contextSidebarOpen }">
             <button v-if="contextSidebarOpen && contextOverlay" class="context-scrim" type="button" aria-label="关闭上下文面板" @click="contextSidebarOpen = false"></button>
-            <section class="unified-workbench-stage" :aria-label="modeChoices.find(choice => choice.id === workbenchMode)?.label">
+            <section class="unified-workbench-stage" aria-label="AI 统一工作台">
               <section v-if="missingSession" class="page-view empty-state"><h1>当前浏览器没有这段会话的恢复引用</h1><p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p><button class="button secondary" @click="navigate('/workspace')">返回工作台</button></section>
               <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status"><h1>正在读取服务端会话</h1><p>仅恢复消息、任务和当前交互，不会重新提交任务。</p></section>
               <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state" role="status"><h1>会话状态待核对</h1><p>{{ sessionRecovery[state.sessionId]?.message }}</p><button class="button secondary" @click="restoreSession(state.sessionId, true)">重新读取状态</button><button class="button secondary" @click="createSession()">新建独立会话</button></section>
-              <AsyncPage v-else-if="workbenchMode === 'service'" key="unified-service" :loader="pages.service" />
-              <AsyncPage v-else key="unified-chat" :loader="pages.chat" :analytics="workbenchMode === 'analytics'" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
+              <AsyncPage v-else key="unified-chat" :loader="pages.chat" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
             </section>
             <Transition name="context-panel">
               <WorkbenchContextPanel v-if="contextSidebarOpen" id="workbench-context-panel" :role="contextOverlay ? 'dialog' : 'complementary'" :aria-modal="contextOverlay ? 'true' : undefined" />

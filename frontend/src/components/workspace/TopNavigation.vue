@@ -27,10 +27,7 @@ const admin = useCatalogRead(readAdminAccess, () => route.value.split('?')[0] ==
 const workspaceRoute = computed(() => workbenchNavigation.find(item => item.path === '/workspace' && (route.value.startsWith(item.path) || ['/knowledge', '/analytics', '/service'].includes(route.value.split('?')[0] ?? '') || route.value.startsWith('/knowledge/documents/') || route.value.startsWith('/sessions/')))?.path ?? null)
 const active = computed(() => {
   const path = route.value.split('?')[0] ?? ''
-  if (path.startsWith('/knowledge')) return '/knowledge'
-  if (path.startsWith('/analytics')) return '/analytics'
-  if (path.startsWith('/service')) return '/service'
-  if (path === '/workspace' || path.startsWith('/sessions/')) return '/workspace'
+  if (path === '/workspace' || path.startsWith('/sessions/') || path.startsWith('/knowledge') || path.startsWith('/analytics') || path.startsWith('/service')) return '/workspace'
   if (path.startsWith('/admin')) return 'admin'
   if (path.startsWith('/orders')) return 'orders'
   if (path === '/tasks' || path.startsWith('/tasks/')) return '/tasks'
@@ -46,7 +43,7 @@ const tabs = computed(() => [
   { id: 'compare', label: '规格对比', href: comparisonHref(), count: selection.compareIds.length },
   { id: 'selection', label: '选型清单', href: '#/catalog/selection', count: selection.items.length },
   ] : []),
-  ...workbenchNavigation.map(item => ({ id: item.path, label: item.path === '/workspace' ? 'AI 工作台' : item.title, href: `#${item.path}`, count: null })),
+  ...workbenchNavigation.map(item => ({ id: item.path, label: item.title, href: `#${item.path}`, count: null })),
   { id: 'orders', label: '本人订单', href: '#/orders', count: null },
   ...(access.data.value?.can_manage ? [{ id: 'manage', label: '商品管理', href: '#/catalog/manage', count: null }] : []),
   ...(admin.data.value?.can_access_admin ? [{ id: 'admin', label: '管理后台', href: '#/admin', count: null }] : []),
@@ -110,8 +107,6 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
       <CommandPalette :links="links" :disabled="modal" />
       <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }"><summary :aria-label="`当前用户：${auth.user.display_name}`"><img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" /><span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span><span class="account-identity"><span>{{ auth.user.display_name }}</span><small>{{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small></span></summary><nav><a href="#/account">账号中心</a><a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a><button type="button" @click="logout">退出应用登录</button></nav></details>
       <slot name="actions" />
-      <a v-if="!workspaceRoute" class="icon-btn tactile" href="#/workspace" aria-label="进入工作台"><Icon name="arrow-left" :size="16" /><span class="btn-label">工作台</span></a>
-      <button v-if="assistantAvailable" id="catalog-copilot-trigger" :class="['icon-btn', 'tactile', { 'is-active': opened }]" type="button" aria-controls="catalog-copilot" :aria-expanded="opened" :aria-label="opened ? '收起伴随助手' : '展开伴随助手'" @click="$emit('toggle', $event)"><Icon name="book-open" :size="18" /><span class="btn-label">AI 助手</span></button>
     </div>
   </header>
 </template>

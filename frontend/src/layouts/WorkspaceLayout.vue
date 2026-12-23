@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
 import type { CSSProperties } from 'vue'
-import WorkbenchFrame from './WorkbenchFrame.vue'
+import TopNavigation from '../components/workspace/TopNavigation.vue'
 import CopilotRail from '../components/workspace/CopilotRail.vue'
 import ResizeHandle from '../components/workspace/ResizeHandle.vue'
 import { useResizablePanel } from '../composables/useResizablePanel'
@@ -69,15 +69,17 @@ defineExpose({
 </script>
 
 <template>
-  <WorkbenchFrame :class="{ 'is-dragging': dragging }" :style="layoutStyle" :opened="assistantAvailable && opened" :modal="modal" :assistant-available="assistantAvailable" @root="root = $event" @toggle="toggle" @keydown="onKey">
+  <div ref="root" :class="['workspace', 'workspace-split', { 'is-dragging': dragging }]" :style="layoutStyle" @keydown="onKey">
+    <button class="workbench-skip" type="button" :inert="modal" @click="main?.focus()">跳至主要内容</button>
     <button :class="['mobile-scrim', { 'is-open': modal }]" type="button" tabindex="-1" aria-label="关闭伴随助手覆层" :hidden="!modal" @click="close"></button>
-    <div class="body-shell">
-      <main id="catalog-main" ref="main" class="catalog-canvas" tabindex="-1" :inert="modal"><div :class="['canvas-inner', { 'canvas-inner-fluid': contentWidth === 'fluid' }]"><slot /></div></main>
-      <ResizeHandle v-if="assistantAvailable && mode === 'docked' && opened" :class="{ 'is-dragging': dragging }" :width="width" :minimum="minimum" :maximum="maximum" @resize="resize" @keyboard="keyboard" @reset="resetWidth" />
-      <aside v-if="assistantAvailable" id="catalog-copilot" ref="panelElement" :class="['copilot-panel', { 'is-collapsed': !opened, 'is-mobile-open': modal, 'is-dragging': dragging }]" :inert="mode !== 'docked' && !opened" :role="modal ? 'dialog' : 'complementary'" :aria-modal="modal ? true : undefined" aria-labelledby="catalog-copilot-heading" tabindex="-1">
-        <CopilotRail @open="toggle" />
-        <div class="copilot-full"><slot name="copilot" :close="close" /></div>
-      </aside>
+    <div class="workspace-primary-column" :inert="modal">
+      <TopNavigation :opened="assistantAvailable && opened" :modal="modal" :assistant-available="false" @toggle="toggle" />
+      <main id="catalog-main" ref="main" class="catalog-canvas" tabindex="-1"><div :class="['canvas-inner', { 'canvas-inner-fluid': contentWidth === 'fluid' }]"><slot /></div></main>
     </div>
-  </WorkbenchFrame>
+    <ResizeHandle v-if="assistantAvailable && mode === 'docked' && opened" :class="['resize-handle-full', { 'is-dragging': dragging }]" :width="width" :minimum="minimum" :maximum="maximum" @resize="resize" @keyboard="keyboard" @reset="resetWidth" />
+    <aside v-if="assistantAvailable" id="catalog-copilot" ref="panelElement" :class="['copilot-panel', 'copilot-full-height', { 'is-collapsed': !opened, 'is-mobile-open': modal, 'is-dragging': dragging }]" :inert="mode !== 'docked' && !opened" :role="modal ? 'dialog' : 'complementary'" :aria-modal="modal ? true : undefined" aria-labelledby="catalog-copilot-heading" tabindex="-1">
+      <CopilotRail @open="toggle" />
+      <div class="copilot-full"><slot name="copilot" :close="close" /></div>
+    </aside>
+  </div>
 </template>

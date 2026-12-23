@@ -1,11 +1,11 @@
 import { readonly, ref } from 'vue'
 
 export const themes = [
-  { id: 'light', label: '浅色工业', themeColor: '#f8fafc' },
-  { id: 'dark', label: '深色工程', themeColor: '#000000' },
-  { id: 'nordic', label: '雪岩靛青', themeColor: '#f2f4f7' },
-  { id: 'emerald', label: '午夜青黛', themeColor: '#080d0c' },
-  { id: 'alabaster', label: '霜灰琥珀', themeColor: '#f6f4ef' },
+  { id: 'light', label: '浅色工业', themeColor: '#0f172a' },
+  { id: 'dark', label: '深色工程', themeColor: '#090d16' },
+  { id: 'nordic', label: '雪岩靛青', themeColor: '#1e1b4b' },
+  { id: 'emerald', label: '午夜青黛', themeColor: '#061310' },
+  { id: 'alabaster', label: '霜灰琥珀', themeColor: '#292018' },
 ] as const
 export type Theme = typeof themes[number]['id']
 const key = ['zhanggui', 'appearance', 'v1'].join('.')
