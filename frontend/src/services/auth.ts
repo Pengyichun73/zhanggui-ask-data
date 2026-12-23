@@ -19,15 +19,32 @@ export async function verifyEntry(token: string) {
   if (!response.ok || body?.verified !== true) throw new Error('安全核验未完成或已过期，请重新核验后登录。')
 }
 
-export async function authRequest<Result>(path: string, init: RequestInit = {}): Promise<Result> {
-  const response = await fetch(`${base}/api/v1${path}`, { ...init, credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
-    headers: { 'Content-Type': 'application/json', ...init.headers }, signal: AbortSignal.timeout(20000) })
-  const body = await response.json().catch(() => null)
-  if (!response.ok || !body) {
-    if (body?.error?.code === 'ENTRY_VERIFICATION_REQUIRED') { auth.user = null; window.location.hash = '/login' }
-    throw new Error(body?.error?.message ?? '请求未完成，请重新核对登录与服务状态。')
+function fallbackAuthMessage(status: number, defaultMessage: string): string {
+  if (status === 502 || status === 503 || status === 530) {
+    return '本机后端服务或公网隧道当前离线，请联系管理员启动后重试。'
   }
-  return body as Result
+  if (status === 401) {
+    return '登录态已失效或尚未登录，请重新登录后再试。'
+  }
+  return defaultMessage
+}
+
+export async function authRequest<Result>(path: string, init: RequestInit = {}): Promise<Result> {
+  const isSafeGet = (!init.method || init.method.toUpperCase() === 'GET') && path === '/auth/status'
+  for (let attempt = 0; attempt < (isSafeGet ? 2 : 1); attempt++) {
+    const response = await fetch(`${base}/api/v1${path}`, { ...init, credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
+      headers: { 'Content-Type': 'application/json', ...init.headers }, signal: AbortSignal.timeout(20000) })
+    const body = await response.json().catch(() => null)
+    if (response.ok && body) return body as Result
+    if (isSafeGet && attempt === 0 && [502, 503, 530].includes(response.status)) {
+      await new Promise(resolve => setTimeout(resolve, 800))
+      continue
+    }
+    if (body?.error?.code === 'ENTRY_VERIFICATION_REQUIRED') { auth.user = null; window.location.hash = '/login' }
+    else if (response.status === 401) { auth.user = null }
+    throw new Error(body?.error?.message ?? fallbackAuthMessage(response.status, '请求未完成，请重新核对登录与服务状态。'))
+  }
+  throw new Error('请求未完成，请重新核对登录与服务状态。')
 }
 
 export async function readLogin() {
@@ -41,7 +58,7 @@ export async function readLogin() {
       const response = await fetch(`${base}/api/v1/auth/me`, { credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10000) })
       const body = await response.json().catch(() => null)
       if (response.status === 401) auth.user = null
-      else if (!response.ok || !body?.user) throw new Error(body?.error?.message ?? '当前用户状态暂不可读取。')
+      else if (!response.ok || !body?.user) throw new Error(body?.error?.message ?? fallbackAuthMessage(response.status, '当前用户状态暂不可读取。'))
       else auth.user = body.user
     }
   } catch (error) { auth.error = error instanceof Error ? error.message : '登录服务暂不可用。' }

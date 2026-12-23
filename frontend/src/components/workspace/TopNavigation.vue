@@ -26,8 +26,11 @@ const access = useCatalogRead(readCatalogAccess, () => route.value.split('?')[0]
 const admin = useCatalogRead(readAdminAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-admin')
 const workspaceRoute = computed(() => workbenchNavigation.find(item => item.path === '/workspace' && (route.value.startsWith(item.path) || ['/knowledge', '/analytics', '/service'].includes(route.value.split('?')[0] ?? '') || route.value.startsWith('/knowledge/documents/') || route.value.startsWith('/sessions/')))?.path ?? null)
 const active = computed(() => {
-  if (workspaceRoute.value) return workspaceRoute.value
   const path = route.value.split('?')[0] ?? ''
+  if (path.startsWith('/knowledge')) return '/knowledge'
+  if (path.startsWith('/analytics')) return '/analytics'
+  if (path.startsWith('/service')) return '/service'
+  if (path === '/workspace' || path.startsWith('/sessions/')) return '/workspace'
   if (path.startsWith('/admin')) return 'admin'
   if (path.startsWith('/orders')) return 'orders'
   if (path === '/tasks' || path.startsWith('/tasks/')) return '/tasks'
@@ -43,7 +46,7 @@ const tabs = computed(() => [
   { id: 'compare', label: '规格对比', href: comparisonHref(), count: selection.compareIds.length },
   { id: 'selection', label: '选型清单', href: '#/catalog/selection', count: selection.items.length },
   ] : []),
-  ...workbenchNavigation.filter(item => ['/workspace', '/tasks', '/mcp'].includes(item.path)).map(item => ({ id: item.path, label: item.path === '/workspace' ? 'AI 工作台' : item.title, href: `#${item.path}`, count: null })),
+  ...workbenchNavigation.map(item => ({ id: item.path, label: item.path === '/workspace' ? 'AI 工作台' : item.title, href: `#${item.path}`, count: null })),
   { id: 'orders', label: '本人订单', href: '#/orders', count: null },
   ...(access.data.value?.can_manage ? [{ id: 'manage', label: '商品管理', href: '#/catalog/manage', count: null }] : []),
   ...(admin.data.value?.can_access_admin ? [{ id: 'admin', label: '管理后台', href: '#/admin', count: null }] : []),
@@ -99,8 +102,7 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
   <header class="topbar" :inert="modal">
     <slot name="leading" />
     <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0 工作台</span></a>
-    <nav ref="track" class="pill-track" aria-label="工作台导航"><span class="pill-indicator" :style="pill" aria-hidden="true"></span><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
-    <details ref="menu" class="catalog-mobile-navigation" @toggle="syncDetailsOverlay($event, mobileOverlay)" @keydown.esc="closeMenu" @focusout="event => { if (menu && !menu.contains(event.relatedTarget as Node)) menu.open = false }"><summary aria-label="展开全部功能导航"><Icon name="list-checks" :size="18" /></summary><nav aria-label="全部功能"><a v-for="link in links" :key="link.path" :href="`#${link.path}`" :aria-current="route.split('?')[0] === link.path.split('?')[0] ? 'page' : undefined">{{ link.title }}</a></nav></details>
+    <nav ref="track" class="pill-track" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
     <div class="topbar-right">
       <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="16" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
       <slot name="session" />

@@ -60,3 +60,6 @@ design/**/screen-readback.json
 *.pth
 *.onnx
 掌柜问数/资料/zgws-docker/elasticsearch/plugins/*.zip
+
+/docs
+backend/docs/

@@ -4,7 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-ENV VITE_API_BASE_URL=""
+ARG VITE_API_BASE_URL=https://ask.takagihub.online/backend
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ARG VITE_CATALOG_ENABLED=true
 ENV VITE_CATALOG_ENABLED=$VITE_CATALOG_ENABLED
 ARG VITE_CATALOG_COPILOT_ENABLED=false

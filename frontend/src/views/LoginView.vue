@@ -11,10 +11,12 @@ const username = ref(''), password = ref(''), newPassword = ref(''), confirmatio
 const visible = ref(false), busy = ref(false), error = ref(''), checking = ref(true), enabled = ref(false), token = ref('')
 const verification = ref<'loading' | 'pending' | 'passed' | 'expired' | 'failed'>('loading')
 const slot = ref<HTMLElement>()
+const turnstileConfig = ref<{ enabled: boolean; siteKey: string; action: 'login' } | null>(null)
 const changing = computed(() => !!auth.user?.must_change_password)
 const verificationText = computed(() => ({ loading: '正在加载安全核验…', pending: '请完成安全核验', passed: '安全核验已通过', expired: '核验已过期，请重试', failed: '核验加载失败，请重试' })[verification.value])
 let widget: string | undefined
 let disposed = false
+let rendering = false
 let expiry: ReturnType<typeof setTimeout> | undefined
 let sdk: HTMLScriptElement | undefined
 let sdkTimeout: ReturnType<typeof setTimeout> | undefined
@@ -24,24 +26,39 @@ function resetVerification() {
   clearToken(); verification.value = 'pending'
   if (widget !== undefined) window.turnstile?.reset(widget)
 }
-async function mountVerification() {
-  if (changing.value || disposed) { checking.value = false; return }
-  checking.value = true
-  const configuration = await readTurnstileConfig()
-  if (disposed) return
-  enabled.value = !!configuration; checking.value = false
-  if (!configuration || changing.value) return
-  verification.value = 'loading'
-  await nextTick()
-  try {
-    if (!window.turnstile) await new Promise<void>((resolve, reject) => {
-      sdk = document.createElement('script'); sdk.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sdk.async = true
-      sdk.onload = () => { if (sdkTimeout) clearTimeout(sdkTimeout); resolve() }
-      sdk.onerror = () => { if (sdkTimeout) clearTimeout(sdkTimeout); reject(new Error('SDK unavailable')) }
+async function ensureTurnstileSdk() {
+  if (window.turnstile) return
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-zg-turnstile="1"]')
+    if (existing) {
+      if (window.turnstile) { resolve(); return }
+      const onLoad = () => { if (sdkTimeout) clearTimeout(sdkTimeout); resolve() }
+      const onError = () => { if (sdkTimeout) clearTimeout(sdkTimeout); reject(new Error('SDK unavailable')) }
+      existing.addEventListener('load', onLoad, { once: true })
+      existing.addEventListener('error', onError, { once: true })
       cancelSdk = () => reject(new Error('Disposed'))
       sdkTimeout = setTimeout(() => reject(new Error('SDK timeout')), 15000)
-      document.head.appendChild(sdk)
-    })
+      return
+    }
+    sdk = document.createElement('script')
+    sdk.dataset.zgTurnstile = '1'
+    sdk.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    sdk.async = true
+    sdk.onload = () => { if (sdkTimeout) clearTimeout(sdkTimeout); resolve() }
+    sdk.onerror = () => { if (sdkTimeout) clearTimeout(sdkTimeout); reject(new Error('SDK unavailable')) }
+    cancelSdk = () => reject(new Error('Disposed'))
+    sdkTimeout = setTimeout(() => reject(new Error('SDK timeout')), 15000)
+    document.head.appendChild(sdk)
+  })
+}
+async function renderTurnstileWidget() {
+  if (disposed || changing.value || rendering || widget !== undefined) return
+  const configuration = turnstileConfig.value
+  if (!configuration || !slot.value) return
+  rendering = true
+  verification.value = 'loading'
+  try {
+    await ensureTurnstileSdk()
     if (disposed || changing.value || !slot.value || !window.turnstile) return
     if (widget !== undefined) window.turnstile.remove(widget)
     widget = window.turnstile.render(slot.value, {
@@ -56,8 +73,25 @@ async function mountVerification() {
     })
     verification.value = 'pending'
   } catch { if (!disposed) verification.value = 'failed' }
+  finally { rendering = false }
+}
+async function mountVerification() {
+  if (changing.value || disposed) { checking.value = false; return }
+  checking.value = true
+  const configuration = await readTurnstileConfig()
+  if (disposed) return
+  turnstileConfig.value = configuration
+  enabled.value = !!configuration; checking.value = false
+  if (!configuration || changing.value) return
+  await nextTick()
+  await renderTurnstileWidget()
 }
 function retryVerification() { password.value = ''; if (widget !== undefined) resetVerification(); else void mountVerification() }
+watch(slot, (el) => {
+  if (el && turnstileConfig.value && !changing.value && widget === undefined) {
+    void renderTurnstileWidget()
+  }
+})
 watch(changing, (value) => {
   clearToken()
   if (widget !== undefined) { window.turnstile?.remove(widget); widget = undefined }

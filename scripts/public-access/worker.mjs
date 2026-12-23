@@ -140,6 +140,10 @@ export default {
     }
     try {
       const response = await fetch(upstream, { method: request.method, headers, body, redirect: 'manual', cf: { cacheTtl: 0, cacheEverything: false } });
+      if ([502, 503, 530].includes(response.status) && /text\/html/i.test(response.headers.get('content-type') ?? '')) {
+        await response.body?.cancel();
+        return Response.json({ error: { code: 'ORIGIN_TUNNEL_OFFLINE', message: '本机后端服务或公网隧道当前离线，请联系管理员启动。' } }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
       const outgoing = new Headers(response.headers);
       const originalFile = route?.upstreamPath.endsWith('/original');
       const versionedAsset = !route && ['GET', 'HEAD'].includes(request.method)
