@@ -1,6 +1,6 @@
 # 仅本机使用
 
-当前掌柜智元的浏览器入口为 `http://127.0.0.1:5190`。前端、FastAPI、任务 Worker 和 SSH 数据隧道在本机 Docker；MySQL、Milvus、ES 及依赖保留在服务器，通过 SSH 正向端口转发访问。原公网域名不参与本机访问，不需要备案、Cloudflare 或 Vercel 才能使用此入口。
+掌柜智元的浏览器入口由 `scripts/start-platform.ps1` 根据 Compose 实际端口输出；当前本机配置为 `http://127.0.0.1:15190`。登录与业务请求必须从该前端同源入口发出，不要直接打开 API 端口，也不要沿用已停用的 `5190`。前端、FastAPI、任务 Worker 和 SSH 数据隧道在本机 Docker；MySQL、Milvus、ES 及依赖保留在服务器，通过 SSH 正向端口转发访问。原公网域名不参与本机访问，不需要备案、Cloudflare 或 Vercel 才能使用此入口。
 
 ## 更新和启动
 
@@ -12,7 +12,7 @@
 
 已有根 `.env` 与专用 SSH 密钥继续使用；若存在公网接入生成的私有 `.deploy/public-access/runtime.env`，启动脚本会一并加载其中的受控网关密钥；首次配置参考 `local.env.example`。脚本只启动 `tunnel`、`api`、`worker`、`frontend`，不迁移数据、不重建索引、不导入 PDF。所有本机容器为 `restart: "no"`，Docker 重启后手动启动。不必另开 uvicorn 或 Vite 终端。
 
-Nginx 将 `/api/`、`/healthz` 转发给 Docker 内的 `api:8000`，保留 SSE 流式响应。应用账号开启网关校验时，前端容器从可选的私有 `.deploy/public-access/runtime.env` 读取 `ZHANGGUI_GATEWAY_SECRET`，只在容器内向 API 注入固定本机 subject；密钥不会进入浏览器资源。前端容器构建使用相对 API 地址；本机 5190/8000 均只绑定 `127.0.0.1`。本机隧道不接受 API 反向转发参数，即使旧 `.env` 仍有相关键也不会重新公开接口。
+Nginx 将 `/api/`、`/healthz` 转发给 Docker 内的 `api:8000`，保留 SSE 流式响应。应用账号开启网关校验时，前端容器从可选的私有 `.deploy/public-access/runtime.env` 读取 `ZHANGGUI_GATEWAY_SECRET`，只在容器内向 API 注入固定本机 subject；密钥不会进入浏览器资源。前端容器构建使用相对 API 地址；前端与 API 端口均只绑定 `127.0.0.1`。本机隧道不接受 API 反向转发参数，即使旧 `.env` 仍有相关键也不会重新公开接口。
 
 只读查看运行状态和日志：
 

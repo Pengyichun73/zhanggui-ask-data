@@ -66,3 +66,7 @@ Vercel 的业务前端只需要 `VITE_API_BASE_URL=/backend`，不再内置 Turn
 `Confirm-PublicAccess.ps1` 使用 18 项清单，包含 `chat_without_rechallenge`。`invited_login`、`revoked_session`、`turnstile_success` 需实际浏览器证据并注明 `method: "human_browser"`；缺失项、旧部署或合成身份不能登记为 ready。`turnstile_*` 的拒绝检查仅针对入站验证接口，不再针对聊天提交。
 
 本机直接访问的前端没有公网 Worker，因此不额外执行人机验证；本机 API 原有身份模式保持不变。Cloudflare Access 白名单、源站隔离、SSE 租约及其他项目设置均不因本次改动而关闭。
+
+## 统一登录页内嵌链路（V2.0）
+
+Worker 在 Access JWT 有效时放行登录页静态入口、版本化资源、品牌图标、`/favicon*` 和 `GET /api/v1/auth/status`。Worker 独占的 `GET /__access/turnstile-config` 只返回公开 Site Key 与 `action: login`，不返回 Secret。登录页在密码框下方动态加载 Turnstile；登录按钮点击后依次调用 `POST /__access/verify` 和 `POST /api/v1/auth/login`。安全核验失败或过期时只清空密码并重置控件，不自动重放登录请求。其他业务 API 仍要求有效的 `__Host-zg_entry`，不再提供独立中央五秒盾页面。

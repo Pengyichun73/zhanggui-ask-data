@@ -66,7 +66,7 @@ services:
       - path: .deploy/public-access/runtime.env
         required: false
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-5190}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-15190}:80"
     depends_on:
       api:
         condition: service_healthy

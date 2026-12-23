@@ -36,15 +36,54 @@
 .admin-audit-table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: var(--font-table); font-variant-numeric: tabular-nums; }
 .admin-audit-table th, .admin-audit-table td { text-align: left; padding: var(--space-12); border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .admin-audit-table td:last-child { max-width: 260px; }
-@media (prefers-reduced-motion: reduce) { .detail-gallery-track { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) {
+  .detail-gallery-track { scroll-behavior: auto; }
+  .order-card-actions a,
+  .order-progress-dot { transition: none; }
+  .order-card-actions a:hover,
+  .order-card-actions a:active,
+  .order-progress li.complete .order-progress-dot,
+  .order-progress li.next .order-progress-dot { transform: none; }
+}
 .workbench-record-filter { display: flex; flex-wrap: wrap; gap: var(--space-12); align-items: end; margin-block: var(--space-16); }
 .workbench-record-filter label { display: grid; gap: var(--space-8); min-width: 0; flex: 1 1 220px; }
 .workbench-record-filter input { width: 100%; min-width: 0; }
 .order-card-list { display: grid; gap: var(--space-16); }
 .order-card { display: grid; gap: var(--space-12); padding: var(--space-16); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-surface); }
 .order-card header, .order-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10); }
+.order-card footer { justify-content: space-between; }
+.order-card footer > p { min-width: min(240px, 100%); flex: 1 1 240px; color: var(--color-secondary); }
+.order-progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: var(--space-8) 0 var(--space-4); list-style: none; }
+.order-progress li { position: relative; display: grid; justify-items: center; gap: var(--space-6); min-width: 0; padding: var(--space-6) var(--space-4); text-align: center; color: var(--color-text-muted); }
+.order-progress li:not(:last-child)::after { content: ''; position: absolute; top: 13px; left: calc(50% + 10px); right: calc(-50% + 10px); height: 2px; background: var(--color-border); }
+.order-progress-dot { grid-area: auto; width: 10px; height: 10px; border: 2px solid var(--color-border-strong); border-radius: 50%; background: var(--color-surface); }
+.order-progress li.complete { color: var(--color-success); }
+.order-progress li.complete .order-progress-dot { border-color: var(--color-success); background: var(--color-success); }
+.order-progress li.next { color: var(--color-primary); }
+.order-progress li.next .order-progress-dot { border-color: var(--color-primary); background: var(--color-selected); }
+.order-progress li > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.order-progress strong { overflow: hidden; font-size: var(--font-auxiliary); font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.order-progress small { overflow: hidden; color: var(--color-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.order-card-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-8); }
+.order-card-actions a { display: inline-flex; align-items: center; min-height: 40px; padding: var(--space-8) var(--space-16); border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font-size: var(--font-table); font-weight: var(--weight-medium); }
+.order-card-actions a:hover { border-color: var(--color-border-strong); background: var(--color-muted); }
+.order-card-actions a { box-shadow: var(--shadow-btn-secondary); transition: transform var(--dur-press) var(--ease-spring), box-shadow var(--dur-micro) var(--ease-spring), background var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro); }
+.order-card-actions a:hover { transform: translateY(-1px); box-shadow: var(--shadow-btn-secondary-hover); }
+.order-card-actions a:active { transform: translateY(0) scale(var(--press-scale)); }
+.order-progress li.complete:not(:last-child)::after { background: color-mix(in srgb, var(--color-success) 45%, transparent); }
+.order-progress li.next:not(:last-child)::after { background: color-mix(in srgb, var(--color-primary) 45%, transparent); }
+.order-progress-dot { transition: transform var(--dur-press) var(--ease-spring), background var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro); }
+.order-progress li.complete .order-progress-dot,
+.order-progress li.next .order-progress-dot { transform: scale(1.08); }
 .order-card code { font-family: var(--font-mono); }
 .order-line { display: flex; flex-wrap: wrap; gap: var(--space-10); padding: var(--space-10); background: var(--color-surface-subtle); border-radius: var(--radius-small); }
 .logistics-inline { display: grid; gap: var(--space-10); padding: var(--space-12); background: var(--color-surface-subtle); border-left: 3px solid var(--color-primary-border); border-radius: var(--radius-small); }
 .catalog-management-form .proposal-review-check { display: flex; align-items: start; gap: var(--space-8); margin-block: var(--space-16); }
 .catalog-management-form .proposal-review-check input { width: auto; flex: 0 0 auto; }
+@media (max-width: 640px) {
+  .order-progress li { padding: var(--space-4) var(--space-2); }
+  .order-progress li:not(:last-child)::after { top: 9px; left: calc(50% + 8px); right: calc(-50% + 8px); }
+  .order-card footer, .order-card-actions { align-items: stretch; }
+  .order-card-actions { width: 100%; }
+  .order-card-actions > * { flex: 1 1 150px; justify-content: center; text-align: center; }
+}

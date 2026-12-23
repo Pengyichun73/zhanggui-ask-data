@@ -13,14 +13,15 @@ const summary = computed(() => {
     return { id: attribute.id, label: attribute.label, text: spec ? specLabel(spec) : '未提供', unknown: !spec || spec.quality === 'unknown' }
   })
 })
-defineEmits<{ ask: [skuId: string] }>()
+defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 </script>
 <template>
   <article class="product-card">
-    <ProductGallery :path="sku.image_path" :images="sku.images" :name="sku.name" :category-id="sku.category_id" :category-name="sku.category_name"><span class="card-cat-tag">{{ sku.category_name }}</span><span class="card-doc-badge is-kb">{{ sku.document_count }} 项资料</span></ProductGallery>
-    <div class="card-body"><div class="card-head"><div class="card-brand">{{ sku.brand }} · 厂商资料整理</div><h2 class="card-title"><a :href="`#/catalog/sku/${encodeURIComponent(sku.sku_id)}${search ? '?' + search : ''}`">{{ sku.name }}</a></h2><div class="card-model">{{ sku.model_code }}</div></div>
+    <div class="card-stage"><ProductGallery :path="sku.image_path" :images="sku.images" :name="sku.name" :category-id="sku.category_id" :category-name="sku.category_name"><span class="card-cat-tag">{{ sku.category_name }}</span><span class="card-doc-badge is-kb">{{ sku.document_count }} 项资料</span></ProductGallery><button type="button" class="card-preview-hit" :aria-label="`快速预览 ${sku.name}`" @click="$emit('preview', sku.sku_id)"></button></div>
+    <div class="card-body"><div class="card-head"><div class="card-brand">{{ sku.brand }} · 厂商资料整理</div><h2 class="card-title"><button type="button" @click="$emit('preview', sku.sku_id)">{{ sku.name }}</button></h2><div class="card-model">{{ sku.model_code }}</div></div>
       <dl class="spec-list"><div v-for="item in summary" :key="item.id" class="spec-row"><dt>{{ item.label }}</dt><dd :class="['spec-val', { 'spec-unknown': item.unknown }]" :title="item.text">{{ item.text }}</dd></div></dl>
       <SelectionButtons :sku-id="sku.sku_id" :detail-href="`#/catalog/sku/${encodeURIComponent(sku.sku_id)}${search ? '?' + search : ''}`" @ask="$emit('ask', sku.sku_id)" />
+      <a class="card-detail-link" :href="`#/catalog/sku/${encodeURIComponent(sku.sku_id)}${search ? '?' + search : ''}`">查看完整详情</a>
     </div>
   </article>
 </template>

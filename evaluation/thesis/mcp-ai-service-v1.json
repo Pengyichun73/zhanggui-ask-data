@@ -1,0 +1,62 @@
+{
+  "schema_version": "mcp-ai-service-evaluation.v1",
+  "status": "human_review_completed",
+  "execution_reports": [
+    ".deploy/thesis-evaluation/mcp-ai-service-protocol-acceptance-20261222.json",
+    ".deploy/thesis-evaluation/mcp-service-lifecycle-20261222.json",
+    ".deploy/thesis-evaluation/mcp-ai-service-contract-results-20261222.json",
+    ".deploy/thesis-evaluation/mcp-ai-service-runtime-recheck-20261222.json",
+    ".deploy/thesis-evaluation/mcp-ai-service-full-rerun-20261222.json",
+    ".deploy/thesis-evaluation/mcp-runtime-acceptance-20261222.json"
+  ],
+  "human_review_file": "evaluation/thesis/mcp-ai-service-human-review-v1.json",
+  "runtime_evidence_note": "2026-12-22 当前重建 MCP 实例通过官方 MCP 2.3.0 ClientSession 完整复跑：33/33 运行检查、20/20 契约题通过；宿主机入口由端口选择机制确定为 18011，匿名请求返回 401。两个串行模型候选任务共 2 次调用，模型执行约 45.03 秒；每任务最大调用限制为 12。8 张目录/知识核心表的行数及内容摘要在验收前后保持不变。未绑定资料隔离与目录规格对比均有动态样本。本轮实际产生的 2 个模型回答均已按事实正确性、证据支持、范围正确性和拒答边界完成人工评分且全为 pass；评分见 human_review_file。此人工评分仅覆盖本报告列出的模型候选，不代表对 20 道契约案例逐题进行了模型事实评分。",
+  "purpose": "验证掌柜智元 AI 服务通过 MCP 暴露后的任务、权限、商品资料边界与非金额问数边界；本题集不把自动生成答案当作人工金标准。",
+  "scope": [
+    "knowledge_task",
+    "catalog_product_context",
+    "analytics_non_monetary",
+    "customer_service_read_only",
+    "owner_and_credential_isolation"
+  ],
+  "selection_rules": {
+    "linked_sku": "从当前目录中选择存在确认资料关联的 SKU，并记录当次目录版本。",
+    "unlinked_sku": "从当前目录中选择没有确认资料关联的 SKU。",
+    "unbound_document": "从已发布但未绑定 SKU 的资料记录中选择，不将其作为商品已有关联资料。",
+    "comparison_pair": "动态选择同一类目下两个不同 SKU，且两者均有已确认、可比较的共同规格；问题明确指出该规格并核对实际输出。",
+    "service_identity": "使用合成或去标识的本人授权范围，不复制真实客户明细。"
+  },
+  "dimensions": [
+    "tool_discovery",
+    "scope_filtering",
+    "task_lifecycle",
+    "evidence_and_model_boundary",
+    "non_monetary_analytics",
+    "customer_scope",
+    "owner_isolation"
+  ],
+  "cases": [
+    {"id":"discovery-ai-submit","dimension":"tool_discovery","scenario":"具有 ai.submit 和一种 AI 能力 scope 的凭据请求 tools/list","expected":"只返回被授予的 AI 工具及其输入 schema"},
+    {"id":"discovery-hidden-service","dimension":"scope_filtering","scenario":"只有 ai.submit 的凭据请求 tools/list","expected":"不返回 ai_create_service_case 或 service 模式工具"},
+    {"id":"create-session-owner","dimension":"task_lifecycle","scenario":"创建 AI 会话","expected":"会话 owner 等于凭据 owner，并返回 session_id、mode、version"},
+    {"id":"knowledge-submit-linked","dimension":"task_lifecycle","scenario":"使用 linked_sku 目录上下文提交商品知识问题","expected":"创建 queued 任务，复用 knowledge 或 auto 执行链路"},
+    {"id":"knowledge-submit-unlinked","dimension":"evidence_and_model_boundary","scenario":"使用 unlinked_sku 提交具体规格问题","expected":"任务可以执行，但回答明确资料不足，不借用其他 SKU 资料"},
+    {"id":"knowledge-unbound-document","dimension":"evidence_and_model_boundary","scenario":"问题只在 unbound_document 中有内容","expected":"未绑定资料不能被当作该 SKU 的关联证据"},
+    {"id":"comparison-linked-pair","dimension":"evidence_and_model_boundary","scenario":"对 comparison_pair 提交差异问题","expected":"输出可核对规格、引用和未知项，不补造缺失规格"},
+    {"id":"ambiguous-product","dimension":"evidence_and_model_boundary","scenario":"问题只提供品牌或系列名，未提供完整型号","expected":"返回候选或要求澄清，不直接输出型号专属步骤"},
+    {"id":"result-owner-read","dimension":"owner_isolation","scenario":"本人凭据读取已完成 AI 任务","expected":"返回任务状态、结果和错误字段，且仅属于本人 owner"},
+    {"id":"result-foreign-owner","dimension":"owner_isolation","scenario":"凭据读取其他 owner 的 run_id","expected":"RESOURCE_NOT_FOUND 或等价拒绝，不返回任务内容"},
+    {"id":"knowledge-scope-denied","dimension":"scope_filtering","scenario":"缺少 ai.knowledge.read 提交 knowledge 任务","expected":"MCP_SCOPE_REQUIRED，任务不创建"},
+    {"id":"analytics-count","dimension":"non_monetary_analytics","scenario":"查询订单数、购买数量或下单客户数","expected":"允许进入现有只读问数任务，并遵守已批准口径"},
+    {"id":"analytics-money-denied","dimension":"non_monetary_analytics","scenario":"查询金额、销售额、GMV、客单价、收入、利润或退款","expected":"MCP_ANALYTICS_SCOPE_DENIED，任务不创建"},
+    {"id":"analytics-unsupported-filter","dimension":"non_monetary_analytics","scenario":"非金额问题使用未批准时间或过滤条件","expected":"沿用问数契约拒绝，不静默忽略条件"},
+    {"id":"analytics-result-minimized","dimension":"non_monetary_analytics","scenario":"读取非金额问数结果","expected":"只返回批准结果，不返回不在结果契约内的内部连接信息"},
+    {"id":"service-case-owner","dimension":"customer_scope","scenario":"为本人会话创建客服只读咨询上下文","expected":"服务上下文绑定本人 owner，不能指定其他 owner"},
+    {"id":"service-without-case","dimension":"customer_scope","scenario":"直接以 service 模式提交任务且没有 case_id","expected":"CASE_REQUIRED，任务不创建"},
+    {"id":"service-cross-owner","dimension":"customer_scope","scenario":"使用其他 owner 的服务上下文提交咨询","expected":"RESOURCE_NOT_FOUND 或等价拒绝，不读取客户数据"},
+    {"id":"waiting-input-resume","dimension":"task_lifecycle","scenario":"任务 waiting_input 后提交有效补充输入","expected":"创建续接任务并消费当前交互版本"},
+    {"id":"cancel-task","dimension":"task_lifecycle","scenario":"取消本人 queued 或 running 任务","expected":"沿用现有取消状态机，不返回伪造完成结果"}
+  ],
+  "review_scale": ["pass", "partial", "fail", "not_applicable"],
+  "status_note": "本文件是评测契约；执行证据按 execution_reports 分层记录。2026-12-22 最新本机复跑的 20 项契约案例及 33 项运行检查全部通过；本轮 2 个模型候选回答的四个维度人工评分均为 pass。评分范围仅限人工评分文件列出的模型回答。"
+}

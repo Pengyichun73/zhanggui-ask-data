@@ -14,6 +14,9 @@ export interface DecisionSummary {
   route: 'catalog' | 'knowledge' | 'analytics' | 'service' | 'auto' | 'unknown'
   state: 'needs_input' | 'needs_review' | 'returned'
   goals: string[]
+  answer_kind: 'model' | 'extractive_fallback' | 'mixed' | 'unrecorded'
+  processing_path: 'model' | 'deterministic' | 'extractive' | 'mixed' | 'unrecorded'
+  outcomes?: { goal: string; status: 'succeeded' | 'awaiting_input' | 'not_found' | 'insufficient_evidence' | 'unavailable' | 'failed'; evidence_count: number; processing_path?: 'model' | 'deterministic' | 'extractive' | 'mixed' }[]
   rules: string[]
   evidence_scope: string
   evidence_count: number
@@ -34,14 +37,32 @@ function count(value: unknown): value is number { return number(value) && Number
 
 export function readDecisionSummary(value: unknown): DecisionSummary | undefined {
   const item = record(value)
+  const answerKind = item?.answer_kind ?? 'unrecorded'
+  const processingPath = item?.processing_path ?? 'unrecorded'
   if (!item || item.schema_version !== 'decision-summary.v1'
     || !['catalog', 'knowledge', 'analytics', 'service', 'auto', 'unknown'].includes(String(item.route))
     || !['needs_input', 'needs_review', 'returned'].includes(String(item.state))
+    || !['model', 'extractive_fallback', 'mixed', 'unrecorded'].includes(String(answerKind))
+    || !['model', 'deterministic', 'extractive', 'mixed', 'unrecorded'].includes(String(processingPath))
     || !labels(item.goals, 4) || !labels(item.rules, 4) || !labels(item.limitations, 16)
     || typeof item.evidence_scope !== 'string' || item.evidence_scope.length > 512 || !count(item.evidence_count)
     || !Array.isArray(item.sources) || item.sources.length > 8 || item.evidence_count < item.sources.length) return
   const fallback = record(item.fallback)
   if (!fallback || typeof fallback.used !== 'boolean' || !labels(fallback.reasons, 3)) return
+  let outcomes: DecisionSummary['outcomes']
+  if (item.outcomes !== undefined) {
+    if (!Array.isArray(item.outcomes) || item.outcomes.length > 4) return
+    outcomes = []
+    for (const value of item.outcomes) {
+      const outcome = record(value)
+      if (!outcome || typeof outcome.goal !== 'string' || outcome.goal.length > 128
+        || !['succeeded', 'awaiting_input', 'not_found', 'insufficient_evidence', 'unavailable', 'failed'].includes(String(outcome.status))
+        || (outcome.processing_path !== undefined && !['model', 'deterministic', 'extractive', 'mixed'].includes(String(outcome.processing_path)))
+        || !count(outcome.evidence_count)) return
+      outcomes.push({ goal: outcome.goal, status: outcome.status as NonNullable<DecisionSummary['outcomes']>[number]['status'], evidence_count: outcome.evidence_count,
+        ...(outcome.processing_path ? { processing_path: outcome.processing_path as NonNullable<DecisionSummary['outcomes']>[number]['processing_path'] } : {}) })
+    }
+  }
   const sources: DecisionSummary['sources'] = []
   for (const value of item.sources) {
     const source = record(value)
@@ -62,7 +83,8 @@ export function readDecisionSummary(value: unknown): DecisionSummary | undefined
     metrics = data as unknown as DecisionMetrics
   }
   return { schema_version: 'decision-summary.v1', route: item.route as DecisionSummary['route'],
-    state: item.state as DecisionSummary['state'], goals: item.goals, rules: item.rules,
+    state: item.state as DecisionSummary['state'], goals: item.goals, answer_kind: answerKind as DecisionSummary['answer_kind'],
+    processing_path: processingPath as DecisionSummary['processing_path'], outcomes, rules: item.rules,
     evidence_scope: item.evidence_scope, evidence_count: item.evidence_count, sources,
     fallback: { used: fallback.used, reasons: fallback.reasons }, limitations: item.limitations, metrics }
 }

@@ -9,6 +9,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 KB = ROOT / "知识库"
 OUTPUT = KB / "catalog-220-import-v1.json"
+EXCLUDED_PRODUCT_IDS = {
+    "medela-harmony",
+    "medela-solo",
+    "medela-solo-hands-free",
+    "medela-swing-maxi",
+    "medela-swing-maxi-hands-free",
+}
 
 CATEGORY_NAMES = {
     "beauty": "美妆",
@@ -29,6 +36,8 @@ def main() -> None:
     rows = []
     for source_path in sorted(KB.glob("*/*/source.json")):
         source = json.loads(source_path.read_text(encoding="utf-8"))
+        if source["product_id"] in EXCLUDED_PRODUCT_IDS:
+            continue
         rows.append({
             "product_id": source["product_id"],
             "category_id": source["category_id"],

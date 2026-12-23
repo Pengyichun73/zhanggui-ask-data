@@ -13,6 +13,7 @@ from zhanggui.core.errors import PlatformError
 COOKIE = "zg_app_session"
 PUBLIC_PATHS = frozenset({"/api/v1/auth/status", "/api/v1/auth/login", "/api/v1/auth/logout"})
 PASSWORD_PATHS = frozenset({"/api/v1/auth/me", "/api/v1/auth/password", "/api/v1/auth/logout"})
+ANONYMOUS_MODEL_PATHS = frozenset({("POST", "/api/v1/catalog/requirements/draft")})
 
 
 def validate_auth_configuration(settings):
@@ -71,7 +72,8 @@ class ApplicationAuthMiddleware:
             factory = request.app.state.session_factory
             if factory is None:
                 raise PlatformError("AUTHENTICATION_UNAVAILABLE", "账号数据库尚未准备。", 503)
-            if request.url.path not in PUBLIC_PATHS:
+            anonymous_model_request = (request.method, request.url.path) in ANONYMOUS_MODEL_PATHS
+            if request.url.path not in PUBLIC_PATHS and not anonymous_model_request:
                 account = await AuthService(factory).authenticate(request.cookies.get(COOKIE))
                 request.state.app_account = account
                 if account["must_change_password"] and request.url.path not in PASSWORD_PATHS:

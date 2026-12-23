@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620">
   <rect width="960" height="620" fill="#f7f6f2"/>
   <text x="48" y="52" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="28" font-weight="700">系统边界</text>
-  <text x="48" y="84" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">公网受邀验证与应用账号登录相互独立；生产能力保持关闭</text>
+  <text x="48" y="84" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">公网受邀验证与应用登录独立；production_enablement 不是 AI 服务开关</text>
   <g font-family="Microsoft YaHei, SimHei, sans-serif" font-size="15" fill="#1c2430" text-anchor="middle">
     <rect x="48" y="120" width="150" height="72" rx="10" fill="#ffffff" stroke="#2457a6"/>
     <text x="123" y="152">浏览器</text>
@@ -22,18 +22,20 @@
     <rect x="360" y="236" width="240" height="72" rx="10" fill="#0f6e6b"/>
     <text x="480" y="268" fill="#ffffff" font-size="18" font-weight="700">业务 API</text>
     <text x="480" y="290" fill="#d7efee" font-size="12">只读身份、权限与能力分流</text>
-    <path d="M480 192 V236" stroke="#8a94a6" stroke-width="2"/>
+    <path d="M850 192 V216 H480 V236" fill="none" stroke="#8a94a6" stroke-width="2"/>
     <rect x="48" y="360" width="270" height="110" rx="10" fill="#ffffff" stroke="#0f6e6b"/>
     <text x="183" y="400">知识问答</text>
     <text x="183" y="428" fill="#5c6b7a" font-size="13">证据引用与范围约束</text>
     <rect x="345" y="360" width="270" height="110" rx="10" fill="#ffffff" stroke="#0f6e6b"/>
     <text x="480" y="400">智能问数</text>
-    <text x="480" y="428" fill="#5c6b7a" font-size="13">受控 Text2SQL，只读数仓</text>
+    <text x="480" y="428" fill="#5c6b7a" font-size="13">确定性 / 模型查询，只读数仓</text>
     <rect x="642" y="360" width="270" height="110" rx="10" fill="#ffffff" stroke="#0f6e6b"/>
     <text x="777" y="400">MCP 接入</text>
-    <text x="777" y="428" fill="#5c6b7a" font-size="13">只读契约，独立计数</text>
-    <path d="M183 308 V360 M480 308 V360 M777 308 V360" stroke="#8a94a6" stroke-width="2"/>
+    <text x="777" y="428" fill="#5c6b7a" font-size="13">独立协议进程，复用受控服务</text>
+    <path d="M480 308 V332 H183 V360 M480 332 V360" fill="none" stroke="#8a94a6" stroke-width="2"/>
+    <path d="M480 332 H777 V360" fill="none" stroke="#8a94a6" stroke-width="2" stroke-dasharray="5 4"/>
   </g>
-  <text x="48" y="520" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">ready=false · quality_gate_passed=false · production_enablement=false</text>
-  <text x="48" y="556" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">未完成且不能用本图代替：真实 WAN 恢复、N1 单份恢复、N2 有限样本门禁、N3 逐项确认。</text>
+  <text x="48" y="520" fill="#1c2430" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="16">毕设范围门禁记录：ready=true；非全量质量或当前版本已验收的证明</text>
+  <text x="48" y="556" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">商业发布排除项保留原始负结果：WAN 恢复、N1 单份恢复、N2 全量门禁、N3 逐项资料确认。</text>
+  <text x="48" y="590" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">quality_gate_passed=false · production_enablement=false；虚线表示服务复用，不代表实时协议连通。</text>
 </svg>

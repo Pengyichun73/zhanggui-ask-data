@@ -91,7 +91,10 @@ class ScopeResolution:
         return sorted({document["revision_id"] for document in self.documents})
 
 
-_PROCEDURAL_REQUEST = re.compile(r"(?:如何|怎么|怎样|步骤|操作方法|设置|配置|连接|安装|拆卸|排查|解决方法)")
+_PROCEDURAL_REQUEST = re.compile(
+    r"(?:操作方法|使用方法|用法|步骤|设置|配置|连接|安装|拆卸|排查|解决(?:方法|方案)?|修复|恢复|重置|升级|配对|校准|更换|接线|维修|"
+    r"(?:如何|怎么|怎样)\s*(?:使用|用|设置|配置|连接|安装|拆卸|排查|解决|修复|恢复|重置|升级|配对|校准|更换|接线|维修))"
+)
 
 
 def requires_item_scope_clarification(
@@ -103,7 +106,7 @@ def requires_item_scope_clarification(
         return False
     candidates = {(document.get("document_id"), document.get("revision_id")) for document in catalog}
     candidates.discard((None, None))
-    return len(candidates) > 1
+    return len(candidates) > 0
 
 
 def semantic_query(query: str, scope: ScopeResolution) -> str:

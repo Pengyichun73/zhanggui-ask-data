@@ -190,8 +190,10 @@ class PlatformRepository:
                     session_record.state_json = {**session_record.state_json, "catalog_thread": True}
                 elif session_record.state_json.get("catalog_thread"):
                     raise PlatformError("CATALOG_THREAD_CONFLICT", "商品咨询会话不能转换为订单办理，请新建会话。", 409)
-                elif capability_id == "orchestration.auto":
+                elif capability_id == "orchestration.auto" and input_value.get("case_id"):
                     await prepare_case_run(session, session_record, input_value)
+                elif capability_id == "orchestration.auto" and session_record.state_json.get("case_id"):
+                    raise PlatformError("CASE_MODE_CONFLICT", "当前会话绑定服务问题，请继续原服务流程或新建工作台会话。", 409)
                 elif session_record.state_json.get("case_id"):
                     raise PlatformError("CASE_MODE_CONFLICT", "服务问题会话请使用统一服务模式。", 409)
 
@@ -261,6 +263,20 @@ class PlatformRepository:
             )
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
+        return run
+
+    async def get_latest_run_for_session(self, owner_id: str, session_id: str) -> PlatformRun:
+        async with self._sessions() as session:
+            record = await session.scalar(select(PlatformSession.id).where(
+                PlatformSession.id == session_id, PlatformSession.owner_id == owner_id,
+            ))
+            if record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            run = await session.scalar(select(PlatformRun).where(
+                PlatformRun.session_id == session_id, PlatformRun.owner_id == owner_id,
+            ).order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc()).limit(1))
+        if run is None:
+            raise PlatformError("STALE_INPUT", "当前会话没有可继续的任务。", 409)
         return run
 
     async def get_run_scheduling(self, owner_id: str, run_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -472,6 +488,7 @@ class PlatformRepository:
         idempotency_key: str,
         case_id: str | None = None,
         expected_case_version: int | None = None,
+        expected_capability_id: str | None = None,
     ) -> tuple[PlatformRun, bool]:
         run_id = str(uuid.uuid4())
         digest = request_hash("input.submit", {"session_id": session_id, "interaction_id": interaction_id,
@@ -512,6 +529,8 @@ class PlatformRepository:
                 )
                 if latest is None or latest.status != "waiting_input":
                     raise PlatformError("STALE_INPUT", "当前会话没有待处理的澄清问题。", 409)
+                if expected_capability_id is not None and latest.capability_id != expected_capability_id:
+                    raise PlatformError("STALE_INPUT", "待处理任务能力已变化，请重新读取任务状态。", 409)
                 if latest.input_json.get("interaction_id") != interaction_id:
                     raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
                 if latest.input_json.get("interaction_version") != interaction_version:
@@ -550,6 +569,8 @@ class PlatformRepository:
                         "interaction_version": interaction_version,
                         "answer": text,
                         "request_hash": digest,
+                        **({"mcp_request": latest.input_json["mcp_request"]}
+                           if isinstance(latest.input_json.get("mcp_request"), dict) else {}),
                         **({"pending_action": latest.input_json.get("pending_action")} if latest.mode in {"service", "auto", "knowledge"} else {}),
                         **({"case_id": case_id} if case_record is not None else {}),
                     },
@@ -608,7 +629,7 @@ class PlatformRepository:
                 or latest.input_json.get("interaction_version") != interaction_version
             ):
                 raise PlatformError("STALE_INPUT", "该澄清问题已失效，请刷新后重试。", 409)
-            if latest.capability_id not in {"knowledge.query", "analytics.query"}:
+            if latest.capability_id not in {"knowledge.query", "analytics.query", "orchestration.auto"}:
                 raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
             await self._finalize_cancelled(session, latest)
             latest.error_json = {"code": "INPUT_ABANDONED", "message": "用户已放弃本次澄清。"}
@@ -827,7 +848,8 @@ class PlatformRepository:
                                                    if block.get('type') == 'citation'], lock=True)
             run.status = "completed"
             requested_status = result_value.get("case_status", "answered")
-            if run.capability_id == "orchestration.auto" and "catalog_context" not in run.input_json:
+            if (run.capability_id == "orchestration.auto" and "catalog_context" not in run.input_json
+                    and run.input_json.get("case_id")):
                 outcomes = result_value.get("outcomes")
                 if not isinstance(outcomes, list) or not outcomes or not result_value.get("blocks"):
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "统一服务必须返回目标处理结果和答复内容。", 500)
@@ -836,8 +858,13 @@ class PlatformRepository:
                 expected_status = "answered" if not extractive_fallback and all(isinstance(item, dict) and item.get("status") == "succeeded" for item in outcomes) else "needs_review"
                 if requested_status != expected_status:
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "服务状态与目标处理结果不一致。", 500)
-            result_value = await finish_case(session, run, requested_status, result_value)
-            result_value.pop("case_status", None)
+            if run.input_json.get("case_id") or run.capability_id != "orchestration.auto":
+                result_value = await finish_case(session, run, requested_status, result_value)
+                result_value.pop("case_status", None)
+            elif run.capability_id == "orchestration.auto" and "catalog_context" not in run.input_json:
+                outcomes = result_value.get("outcomes")
+                if not isinstance(outcomes, list) or not outcomes or not result_value.get("blocks"):
+                    raise PlatformError("INVALID_CAPABILITY_RESULT", "自动调度必须返回逐目标结果和答复内容。", 500)
             from zhanggui.knowledge.media_resolver import strip_transient_media
             if 'blocks' in result_value:
                 result_value = {**result_value, 'blocks': strip_transient_media(result_value['blocks'])}
@@ -972,7 +999,7 @@ class PlatformRepository:
                 "pending_action": pending_action,
                 "service_version": session_record.version,
             }
-            if run.mode == "auto":
+            if run.mode == "auto" and run.input_json.get("case_id"):
                 case_result = await finish_case(session, run, "waiting_input", {"_case_context": case_context or {}})
                 interaction["service_case"] = case_result["service_case"]
                 interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in (pending_action or {}).get("options", [])]
@@ -980,11 +1007,16 @@ class PlatformRepository:
             if run.mode == "knowledge" and (pending_action or {}).get("kind") == "knowledge_scope":
                 interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in pending_action.get("options", [])]
                 interaction.pop("pending_action", None)
+            if run.mode == "auto" and not run.input_json.get("case_id"):
+                interaction["options"] = [{"id": item.get("value"), "label": item.get("label", "选项")}
+                                            for item in (pending_action or {}).get("options", [])
+                                            if isinstance(item, dict) and isinstance(item.get("value"), str)]
+                interaction.pop("pending_action", None)
             run.result_json = {"blocks": blocks or [], "interaction": interaction}
             if decision_summary is not None:
                 run.result_json = {**run.result_json, 'decision_summary': decision_summary}
                 interaction = {**interaction, 'decision_summary': decision_summary}
-            if run.mode == "auto":
+            if run.mode == "auto" and run.input_json.get("case_id"):
                 run.result_json = {**run.result_json, "service_case": case_result["service_case"]}
             session.add(
                 PlatformMessage(

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { currentTheme, selectTheme, themeNotice, themes } from '../../services/theme'
+import { claimOverlay, releaseOverlay } from '../../services/overlays'
+const overlay = Symbol('theme')
 const opened = ref(false)
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const descriptions = ['清晰白蓝基线 · 默认', '纯黑阶梯 · 细边高光', '沉稳冷灰 · 靛蓝', '青黛深黑 · 翠绿', '米霜暖纸 · 深琥珀']
-function close() { opened.value = false }
-async function toggle() { opened.value = !opened.value; if (opened.value) { await nextTick(); root.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus() } }
+function close() { opened.value = false; releaseOverlay(overlay) }
+async function toggle() { if (opened.value) { close(); return }; claimOverlay(overlay, close); opened.value = true; await nextTick(); root.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus() }
 function choose(value: string) { selectTheme(value); close(); trigger.value?.focus() }
 function outside(event: PointerEvent) { if (event.target instanceof Node && !root.value?.contains(event.target)) close() }
 function keyboard(event: KeyboardEvent) {
@@ -19,7 +21,7 @@ function keyboard(event: KeyboardEvent) {
   options[event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus()
 }
 onMounted(() => document.addEventListener('pointerdown', outside))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
+onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); close() })
 </script>
 <template>
   <div ref="root" class="theme-menu-wrap" @focusout="event => { if (!root?.contains(event.relatedTarget as Node)) close() }" @keydown="keyboard">

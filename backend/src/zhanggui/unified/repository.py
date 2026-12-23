@@ -70,7 +70,8 @@ async def finish_case(
     session: Any, run: PlatformRun, status: str, result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     value = dict(result or {})
-    if getattr(run, "capability_id", None) != "orchestration.auto" or "catalog_context" in run.input_json:
+    if (getattr(run, "capability_id", None) != "orchestration.auto"
+            or "catalog_context" in run.input_json or not run.input_json.get("case_id")):
         return value
     record = await session.scalar(select(ServiceCase).where(
         ServiceCase.id == run.input_json.get("case_id"),

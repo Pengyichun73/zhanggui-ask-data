@@ -211,6 +211,8 @@ class Settings(BaseSettings):
     llm_base_url: str | None = Field(None, validation_alias="LLM_BASE_URL")
     llm_timeout_seconds: float = Field(60, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
     llm_request_streaming_enabled: bool = Field(True, validation_alias="LLM_REQUEST_STREAMING_ENABLED")
+    auto_router_llm_model: str | None = Field(None, validation_alias="AUTO_ROUTER_LLM_MODEL")
+    auto_router_timeout_seconds: float = Field(5, gt=0, le=15, validation_alias="AUTO_ROUTER_TIMEOUT_SECONDS")
 
     @property
     def database_dsn(self) -> str | None:

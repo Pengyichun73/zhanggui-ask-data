@@ -33,8 +33,9 @@ class CatalogRepository:
             if query.category_id and query.category_id not in domain["category_ids"]:
                 raise PlatformError("INVALID_CATALOG_FILTER", "细分类目不属于所选领域。", 422)
             conditions.append(Product.category_id.in_(domain["category_ids"]))
-        if query.brand:
-            conditions.append(Product.brand == query.brand)
+        selected_brands = list(dict.fromkeys(([query.brand] if query.brand else []) + query.brands))
+        if selected_brands:
+            conditions.append(Product.brand.in_(selected_brands))
         published = exists(select(DocumentLink.id).join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id).join(
             KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id
         ).where(DocumentLink.sku_id == Sku.id, KnowledgeDocument.published_revision_id == KnowledgeRevision.id,

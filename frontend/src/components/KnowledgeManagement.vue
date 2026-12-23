@@ -5,6 +5,7 @@ import { PlatformApi, PlatformApiError } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
 import { knowledgeStatusLabel } from '../services/knowledge'
 import { contentFingerprint, receiptLabels, type Governance, type Receipt, type RecoveryApproval, type RecoveryInventory, type RecoveryPreview, type RecoveryReceipt } from '../services/knowledge-management'
+import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{documentId?: string}>()
 const api = new PlatformApi(resolveBaseUrl())
@@ -57,6 +58,7 @@ onBeforeUnmount(() => lifetime.abort())
 
 async function preflight() {
   invalidate()
+  if (mode.value === 'supersede' && !source.value) throw new Error('请选择要替换的已发布来源。')
   const content = mode.value === 'supplement' ? text.value.trim().replace(/\r\n?/g, '\n') : ''
   if (Boolean(file.value) === Boolean(content) || (content && mode.value !== 'supplement')) throw new Error('请选择一个文件，或单独填写补充文字。')
   const blob = file.value ?? new Blob([content + '\n'])
@@ -214,9 +216,9 @@ async function retryOriginalApproval() {
     <details v-if="writable"><summary>{{ documentId ? '补充或替换这份资料' : '上传新资料' }}</summary>
       <p class="muted small">先选择操作并准备内容，再检查重复与上传内容，核对后手动确认。提交回执不代表资料已经发布；后续状态以服务端记录为准。</p>
       <form @input="invalidate" @change="invalidate" @submit.prevent="act(preflight)"><fieldset :disabled="busy">
-        <label v-if="documentId">操作<select v-model="mode" aria-label="资料治理操作"><option value="new">登记新文档</option><option value="supplement">挂载补充或勘误</option><option value="supersede">整本换代</option></select></label>
-        <label v-if="mode === 'supersede'">替换的发布来源<select v-model="source" required><option value="" disabled>选择来源</option><option v-for="id in detail?.published_source_ids" :key="id" :value="id">{{ id }}</option></select></label>
-        <template v-if="mode === 'supplement'"><label>关系<select v-model="relation"><option value="supplements">补充说明</option><option value="errata">参数勘误</option></select></label><label>补充文字（与文件二选一）<textarea v-model="text" /></label></template>
+        <label v-if="documentId">操作<AppSelect v-model="mode" aria-label="资料治理操作" :options="[{ value: 'new', label: '登记新文档' }, { value: 'supplement', label: '挂载补充或勘误' }, { value: 'supersede', label: '整本换代' }]" /></label>
+        <label v-if="mode === 'supersede'">替换的发布来源<AppSelect v-model="source" aria-label="替换的发布来源" required :options="[{ value: '', label: '选择来源', disabled: true }, ...(detail?.published_source_ids ?? []).map(id => ({ value: id, label: id }))]" /></label>
+        <template v-if="mode === 'supplement'"><label>关系<AppSelect v-model="relation" aria-label="补充关系类型" :options="[{ value: 'supplements', label: '补充说明' }, { value: 'errata', label: '参数勘误' }]" /></label><label>补充文字（与文件二选一）<textarea v-model="text" /></label></template>
         <label>资料文件（PDF / Markdown）<input type="file" accept=".pdf,.md" @change="file = files($event)[0]" /></label>
         <label>关联 SKU（可选）<input v-model="sku" maxlength="64" /></label><label>适用范围（可选）<input v-model="scope" maxlength="255" /></label>
         <label>说明（可选）<input v-model="summary" maxlength="512" /></label>

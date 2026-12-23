@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/admin'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
+import { prepareOrderLookup } from '../platform'
 
 const props = defineProps<{ kind: ReadKind; orderId?: string }>()
 const admin = computed(() => !['orders', 'logistics'].includes(props.kind))
@@ -16,8 +17,11 @@ const trail = ref<(string | null)[]>([])
 const notice = ref('')
 const page = useCatalogRead(signal => readWorkbenchPage(props.kind, cursor.value, exact.value, signal), () => allowed.value ? JSON.stringify([props.kind, exact.value, cursor.value]) : null)
 const title = computed(() => ({ express: '快递关联台账', users: '业务客户', products: '商品主数据', orders: '本人订单与物流', logistics: '本人订单关联物流' })[props.kind])
-const orderGroups = computed(() => {
-  const groups: { id: string; items: typeof page.data.value extends infer T ? T extends { items: infer I } ? I : never : never }[] = []
+type ReadItem = { reference: string; values: (string | null)[] }
+type OrderGroup = { id: string; items: ReadItem[] }
+type FulfillmentStage = { label: string; state: 'complete' | 'pending' | 'next'; detail: string }
+const orderGroups = computed<OrderGroup[]>(() => {
+  const groups: OrderGroup[] = []
   for (const item of page.data.value?.items ?? []) {
     const id = item.values[0] ?? item.reference
     const group = groups.find(value => value.id === id)
@@ -26,6 +30,23 @@ const orderGroups = computed(() => {
   }
   return groups
 })
+function countFromSummary(summary: string | null | undefined, label: string): number {
+  const match = summary?.match(new RegExp(`${label}\\s+(\\d+)`))
+  const value = match ? Number(match[1]) : 0
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+function fulfillmentStages(group: OrderGroup): FulfillmentStage[] {
+  const first = group.items[0]
+  const summary = first?.values[6] ?? ''
+  const logisticsCount = countFromSummary(summary, '物流')
+  const signedCount = countFromSummary(summary, '已签收')
+  return [
+    { label: '订单登记', state: first?.values[4] ? 'complete' : 'pending', detail: first?.values[4] ?? '未登记' },
+    { label: '物流关联', state: logisticsCount > 0 ? 'complete' : 'pending', detail: logisticsCount > 0 ? `${logisticsCount} 条` : '未登记' },
+    { label: '签收登记', state: signedCount > 0 ? 'complete' : 'pending', detail: signedCount > 0 ? `${signedCount} 条` : '未登记' },
+    { label: '售后核对', state: 'next', detail: '进入工作台核对' },
+  ]
+}
 const expanded = ref('')
 const logistics = ref<Record<string, { loading: boolean; error: string; items: { reference: string; values: (string | null)[] }[] }>>({})
 async function copyOrder(id: string) { try { await navigator.clipboard.writeText(id); notice.value = `订单编号 ${id} 已复制。` } catch { notice.value = '复制未完成，请手动选择订单编号。' } }
@@ -67,8 +88,11 @@ function restart() { cursor.value = null; trail.value = []; void page.refresh() 
       <div v-if="kind === 'orders' && page.data.value.items.length" class="order-card-list">
         <article v-for="group in orderGroups" :key="group.id" class="order-card">
           <header><code>{{ group.id }}</code><button type="button" class="button secondary" @click="copyOrder(group.id)">复制订单编号</button><span>{{ group.items[0]?.values[5] ?? '时间未登记' }}</span><span class="badge">{{ group.items[0]?.values[4] ?? '状态未登记' }}</span></header>
+          <ol class="order-progress" aria-label="订单履约信息节点">
+            <li v-for="stage in fulfillmentStages(group)" :key="stage.label" :class="stage.state"><span class="order-progress-dot" aria-hidden="true"></span><span><strong>{{ stage.label }}</strong><small>{{ stage.detail }}</small></span></li>
+          </ol>
           <div v-for="item in group.items" :key="item.reference" class="order-line"><strong>{{ item.values[2] ?? '商品名称未登记' }}</strong><span>订单行 {{ item.values[1] ?? '未登记' }}</span><b>数量 {{ item.values[3] ?? '未登记' }}</b></div>
-          <footer><p>{{ group.items[0]?.values[6] ?? '物流汇总未登记' }}</p><button type="button" class="button secondary" @click="toggleLogistics(group.id)">展开物流明细</button><a :href="`#/orders?order=${encodeURIComponent(group.id)}`">查看独立物流页</a></footer>
+          <footer><p>{{ group.items[0]?.values[6] ?? '物流汇总未登记' }}</p><div class="order-card-actions"><button type="button" class="button secondary" @click="toggleLogistics(group.id)">展开物流明细</button><a :href="`#/orders?order=${encodeURIComponent(group.id)}`">查看独立物流页</a><button type="button" class="button primary" @click="prepareOrderLookup(group.id)">带入工作台查询</button></div></footer>
           <section v-if="expanded === group.id" class="logistics-inline"><p v-if="logistics[group.id]?.loading" role="status">正在读取物流…</p><p v-else-if="logistics[group.id]?.error" role="alert">{{ logistics[group.id]?.error }}</p><article v-for="entry in logistics[group.id]?.items ?? []" :key="entry.reference"><p>物流编号 {{ entry.values[1] ?? '未登记' }}</p><p>类别 {{ entry.values[4] ?? '未登记' }}</p><p>创建 {{ entry.values[2] ?? '未登记' }}</p><p>签收 {{ entry.values[3] ?? '未登记' }}</p><small>未登记实时快递轨迹。</small></article><p v-if="logistics[group.id] && !logistics[group.id].loading && !logistics[group.id].items.length">当前订单没有关联物流记录。</p></section>
         </article>
       </div>

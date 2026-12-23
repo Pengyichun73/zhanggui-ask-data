@@ -9,7 +9,7 @@
     {"id": "router-no-network", "query": "路由器不能上网", "expected_goals": ["troubleshooting"]},
     {"id": "negated-logistics-device-issue", "query": "不查物流，但是设备黑屏", "expected_goals": ["troubleshooting"]},
     {"id": "negated-return-eligibility", "query": "不申请退货，只核查售后资格", "expected_goals": ["eligibility"]},
-    {"id": "three-readonly-goals", "query": "订单物流和显示器黑屏排查及售后资格", "expected_goals": ["logistics", "troubleshooting", "eligibility"]},
+    {"id": "three-readonly-goals", "query": "订单物流和显示器黑屏排查及售后资格", "expected_goals": ["order", "logistics", "troubleshooting", "eligibility"]},
     {"id": "greeting-no-goal", "query": "你好", "expected_goals": []},
     {"id": "correct-order-to-logistics", "query": "先查订单，改为查询物流", "expected_goals": ["logistics"]},
     {"id": "correct-logistics-to-order", "query": "查物流，改成只查订单", "expected_goals": ["order"]},

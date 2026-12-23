@@ -19,6 +19,9 @@ class AppAccount(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    avatar_preset: Mapped[str] = mapped_column(String(32), default="preset_0")
+    avatar_object_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class AppLoginSession(Base):

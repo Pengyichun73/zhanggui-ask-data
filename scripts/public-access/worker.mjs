@@ -1,6 +1,6 @@
 import { inspectAccessToken } from './access.mjs';
 import { businessHeaders, classifyRequest, maximumRequestBytes, safePath } from './routes.mjs';
-import { entryPath, hasEntryClearance, entryCookie, entryPage } from './entry.mjs';
+import { entryPath, hasEntryClearance, entryCookie } from './entry.mjs';
 import { machineGateway } from './mcp-gateway.mjs';
 
 function failure(status, message, diagnostic) {
@@ -11,7 +11,17 @@ export const turnstileAction = (method, path) => method === 'POST' && path === e
 
 async function verifyTurnstile(request, env, action) {
   if (!action) return null;
-  const token = request.headers.get('X-Turnstile-Token');
+  let token = request.headers.get('X-Turnstile-Token');
+  if (!token) {
+    if (!/application\/json/i.test(request.headers.get('content-type') ?? '')) return 'turnstile_configuration_or_token_missing';
+    try {
+      const text = await request.text();
+      if (text.length > 4096) return 'turnstile_configuration_or_token_missing';
+      const payload = JSON.parse(text);
+      if (payload.action !== action || typeof payload.token !== 'string') return 'turnstile_action_mismatch';
+      token = payload.token;
+    } catch { return 'turnstile_configuration_or_token_missing'; }
+  }
   if (!env.TURNSTILE_SECRET || !env.TURNSTILE_HOSTNAMES || !token || token.length > 2048) return 'turnstile_configuration_or_token_missing';
   const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token });
   let result;
@@ -44,6 +54,10 @@ export default {
     if (!env.ORIGIN_CLIENT_ID || !env.ORIGIN_CLIENT_SECRET || !env.VERCEL_ORIGIN_KEY) return failure(503, 'Gateway unavailable');
     if (!certificate) {
       if (!env.TURNSTILE_SECRET || !/^[A-Za-z0-9_-]{10,}$/.test(env.TURNSTILE_SITE_KEY ?? '') || !env.TURNSTILE_HOSTNAMES) return failure(503, 'Login verification unavailable');
+      if (url.pathname === '/__access/turnstile-config') {
+        if (request.method !== 'GET' || url.search) return failure(404, 'Not found');
+        return Response.json({ enabled: true, siteKey: env.TURNSTILE_SITE_KEY, action: 'login' }, { headers: { 'Cache-Control': 'private, no-store' } });
+      }
       if (url.pathname === entryPath) {
         if (request.method !== 'POST') return failure(405, 'Method not allowed');
         if (request.headers.get('Origin') !== url.origin) return failure(403, 'Invalid verification origin');
@@ -54,13 +68,15 @@ export default {
         if (rejected) return failure(403, 'Human verification required', rejected);
         return Response.json({ verified: true }, { headers: { 'Cache-Control': 'private, no-store', 'Set-Cookie': await entryCookie(env, assertion, claims) } });
       }
-      const cancelling = request.method === 'POST' && /^\/backend\/api\/v1\/runs\/[A-Za-z0-9_-]{1,128}\/cancel$/.test(url.pathname);
-      if (!cancelling && !await hasEntryClearance(request, env, assertion, claims)) {
-        if (['GET', 'HEAD'].includes(request.method) && !url.pathname.startsWith('/backend/') && !url.pathname.startsWith('/media/')) return entryPage(env, request.method === 'HEAD');
-        return Response.json({ error: { code: 'ENTRY_VERIFICATION_REQUIRED', message: '登录安全验证尚未完成或已失效，请刷新页面完成入站验证。' } }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+      const staticEntry = ['GET', 'HEAD'].includes(request.method) && (['/', '/index.html', '/zhanggui-icon.png'].includes(url.pathname) || /^\/assets\/[^/]+$/.test(url.pathname) || /^\/favicon[^/]*$/.test(url.pathname));
+      const turnstileConfig = request.method === 'GET' && url.pathname === '/__access/turnstile-config' && !url.search;
+      const authStatus = request.method === 'GET' && ['/api/v1/auth/status', '/backend/api/v1/auth/status'].includes(url.pathname) && !url.search;
+      if (!staticEntry && !turnstileConfig && !authStatus && !await hasEntryClearance(request, env, assertion, claims)) {
+        return Response.json({ error: { code: 'ENTRY_VERIFICATION_REQUIRED', message: '请先完成页面安全核验后登录。' } }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
       }
     }
-    const route = classifyRequest(request.method, url.pathname, true);
+    const routePath = /^\/api\/v1\/auth\/(status|login|me|password|logout)$/.test(url.pathname) ? '/backend' + url.pathname : url.pathname;
+    const route = classifyRequest(request.method, routePath, true);
     if (request.headers.has('upgrade')) return failure(404, 'Not found');
     if (!route && (!['GET', 'HEAD'].includes(request.method)
       || /^\/(backend|api|media|docs|redoc|openapi\.json|healthz|admin|actuator)(\/|$)/.test(url.pathname)

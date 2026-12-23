@@ -212,11 +212,19 @@ class CatalogQuery(StrictModel):
     category_id: Identifier | None = None
     domain: Identifier | None = None
     brand: str | None = Field(None, min_length=1, max_length=128)
+    brands: list[str] = Field(default_factory=list, max_length=20)
     doc_status: Literal["all", "archived", "kb_manual", "source_only"] = "all"
     limit: int = Field(20, ge=1, le=100)
     offset: int = Field(0, ge=0, le=1000000)
     sort: Literal["name_asc", "model_asc", "brand_asc", "completeness_desc"] = "name_asc"
     filters: str = Field("[]", max_length=8000)
+
+    @field_validator("brands")
+    @classmethod
+    def validate_brands(cls, value):
+        if any(not isinstance(brand, str) or not 1 <= len(brand) <= 128 for brand in value):
+            raise ValueError("品牌筛选值长度无效")
+        return list(dict.fromkeys(value))
 
 
 class ShelfQuery(CatalogQuery):

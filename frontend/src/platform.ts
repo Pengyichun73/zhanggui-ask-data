@@ -5,7 +5,7 @@ import { AnalyticsClient } from './services/analytics'
 import { normalizeResultBlocks } from './services/result-contract'
 import { readCaseInteraction, readServiceCase, unifiedClient, type ServiceCase, type UnifiedResult } from './services/unified'
 import { readServiceContext, type ServiceContext } from './services/service-context'
-import type { StreamEvent } from './services/api'
+import type { SessionDetail, StreamEvent } from './services/api'
 import { PlatformApi, PlatformApiError, RequestNotSentError } from './services/api'
 import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
@@ -23,6 +23,26 @@ const serviceContexts = reactive<Record<string, ServiceContext | undefined>>({})
 export const caseLabels: Record<ServiceCase['status'], string> = { open: '处理中', waiting_input: '待补充', answered: '已答复，待确认', needs_review: '待核查', resolved: '已确认解决', closed: '已关闭' }
 export const statusLabels: Record<RunStatus, string> = { queued: '排队中', running: '执行中', waiting_input: '等待输入', completed: '已完成', failed: '失败', cancelling: '取消处理中', cancelled: '已取消', interrupted: '需核对结果' }
 export const documentLabels = { uploaded: '等待加入', processing: '处理中', ready: '可用', failed: '失败', cancelled: '已取消' }
+
+export function runStatusLabel(run: Run): string {
+  if (run.status !== 'completed') return statusLabels[run.status]
+  const outcomes = run.decisionSummary?.outcomes ?? []
+  const unfinished = outcomes.filter(outcome => outcome.status !== 'succeeded')
+  if (unfinished.length) return outcomes.some(outcome => outcome.status === 'succeeded') ? '部分目标未完成' : '目标未成功'
+  if (run.decisionSummary?.state === 'needs_review') return '结果待核查'
+  if (run.decisionSummary?.state === 'needs_input') return '待补充信息'
+  return statusLabels.completed
+}
+
+export function runStatusClass(run: Run): string {
+  if (run.status !== 'completed') return run.status
+  const outcomes = run.decisionSummary?.outcomes ?? []
+  const unfinished = outcomes.filter(outcome => outcome.status !== 'succeeded')
+  if (unfinished.length) return outcomes.some(outcome => outcome.status === 'succeeded') ? 'interrupted'
+    : unfinished.some(outcome => outcome.status === 'failed') ? 'failed' : 'interrupted'
+  return run.decisionSummary?.state === 'needs_review' || run.decisionSummary?.state === 'needs_input' ? 'interrupted' : 'completed'
+}
+
 export const salesTable: Block = {
   type: 'table', truncated: false,
   columns: [{ key: 'region', label: '地区' }, { key: 'amount', label: '销售总额（元）' }, { key: 'orders', label: '订单数量' }, { key: 'source', label: '数据来源' }],
@@ -106,6 +126,10 @@ export async function askKnowledge(question: string) {
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
   // 在当前会话内执行，页面才能直接展示本次结果，不额外新建会话。
   const target = session.value
+  if (state.inputs[target.id]) {
+    await answerInput(text)
+    return
+  }
   target.mode = 'knowledge'
   if (target.title === '新的会话') target.title = text.slice(0, 24)
   append(target, 'user', [{ type: 'text', text }])
@@ -122,8 +146,30 @@ export async function askService(question: string) {
   navigate('/service')
 }
 export function prepare(mode: Mode, question: string) { session.value.mode = mode; session.value.draft = question }
+export function prepareOrderLookup(orderId: string) {
+  const id = orderId.trim()
+  if (!id) return
+  createSession()
+  session.value.title = `订单 ${id} · 查询`
+  session.value.mode = 'auto'
+  session.value.draft = `查询订单 ${id} 的物流和售后资格`
+}
 function append(target: Session, role: MessageRole, blocks: Block[], runId?: string) { target.messages.push({ id: uid('message'), role, blocks, runId }) }
 type MessageRole = 'user' | 'assistant'
+function textFromMessageBlocks(blocks: unknown[]): string {
+  return blocks.map(block => {
+    if (!block || typeof block !== 'object' || !('text' in block)) return ''
+    const text = (block as { text?: unknown }).text
+    return typeof text === 'string' ? text : ''
+  }).join('\n').trim()
+}
+
+function titleForRun(messages: SessionDetail['messages'], runId: string, fallback: string): string {
+  const question = messages.find(item => item.role === 'user' && item.run_id === runId)
+  const text = question ? textFromMessageBlocks(question.blocks) : ''
+  return text || fallback
+}
+
 function recordReadEvent(run: Run, event: StreamEvent) {
   if (!run.sessionId) return
   const controller = sessionReads.get(run.sessionId)
@@ -226,13 +272,15 @@ export async function send(text?: string, forcedMode?: Mode) {
     return
   }
   if (mode === 'auto') {
-    await sendUnified(target, question)
+    if (serviceCases[target.id] || target.catalogSkuHint) await sendUnified(target, question)
+    else await sendAuto(target, question)
     return
   }
 }
 
 const knowledgeClients = new Map<string, AnalyticsClient>()
 const analyticsClients = new Map<string, AnalyticsClient>()
+const autoClients = new Map<string, AnalyticsClient>()
 const sessionReads = new Map<string, AbortController>()
 const cancellationRequests = new Set<string>()
 const runRenderers = new Map<string, { run: Run; controller: AbortController; current: Run;
@@ -258,8 +306,8 @@ function rememberReference(localId: string, mode: Mode, sessionId: string, runId
   }
 }
 
-function readClient(localId: string, mode: 'analytics' | 'knowledge'): AnalyticsClient {
-  const clients = mode === 'knowledge' ? knowledgeClients : analyticsClients
+function readClient(localId: string, mode: 'analytics' | 'knowledge' | 'auto'): AnalyticsClient {
+  const clients = mode === 'knowledge' ? knowledgeClients : mode === 'analytics' ? analyticsClients : autoClients
   let client = clients.get(localId)
   if (!client) {
     const saved = listSessionReferences(localId).find(item => item.mode === mode)
@@ -369,6 +417,47 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = error instanceof Error ? error.message : '统一服务请求失败，请刷新核对。'
+    notify(tracked.error)
+    needsRecovery.add(target.id)
+    sessionRecovery[target.id] = { status: 'error', message: tracked.error }
+  } finally {
+    finishRead(target.id, controller)
+  }
+}
+
+async function sendAuto(target: Session, question: string, input?: PendingInput) {
+  const controller = beginRead(target.id)
+  const localRunId = uid('run')
+  const run: Run = { id: localRunId, sessionId: target.id, title: question, mode: 'auto', status: 'queued',
+    createdAt: now(), source: 'backend', steps: [], blocks: [] }
+  state.runs.unshift(run)
+  const tracked = state.runs[0]!
+  append(target, 'assistant', [], localRunId)
+  navigate(`/sessions/${target.id}`)
+  try {
+    const client = readClient(target.id, 'auto')
+    const receive = (event: StreamEvent) => { if (ownsRead(target.id, controller)) recordReadEvent(tracked, event) }
+    const result = input
+      ? await client.resume(input.id, input.version, question, receive, controller.signal, 'auto')
+      : await client.run(question, receive, controller.signal, 'auto')
+    if (!ownsRead(target.id, controller)) return
+    flushRunRendering(tracked)
+    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status,
+      blocks: result.blocks, decisionSummary: result.decisionSummary })
+    if (result.error) tracked.error = result.error
+    const reply = target.messages.find(item => item.runId === localRunId)
+    if (reply) reply.blocks = tracked.blocks
+    if (result.interaction && result.status === 'waiting_input' && !tracked.displayFrozen) {
+      state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version,
+        question: result.interaction.question, source: 'auto', backend: true }
+    } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
+  } catch (error) {
+    if (!ownsRead(target.id, controller)) return
+    if (settleUnsentRequest(tracked, error)) return
+    if (retainStopIntent(tracked, error)) return
+    flushRunRendering(tracked)
+    if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
+    tracked.error = error instanceof Error ? error.message : '无法读取统一工作台任务，请核对服务端状态。'
     notify(tracked.error)
     needsRecovery.add(target.id)
     sessionRecovery[target.id] = { status: 'error', message: tracked.error }
@@ -501,9 +590,8 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       target.mode = reference.mode
       target.title = detail.title === '新会话' ? `已恢复的${modeLabels[reference.mode]}会话` : detail.title ?? `已恢复的${modeLabels[reference.mode]}会话`
       if (current) { serviceCases[localId] = current; unifiedClient.bind(localId, detail.session_id, current.case_id) }
-      else if (reference.mode === 'auto') unifiedClient.bind(localId, detail.session_id)
-      if (reference.mode === 'analytics' || reference.mode === 'knowledge') {
-        const clients = reference.mode === 'knowledge' ? knowledgeClients : analyticsClients
+      if (reference.mode === 'analytics' || reference.mode === 'knowledge' || reference.mode === 'auto') {
+        const clients = reference.mode === 'knowledge' ? knowledgeClients : reference.mode === 'analytics' ? analyticsClients : autoClients
         clients.delete(localId)
         readClient(localId, reference.mode)
       }
@@ -513,7 +601,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       }
       if (current && snapshot.status === 'completed') serviceContexts[localId] = readServiceContext(snapshot.result, current, snapshot.run_id)
       const tracked = reactive(reduceRunSnapshot({ ...createEventRun(snapshot, reference.mode), sessionId: localId,
-        title: target.title, createdAt: snapshot.created_at ?? '已恢复记录' }, snapshot))
+        title: titleForRun(detail.messages, snapshot.run_id, target.title), createdAt: snapshot.created_at ?? '已恢复记录' }, snapshot))
       state.runs.unshift(tracked)
       const interaction = eventRecord(eventRecord(snapshot.result)?.interaction)
       const caseInteraction = current && snapshot.status === 'waiting_input' ? readCaseInteraction(snapshot.result, current, snapshot.run_id) : undefined
@@ -524,7 +612,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
         question: caseInteraction.question, source: 'auto', backend: true }
       if (snapshot.status === 'waiting_input' && interaction && typeof interaction.interaction_id === 'string'
         && typeof interaction.interaction_version === 'number' && typeof interaction.question === 'string'
-        && reference.mode !== 'service' && reference.mode !== 'auto') {
+        && reference.mode !== 'service') {
         state.inputs[localId] = { id: interaction.interaction_id, version: interaction.interaction_version,
           question: interaction.question, source: reference.mode, backend: true }
       }
@@ -533,13 +621,24 @@ export async function restoreSession(localId: string = state.sessionId, force = 
         if (!assistant) append(target, 'assistant', tracked.blocks, tracked.id)
         const receive = (event: StreamEvent) => { if (ownsRead(localId, controller)) recordReadEvent(tracked, event) }
         sessionRecovery[localId] = { status: 'ready' }
-        if (reference.mode === 'auto') {
-          if (!caseId) throw new Error('服务问题尚未登记完整，请先核对服务端记录。')
+        if (reference.mode === 'auto' && caseId) {
           const result = await unifiedClient.resume(snapshot, caseId, receive, controller.signal)
           if (!ownsRead(localId, controller)) return
           applyUnified(target, tracked, result)
+        } else if (reference.mode === 'auto') {
+          const result = await readClient(localId, 'auto').resumeRun(snapshot, receive, controller.signal, 'auto')
+          if (!ownsRead(localId, controller)) return
+          flushRunRendering(tracked)
+          commitRunView(tracked, { ...tracked, status: result.status, blocks: result.blocks, steps: result.steps,
+            error: result.error, decisionSummary: result.decisionSummary })
+          const reply = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
+          if (reply) reply.blocks = tracked.blocks
+          if (result.status === 'waiting_input' && result.interaction && !tracked.displayFrozen) state.inputs[localId] = {
+            id: result.interaction.interaction_id, version: result.interaction.interaction_version,
+            question: result.interaction.question, source: 'auto', backend: true,
+          }
         } else {
-          const result = await readClient(localId, reference.mode).resumeRun(snapshot, receive, controller.signal)
+          const result = await readClient(localId, reference.mode).resumeRun(snapshot, receive, controller.signal, reference.mode)
           if (!ownsRead(localId, controller)) return
           flushRunRendering(tracked)
           commitRunView(tracked, { ...tracked, status: result.status, blocks: result.blocks, steps: result.steps, error: result.error, decisionSummary: result.decisionSummary })
@@ -562,7 +661,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       removeSessionReference(localId, reading.mode)
       if (reading.mode === 'knowledge') knowledgeClients.delete(localId)
       if (reading.mode === 'analytics') analyticsClients.delete(localId)
-      if (reading.mode === 'auto') unifiedClient.unbind(localId)
+      if (reading.mode === 'auto') { unifiedClient.unbind(localId); autoClients.delete(localId) }
     }
     needsRecovery.add(localId)
     target.messages = []
@@ -627,7 +726,7 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     const client = readClient(target.id, 'knowledge')
     const receive = (event: StreamEvent) => { if (ownsRead(target.id, controller)) recordReadEvent(tracked, event) }
     const result = input
-      ? await client.resume(input.id, input.version, question, receive, controller.signal)
+      ? await client.resume(input.id, input.version, question, receive, controller.signal, 'knowledge')
       : await client.run(question, receive, controller.signal, 'knowledge')
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
@@ -770,12 +869,13 @@ export async function answerInput(answer: string, interactionId?: string, versio
   if (pending.source === 'auto') {
     target.draft = ''
     append(target, 'user', [{ type: 'text', text: '已提交补充信息或选择。' }])
-    await sendUnified(target, answer, pending)
+    if (serviceCases[target.id]) await sendUnified(target, answer, pending)
+    else await sendAuto(target, answer, pending)
     return
   }
   if (pending.source === 'knowledge' && pending.backend) {
     target.draft = ''
-    append(target, 'user', [{ type: 'text', text: '已选择本次使用的资料。' }])
+    append(target, 'user', [{ type: 'text', text: '已提交资料范围补充或选择。' }])
     await sendKnowledge(target, answer, pending)
     return
   }
@@ -811,6 +911,9 @@ export async function abandonInput() {
       if (!ownsRead(target.id, controller)) return
       serviceCases[target.id] = value
       delete serviceContexts[target.id]
+    }
+    if (pending?.source === 'auto' && !current && pending.backend) {
+      await readClient(target.id, 'auto').abandon(pending.id, pending.version, controller.signal)
     }
     if (!ownsRead(target.id, controller)) return
     delete state.inputs[target.id]

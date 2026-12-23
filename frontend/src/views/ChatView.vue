@@ -55,7 +55,7 @@ onMounted(() => {
   scrollToBottom()
 })
 onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(scrollFrame) })
-const landing = computed(() => !session.value.messages.length && !props.analytics)
+const landing = computed(() => !session.value.messages.length && session.value.mode === 'auto' && !props.analytics)
 const features: { mode: Mode; title: string; description: string; question: string; icon: string; number: string }[] = [
   { mode: 'knowledge', title: '知识问答', description: '检索产品手册与企业文档，提供可追溯引用。', question: '根据设备操作手册，说明启动前的检查事项', icon: 'book-open', number: '01' },
   { mode: 'analytics', title: '智能问数', description: '用自然语言查询销售数仓中的地区、商品与订单指标。', question: '统计去年各地区的销售总额', icon: 'chart-column', number: '02' },
@@ -64,8 +64,8 @@ const features: { mode: Mode; title: string; description: string; question: stri
 ]
 const analyticsSuggestions = [
   '统计去年各地区的销售总额',
-  '按商品查看本月销售数量',
-  '查询最近订单的业务明细',
+  '统计去年订单数',
+  '按地区统计去年平均订单金额',
 ]
 function choose(mode: Mode, question: string) { if (mode === 'service') void askService(question); else { prepare(mode, question); document.getElementById('task-input')?.focus() } }
 function messageSource(message: Message): string {
@@ -122,6 +122,6 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
     </template>
     </div>
     </div>
-    <div class="chat-composer-area"><Transition name="slide-fade"><button v-if="!following" class="button secondary scroll-to-bottom" @click="scrollToBottom(true)">回到底部 <Icon name="arrow-up" :size="16" /></button></Transition><Composer /></div>
+    <div class="chat-composer-area"><Transition name="slide-fade"><button v-if="!following" class="button secondary scroll-to-bottom" @click="scrollToBottom(true)">回到底部 <Icon name="arrow-up" :size="16" /></button></Transition><Composer :show-mode-picker="false" /></div>
   </section>
 </template>

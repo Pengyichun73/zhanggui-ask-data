@@ -40,7 +40,7 @@ export type Block = DeliveryMetadata & (
   | { type: 'chart'; schemaVersion: 'analytics-blocks.v1'; tableId: string; kind: 'bar'; xKey: string; series: { columnKey: string; metricId: string }[] }
   | { type: 'unsupported'; reason: 'unsupported_type' | 'unsupported_version' | 'invalid_block' }
 )
-export interface Step { id?: string; title: string; status: 'pending' | 'running' | 'completed' | 'failed' }
+export interface Step { id?: string; title: string; status: 'pending' | 'running' | 'completed' | 'failed'; durationMs?: number }
 export interface Message { id: string; role: 'user' | 'assistant'; blocks: Block[]; runId?: string }
 export interface Run { id: string; sessionId?: string; title: string; mode: Mode | 'document'; status: RunStatus; steps: Step[]; createdAt: string; error?: string; blocks: Block[]; note?: string; source?: 'demo' | 'backend'; backendRunId?: string; lastEventSequence?: number; deliveryAttempt?: number; deliveryVersions?: Record<string, number>; executionChannel?: RunExecutionChannel; queueWaitMs?: number | null; displayFrozen?: boolean; cancelControl?: CancelControlState; contentResetSequence?: number; readDenied?: boolean; decisionSummary?: import('./services/decision-summary').DecisionSummary }
 export interface Session { id: string; title: string; messages: Message[]; draft: string; mode: Mode; catalogSkuHint?: string; attachments: { id: string; name: string; size: number }[] }

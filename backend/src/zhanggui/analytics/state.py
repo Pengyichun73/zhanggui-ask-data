@@ -6,6 +6,7 @@ from typing import Any, TypedDict
 
 class DataAgentState(TypedDict, total=False):
     query: str
+    non_monetary_mcp: bool
     keywords: list[str]
     keyword_vectors: list[list[float]]
     fast_path: bool

@@ -37,8 +37,8 @@ function remove(id: string) {
 </template>
 
 <style scoped>
-.compare-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg-surface); border-right: 1px solid var(--border); }
-.compare-table thead th:first-child { background: var(--bg-subtle); }
+.compare-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); border-right: 1px solid var(--color-border); }
+.compare-table thead th:first-child { background: var(--color-surface-subtle); }
 .compare-table tbody th:first-child { max-width: 180px; }
 .compare-table .comparison-status { display: block; margin-top: var(--space-4); font-weight: var(--weight-regular); }
 </style>

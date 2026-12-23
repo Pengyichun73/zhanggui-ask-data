@@ -19,6 +19,7 @@ from zhanggui.analytics.sql_guard import ensure_explainable_sql, ensure_grouping
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
+from zhanggui.mcp.policy import ensure_non_monetary_analytics_query, ensure_non_monetary_analytics_sql
 from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
 
@@ -87,7 +88,7 @@ class AnalyticsExecutor:
         self._sessions = session_factory
         self._catalog = MetaCatalog(session_factory.get("meta"))
 
-    async def _deterministic(self, query: str) -> dict[str, Any] | None:
+    async def _deterministic(self, query: str, *, non_monetary_mcp: bool = False) -> dict[str, Any] | None:
         if not self._settings.analytics_deterministic_enabled:
             return None
         plan = parse_query(query)
@@ -104,6 +105,8 @@ class AnalyticsExecutor:
                     repository = MetaRepository(meta_session, await self._catalog.get())
                     state = await compile_query(plan, repository, warehouse)
                 async with _query_step("validate_sql", "校验 SQL"):
+                    if non_monetary_mcp:
+                        ensure_non_monetary_analytics_sql(state["sql"])
                     ensure_explainable_sql(state["sql"])
                     ensure_grouping_intent(query, state["sql"])
                     try:
@@ -120,7 +123,7 @@ class AnalyticsExecutor:
         logger.info("analytics.query.completed", extra={
             "deterministic": True, "result_rows": len(rows), "truncated": truncated,
         })
-        return {"schema_version": RESULT_VERSION, "blocks": to_blocks(state)}
+        return {"schema_version": RESULT_VERSION, "blocks": to_blocks(state), "processing_path": "deterministic"}
 
     @asynccontextmanager
     async def _dependencies(self) -> AsyncIterator[DataAgentContext]:
@@ -176,9 +179,13 @@ class AnalyticsExecutor:
                 503,
             )
         ensure_query_contract(query)
+        mcp_request = payload.get("mcp_request")
+        non_monetary_mcp = isinstance(mcp_request, dict) and mcp_request.get("non_monetary_analytics") is True
+        if non_monetary_mcp:
+            ensure_non_monetary_analytics_query(query)
 
         try:
-            deterministic_result = await self._deterministic(query)
+            deterministic_result = await self._deterministic(query, non_monetary_mcp=non_monetary_mcp)
             if deterministic_result is not None:
                 return deterministic_result
             async with self._dependencies() as agent_context:
@@ -189,7 +196,7 @@ class AnalyticsExecutor:
                 active_steps: dict[str, dict[str, Any]] = {}
                 try:
                     stream = graph.astream(
-                        {"query": query}, context=agent_context,
+                        {"query": query, "non_monetary_mcp": non_monetary_mcp}, context=agent_context,
                         config=invocation_config(version=version), stream_mode=["custom", "values"],
                     )
                     async with aclosing(stream):
@@ -218,4 +225,4 @@ class AnalyticsExecutor:
         logger.info("analytics.query.completed", extra={
             "result_rows": len(state.get("rows") or []), "truncated": bool(state.get("truncated")),
         })
-        return {"schema_version": RESULT_VERSION, "blocks": to_blocks(state)}
+        return {"schema_version": RESULT_VERSION, "blocks": to_blocks(state), "processing_path": "model"}

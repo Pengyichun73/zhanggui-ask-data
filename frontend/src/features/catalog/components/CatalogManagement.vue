@@ -4,7 +4,7 @@ import { catalogClient, catalogMediaUrl, readGallery } from '../../../services/c
 import { catalogWriting, loadCatalogCommand, managementApi, pendingCatalogCommand, readCatalogAccess, recoverCatalogCommand, retryCatalogCommand, runCatalogCommand } from '../../../services/catalog-management'
 import { useCatalogRead } from '../useCatalogRead'
 import type { CatalogGallery } from '../types'
-import { DEFAULT_BLUEPRINT_PRESETS, getSchematicSvg, resolveBlueprintKey } from '../blueprints'
+import { blueprintLabel, blueprintOrder, getSchematicSvg, resolveBlueprintKey } from '../blueprints'
 import AppSelect from '../../../components/AppSelect.vue'
 import CatalogGovernance from './CatalogGovernance.vue'
 import SpecReview from './SpecReview.vue'
@@ -40,16 +40,17 @@ const blocked = computed(() => catalogWriting.value || uploading.value || !!pend
 const images = computed(() => ordered.value.flatMap(id => gallery.value?.images.filter(image => image.id === id) ?? []))
 const blueprint = computed(() => form.value.category_id ? resolveBlueprintKey(form.value.category_id, metadata.data.value?.items.find(item => item.id === form.value.category_id)?.name ?? '') : null)
 const categoryOptions = computed(() => metadata.data.value?.items.map(category => ({ value: category.id, label: category.name })) ?? [])
-const blueprintChoices = computed(() => DEFAULT_BLUEPRINT_PRESETS.map(preset => {
-  const category = metadata.data.value?.items.find(item => resolveBlueprintKey(item.id, item.name) === preset.id)
-  return { ...preset, category }
+const blueprintChoices = computed(() => [...(metadata.data.value?.items ?? [])].sort((first, second) => blueprintOrder(first.id) - blueprintOrder(second.id)).map(category => {
+  const id = resolveBlueprintKey(category.id, category.name)
+  return { category, id, label: blueprintLabel(id) }
 }))
 const currentCategory = computed(() => metadata.data.value?.items.find(item => item.id === form.value.category_id))
+const currentBlueprintLabel = computed(() => blueprintLabel(blueprint.value))
 const blueprintNotice = ref('')
-function selectBlueprint(categoryId: string | undefined, label: string) {
-  if (props.skuId || !categoryId) return
+function selectBlueprint(categoryId: string, label: string) {
+  if (props.skuId || blocked.value || review.value || !metadata.data.value?.items.some(category => category.id === categoryId)) return
   form.value.category_id = categoryId
-  blueprintNotice.value = `已联动切换至${label}，可在细分类目中继续微调。`
+  blueprintNotice.value = `已切换至${label}品类，蓝图仅作为无实拍图时的默认外观。`
 }
 function focusGallery() { document.getElementById('product-gallery-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 const dirtyGallery = computed(() => gallery.value && (defaultId.value !== gallery.value.images.find(image => image.isDefault)?.id || ordered.value.join(',') !== gallery.value.images.map(image => image.id).join(',')))
@@ -201,7 +202,22 @@ onBeforeUnmount(() => { active = false })
       <h2>商品基本资料</h2><fieldset :disabled="blocked || !!review"><legend>{{ skuId ? `当前目录版本 ${expectedVersion}` : '在现有类目中创建独立商品' }}</legend>
       <section class="form-section"><h3>基础标识</h3><div class="admin-form-grid"><label class="facet-field">细分类目 <span class="required-mark">*</span><AppSelect v-model="form.category_id" :options="categoryOptions" :disabled="!!skuId || blocked || !!review" required aria-label="细分类目" placeholder="选择已登记类目" /></label><label class="facet-field">名称 <span class="required-mark">*</span><input v-model="form.name" class="admin-input" required maxlength="255" /></label><label class="facet-field">品牌 <span class="required-mark">*</span><input v-model="form.brand" class="admin-input" required maxlength="128" /></label><label class="facet-field">型号 <span class="required-mark">*</span><input v-model="form.model_code" class="admin-input" required maxlength="191" /></label><label class="facet-field">系列<input v-model="form.series" class="admin-input" maxlength="128" /></label><label class="facet-field">型号说明<input v-model="form.variant_label" class="admin-input" maxlength="128" /></label></div></section>
       <section class="form-section"><h3>厂商出处与说明</h3><div class="admin-form-grid"><label class="facet-field">资料标题 <span class="required-mark">*</span><input v-model="form.source_title" class="admin-input" required maxlength="255" /></label><label class="facet-field">厂商来源URL<input v-model="form.source_url" class="admin-input" type="url" maxlength="2048" placeholder="可留空；仅允许厂商HTTPS域名" /></label><label class="facet-field full-span">基本说明<textarea v-model="form.description" class="admin-textarea" maxlength="8000" rows="3"></textarea></label><label class="facet-field full-span">来源说明 <span class="required-mark">*</span><textarea v-model="form.source_note" class="admin-textarea" required maxlength="8000" rows="3"></textarea></label></div></section>
-      <section class="form-section blueprint-section"><h3>默认外观蓝图</h3><template v-if="!skuId"><p class="catalog-reading-note">点击下方品类蓝图可快速切换对应类目（无实拍图时自动作为默认外观，不写入技术规格）。</p><p v-if="blueprintNotice" role="status">{{ blueprintNotice }}</p><div class="blueprint-picker" role="list" aria-label="按类目自动匹配的蓝图库"><button v-for="preset in blueprintChoices" :key="preset.id" type="button" :class="['blueprint-opt', { 'is-selected': blueprint === preset.id }]" :disabled="!preset.category" :aria-pressed="blueprint === preset.id" @click="selectBlueprint(preset.category?.id, preset.category?.name ?? preset.label)"><span aria-hidden="true" v-html="getSchematicSvg(preset.id)"></span><span>{{ preset.label }}{{ blueprint === preset.id ? ' · 自动' : '' }}</span><small>{{ preset.category ? preset.category.name : '暂无对应类目' }}</small></button></div></template><article v-else class="blueprint-preview"><span aria-hidden="true" v-html="getSchematicSvg(blueprint)"></span><div><strong>{{ currentCategory?.name ?? '当前类目' }}</strong><p>当图库为空时生效；现有商品不在此更改类目。</p><button type="button" class="button secondary" @click="focusGallery">前往上传实拍图</button></div></article></section>
+      <section class="form-section blueprint-section">
+        <h3>默认外观蓝图</h3>
+        <template v-if="!skuId">
+          <p class="catalog-reading-note">点击下方品类蓝图可切换对应类目；无商品图时自动作为默认外观，不写入技术规格。</p>
+          <p v-if="blueprintNotice" class="blueprint-notice" role="status">{{ blueprintNotice }}</p>
+          <div class="blueprint-picker" role="group" aria-label="选择商品类目和默认外观蓝图">
+            <button v-for="choice in blueprintChoices" :key="choice.category.id" type="button" :class="['blueprint-opt', { 'is-selected': form.category_id === choice.category.id }]" :aria-pressed="form.category_id === choice.category.id" :disabled="blocked || !!review" @click="selectBlueprint(choice.category.id, choice.category.name)">
+              <span class="blueprint-opt-art" aria-hidden="true" v-html="getSchematicSvg(choice.id)"></span>
+              <span class="blueprint-opt-name">{{ choice.category.name }}<span v-if="form.category_id === choice.category.id" class="blueprint-opt-check" aria-hidden="true">✓</span></span>
+              <small>{{ choice.label }}蓝图 · 品类示意，非实拍</small>
+            </button>
+          </div>
+          <p v-if="!blueprintChoices.length" class="catalog-reading-note">类目尚不可读，请使用上方重新读取入口，不提供虚构类目。</p>
+        </template>
+        <article v-else class="blueprint-preview"><span aria-hidden="true" v-html="getSchematicSvg(blueprint)"></span><div><strong>{{ currentCategory?.name ?? '当前类目' }}</strong><p>当前蓝图：{{ currentBlueprintLabel }}。无商品图时显示品类示意，不代表实物，不写入技术规格。</p><button type="button" class="button secondary" @click="focusGallery">前往上传实拍图</button></div></article>
+      </section>
       <div class="form-actions"><p class="catalog-reading-note">技术参数未登记时保持未知，不根据名称自动补齐。</p><button class="btn-primary tactile" type="submit">核对保存内容</button></div></fieldset>
       <section v-if="review" class="catalog-read-state"><h2>确认目录变更</h2><dl class="management-review"><div v-for="(value, field) in review" :key="field"><dt>{{ ({name:'名称',brand:'品牌',model_code:'型号',series:'系列',variant_label:'型号说明',description:'基本说明',source_title:'资料标题',source_url:'厂商链接',source_note:'来源说明',category_id:'类目',expected_version:'基准版本'} as Record<string,string>)[field] ?? '目录字段' }}</dt><dd>{{ value ?? '未填写' }}</dd></div></dl><button class="btn-primary tactile" type="button" :disabled="blocked" @click="save">确认保存到目录</button><button class="btn-secondary tactile" type="button" :disabled="blocked" @click="review = null">返回修改</button></section>
     </form>

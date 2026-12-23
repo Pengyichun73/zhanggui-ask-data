@@ -21,7 +21,7 @@ def fixture(**options):
 
 
 @pytest.mark.asyncio
-async def test_first_text_timeout_closes_model_and_returns_only_guarded_extracts():
+async def test_first_text_timeout_closes_model_without_extractive_fallback():
     executor, chunks, guard = fixture()
     closed = asyncio.Event()
 
@@ -37,10 +37,11 @@ async def test_first_text_timeout_closes_model_and_returns_only_guarded_extracts
                 closed.set()
 
     executor._llm = Model()
-    text, fallback = await executor.answer_with_fallback("如何保存", chunks, guard=guard)
-    assert fallback and chunks[0].content in text and "[1]" in text and "不是完整排查结论" in text
+    with pytest.raises(PlatformError) as caught:
+        await executor.answer_with_fallback("如何保存", chunks, guard=guard)
+    assert caught.value.code == "KNOWLEDGE_FIRST_TEXT_TIMEOUT"
     assert closed.is_set() and executor._llm.calls == 1
-    guard.assert_awaited_once()
+    guard.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -5,7 +5,7 @@ import { catalogHref } from '../catalog-query'
 const props = defineProps<{ metadata: CatalogMetadata; query: CatalogQuery }>()
 const nav = ref<HTMLElement>()
 let observer: ResizeObserver | undefined
-function href(domain: string | null) { return catalogHref({ ...props.query, domain, category_id: null, brand: null, filters: [], offset: 0 }) }
+function href(domain: string | null) { return catalogHref({ ...props.query, domain, category_id: null, brand: null, brands: [], filters: [], offset: 0 }) }
 async function revealSelection() {
   await nextTick()
   const node = nav.value

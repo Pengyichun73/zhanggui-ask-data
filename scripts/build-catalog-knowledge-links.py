@@ -9,6 +9,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KB = ROOT / "知识库"
+EXCLUDED_PRODUCT_IDS = {
+    "medela-harmony",
+    "medela-solo",
+    "medela-solo-hands-free",
+    "medela-swing-maxi",
+    "medela-swing-maxi-hands-free",
+}
 
 
 def source_for(product_id: str) -> dict:
@@ -23,6 +30,8 @@ def main() -> None:
     links = json.loads((ROOT / ".deploy" / "knowledge-upload" / "published-links.json").read_text(encoding="utf-8"))
     items = []
     for item in links["items"]:
+        if item["product_id"] in EXCLUDED_PRODUCT_IDS:
+            continue
         source = source_for(item["product_id"])
         items.append({
             "link_id": f"sku-{item['product_id']}-{item['document_id'][:8]}",
@@ -51,10 +60,10 @@ def main() -> None:
         "evidence_scope": "只收录已确认并回读为 published 的资料；不收录 partial/found 网页、系列/组合 PDF 或失败资料。",
         "document_count": len(items),
         "linked_sku_count": len(product_ids),
-        "published_count": links["published_count"],
-        "chunked_count": links["chunked_count"],
-        "embedded_count": links["embedded_count"],
-        "indexed_count": links["indexed_count"],
+        "published_count": sum(item["status"] == "published" for item in items),
+        "chunked_count": sum(item["chunk_count"] > 0 for item in items),
+        "embedded_count": sum(item["embedded_chunks"] > 0 for item in items),
+        "indexed_count": sum(item["indexed_chunks"] > 0 for item in items),
         "links": items,
     }
     output = KB / "catalog-220-knowledge-links-v1.json"

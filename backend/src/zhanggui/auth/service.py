@@ -21,7 +21,9 @@ DUMMY_PASSWORD = hash_password("not-a-real-account-password")
 def account_view(account, access):
     return {"id": account.id, "username": account.username, "display_name": account.display_name,
             "active": account.active, "must_change_password": account.must_change_password,
-            "roles": access["roles"], "permissions": access["permissions"]}
+            "roles": access["roles"], "permissions": access["permissions"],
+            "avatar_preset": account.avatar_preset, "avatar_url":
+            f"/api/v1/auth/avatars/{account.id}?v={int(account.avatar_updated_at.timestamp())}" if account.avatar_object_key and account.avatar_updated_at else None}
 
 
 async def account_lock(session):
@@ -109,6 +111,64 @@ class AuthService:
             account.failed_attempts, account.locked_until, account.updated_at = 0, None, utc_now_naive()
             await session.execute(delete(AppLoginSession).where(AppLoginSession.account_id == account.id))
             audit_account(session, account.owner_id, "account.password.changed", account.id, {})
+
+    async def update_profile(self, account_id, display_name=None, avatar_preset=None):
+        from zhanggui.auth.avatar_media import validate_preset
+        async with self.factory() as session, session.begin():
+            account = await session.get(AppAccount, account_id, with_for_update=True)
+            if account is None or not account.active:
+                raise PlatformError("APP_LOGIN_REQUIRED", "请重新登录应用。", 401)
+            if display_name is not None:
+                value = display_name.strip()
+                if not value or len(value) > 80 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+                    raise PlatformError("PROFILE_INVALID", "显示名称长度或字符不符合要求。", 422)
+                account.display_name = value
+            if avatar_preset is not None:
+                account.avatar_preset = validate_preset(avatar_preset)
+                account.avatar_object_key = None
+            account.avatar_updated_at = utc_now_naive()
+            account.updated_at = utc_now_naive()
+            return account_view(account, await role_access(session, account.owner_id))
+
+    async def save_avatar(self, account_id, settings, data: bytes, content_type: str):
+        from zhanggui.auth.avatar_media import remove_avatar, write_avatar
+        from zhanggui.catalog.media import transcode
+        image_data, _, _ = transcode(data, content_type)
+        key = f"avatars/{account_id}/{uuid.uuid4().hex}.webp"
+        await asyncio.to_thread(write_avatar, settings, key, image_data)
+        old_key = None
+        async with self.factory() as session, session.begin():
+            account = await session.get(AppAccount, account_id, with_for_update=True)
+            if account is None or not account.active:
+                await asyncio.to_thread(remove_avatar, settings, key)
+                raise PlatformError("APP_LOGIN_REQUIRED", "请重新登录应用。", 401)
+            old_key = account.avatar_object_key
+            account.avatar_object_key, account.avatar_updated_at = key, utc_now_naive()
+            result = account_view(account, await role_access(session, account.owner_id))
+        if old_key:
+            await asyncio.to_thread(remove_avatar, settings, old_key)
+        return result
+
+    async def avatar_key(self, account_id, viewer_id):
+        async with self.factory() as session:
+            viewer = await session.get(AppAccount, viewer_id)
+            account = await session.get(AppAccount, account_id)
+            if viewer is None or account is None or (viewer.id != account.id and viewer.owner_id != account.owner_id):
+                raise PlatformError("RESOURCE_NOT_FOUND", "头像不存在。", 404)
+            if not account.avatar_object_key:
+                raise PlatformError("RESOURCE_NOT_FOUND", "该账号使用默认头像。", 404)
+            return account.avatar_object_key
+
+    async def remove_avatar(self, account_id, settings):
+        from zhanggui.auth.avatar_media import remove_avatar
+        async with self.factory() as session, session.begin():
+            account = await session.get(AppAccount, account_id, with_for_update=True)
+            if account is None:
+                raise PlatformError("APP_LOGIN_REQUIRED", "请重新登录应用。", 401)
+            key = account.avatar_object_key
+            account.avatar_object_key, account.avatar_updated_at = None, utc_now_naive()
+        if key:
+            await asyncio.to_thread(remove_avatar, settings, key)
 
     async def require_super(self, session, actor_id):
         actor = await session.get(AppAccount, actor_id, with_for_update=True)

@@ -114,6 +114,7 @@ def create_app(
     app.state.knowledge_upload_gate = asyncio.Semaphore(1)
     app.state.catalog_image_read_gate = asyncio.Semaphore(8)
     app.state.admin_proposal_gate = asyncio.Semaphore(2)
+    app.state.catalog_requirement_gate = asyncio.Semaphore(4)
 
     @app.exception_handler(PlatformError)
     async def platform_error_handler(_: Request, error: PlatformError) -> JSONResponse:

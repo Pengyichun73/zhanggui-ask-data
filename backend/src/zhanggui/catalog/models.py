@@ -99,3 +99,10 @@ class ImportBatch(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     fingerprint: Mapped[str] = mapped_column(String(64))
     imported_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+
+
+class RequirementRateLimit(Base):
+    __tablename__ = "catalog_requirement_rate_limits"
+    bucket: Mapped[str] = mapped_column(String(128), primary_key=True)
+    attempts: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

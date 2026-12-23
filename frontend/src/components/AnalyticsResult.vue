@@ -5,6 +5,7 @@ import { analyticsCsv } from '../services/analytics-export'
 import MetricBlock from './blocks/MetricBlock.vue'
 import ChartBlock from './blocks/ChartBlock.vue'
 import TableBlock from './blocks/TableBlock.vue'
+import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{ table: Extract<Block, { type: 'table' }>; metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
 const mode = ref<'table' | 'chart'>('table')
@@ -74,7 +75,7 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
     <p v-if="data.scope.limitSql" class="bi-notice">本次 SQL 包含行数限制，不能据此认定覆盖全部分组；导出仅包含已返回行。</p>
     <p v-if="data.truncated && mode === 'chart'" class="bi-notice">结果已被仓储截断，当前图表不代表全部分组。</p>
     <div :id="regionId" class="bi-result-body">
-      <template v-if="mode === 'chart' && selected"><label v-if="charts.length > 1" class="bi-series-selector">展示指标<select v-model="selection"><option v-for="block in charts" :key="block.series[0]?.columnKey" :value="block.series[0]?.columnKey">{{ seriesLabel(block) }}</option></select></label><ChartBlock :block="selected" :dataset="data" @show-table="showTable" /></template>
+      <template v-if="mode === 'chart' && selected"><label v-if="charts.length > 1" class="bi-series-selector">展示指标<AppSelect v-model="selection" aria-label="图表展示指标" size="sm" :options="charts.map(block => ({ value: block.series[0]?.columnKey ?? '', label: seriesLabel(block) }))" /></label><ChartBlock :block="selected" :dataset="data" @show-table="showTable" /></template>
       <TableBlock v-else :block="displayTable" />
     </div>
     <div class="bi-column-notes"><span v-for="column in columns" :key="column.key" class="muted small">{{ column.label }}：{{ column.unit ?? '单位未确认' }} · {{ column.precision === 'approximate' ? '近似值' : '原始精确数值' }}</span></div>

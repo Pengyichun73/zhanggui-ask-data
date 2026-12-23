@@ -2,6 +2,7 @@
 import { onMounted, onScopeDispose, ref } from 'vue'
 import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
+import AppSelect from '../components/AppSelect.vue'
 import { resolveBaseUrl } from '../services/analytics'
 import type { McpKey, McpStatus, McpTool } from '../services/mcp'
 
@@ -28,7 +29,7 @@ const callResult = ref('')
 const calling = ref(false)
 const preview = ref(false)
 const copyMessage = ref('')
-const stages = ['契约确认', '本机 A 批只读', '网页控制台', '有限公网接入', 'AI / 证据扩展']
+const stages = ['契约确认', '本机 A 批只读', '网页控制台', '有限公网接入', 'AI 服务任务', '原件与图示扩展']
 const clientTemplate = JSON.stringify({ mcpServers: { zhanggui: { type: 'http', url: 'https://ask-mcp.takagihub.online/mcp', headers: { Authorization: 'Bearer $ZHANGGUI_MCP_KEY' } } } }, null, 2)
 function switchMode(value: boolean) {
   if (busy.value || calling.value || loading.value) return
@@ -147,8 +148,8 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
     <p v-if="preview" class="mcp-preview-note" role="status">契约预览，不读取或修改凭据、不执行工具。阶段 2 的接口现已实现；此模式仅解释交互，不代表实时服务状态。</p>
     <section class="panel mcp-progress" aria-labelledby="mcp-progress-heading">
       <h2 id="mcp-progress-heading">接入实施进度</h2>
-      <p class="muted small">按项目实施记录展示，非实时连通探测；AI 与原件能力仍未开放。</p>
-      <ol><li v-for="(stage, index) in stages" :key="stage" :class="{ deferred: index === 4 }"><span>阶段 {{ index }}</span><strong>{{ stage }}</strong><small>{{ index === 4 ? '延后 · 未开放' : '已有实现 · 运行状态另行核对' }}</small></li></ol>
+      <p class="muted small">按项目实施记录展示，非实时连通探测；AI 任务已接入现有 Worker，原件与图示能力仍延后。</p>
+      <ol><li v-for="(stage, index) in stages" :key="stage" :class="{ deferred: index === 5 }"><span>阶段 {{ index }}</span><strong>{{ stage }}</strong><small>{{ index === 5 ? '延后 · 未开放' : index === 4 ? '本机协议 33/33、契约题 20/20 通过 · 2 个模型回答人工评分全 pass' : '已有实现 · 运行状态另行核对' }}</small></li></ol>
     </section>
     <div v-if="!preview" class="mcp-live">
     <section class="panel mcp-state" aria-labelledby="mcp-status-heading">
@@ -166,15 +167,15 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
       </div>
     </section>
     <div class="mcp-sections">
-       <section class="panel mcp-capabilities"><h2>受控工具目录</h2><div class="mcp-boundary"><strong>A 批 · 首期只读</strong><p>商品目录、本人会话与任务状态。不触发模型调用；基础设施与网络费用仍按原配置计算。</p></div><WorkbenchEmptyState v-if="!tools.length" icon="file-text" title="暂未读取到工具定义" description="当前页面不使用演示工具代替真实状态。请先读取 MCP 状态；配置或权限未就绪时不会展示可执行入口。" action-label="回到工作台" action-href="#/workspace" /><article v-for="tool in tools" :key="tool.name" class="mcp-tool"><h3>{{ tool.name }}</h3><p>{{ tool.description }}</p><p class="muted small">需要权限：{{ tool.required_scope }}</p><details><summary>查看真实参数定义</summary><pre>{{ JSON.stringify(tool.input_schema, null, 2) }}</pre></details></article><div class="mcp-boundary"><strong>B 批 · AI 任务默认关闭</strong><p>不开放问答提交或计费模型调用。</p></div><div class="mcp-boundary"><strong>C 批 · 原图原件延后</strong><p>不通过当前 MCP 提供知识库原件与签名资源。</p></div><p class="muted small">工具目录描述不等于执行授权。实际机器调用按Key权限与本人资源归属再次校验；当前未开放AI提交和业务写入。</p></section>
-      <section class="panel mcp-capabilities"><h2>只读请求与响应</h2><p>手动调用已登记工具，校验本人Key与网页身份一致。此处复用工具服务，不代表独立MCP协议连通。</p>
+       <section class="panel mcp-capabilities"><h2>受控工具目录</h2><div class="mcp-boundary"><strong>A 批 · 商品与本人资源</strong><p>商品目录、本人会话与任务状态，不提供知识原件。</p></div><WorkbenchEmptyState v-if="!tools.length" icon="file-text" title="暂未读取到工具定义" description="当前页面不使用演示工具代替真实状态。请先读取 MCP 状态；配置或权限未就绪时不会展示可执行入口。" action-label="回到工作台" action-href="#/workspace" /><article v-for="tool in tools" :key="tool.name" class="mcp-tool"><h3>{{ tool.name }}</h3><p>{{ tool.description }}</p><p class="muted small">需要权限：{{ tool.required_scope }}</p><details><summary>查看真实参数定义</summary><pre>{{ JSON.stringify(tool.input_schema, null, 2) }}</pre></details></article><div class="mcp-boundary"><strong>B 批 · AI 服务任务</strong><p>复用网站已有知识问答、商品咨询、经营问数和客服只读任务；任务提交后异步读取结果。</p></div><div class="mcp-boundary"><strong>C 批 · 原图原件延后</strong><p>不通过当前 MCP 提供知识库原件与签名资源。</p></div><p class="muted small">工具目录描述不等于执行授权。实际机器调用按Key权限、任务 owner 和服务边界再次校验；不开放订单、退款或其他业务写入。</p></section>
+      <section class="panel mcp-capabilities"><h2>受控请求与响应</h2><p>手动调用已登记工具，校验本人Key与网页身份一致。AI 工具只提交任务并返回回执，不在此处同步等待模型；此处复用工具服务，不代表独立MCP协议连通。</p>
         <p v-if="!status?.console_read_enabled" class="muted">当前配置未开放控制台调用。</p>
         <form v-else class="mcp-key-form" @submit.prevent="callTool">
-          <label>只读工具<select v-model="selectedTool" :disabled="calling"><option v-for="tool in tools" :key="tool.name" :value="tool.name">{{ tool.name }}</option></select></label>
+          <label>只读工具<AppSelect v-model="selectedTool" aria-label="选择只读工具" :disabled="calling" :options="tools.map(tool => ({ value: tool.name, label: tool.name }))" /></label>
           <label>JSON参数<textarea v-model="callArguments" rows="6" maxlength="16384" spellcheck="false" :disabled="calling" /></label>
           <label>本人MCP Key<input v-model="callKey" type="password" autocomplete="off" maxlength="50" :disabled="calling" /></label>
           <p class="muted small">仅填写本项目个人Key；不填写云凭据。Key不存浏览器存储，发送时清空输入，不自动重试。响应仅本人可见，请勿将客户资料分享给无权限人员。</p>
-          <button class="button secondary" type="submit" :disabled="calling || !callKey">{{ calling ? '读取中' : '执行一次只读查询' }}</button>
+          <button class="button secondary" type="submit" :disabled="calling || !callKey">{{ calling ? '请求中' : '执行一次受控调用' }}</button>
         </form>
         <p v-if="callError" role="alert">{{ callError }}</p><pre v-if="callResult" aria-label="工具读取结果">{{ callResult }}</pre>
         <button v-if="callResult" class="button secondary" type="button" @click="callResult = ''">清除结果显示</button>
@@ -190,7 +191,7 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
         <form class="mcp-key-form" @submit.prevent="createKey">
           <label>凭据名称<input v-model="label" required maxlength="80" autocomplete="off" :disabled="busy" /></label>
           <label>有效天数<input v-model.number="days" required type="number" min="1" max="90" step="1" :disabled="busy" /></label>
-          <fieldset :disabled="busy"><legend>只读权限</legend><label><input v-model="scopes" type="checkbox" value="catalog.read" />商品目录</label><label><input v-model="scopes" type="checkbox" value="platform.self.read" />本人会话与任务状态</label></fieldset>
+          <fieldset :disabled="busy"><legend>接入权限</legend><label><input v-model="scopes" type="checkbox" value="catalog.read" />商品目录</label><label><input v-model="scopes" type="checkbox" value="platform.self.read" />本人会话与任务状态</label><label><input v-model="scopes" type="checkbox" value="ai.submit" />提交 AI 任务</label><label><input v-model="scopes" type="checkbox" value="ai.result.read" />读取 AI 结果</label><label><input v-model="scopes" type="checkbox" value="ai.knowledge.read" />商品知识问答</label><label><input v-model="scopes" type="checkbox" value="ai.analytics.read" />非金额经营问数</label><label><input v-model="scopes" type="checkbox" value="ai.service.read" />客服只读咨询</label></fieldset>
           <label><input v-model="acknowledged" type="checkbox" :disabled="busy" />我理解第三方客户端将获得所选读取权限，并会安全保管Key。</label>
           <p v-if="issuanceUncertain" role="status">上次发放结果待核对。请重新读取状态及本人凭据列表，核对并撤销未保存的Key后再创建。</p>
           <button class="button secondary" type="submit" :disabled="busy || loading || issuanceUncertain || !acknowledged || !scopes.length || !!issuedKey">创建个人Key</button>
@@ -209,7 +210,7 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
       </div>
       <h3>客户端配置占位模板</h3><p>不含真实密钥。不同客户端的环境变量展开语法不同；请先确认客户端支持，再通过其安全环境配置注入个人 Key。</p><pre>{{ clientTemplate }}</pre><button class="button secondary" type="button" @click="copyTemplate">复制占位模板</button><p role="status">{{ copyMessage }}</p>
     </section>
-    <section class="panel mcp-capabilities" aria-labelledby="mcp-safety-heading"><h2 id="mcp-safety-heading">请求与响应的四项安全边界</h2><div class="mcp-principles"><article><h3>同一 Principal 身份</h3><p>网页调试时，个人 Key 必须属于当前身份；本人资源按后端归属校验。</p></article><article><h3>首期禁止写入</h3><p>仅发布 A 批只读工具，不提交 AI 任务、不改变业务数据。</p></article><article><h3>高熵个人密钥</h3><p>明文只显示一次，不写入浏览器存储；需要时主动撤销。</p></article><article><h3>网页与机器入口隔离</h3><p>网页登录使用 Access；机器入口使用个人 Key，不以 Key 替代网页登录。</p></article></div></section>
+    <section class="panel mcp-capabilities" aria-labelledby="mcp-safety-heading"><h2 id="mcp-safety-heading">请求与响应的四项安全边界</h2><div class="mcp-principles"><article><h3>同一 Principal 身份</h3><p>网页调试时，个人 Key 必须属于当前身份；本人资源按后端归属校验。</p></article><article><h3>业务写入隔离</h3><p>AI 工具只创建平台任务和客服咨询上下文，不开放订单、退款、售后状态变更或知识原件写入。</p></article><article><h3>高熵个人密钥</h3><p>明文只显示一次，不写入浏览器存储；需要时主动撤销。</p></article><article><h3>网页与机器入口隔离</h3><p>网页登录使用 Access；机器入口使用个人 Key，不以 Key 替代网页登录。</p></article></div></section>
     <p class="page-footnote">现有商品查询、知识问答与客服入口不依赖此页启停。</p>
   </section>
 </template>

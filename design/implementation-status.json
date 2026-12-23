@@ -1,5 +1,21 @@
 {
-  "updatedOn": "2026-12-18",
+  "updatedOn": "2026-12-22",
+  "unifiedChatRouting": {
+    "status": "implemented_static_verified_runtime_pending",
+    "plan": "../deploy/unified-chat-routing-20261222.md",
+    "route": "auto",
+    "registeredGoals": ["knowledge", "analytics", "service"],
+    "caseBoundAutoCompatibility": true,
+    "catalogContextCompatibility": true,
+    "databaseMigration": false,
+    "frontendBuild": "passed_832_modules",
+    "pythonAst": "passed",
+    "runtimeAcceptance": false,
+    "realModelInvoked": false,
+    "servicesStarted": false,
+    "deploymentPerformed": false,
+    "ready": false
+  },
   "dualWorkbenchD4": {
     "status": "core_runtime_acceptance_passed_publication_and_design_pending",
     "report": "../docs/redesign-v2/15-dual-workbench-d4-acceptance.md",
@@ -190,11 +206,11 @@
     "pixelPerfectClaim": false
   },
   "frontend": {
-    "snapshotAsOf": "2026-12-02",
+    "snapshotAsOf": "2026-12-23",
     "path": "frontend",
     "framework": "Vue 3 + TypeScript + Vite",
     "status": "analytics_knowledge_and_readonly_service_connected",
-    "previewUrl": "http://127.0.0.1:5190/",
+    "previewUrl": "http://127.0.0.1:15190/#/catalog",
     "routes": [
       "/workspace",
       "/sessions/:sessionId",

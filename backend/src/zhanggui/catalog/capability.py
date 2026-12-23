@@ -276,11 +276,18 @@ class CatalogExecutor:
 
 
 class AutoExecutor:
-    def __init__(self, catalog, legacy):
-        self.catalog, self.legacy = catalog, legacy
+    def __init__(self, catalog, legacy, router=None):
+        self.catalog, self.legacy, self.router = catalog, legacy, router
 
     async def execute(self, payload, context):
-        executor = self.catalog if "catalog_context" in payload else self.legacy
+        if "catalog_context" in payload:
+            executor = self.catalog
+        elif payload.get("case_id"):
+            executor = self.legacy
+        else:
+            if self.router is None:
+                raise PlatformError("CAPABILITY_UNAVAILABLE", "自动路由暂不可用，请选择明确的能力模式。", 503)
+            return await self.router.execute(payload, context)
         if executor is None:
             raise PlatformError("CAPABILITY_UNAVAILABLE", "订单服务数据连接尚未配置，商品咨询不提供订单访问权限。", 503)
         return await executor.execute(payload, context)

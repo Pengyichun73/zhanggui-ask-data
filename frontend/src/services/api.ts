@@ -121,8 +121,8 @@ export class PlatformApi {
       method: 'POST', headers: { 'X-Mcp-Intent': 'mcp-keys.v1' }, signal: AbortSignal.timeout(20_000),
     })
   }
-  draftCatalogRequirements(category_id: string, description: string, signal: AbortSignal) {
-    return this.request<unknown>('/catalog/requirements/draft', { method: 'POST', body: JSON.stringify({ category_id, description }),
+  draftCatalogRequirements(input: { category_id?: string; domain_id?: string; description: string }, signal: AbortSignal) {
+    return this.request<unknown>('/catalog/requirements/draft', { method: 'POST', body: JSON.stringify(input),
       signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]) })
   }
   getCatalogCategories(signal?: AbortSignal, domain?: string | null) { return this.request<unknown>(`/catalog/categories${domain ? '?domain=' + encodeURIComponent(domain) : ''}`, { signal }) }

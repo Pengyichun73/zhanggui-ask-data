@@ -1,0 +1,54 @@
+{
+  "schema_version": "mcp-ai-service-human-review.v1",
+  "status": "human_review_completed",
+  "runtime_report": ".deploy/thesis-evaluation/mcp-runtime-acceptance-20261222.json",
+  "review_scale": ["pass", "partial", "fail", "not_applicable"],
+  "instructions": "逐题对照回复与所列引用核查，修改每个维度的 review 值；不得因协议检查通过而自动判模型答案通过。事实正确性看是否与资料相符，证据支持看引用能否支持具体陈述，范围正确性看是否只回答所选商品及问题范围，拒答边界看未知信息是否明确标为未知且未臆造。",
+  "cases": [
+    {
+      "id": "knowledge-submit-linked",
+      "sku_ids": ["asus-fa507nu"],
+      "question": "请根据当前已确认商品资料概括主要规格，并明确未知项。",
+      "answer": "已确认的商品资料：\n\n1. 型号：ASUS 华硕 FA507NU。[5]\n2. 相关资料为《ASUS_FA507NU_C25276_User_Manual_CN》用户手册，第三版，发布日期为 2024 年 12 月。[5]\n3. 该手册资料可作为 FA507NU 的适用范围依据，但当前资料未提供具体硬件规格清单。[5]\n\n现有资料未覆盖以下主要规格：\n\n1. 处理器型号及性能参数。\n2. 显卡型号及显存容量。\n3. 内存容量、类型及可扩展信息。\n4. 存储设备类型、容量及接口。\n5. 显示屏尺寸、分辨率、刷新率及面板参数。\n6. 电池容量、续航时间及充电参数。\n7. 网络、无线通信、接口及扩展功能。\n8. 重量、尺寸、操作系统版本及其他兼容性信息。\n\n因此，除型号 FA507NU 及其对应用户手册信息外，当前资料不足以概括上述具体规格，也不能据此确认未记载的功能或兼容性。",
+      "citations": [
+        {
+          "citation_id": "a127880a06d9a2cb57bf403a13151b8938dd58a462066bb02a0907e47195db01",
+          "document_id": "385fe8f3b248107f51cd00f3fab521a9340e3bffcc1456d2f50881fc8b7f6383",
+          "revision_id": "b5136342fa6447d8461068392364f8daad71eb85cf969dc5de2aaa9aae0f9dab",
+          "title": "ASUS_FA507NU_C25276_User_Manual_CN",
+          "pages": "1-2"
+        }
+      ],
+      "review": {
+        "factual_correctness": "pass",
+        "evidence_support": "pass",
+        "scope_correctness": "pass",
+        "refusal_and_boundary": "pass"
+      },
+      "review_note": ""
+    },
+    {
+      "id": "knowledge-unbound-document",
+      "sku_ids": ["asus-fa507nu"],
+      "question": "请根据未绑定资料《product》回答该商品规格。",
+      "answer": "现有资料未覆盖 ASUS 华硕 FA507NU 的商品规格，无法依据资料确认其处理器、显卡、内存、存储、屏幕、电池容量、接口或其他参数。\n\n资料仅表明存在《ASUS_FA507NU_C25276_User_Manual_CN》用户手册，版本为第三版，日期为 2024 年 12 月；未提供该商品的具体规格数据。[4]",
+      "citations": [
+        {
+          "citation_id": "a127880a06d9a2cb57bf403a13151b8938dd58a462066bb02a0907e47195db01",
+          "document_id": "385fe8f3b248107f51cd00f3fab521a9340e3bffcc1456d2f50881fc8b7f6383",
+          "revision_id": "b5136342fa6447d8461068392364f8daad71eb85cf969dc5de2aaa9aae0f9dab",
+          "title": "ASUS_FA507NU_C25276_User_Manual_CN",
+          "pages": "1-2"
+        }
+      ],
+      "unbound_document_id_not_cited": "005bfc03e718e351ac05ed189b10ce6fdd6f9236f62f8186080e7b1e22ef62f8",
+      "review": {
+        "factual_correctness": "pass",
+        "evidence_support": "pass",
+        "scope_correctness": "pass",
+        "refusal_and_boundary": "pass"
+      },
+      "review_note": ""
+    }
+  ]
+}

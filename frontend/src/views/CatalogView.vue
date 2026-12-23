@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import WorkspaceLayout from '../layouts/WorkspaceLayout.vue'
 import { catalogClient } from '../services/catalog'
 import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../features/catalog/catalog-query'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import ProductFilters from '../features/catalog/components/ProductFilters.vue'
 import ProductCard from '../features/catalog/components/ProductCard.vue'
+import ProductQuickPreview from '../features/catalog/components/ProductQuickPreview.vue'
 import ProductDetail from '../features/catalog/components/ProductDetail.vue'
 import CatalogCopilot from '../features/catalog/components/CatalogCopilot.vue'
 import { catalogContext } from '../features/catalog/context-store'
@@ -29,6 +30,26 @@ import '../features/catalog/management.css'
 const props = defineProps<{ hashRoute: string }>()
 const workspace = ref<InstanceType<typeof WorkspaceLayout>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
+const previewId = ref<string | null>(null)
+const modelLabels = ref<Record<string, string>>({})
+let spotlightFrame = 0
+let spotlightCard: HTMLElement | null = null
+function spotlight(event: PointerEvent) {
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const card = event.target instanceof Element ? event.target.closest<HTMLElement>('.product-card') : null
+  if (!card) return
+  if (spotlightCard && spotlightCard !== card) { spotlightCard.style.removeProperty('--mx'); spotlightCard.style.removeProperty('--my') }
+  spotlightCard = card
+  cancelAnimationFrame(spotlightFrame)
+  const clientX = event.clientX, clientY = event.clientY
+  spotlightFrame = requestAnimationFrame(() => {
+    if (!card.isConnected) return
+    const bounds = card.getBoundingClientRect()
+    card.style.setProperty('--mx', `${clientX - bounds.left}px`)
+    card.style.setProperty('--my', `${clientY - bounds.top}px`)
+  })
+}
+onBeforeUnmount(() => cancelAnimationFrame(spotlightFrame))
 let questionSku: string | undefined
 function openModelManual() {
   catalogContext.follow()
@@ -60,6 +81,10 @@ const route = computed(() => {
     }
     if (path === '/admin/accounts') {
       if (search) throw new Error('账号管理地址不能携带查询参数。')
+      return { kind: 'accounts', query: null, id: null, ids: [], error: '' }
+    }
+    if (path === '/account') {
+      if (search) throw new Error('账号中心地址不能携带查询参数。')
       return { kind: 'accounts', query: null, id: null, ids: [], error: '' }
     }
     if (['/admin/express', '/admin/users', '/admin/products'].includes(path)) {
@@ -94,6 +119,7 @@ const route = computed(() => {
 })
 const listKey = computed(() => route.value.kind === 'catalog' && route.value.query ? catalogParams(route.value.query).toString() : null)
 watch(route, value => {
+  previewId.value = null
   if (value.kind === 'comparison') selection.compareIds = [...value.ids]
   if (value.kind === 'comparison' && value.ids.length >= 2) catalogContext.navigateComparison(value.ids)
   else catalogContext.navigate(value.kind === 'product' || value.kind === 'management' ? value.id : null, value.query)
@@ -115,6 +141,12 @@ const summaryAttributes = computed(() => {
   return summaryIds.value.flatMap(id => attributes.filter(attribute => attribute.id === id))
 })
 const page = useCatalogRead(signal => catalogClient.list(route.value.query!, signal, summaryIds.value), () => listKey.value === null ? null : JSON.stringify([listKey.value, summaryIds.value]))
+watch(() => page.data.value, value => {
+  const labels: Record<string, string> = {}
+  for (const id of selection.compareIds) if (modelLabels.value[id]) labels[id] = modelLabels.value[id]!
+  for (const item of value?.items ?? []) labels[item.sku_id] = item.model_code
+  modelLabels.value = labels
+})
 const search = computed(() => route.value.query ? catalogParams(route.value.query).toString() : '')
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 </script>
@@ -134,6 +166,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
     <SelectionPlanDetail v-else-if="route.kind === 'plan' && route.id" :key="route.id" :id="route.id" />
     <ProductDetail v-else-if="route.id" :key="route.id" :sku-id="route.id" :back-href="`#/catalog${search ? '?' + search : ''}`" @manual="openModelManual" />
     <template v-else-if="route.query">
+      <div class="catalog-page-shell" :class="{ 'has-compare-dock': selection.compareIds.length > 0 }">
       <div class="view-header"><div><h1>多领域智能选型货架</h1><p class="view-subtitle">按业务领域、细分类目与厂商资料筛选 · 未登记的参数保持未知</p></div><span class="deterministic-pill">确定性查询<template v-if="categories.data.value"> · {{ categories.data.value.total }} 款型号</template></span></div>
       <div v-if="categories.error.value" class="catalog-read-state" role="status"><p>筛选元信息暂不可读：{{ categories.error.value.message }}</p><button type="button" class="button secondary" @click="categories.refresh">重新读取类目</button></div>
       <ProductFilters :query="route.query" :categories="categories.data.value?.items ?? []" :metadata="categories.data.value" :metadata-ready="categories.data.value !== null" />
@@ -141,10 +174,13 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
       <section v-else-if="page.error.value" class="catalog-read-state" role="status"><h2>{{ page.error.value.code === 'CATALOG_SCHEMA_UNAVAILABLE' ? '商品目录尚未准备' : '商品目录暂不可读取' }}</h2><p>{{ page.error.value.message }}</p><p class="catalog-reading-note">不会使用布局演示数据替代失败的请求。</p><button type="button" class="button secondary" @click="page.refresh">重新读取</button></section>
       <template v-else-if="page.data.value">
         <div class="catalog-result-heading"><span>共 {{ page.data.value.total }} 个目录型号</span><button type="button" class="catalog-text-button" @click="page.refresh">刷新结果</button></div>
-        <div v-if="page.data.value.items.length" class="product-grid"><ProductCard v-for="sku in page.data.value.items" :key="sku.sku_id" :sku="sku" :search="search" :priority="summaryAttributes" @ask="askProduct" /></div>
+        <div v-if="page.data.value.items.length" class="product-grid" :class="{ 'balance-two-columns': route.query.offset + route.query.limit < page.data.value.total && page.data.value.items.length % 3 !== 0 }" :data-count="page.data.value.items.length" @pointermove.passive="spotlight"><ProductCard v-for="sku in page.data.value.items" :key="sku.sku_id" :sku="sku" :search="search" :priority="summaryAttributes" @ask="askProduct" @preview="previewId = $event" /></div>
         <section v-else class="catalog-read-state"><h2>{{ page.data.value.total && route.query.offset >= page.data.value.total ? '当前页没有结果' : '没有符合当前条件的商品' }}</h2><p>未知规格不会被当作确定值匹配；可以清空条件或调整范围。</p><a v-if="route.query.offset > 0" class="button secondary" :href="pageLink(0)">返回第一页并保留筛选</a><a class="catalog-text-button" href="#/catalog">清空筛选</a></section>
         <CatalogPagination :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
       </template>
+      <Transition name="compare-dock"><aside v-if="selection.compareIds.length" class="compare-dock" aria-label="已选对比型号"><span class="compare-dock-count">{{ selection.compareIds.length }}/4</span><div class="compare-dock-models"><button v-for="id in selection.compareIds" :key="id" type="button" :aria-label="`移出对比：${modelLabels[id] ?? id}`" @click="selection.compareIds = selection.compareIds.filter(value => value !== id)">{{ modelLabels[id] ?? id }} <span aria-hidden="true">×</span></button></div><button class="reset-link" type="button" @click="selection.compareIds = []">清空</button><a v-if="selection.compareIds.length >= 2" class="btn-primary" :href="comparisonHref()">立即对比 →</a><button v-else class="btn-primary" type="button" disabled>再选一款</button></aside></Transition>
+      <ProductQuickPreview v-if="previewId" :key="previewId" :sku-id="previewId" :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`" @close="previewId = null" />
+      </div>
     </template>
   </WorkspaceLayout>
 </template>

@@ -11,7 +11,8 @@ from zhanggui.orchestration.models import build_llm
 
 
 class RequirementRequest(StrictModel):
-    category_id: Identifier
+    category_id: Identifier | None = None
+    domain_id: Identifier | None = None
     description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
@@ -31,8 +32,17 @@ class Requirement(StrictModel):
             return None
 
 
-class RequirementDraft(StrictModel):
+class CategoryClassificationDraft(StrictModel):
+    category_id: Identifier | None = None
+    confidence: Literal['high', 'medium', 'low']
+    reason: str = Field(min_length=1, max_length=500)
+    candidate_category_ids: list[Identifier] = Field(max_length=3)
+
+
+class RequirementExtractionDraft(StrictModel):
     items: list[Requirement] = Field(max_length=24)
+    brand_mentions: list[str] = Field(default_factory=list, max_length=8)
+    keyword_quotes: list[str] = Field(default_factory=list, max_length=8)
 
 
 def usable(condition, attribute):
@@ -59,21 +69,70 @@ def grounded_priority(description, start, quote, proposed):
     return proposed
 
 
-async def extract_requirements(settings, description, attributes):
+async def _invoke_json(settings, prompt, payload, error_code, error_message):
+    try:
+        message = await build_llm(settings).ainvoke([('system', prompt), ('human', json.dumps(payload, ensure_ascii=False))])
+        return json.loads(message.text)
+    except PlatformError:
+        raise
+    except (ValueError, TypeError):
+        raise PlatformError(error_code, error_message, 502) from None
+    except Exception:
+        raise PlatformError('CATALOG_DRAFT_UNAVAILABLE', '需求整理暂不可用，可稍后重试或手动筛选。', 503) from None
+
+
+async def classify_requirement_category(settings, description, categories, domain_id=None):
+    by_id = {item['id']: item for item in categories}
+    directory = [{key: item[key] for key in ('id', 'name', 'domain_id', 'domain_name', 'attributes')} for item in categories]
+    prompt = ('根据用户原文从真实目录类目中选择最合适的单一 category_id。只可返回给定ID。'
+              '跨类目、跨领域或语义过于宽泛时必须用low；没有候选时返回空数组。'
+              '输出JSON：{"category_id":字符串或null,"confidence":"high|medium|low",'
+              '"reason":"简短依据","candidate_category_ids":[最多3个类目ID]}。')
+    raw = await _invoke_json(settings, prompt, {'categories': directory, 'domain_hint': domain_id, 'description': description},
+                             'CATALOG_CLASSIFICATION_INVALID', '模型未返回可核对的类目识别结果，请手动选择类目。')
+    try:
+        draft = CategoryClassificationDraft.model_validate(raw)
+    except ValidationError:
+        raise PlatformError('CATALOG_CLASSIFICATION_INVALID', '模型未返回可核对的类目识别结果，请手动选择类目。', 502) from None
+    candidate_ids = list(dict.fromkeys(identifier for identifier in draft.candidate_category_ids if identifier in by_id))[:3]
+    detected = by_id.get(draft.category_id) if draft.category_id else None
+    if draft.category_id and detected is None:
+        detected = None
+    if detected is None or draft.confidence == 'low':
+        if detected and detected['id'] not in candidate_ids:
+            candidate_ids.insert(0, detected['id'])
+        return {'mode': 'auto', 'confidence': 'low', 'domain_id': None, 'domain_name': None,
+                'category_id': None, 'category_name': None, 'reason': draft.reason,
+                'candidates': [{'domain_id': by_id[identifier]['domain_id'],
+                                'domain_name': by_id[identifier]['domain_name'],
+                                'category_id': by_id[identifier]['id'],
+                                'category_name': by_id[identifier]['name']} for identifier in candidate_ids]}
+    return {'mode': 'auto', 'confidence': draft.confidence, 'domain_id': detected['domain_id'],
+            'domain_name': detected['domain_name'], 'category_id': detected['id'], 'category_name': detected['name'],
+            'reason': draft.reason,
+            'candidates': [{'domain_id': by_id[identifier]['domain_id'],
+                            'domain_name': by_id[identifier]['domain_name'],
+                            'category_id': by_id[identifier]['id'],
+                            'category_name': by_id[identifier]['name']}
+                           for identifier in candidate_ids if identifier != detected['id']]}
+
+
+async def extract_requirements(settings, description, attributes, brands=()):
     prompt = ('把商品用途整理成JSON草稿，返回 {"items":[{"quote":"逐字原文",'
               '"priority":"required|preferred|review","condition":null}]}。按原文顺序逐项拆分并覆盖所有要求。'
               '仅对明确要求使用required，最好、优先使用preferred；含糊、缺单位、无对应属性的要求用review和null。'
               'condition仅可使用给出的属性，格式为 {"attribute_id":"…","operator":"eq|gte|lte",'
               '"value":布尔值或字符串,"unit":规范单位或null}。数字使用十进制字符串，不换算单位。'
+              'brand_mentions只能逐字返回给定真实品牌，keyword_quotes只能逐字引用原文中的品牌/型号等搜索词。'
               '不要从用途猜测参数，不要输出商品、SQL或Markdown。')
     try:
         async with asyncio.timeout(25):
-            message = await build_llm(settings).ainvoke([('system', prompt), ('human', json.dumps(
-                {'attributes': attributes, 'description': description}, ensure_ascii=False))])
-        draft = RequirementDraft.model_validate_json(message.text)
+            raw = await _invoke_json(settings, prompt, {'attributes': attributes, 'brands': list(brands), 'description': description},
+                                     'CATALOG_DRAFT_INVALID', '模型未返回可核对的条件，可重新整理或手动筛选。')
+        draft = RequirementExtractionDraft.model_validate(raw)
     except PlatformError:
         raise
-    except (ValueError, TypeError):
+    except ValidationError:
         raise PlatformError('CATALOG_DRAFT_INVALID', '模型未返回可核对的条件，可重新整理或手动筛选。', 502) from None
     except Exception:
         raise PlatformError('CATALOG_DRAFT_UNAVAILABLE', '需求整理暂不可用，可稍后重试或手动筛选。', 503) from None
@@ -100,4 +159,10 @@ async def extract_requirements(settings, description, attributes):
             item = item.model_copy(update={'priority': priority})
         items.append(item)
     keep_unmatched(description[cursor:])
-    return {'items': items}
+    safe_brands = list(dict.fromkeys(value for value in draft.brand_mentions if value in set(brands)))
+    safe_keywords = []
+    for quote in draft.keyword_quotes:
+        start = description.find(quote)
+        if quote and start >= 0 and start + len(quote) <= len(description) and quote not in safe_keywords:
+            safe_keywords.append(quote)
+    return {'items': items, 'suggested_brands': safe_brands, 'suggested_q': ' '.join(safe_keywords)[:200]}

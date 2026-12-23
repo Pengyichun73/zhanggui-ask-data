@@ -24,5 +24,6 @@
     <text x="460" y="462">BM25</text>
     <text x="680" y="462">Hybrid</text>
   </g>
-  <text x="48" y="520" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">来源：.deploy/thesis-evaluation/baseline-v3.json。独立泛化集 14/14 通过，不并入这 12 题。</text>
+  <text x="48" y="498" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">独立正向检索 13 题：Dense 13/13、BM25 11/13、Hybrid 13/13；不并入主集。</text>
+  <text x="48" y="526" fill="#5c6b7a" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14">主集来源：baseline-v3.json；独立集：generalization-v1.json。14/14 是答案人工复核，不是检索指标。</text>
 </svg>

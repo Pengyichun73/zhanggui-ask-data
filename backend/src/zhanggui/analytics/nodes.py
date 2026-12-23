@@ -22,6 +22,7 @@ from zhanggui.analytics.sql_guard import (
 )
 from zhanggui.analytics.state import DataAgentContext, DataAgentState
 from zhanggui.core.errors import PlatformError
+from zhanggui.mcp.policy import ensure_non_monetary_analytics_sql
 from zhanggui.core.async_io import blocking_io
 
 _JSON_ARRAY = re.compile(r"\[[\s\S]*\]")
@@ -409,6 +410,8 @@ async def validate_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "校验 SQL", "running")
     sql = state.get("sql", "")
+    if state.get("non_monetary_mcp"):
+        ensure_non_monetary_analytics_sql(sql)
     try:
         ensure_supported_dimension(state.get("query", ""))
         ensure_explainable_sql(sql)
@@ -460,6 +463,8 @@ async def execute_sql(state: DataAgentState, runtime: Any) -> dict[str, Any]:
     context: DataAgentContext = runtime.context
     _progress(runtime, "执行查询", "running")
     try:
+        if state.get("non_monetary_mcp"):
+            ensure_non_monetary_analytics_sql(state["sql"])
         rows, truncated = await context.warehouse.execute_readonly(state["sql"])
     except BaseException:
         _progress(runtime, "执行查询", "error")

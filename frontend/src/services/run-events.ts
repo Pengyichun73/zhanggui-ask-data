@@ -28,6 +28,10 @@ function readExecutionChannel(value: unknown): RunExecutionChannel | undefined {
   return value === 'shared' || value === 'analytics' || value === 'general' ? value : undefined
 }
 
+function readDurationMs(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
 export function runActivityLabel(run: Pick<Run, 'status' | 'executionChannel' | 'steps' | 'displayFrozen' | 'readDenied'>): string {
   const channelNames: Record<RunExecutionChannel, string> = {
     shared: '共享', analytics: '问数', general: '通用',
@@ -104,6 +108,7 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   const delivery = eventRecord(result?.delivery)
   const scheduling = eventRecord(snapshot.scheduling)
   return mergeRunView(current, { ...current, status: parseRunStatus(snapshot.status),
+    createdAt: snapshot.created_at ?? current.createdAt,
     executionChannel: readExecutionChannel(scheduling?.channel) ?? current.executionChannel,
     queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
       && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : scheduling?.queue_wait_ms === null ? null : current.queueWaitMs,
@@ -111,7 +116,7 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
     lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
     deliveryVersions: (eventRecord(delivery?.versions) ?? {}) as Record<string, number>,
-    blocks: ['failed', 'cancelled', 'interrupted'].includes(snapshot.status) ? [] : Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
+    blocks: ['cancelled', 'interrupted'].includes(snapshot.status) ? [] : Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
     steps: snapshot.status === 'failed'
       ? current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step) : current.steps,
     error: typeof error?.message === 'string' ? error.message
@@ -170,7 +175,9 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
       const title = typeof payload.step === 'string' ? payload.step : '执行中'
       const status: Step['status'] = payload.status === 'success' ? 'completed' : payload.status === 'error' ? 'failed' : 'running'
       const index = current.steps.findIndex(step => event.step_id ? step.id === event.step_id : step.title === title)
-      const step: Step = { title, status, ...(event.step_id ? { id: event.step_id } : {}) }
+      const previousStep = index < 0 ? undefined : current.steps[index]
+      const durationMs = readDurationMs(payload.duration_ms) ?? previousStep?.durationMs
+      const step: Step = { title, status, ...(event.step_id ? { id: event.step_id } : {}), ...(durationMs !== undefined ? { durationMs } : {}) }
       next.steps = index < 0 ? [...current.steps, step] : current.steps.map((value, position) => position === index ? step : value)
     }
   }

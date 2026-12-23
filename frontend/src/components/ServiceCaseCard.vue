@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { activeRun, caseActionsLocked, caseCommandPending, createSession, pendingInput, restoreSession, serviceCases,
-  session, sessionRecovery, state, statusLabels, updateCase } from '../platform'
+  runStatusClass, runStatusLabel, session, sessionRecovery, state, updateCase } from '../platform'
 import { serviceCaseLabel, type ServiceCase } from '../services/unified'
 
 const current = computed(() => serviceCases[session.value.id])
@@ -61,7 +61,7 @@ async function submitReview() {
 
 <template>
   <section v-if="current" ref="region" class="service-case-card" aria-label="当前服务问题" :aria-busy="!!pending" tabindex="-1">
-    <div class="case-state-labels"><strong>问题状态：{{ serviceCaseLabel(current) }}</strong><span v-if="latest" class="badge subtle">本次查询：{{ statusLabels[latest.status] }}</span><span v-if="current.demo" class="badge subtle">演示业务数据</span></div>
+    <div class="case-state-labels"><strong>问题状态：{{ serviceCaseLabel(current) }}</strong><span v-if="latest" :class="['badge', runStatusClass(latest)]">本次查询：{{ runStatusLabel(latest) }}</span><span v-if="current.demo" class="badge subtle">演示业务数据</span></div>
     <p role="status">{{ explanation }}</p>
     <p v-if="current.status === 'waiting_input' && pendingInput?.source === 'auto'" class="case-current-question">当前问题：{{ pendingInput.question }}</p>
     <p v-if="pending" role="status">{{ pending === 'confirm-resolution' ? '正在提交解决确认' : '正在提交关闭或归档' }}，尚未确认成功。</p>

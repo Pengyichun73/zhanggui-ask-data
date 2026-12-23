@@ -27,6 +27,13 @@ LINKS = KB / "catalog-220-knowledge-links-v1.json"
 OUTPUT_JSON = KB / "catalog-pdf-87-structured-product-data-v1.json"
 OUTPUT_MD = KB / "catalog-pdf-87-structured-product-data-v1.md"
 OUTPUT_META = KB / "catalog-pdf-87-structured-product-data-v1.meta.json"
+EXCLUDED_PRODUCT_IDS = {
+    "medela-harmony",
+    "medela-solo",
+    "medela-solo-hands-free",
+    "medela-swing-maxi",
+    "medela-swing-maxi-hands-free",
+}
 
 
 Attribute = tuple[str, str, str, str | None, bool, bool, int]
@@ -368,9 +375,10 @@ def main() -> None:
     products_by_id = {item["id"]: item for item in catalog["products"]}
     skus_by_id = {item["id"]: item for item in catalog["skus"]}
     links = link_map()
-    records = [item for item in report["records"] if item["evidence_kind"] == "single_product_manual"]
-    if len(records) != report["summary"]["single_product_manual_count"]:
+    single_product_records = [item for item in report["records"] if item["evidence_kind"] == "single_product_manual"]
+    if len(single_product_records) != report["summary"]["single_product_manual_count"]:
         raise RuntimeError("87-PDF 报告中的单型号记录数与汇总不一致")
+    records = [item for item in single_product_records if item["product_id"] not in EXCLUDED_PRODUCT_IDS]
 
     categories = sorted({item["category_id"] for item in records})
     category_rows = [item for item in catalog["categories"] if item["id"] in categories]

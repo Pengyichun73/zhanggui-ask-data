@@ -15,6 +15,13 @@ KB = ROOT / "知识库"
 OUTPUT_JSON = KB / "catalog-pdf-87-product-data-v1.json"
 OUTPUT_MD = KB / "catalog-pdf-87-product-data-v1.md"
 LINKS = KB / "catalog-220-knowledge-links-v1.json"
+EXCLUDED_PRODUCT_IDS = {
+    "medela-harmony",
+    "medela-solo",
+    "medela-solo-hands-free",
+    "medela-swing-maxi",
+    "medela-swing-maxi-hands-free",
+}
 
 
 def sha256(path: Path) -> str:
@@ -54,6 +61,8 @@ def source_records() -> dict[str, dict]:
     records = {}
     for source_path in sorted(KB.glob("*/*/source.json")):
         source = read_json(source_path)
+        if source["product_id"] in EXCLUDED_PRODUCT_IDS:
+            continue
         source["local_dir"] = source_path.parent.relative_to(ROOT).as_posix()
         records[source["product_id"]] = source
     return records

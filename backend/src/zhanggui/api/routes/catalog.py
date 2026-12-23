@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -6,19 +7,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.api.dependencies import get_database_session, get_owner_id
+from zhanggui.auth.middleware import require_gateway
+from zhanggui.catalog.domains import catalog_domains
+from zhanggui.catalog.models import Category, Product, SpecAttribute
+from zhanggui.catalog.requirement_limits import consume_requirement_quota
 from zhanggui.catalog.schemas import Identifier, ShelfQuery
 from zhanggui.catalog.application import read_catalog
 from zhanggui.catalog.service import translate_catalog_error
-from zhanggui.catalog.models import Category, SpecAttribute
-from zhanggui.catalog.requirements import RequirementRequest, extract_requirements
+from zhanggui.catalog.requirements import RequirementRequest, classify_requirement_category, extract_requirements
 from zhanggui.core.errors import PlatformError
 
-router = APIRouter(prefix="/catalog", dependencies=[Depends(get_owner_id)])
+router = APIRouter(prefix="/catalog")
 SkuId = Annotated[str, Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
 
 
 @router.get("/categories")
-async def categories(session: AsyncSession = Depends(get_database_session), domain: Identifier | None = Query(None)):
+async def categories(owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session), domain: Identifier | None = Query(None)):
     return await read_catalog(session, "categories", domain)
 
 
@@ -27,33 +31,95 @@ async def requirement_draft(payload: RequirementRequest, request: Request, sessi
     settings = request.app.state.settings
     if not settings.catalog_copilot_enabled:
         raise PlatformError('CAPABILITY_UNAVAILABLE', '目录 AI 咨询尚未开启。', 503)
+    if settings.app_auth_require_gateway and settings.environment != "local":
+        require_gateway(request)
+    address = request.headers.get("cf-connecting-ip") if settings.app_auth_require_gateway and settings.environment != "local" else None
+    address = address or (request.client.host if request.client else "")
+    await consume_requirement_quota(request, address)
+    categories = []
+    attributes_by_category = {}
+    brands = []
     try:
         async with session.begin():
-            if await session.get(Category, payload.category_id) is None:
+            category_rows = list((await session.scalars(select(Category).order_by(Category.name, Category.id).limit(201))).all())
+            attribute_rows = list((await session.scalars(select(SpecAttribute).where(SpecAttribute.filterable.is_(True))
+                .order_by(SpecAttribute.display_order, SpecAttribute.id).limit(10001))).all())
+            if len(category_rows) > 200 or len(attribute_rows) > 10000:
+                raise PlatformError('CATALOG_DATA_LIMIT', '目录元信息超过当前读取上限。', 503)
+            domains = catalog_domains(category_rows)
+            domain_by_category = {category_id: domain for domain in domains for category_id in domain['category_ids']}
+            attributes_by_category = {}
+            for row in attribute_rows:
+                attributes_by_category.setdefault(row.category_id, []).append(
+                    {key: getattr(row, key) for key in ('id', 'label', 'value_type', 'canonical_unit')})
+            if any(len(items) > 50 for items in attributes_by_category.values()):
+                raise PlatformError('CATALOG_DATA_LIMIT', '单个类目的可筛选属性超过当前上限。', 503)
+            categories = [{
+                'id': row.id, 'name': row.name,
+                'domain_id': domain_by_category[row.id]['id'], 'domain_name': domain_by_category[row.id]['name'],
+                'attributes': attributes_by_category.get(row.id, []),
+            } for row in category_rows if row.id in domain_by_category]
+            if not categories:
+                raise PlatformError('CATALOG_REQUIREMENT_UNAVAILABLE', '当前目录没有可用于需求识别的类目。', 503)
+            if payload.domain_id is not None and payload.domain_id not in {item['id'] for item in domains}:
+                raise PlatformError('INVALID_CATALOG_FILTER', '当前领域不存在。', 422)
+            if payload.category_id is not None and payload.category_id not in {item['id'] for item in categories}:
                 raise PlatformError('INVALID_CATALOG_FILTER', '当前类目不存在。', 422)
-            rows = await session.scalars(select(SpecAttribute).where(SpecAttribute.category_id == payload.category_id,
-                SpecAttribute.filterable.is_(True)).order_by(SpecAttribute.display_order, SpecAttribute.id).limit(51))
-            attributes = [{key: getattr(row, key) for key in ('id', 'label', 'value_type', 'canonical_unit')} for row in rows]
+            if payload.category_id is not None:
+                category_id = payload.category_id
+                domain = domain_by_category[category_id]
+                if payload.domain_id is not None and domain['id'] != payload.domain_id:
+                    raise PlatformError('INVALID_CATALOG_FILTER', '当前类目不属于所选领域。', 422)
+                selected = next(item for item in categories if item['id'] == category_id)
+                classification = {'mode': 'manual', 'confidence': 'high', 'domain_id': domain['id'],
+                    'domain_name': domain['name'], 'category_id': category_id, 'category_name': selected['name'],
+                    'reason': '沿用用户当前选择的类目。', 'candidates': []}
+            else:
+                classification = None
     except SQLAlchemyError as error:
         raise translate_catalog_error(error) from None
-    if not attributes:
-        return {'items': [{'quote': payload.description, 'priority': 'review', 'condition': None}]}
-    if len(attributes) > 50:
-        raise PlatformError('CATALOG_DATA_LIMIT', '此类目的属性过多，请使用手动筛选。', 422)
-    return await extract_requirements(settings, payload.description, attributes)
+    try:
+        async with request.app.state.catalog_requirement_gate:
+            async with asyncio.timeout(25):
+                if payload.category_id is None:
+                    candidates = [item for item in categories if payload.domain_id is None or item['domain_id'] == payload.domain_id]
+                    classification = await classify_requirement_category(settings, payload.description, candidates, payload.domain_id)
+                    if classification['category_id'] is None:
+                        return {'classification': classification, 'suggested_brands': [], 'suggested_q': '',
+                                'items': [{'quote': payload.description, 'priority': 'review', 'condition': None}]}
+                    category_id = classification['category_id']
+                category = next(item for item in categories if item['id'] == category_id)
+                attributes = attributes_by_category.get(category_id, [])
+                if not attributes:
+                    return {'classification': classification, 'suggested_brands': [], 'suggested_q': '',
+                            'items': [{'quote': payload.description, 'priority': 'review', 'condition': None}]}
+                async with session.begin():
+                    rows = await session.scalars(select(Product.brand).where(Product.category_id == category_id)
+                                                 .distinct().order_by(Product.brand).limit(201))
+                    brands = list(rows)
+                if len(brands) > 200:
+                    raise PlatformError('CATALOG_DATA_LIMIT', '类目品牌数量超过当前读取上限。', 503)
+                try:
+                    extracted = await extract_requirements(settings, payload.description, attributes, brands)
+                except PlatformError:
+                    extracted = {'items': [{'quote': payload.description, 'priority': 'review', 'condition': None}],
+                                 'suggested_brands': [], 'suggested_q': ''}
+                return {'classification': classification, **extracted}
+    except TimeoutError:
+        raise PlatformError('CATALOG_DRAFT_UNAVAILABLE', '需求整理超时，可手动选择类目和筛选条件。', 503) from None
 
 
 @router.get("/skus")
-async def skus(query: Annotated[ShelfQuery, Query()], request: Request, session: AsyncSession = Depends(get_database_session)):
+async def skus(query: Annotated[ShelfQuery, Query()], request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
     return await read_catalog(session, "list_skus", query, query.summary_attributes, media_enabled=request.app.state.settings.catalog_media_enabled)
 
 
 @router.get("/skus/{sku_id}")
-async def sku(sku_id: SkuId, request: Request, session: AsyncSession = Depends(get_database_session)):
+async def sku(sku_id: SkuId, request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
     settings = request.app.state.settings
     return await read_catalog(session, "get_sku", sku_id, settings.knowledge_governance_read_enabled, media_enabled=settings.catalog_media_enabled)
 
 
 @router.get("/skus/{sku_id}/documents")
-async def documents(sku_id: SkuId, session: AsyncSession = Depends(get_database_session)):
+async def documents(sku_id: SkuId, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
     return await read_catalog(session, "documents", sku_id)

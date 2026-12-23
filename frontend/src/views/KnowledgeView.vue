@@ -16,6 +16,7 @@ import ResultBlocks from '../components/ResultBlocks.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
+import AppSelect from '../components/AppSelect.vue'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -188,10 +189,7 @@ function ask() {
         </h2>
       </div>
       <div class="queue-controls">
-        <select v-model="statusFilter" class="status-filter" aria-label="按状态筛选文档">
-          <option value="">全部状态</option>
-          <option v-for="item in knowledgeStatuses" :key="item" :value="item">{{ knowledgeStatusLabels[item] }}</option>
-        </select>
+        <AppSelect v-model="statusFilter" class="status-filter" aria-label="按状态筛选文档" size="sm" :options="[{ value: '', label: '全部状态' }, ...knowledgeStatuses.map(item => ({ value: item, label: knowledgeStatusLabels[item] }))]" />
         <button class="button secondary" type="button" :disabled="refreshing" @click="refreshAll">
           {{ refreshing ? '读取中…' : '刷新状态' }}
         </button>

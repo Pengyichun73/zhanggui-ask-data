@@ -29,7 +29,10 @@ export interface CatalogDocument {
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
 export interface RequirementItem { quote: string; priority: 'required' | 'preferred' | 'review'; condition: SpecFilter | null }
-export interface CatalogQuery { q: string; category_id: string | null; domain?: string | null; brand?: string | null; doc_status?: 'all' | 'archived' | 'kb_manual' | 'source_only'; limit: number; offset: number; sort: 'name_asc' | 'model_asc' | 'brand_asc' | 'completeness_desc'; filters: SpecFilter[] }
+export interface CategoryCandidate { domainId: string; domainName: string; categoryId: string; categoryName: string }
+export interface RequirementClassification { mode: 'auto' | 'manual'; confidence: 'high' | 'medium' | 'low'; domain_id: string | null; domain_name: string | null; category_id: string | null; category_name: string | null; reason: string; candidates: CategoryCandidate[] }
+export interface RequirementDraftResponse { classification: RequirementClassification; suggested_brands: string[]; suggested_q: string; items: RequirementItem[] }
+export interface CatalogQuery { q: string; category_id: string | null; domain?: string | null; brand?: string | null; brands?: string[]; doc_status?: 'all' | 'archived' | 'kb_manual' | 'source_only'; limit: number; offset: number; sort: 'name_asc' | 'model_asc' | 'brand_asc' | 'completeness_desc'; filters: SpecFilter[] }
 export interface CatalogDomain { id: string; name: string; category_ids: string[]; count: number }
 export interface CatalogMetadata { items: CatalogCategory[]; domains: CatalogDomain[]; brands: string[]; total: number }
 export interface CatalogPage { items: CatalogSku[]; total: number; limit: number; offset: number }

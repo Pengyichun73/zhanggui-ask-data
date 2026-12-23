@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from zhanggui.admin.authorization import ROLE_PERMISSIONS
@@ -73,6 +73,12 @@ def no_store(response):
     response.headers["Cache-Control"] = "private, no-store"
 
 
+class ProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None = Field(default=None, max_length=80)
+    avatar_preset: str | None = Field(default=None, max_length=32)
+
+
 @router.get("/auth/status")
 async def status(request: Request, response: Response):
     no_store(response)
@@ -108,6 +114,39 @@ async def password(payload: PasswordInput, request: Request, response: Response,
     response.delete_cookie(COOKIE, path="/", secure=request.app.state.settings.app_auth_cookie_secure, httponly=True, samesite="strict")
     no_store(response)
     return {"login_required": True}
+
+
+@router.patch("/auth/profile")
+async def profile(payload: ProfileInput, request: Request, response: Response, account=Depends(current_account)):
+    if not payload.model_fields_set:
+        raise PlatformError("PROFILE_UPDATE_EMPTY", "没有需要保存的资料变更。", 422)
+    no_store(response)
+    return {"user": await service(request).update_profile(account["id"], payload.display_name, payload.avatar_preset)}
+
+
+@router.post("/auth/avatar")
+async def avatar(request: Request, response: Response, file: UploadFile = File(...), account=Depends(current_account)):
+    data = await file.read(2 * 1024 * 1024 + 1)
+    if len(data) > 2 * 1024 * 1024:
+        raise PlatformError("AVATAR_TOO_LARGE", "头像文件不能超过 2MiB。", 413)
+    no_store(response)
+    return {"user": await service(request).save_avatar(account["id"], request.app.state.settings, data, file.content_type or "")}
+
+
+@router.delete("/auth/avatar")
+async def delete_avatar(request: Request, response: Response, account=Depends(current_account)):
+    await service(request).remove_avatar(account["id"], request.app.state.settings)
+    no_store(response)
+    return {"removed": True}
+
+
+@router.get("/auth/avatars/{identifier}")
+async def read_avatar(identifier: str, request: Request, account=Depends(current_account)):
+    from fastapi.responses import Response as FastAPIResponse
+    from zhanggui.auth.avatar_media import read_avatar as read_stored_avatar
+    key = await service(request).avatar_key(identifier, account["id"])
+    data = await __import__("asyncio").to_thread(read_stored_avatar, request.app.state.settings, key)
+    return FastAPIResponse(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/admin/accounts")

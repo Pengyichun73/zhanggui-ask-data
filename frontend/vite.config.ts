@@ -1,6 +1,10 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+const devApiTarget = (globalThis as typeof globalThis & {
+  process?: { env?: Record<string, string | undefined> }
+}).process?.env?.ZHANGGUI_DEV_API_TARGET ?? 'http://127.0.0.1:8000'
+
 export default defineConfig({
   plugins: [vue()],
   server: {
@@ -8,9 +12,9 @@ export default defineConfig({
     port: 5190,
     strictPort: true,
     proxy: {
-      '/media': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
-      '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/media': { target: devApiTarget, changeOrigin: true },
+      '/api': { target: devApiTarget, changeOrigin: true },
+      '/healthz': { target: devApiTarget, changeOrigin: true },
     },
   },
   preview: { host: '127.0.0.1', port: 5190, strictPort: true },

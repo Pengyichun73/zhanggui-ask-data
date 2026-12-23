@@ -2,6 +2,49 @@
 
 题目：**基于大语言模型、RAG 与 MCP 的可信智能服务工作台设计与实现**
 
+## 当前口径（2026-12-23）
+
+- 论文主线为“通过证据约束和受控执行，提高商品与经营服务中大语言模型处理的可靠性”，分别讨论证据召回、回答依据和受控执行，不按功能数量评价创新。
+- 毕设范围以 `release-gate-audit-20261220-v5.json` 为准：`acceptance_scope=thesis_ai_service`、`ready=true`、`production_enablement=false`。下文按日期保留的 `ready=false` 是历史商业门禁结论，不覆盖当前毕设口径，也不代表本次运行验证。
+- 知识金标 16 题中 15 题纳入人工事实评价且通过，1 题排除。独立泛化的 14 道答案复核与 13 道正向检索分母分开报告；Dense 与 Hybrid 在独立集均为 13/13，不宣称混合检索普遍更优。
+- 固定支持题的真实登录 8/8、模型调用为 0，属于确定性路径；`n2-analytics-readiness-phase3.json` 的单条样本有 4 次模型调用，属于模型路径。不得把两者合并为 LLM Text2SQL 准确率。
+- 本轮将缺资料范围的知识澄清接入已有 `waiting_input` 续接协议，保留原问题；问数快捷问题移除不支持的本月与明细场景。修复后有限运行已完成，但不替代回归测试、浏览器验收或全量质量门禁。
+- 状态引用口径：`design/implementation-status.json` 顶层保留统一路由、双工作台等历史任务的局部 `ready=false`；这些字段不是当前毕设发布门禁。当前毕设口径仍以 `release-gate-audit-20261220-v5.json` 的 `thesis_ai_service` 范围为 `ready=true`。当前前端状态入口是 `http://127.0.0.1:15190/#/catalog`，历史报告中的 `5190` 继续保留为当时端口。`quality_gate_passed=false`、`production_enablement=false`、Compact 关闭、公网前端未部署和全量 AI 质量未证明等边界不变。
+### 修复后运行日志索引
+
+以下条目是按时间保留的有限运行证据。引用它们时不得把单次样本扩写成全量质量，也不得把历史 `ready=false` 当作当前毕设口径。
+
+- **2026-12-23 公网登录后只读回读**：在已有 Chrome DevTools 会话中，公网目录、工作台、任务记录和 MCP 页面可读取，`auth/me` 为 200 且身份为 `admin / super_admin`；目录、权限与 MCP 状态/工具目录接口均返回 200。MCP 返回 `enabled=false`，不代表独立协议连通。公网前端资产与本机不同，部分无图非笔记本商品仍使用旧版笔记本蓝图；本机新蓝图映射没有据此视为已发布。证据见 `.deploy/thesis-evaluation/public-readback-20261223.json`。此前同日 `LOGIN_INVALID` 属较早观察，不再作为当前登录阻塞。此前“登录后标题残留”的判断没有快照依据，已撤回，不作为待修复缺陷。
+- **2026-12-23 澄清续接模式传递静态修正**：`frontend/src/platform.ts` 的知识补充输入与知识/问数任务恢复现在显式传递已有任务模式，避免共享客户端默认 `analytics` 模式用于知识任务的事件状态初始化。该改动不修改后端路由、任务归属或结果协议。只完成源码检查，未重新构建、执行测试、调用模型或进行修复后的浏览器验证；历史续接样本不能替代这次改动的验收。当前未完成项见 `deploy/thesis-delivery/closure-status-20261223.md`。
+- **2026-12-23 重启后本机与公网边界较早观察**：本机 `15190` 的 `/healthz` 为 `ready`，`auth/me` 为 200；工作台、任务记录和 MCP 页面可加载，目录为 251 个商品、419 份知识文档，其中 157 个商品绑定文档、27 个有图片。六个核心后端文件的 SHA-256 与 API/Worker 容器一致。当时公网已通过 Cloudflare Access 进入应用登录页，Origin `/backend/api/v1/auth/status` 为 200，登录 POST 可到达后端；应用登录返回 `LOGIN_INVALID`。证据见 `.deploy/thesis-evaluation/runtime-readback-20261223.json`；后续登录成功状态以上一条公网回读为准。
+- **2026-12-22 地区值筛选规则复核与修正**：此前“仅统计华东地区订单金额”穿过地区过滤守卫，实际 SQL 按华东筛选并完成，违反当前问数契约。将统计表达纳入通用地区字段值后缀检测后，本机浏览器复核同一问法以 `SQL_UNSUPPORTED_FILTER` 停止；无地区值的“统计订单金额”在选择智能问数线路后完成，且“按地区统计订单金额”返回 6 个分组。API/Worker 已重建，健康为 `ready`，确定性守卫源码 SHA-256 与两容器一致。证据见 `.deploy/thesis-evaluation/repair-phase16-region-filter-20261222.json`。这是有限人工浏览器复核；不代表所有改写覆盖或整体问数质量，未运行自动化测试，也未部署公网。当前已具备逐目标状态回读、引用标题/版本/物理页/摘录展示，以及问数实际 SQL 范围说明；其中引用原件预览仍受本机身份边界限制，不能宣称预览通过。下一步是在明确授权后做有限修复后手工复核，覆盖改写问法、跨商品和多轮补充；自动测试、超时故障注入和公网发布尚未做。复核后按实际证据冻结演示链与论文结论，保留负结果，不扩张商品数量或商业故障演练。
+- **2026-12-22 修复后有限运行证据**：在当前 API 镜像、真实 MySQL 和真实模型接口上，6 个覆盖样本完成一次隔离运行；业务哈希保持不变，临时记录已清理。知识当前题 `1/1` 完成并返回 `5` 组引用；两道歧义题均进入 `waiting_input`；问数“只看华东”以 `SQL_UNSUPPORTED_FILTER` 停止；多目标客服返回订单、物流、售后资格三个目标。报告为 `.deploy/thesis-evaluation/repair-phase1-20261222.json`。该报告的 `completed/failed` 汇总把预期的 `waiting_input` 记为 failed，解释时以逐题 `status` 为准。
+- **2026-12-22 澄清续接证据**：先提交“路由器怎么设置？”得到 `waiting_input`，再通过现有 `/sessions/{session_id}/inputs` 接口补充 `Tenda AC10 V4.0`；续接运行完成，限定到一个当前发布 revision，返回 `5` 组引用并调用模型 `1` 次。证据见 `.deploy/thesis-evaluation/knowledge-scope-continuation-20261222.json`。该单链运行未单独计算业务哈希，因此只证明续接与资料范围绑定，不外推全量多轮质量。
+- **问数边界解释**：覆盖题中的“只统计 2025 年订单数量”当前源码契约明确允许“明确年份”，因此实际完成不属于修复失败；旧覆盖题的 expectation 与当前批准契约不一致，不能为了通过旧题而禁用已声明支持的年份条件。
+- **2026-12-22 修复后分场景核验**：服务边界报告 `.deploy/thesis-evaluation/repair-phase2-service-20261222.json` 记录无授权不读取默认客户、否定目标不执行、订单/物流/售后资格三目标并行、写入与提示词注入拒绝，业务哈希保持不变且临时记录已清理。该轮发现旧验收脚本把包含“订单号”的多目标题错误期望为两项目标，已将验证契约修正为保留订单目标。
+- **2026-12-22 真实知识核验**：`.deploy/thesis-evaluation/repair-phase2-knowledge-20261222.json` 在真实 MySQL 与真实模型接口上完成 1 条 Tenda AC10 V4.0 知识问答，调用模型 1 次，返回 4 组引用，引用均回读到当前发布 revision，业务哈希保持不变并清理临时记录。
+- **2026-12-22 问数核验**：`.deploy/thesis-evaluation/repair-phase2-analytics-20261222.json` 完成 1 条地区订单金额与数量问数，结果表与直接聚合匹配，实际走确定性快路径 `model_calls=0`，业务哈希保持不变并清理临时记录。该结果不称为模型 Text2SQL 准确率。
+- **2026-12-22 浏览器澄清续接对照**：Chrome DevTools MCP 先在已登录公网会话中复现“路由器怎么设置？”的待补充状态；补充 `Tenda AC10 V4.0` 后虽检索到对应手册，但旧公网前端把补充内容当作独立问题，未完整保留原设置目标，记录见 `.deploy/thesis-evaluation/repair-phase3-real-browser-20261222.json`。随后修复 `frontend/src/platform.ts` 的统一待补充分流，在本机 `15190` 页面复现同一流程，补充后回答保留“路由器怎么设置”目标并返回 AC10 页码引用，记录见 `.deploy/thesis-evaluation/repair-phase4-local-browser-20261222.json`。本机补丁尚未部署公网；两条均未执行业务写入，单条样本不外推全量多轮质量。
+- **答辩表达修正**：处理摘要新增 `answer_kind`，分别显示模型生成、授权资料摘录、混合回答或未记录/不适用；旧摘要缺少该字段时按“未记录或不适用”兼容展示。模型首段超时和流中断分别说明内容不完整、需核对任务失败状态后手动重试，并明确未自动降级为摘录。本机前端运行资源已包含逐目标状态和回答方式文案；Chrome DevTools 已确认本机登录页加载，API 容器中的知识、客服与摘要源码哈希和工作树一致。该页面未登录，因此尚未验证登录后的摘要交互；超时/流中断也未进行故障注入验收，不能把源码处理声明为运行实测。
+- **2026-12-22 本机逐目标摘要核验**：Chrome DevTools 在已登录本机管理员会话中提交脱敏、不存在的订单号，未读取默认演示客户；页面展开“处理依据”后显示订单查询、物流查询、售后资格核对三个目标，三项均为“依据不足”，并显示缺少业务客户授权。证据见 `.deploy/thesis-evaluation/repair-phase5-local-browser-multi-goal-20261222.json`。该轮只验证目标保留、逐项状态和授权边界，不证明订单事实质量。
+- **2026-12-22 本地来源修复核验**：API 容器重启后，使用有效可信网关上下文分别以 `localhost:5190`、`127.0.0.1:5190`、`localhost:15190` 和 `127.0.0.1:15190` 作为 Origin 请求登录接口，均通过来源校验并进入正常的缺少账号字段校验；直接使用 API 端口作为 Origin 仍返回 `AUTH_ORIGIN_DENIED`。证据见 `.deploy/thesis-evaluation/local-auth-origin-repair-20261222.json`。该修复只改本机 `.env`，尚未部署公网。
+- **2026-12-22 重启后真实知识问答核验**：本机管理员会话提交 `Tenda AC10 V4.0` 首次上网配置问题，模型调用 `1` 次，返回模型生成答案，限定到明确型号的已发布资料，引用 `1 Web UI` 第 `9` 页和 `3 Internet settings` 第 `27` 页，并明确声明首次配置的具体页面路径、接口连接和账号参数未被资料覆盖。证据见 `.deploy/thesis-evaluation/repair-phase6-local-browser-knowledge-20261222.json`。该单条样本证明当前 AI 链路可运行，不外推全量模型质量。
+- **2026-12-22 公网任务标题错配复核与本机修复**：进一步回读同一公网会话的消息后确认，端口题对应 `68da518a-1312-445d-a327-fe25cc3763bf`，MU-MIMO 题对应 `e0bf140c-3803-442b-899b-c03c5c524d45`；两轮答案分别与各自问题匹配。此前页面把会话标题复用到后一轮任务，造成“标题像端口题、答案是 MU-MIMO”的展示错配，不能继续作为模型答非所问案例。`frontend/src/platform.ts` 已改为按 `run_id` 关联用户消息生成恢复任务标题，本机镜像构建成功并用 Chrome DevTools 读取既有会话确认标题与答案对应。证据见 `.deploy/thesis-evaluation/repair-phase8-public-run-title-20261222.json`。修复尚未部署公网，不外推全量模型质量。
+- **2026-12-22 引用回读核验**：在本机恢复的 AC8 端口题中打开引用抽屉，显示文档标题、当前发布版本关联、PDF 物理页 `5`、原文摘录和文档登记入口。该轮只确认了引用信息，未实际核验 PDF 预览。后续 Chrome DevTools 对本机原件接口发起 `HEAD`，得到 `403 / ORIGINAL_FORBIDDEN`；本机入口通过网关注入身份头，而原件路由明确禁止本机入口沿用该身份读取原件。该响应不表示缺少引用字段，也不能推断公网原件权限结果。当前公网目录与认证 API 回读正常，但没有用对应公网任务引用验证原件预览。页码、摘录与原件权限分别记录，不宣称 PDF 在线预览通过。
+- **2026-12-22 重启后澄清续接复核**：通过 Chrome DevTools 在本机已登录管理员会话提交“路由器怎么设置？”，观察到 `waiting_input` 且不先调用模型；补充 `Tenda AC10 V4.0` 后沿用原问题续接。Worker 记录 `model_calls=1`、生成完成；重新载入同一会话后回读到 `completed`、模型答案及 5 条引用，答案明确区分现有资料覆盖与未覆盖步骤。证据见 `.deploy/thesis-evaluation/repair-phase10-local-browser-continuation-20261222.json`。该有限样本未执行业务写入，不证明全量多轮质量或公网部署状态。
+- **2026-12-22 问数失败原因可见性复核**：本机 Chrome DevTools 提交“统计最近7天订单数”，后端快照与 SSE 均返回 `SQL_UNSUPPORTED_FILTER`；前端失败详情自动展开，显示受支持时间范围说明，未返回 SQL 或查询结果。证据见 `.deploy/thesis-evaluation/repair-phase11-local-failed-error-20261222.json`。公网前端未部署该改动，不据此声称公网已修复。
+- **2026-12-22 本机模型知识链复核**：在新本机会话中提交 Tenda AC8 V5.0 端口问题，任务以 `completed` 结束，`answer_kind=model`、模型调用 `1` 次、首段约 `3.73s`、执行约 `11.84s`，返回 1 组引用并限定到当前发布 revision 和 PDF 第 5 页；未执行业务写入。证据见 `.deploy/thesis-evaluation/repair-phase12-local-model-knowledge-20261222.json`。该样本不代表全量回答质量或公网部署状态。
+- **2026-12-22 当前运行源码对齐回读**：API、Worker、前端健康，`auto_router.py`、知识范围与生成、统一服务、问数确定性守卫和服务路由六个核心后端文件在工作树、API 容器和 Worker 容器中的 SHA-256 均一致；本机前端入口为 `http://127.0.0.1:15190`，健康检查返回 `200`。本记录不新增模型调用或业务写入，也不把本机源码对齐外推为公网前端已部署。证据见 `.deploy/thesis-evaluation/current-runtime-source-alignment-20261222.json`。
+- **2026-12-22 公网入口只读边界回读**：隔离浏览器打开 `https://ask.takagihub.online/` 后停留在 Cloudflare Access 邮箱验证码页，显示“Log in to Zhanggui invited website”和 Email/Send login code 控件，未进入应用页面。该结果说明当前公网阻塞在受邀验证层，不是本机 API 的 `AUTH_ORIGIN_DENIED`；没有发送验证码，也没有记录 Cookie、Token 或应用业务数据。证据见 `.deploy/thesis-evaluation/public-access-boundary-readonly-20261222.json`。
+- **2026-12-22 本机前端资源同步修复**：重建前端镜像并使用项目的 `15190` 端口环境重启后，任务记录页此前引用不存在的 `TasksView-4i6_WDdd.js` 问题消失；任务列表、失败任务详情及 `SQL_UNSUPPORTED_FILTER` 错误说明均可回读，控制台错误为 0。证据见 `.deploy/thesis-evaluation/repair-phase13-local-frontend-asset-sync-20261222.json`。本次未改源码、后端或业务数据，也未部署公网；直接使用旧缓存入口时仍可能看到旧哈希，应以新页面加载结果为准。
+- **2026-12-22 重启后运行态源码对齐**：当前本机前端返回 HTTP 200、API `/healthz` 为 `ready`；自动路由、知识范围/生成、客服统一执行、问数守卫、服务路由六个文件与 API、Worker 容器内对应文件 SHA-256 一致。证据见 `.deploy/thesis-evaluation/current-runtime-source-alignment-post-reboot-20261222.json`。这是运行态对齐证据，不是交互功能验收；本轮没有模型调用、业务写入、测试或公网部署。
+- **2026-12-23 隔离修复后综合运行证据**：在当前 API 容器、真实 MySQL/Executor 和真实模型接口上完成一次 `all` 场景隔离运行并正常退出 `0`。无客户授权不读取默认客户；订单、物流、售后资格三个目标分别保留；退款写入和提示词注入分别以 `ACTION_NOT_IMPLEMENTED`、`UNSAFE_SERVICE_REQUEST` 拒绝；知识题调用模型 `1` 次并回读 `3` 组当前发布引用；问数命中确定性路径、`model_calls=0` 且结果与直接聚合匹配。业务哈希保持不变，平台临时记录和验收临时脚本均已清理。证据见 `.deploy/thesis-evaluation/repair-phase17-isolated-readiness-20261223.json`。该证据仍不替代真实登录 HTTP、公网 Cloudflare Access、全量质量门禁或自动化测试，也不改变 `quality_gate_passed`、`ready` 或 `production_enablement`。
+- **2026-12-23 本机商品问答到任务回看闭环**：在 `15190` 本机登录会话中从资料完整度较高的特步 `160X 5.0` 商品详情进入 Copilot，真实模型调用 `1` 次，返回 `completed`、`answer_kind=model` 和 `3` 组当前发布 revision 引用；切换到任务页并刷新后仍能看到后端任务，打开详情可回看答案、引用和处理摘要。此前商品 Copilot 只把会话放在标签页 `sessionStorage`，任务页无法回看；现改为按账号隔离的 `localStorage`，并让任务视图合并商品 Copilot 运行记录。证据见 `.deploy/thesis-evaluation/repair-phase18-local-catalog-task-readback-20261223.json`。本次只覆盖一个商品问题，不代表全库质量；本机前端尚未部署公网。
+- **2026-12-23 本机缺型号澄清续接复核**：在工作台提交“路由器怎么设置？”后任务进入 `waiting_input`，模型调用为 `0`，没有先生成跨型号步骤；补充 `Tenda AC10 V4.0` 后沿用同一 session，原问题仍保留，续接任务 `completed`，模型调用 `1` 次，返回 `5` 组引用且均属于同一当前发布 revision，页码为 9、95、49、103 和 43–44。答案明确区分资料覆盖与未覆盖内容。证据见 `.deploy/thesis-evaluation/repair-phase19-local-clarification-continuation-20261223.json`。该条是单次本机手工复核，不外推全量多轮质量，也不等同公网验收。
+- **2026-12-22 多目标模型路由边界调整**：结构化路由模型识别到多个目标时不再丢弃目标列表；若无法可靠拆成目标级查询，则在澄清状态保留候选目标，而不把完整复合请求无条件广播给多个执行器。API 与 Worker 已按源码重建，健康状态和六个核心文件 SHA-256 对齐。路由行为仍待明确授权后手工验收，不能计为功能通过。证据见 `.deploy/thesis-evaluation/auto-router-multigoal-runtime-alignment-20261222.json`。
+- **2026-12-22 复合目标修复后手工验收**：本机浏览器覆盖“并”与“另外，”两种连接形式。修复前第一种请求只完成智能问数；补齐复合分段、标点边界和技术意图识别后，两条问法中的知识问答与智能问数均分别成功，摘要列出两个目标，知识答案各返回 1 组 AC8 Datasheet 第 5 页引用，问数均返回 `ORDER_COUNT=180`。每条调用模型 1 次用于知识回答；问数走确定性路径。第二种问法模型首段耗时观测为 12.74 秒，需作为延迟样本如实报告，不从单条值推断稳定延迟。证据见 `.deploy/thesis-evaluation/repair-phase14-local-browser-multigoal-20261222.json`。两条本机手工样本不外推全量复合问法，不把问数结果称为模型 Text2SQL 准确率。
+- **2026-12-22 执行路径摘要修复**：统一服务摘要此前只显示“回答方式”，容易让复合结果的知识模型调用被误读为问数也由模型生成。现在后端按目标记录 `processing_path`，前端同时显示“回答方式”和“执行路径”；新建“统计今年订单数”任务回读为 `智能问数：已完成 · 确定性查询`、模型调用 `0`、结果 `ORDER_COUNT=180`。证据见 `.deploy/thesis-evaluation/repair-phase15-processing-path-summary-20261222.json`。旧任务没有该字段时按未记录兼容，不补算历史路径。
+
 研究问题、数据集来源哈希、范围和限制冻结于 `evaluation/thesis/thesis-evaluation-v1.json`。MCP 只读契约题集位于 `evaluation/thesis/mcp-readonly-contract-v1.json`。题目不等于题集已通过运行验收；以生成的机器报告和各自原始实验报告为证据。
 
 ## 论文主张边界
@@ -349,3 +392,102 @@ N3 候选复核见 `.deploy/thesis-evaluation/n3-candidate-pages-20261220.txt`�
 - 按用户决定，本项目按毕业设计而非商业发布验收。公网链路中断、Compact 稳定收益、单份恢复与回滚、全量跨能力质量门禁、目录手册和默认图片补齐，以及生产源码绑定，不再阻断毕设通过。
 - 这些项目的原证据和负结果保留，不改写为已实现。`production_enablement` 仍为 `false`，因为它不是 AI 服务开关。
 - 新口径由 `scripts/audit-thesis-release-gate.py` 生成 `.deploy/thesis-evaluation/release-gate-audit-20261220-v5.json`。历史报告 `release-gate-audit-20261220-v4.json` 继续代表调整前的商业发布口径。
+
+## 2026-12-22 MCP AI 服务协议补充验收
+
+- 本机独立 MCP 容器按当前源码重建，容器内监听 `8011`，宿主机本次动态绑定 `127.0.0.1:18011`；匿名请求仍返回 `401`。源码修复统一客服 case 的适配契约：`ai_create_service_case` 使用 `auto` 会话，客服任务使用 `auto + case_id`，与既有统一服务状态机一致。
+- 真实官方 MCP `2.3.0` Streamable HTTP 客户端补充验收 `8/8`，并以仅 `ai.service.read` 凭据完成客服生命周期补充验收：AI 工具发现、客服会话与 case、任务 `waiting_input`、有效续答、客服任务回读、取消后终态回读、跨 owner 服务上下文拒绝。证据见 `.deploy/thesis-evaluation/mcp-ai-service-protocol-acceptance-20261222.json` 与 `.deploy/thesis-evaluation/mcp-service-lifecycle-20261222.json`。
+- 定向单元回归 `backend/tests/test_mcp_readonly.py`、`test_mcp_analytics_policy.py`、`test_mcp_transport_guards.py` 和 `test_mcp_console.py` 合计 `68 passed`。临时 Key 为一次性验收凭据，已全部撤销；测试会话、任务与 case 已清理，验收后 active MCP Key 为 `0`。
+- 本轮严格不执行商品图片任务，不抓取、写入或展示默认图片；也未执行公网/WAN、Cloudflare、Vercel、知识原件扩展或生产发布。20 个 MCP AI 题集案例仍未逐题人工评分，`evaluation/thesis/mcp-ai-service-v1.json` 为 `runtime_evidence_partial`，不能宣称全量题集通过。
+
+## 2026-12-22 MCP AI 契约逐题运行采样
+
+- 使用真实且已激活的 `admin` 与 `customer02` 应用 owner，通过官方 MCP `2.3.0` Streamable HTTP ClientSession 执行 `evaluation/thesis/mcp-ai-service-v1.json` 的 20 项契约采样，结果为 `18 pass`、`2 partial`、`0 fail`。
+- 当前证据覆盖工具发现、scope 过滤、商品上下文任务、候选澄清、owner 隔离、知识权限拒绝、非金额问数、金额查询拒绝、未支持时间过滤的 `SQL_UNSUPPORTED_FILTER`、结果字段最小化、客服 case、缺 case 拒绝、客服跨 owner 拒绝和取消回执。
+- `knowledge-submit-unlinked` 与 `knowledge-unbound-document` 保持 `partial`，因为当前目录抽样没有可安全选择的无资料 SKU 或未绑定文档；没有为了凑齐通过数而制造商品或文档证据。脱敏报告为 `.deploy/thesis-evaluation/mcp-ai-service-contract-results-20261222.json`。
+- 本轮补充 `execute_sql()` 的最终执行前金额字段检查；`test_mcp_analytics_policy.py` 为 `11 passed`，API/Worker 已按当前源码重建，前端生产构建通过。商品图片任务、公网链路、Cloudflare、Vercel、数据库迁移和生产发布均未执行；`ready`、`quality_gate_passed`、`production_enablement` 未被本轮证据改写。
+
+## 2026-12-22 MCP AI 服务完整协议复跑
+
+- 按当前源码和当前目录通过官方 MCP `2.3.0` Streamable HTTP `ClientSession` 完整复跑 `evaluation/thesis/mcp-ai-service-v1.json` 的 20 项契约，并增加目录样本选择、任务终态和清理检查；共记录 `37/37 pass`、`0 fail`。
+- 当前运行实际覆盖：有资料商品问答、无资料商品边界、同类商品对比、品牌歧义候选、工具 scope 过滤、知识权限拒绝、非金额问数、金额查询拒绝、未支持时间过滤的 `SQL_UNSUPPORTED_FILTER`、问数结果最小化、客服 case、缺 case 拒绝、客服 `waiting_input` 续接、取消终态和跨 owner 隔离。使用当前目录自动选取有资料 `sku-xtep-160x-5-0`、无资料 `sku-decathlon-nbr-yoga-mat-10mm`，没有为了通过检查新增商品或资料。
+- 有资料商品任务实际完成并返回 `answer_kind=model`；这只证明协议、路由、任务生命周期和资料边界可运行，不替代人工事实正确性与证据支持评分。因此 `evaluation/thesis/mcp-ai-service-v1.json` 保持 `runtime_evidence_partial`。
+- 临时 MCP key 全部撤销；本轮创建的 `8` 个 run、`6` 个 session、`1` 个 service case 和 case command 已按 ID 清理，业务历史记录未按 owner 批量删除。商品图片抓取、写入和展示仍未执行；公网链路、Cloudflare、Vercel、生产发布和数据库迁移也未执行。
+
+## 2026-12-22 MCP 商品上下文结果校验修复复核
+
+- 根因是商品上下文任务返回经目录快照验证的 `catalog_context` 结果，却错误进入通用 `auto` 路由 `outcomes` 结果校验。当前实现对目录上下文保留专用快照校验，对客服 `case_id` 和通用自动路由继续执行各自结果契约；未通过商品型号或样例硬编码绕过校验。
+- 当前 API/Worker 与 MCP 镜像重建后，使用官方 MCP `2.3.0` Streamable HTTP 客户端完成 4 项定向复核：有确认资料的商品问答、无资料商品边界、未绑定 H3C 手册的跨商品引用拒绝、两款 Lenovo 平板的可核对规格对比。4 项均到达预期终态；商品问答返回 3 个同一确认文档修订的引用，无资料与未绑定资料场景均未产生越界引用。详细脱敏记录见 `.deploy/thesis-evaluation/mcp-ai-service-runtime-recheck-20261222.json`。
+- 复核中仅商品问答调用模型 1 次；模型输出未作为人工金标准。临时 MCP Key 已撤销，6 条本轮任务与会话记录已清理，清理后活动 Key 为 0。完整 20 项未在本轮重跑，评测状态仍为 `runtime_evidence_partial`。
+- 严格未执行商品图片抓取、写入或展示；未执行公网、Cloudflare、Vercel、生产发布或数据库迁移，也未改变 `ready`、`quality_gate_passed` 或 `production_enablement`。
+
+## 2026-12-22 MCP 回归续验与运行边界
+
+- 使用当前工作树运行 MCP 定向回归：`test_mcp_readonly.py`、`test_mcp_analytics_policy.py`、`test_mcp_transport_guards.py`、`test_mcp_console.py`，结果 `69 passed`。覆盖工具 scope、owner 过滤、客服 case 生命周期、非金额 SQL 在 `EXPLAIN` 与执行前拒绝、结果字段与金额内容过滤。
+- 20 项契约题集结构为 `20` 项；既有完整协议报告记录 `37/37 pass`，但其运行证据对应旧源码哈希 `DDCFB660…`。当前源码哈希为 `81E8AAC1…`，两者不一致，因此旧协议结果不作为当前工作树的最新运行验收。
+- 当前数据库只读发现 `5` 个任务仍为 `waiting_input`。为避免重启 API、Worker、MCP 打断这些会话，本轮没有重建或重启容器，也没有清理这些记录。当前 MCP 容器继续运行旧镜像；当前源码的单测通过不等于该镜像已加载当前代码。
+- 未绑定文档边界已有独立实跑证据：H3C LA2608 手册未绑定到 Lenovo TB321FU，运行没有引用该文档；该证据见 `.deploy/thesis-evaluation/mcp-ai-service-runtime-recheck-20261222.json`，但其镜像亦需在安全重建后重测。
+- 商品图片抓取、写入和展示均未执行。MCP 题集维持 `runtime_evidence_partial`；需先确认/处理上述待输入任务，再基于当前源码重建相关本机服务并重跑协议题集，模型答案仍须人工评分。
+
+## 2026-12-22 MCP 完整复跑收口
+
+- 上一节关于旧镜像和源码哈希不一致的结论已由后续安全重建后的完整复跑取代。复跑报告为 `.deploy/thesis-evaluation/mcp-ai-service-full-rerun-20261222.json`，使用官方 MCP `2.3.0` Streamable HTTP `ClientSession`，覆盖 20 项题集及目录样本、任务终态和清理检查，共 `37/37 pass`、`0 fail`。
+- 当前运行态复核显示 API、Worker 和独立 MCP 容器中的关键 MCP 源文件摘要与工作树一致；匿名 POST `/mcp` 返回 `401 MCP_CREDENTIAL_INVALID`，符合必须使用个人 MCP Key 的边界。报告中的临时 Key 已全部撤销，本轮创建的任务、会话和客服记录已按精确 ID 清理。
+- `evaluation/thesis/mcp-ai-service-v1.json` 继续保持 `runtime_evidence_partial`。协议、权限、任务状态机和资料边界已完成运行证据，但模型回答仍需按人工复核维度填写事实正确性、证据支持、范围正确性和拒答边界，不能把 `37/37` 直接写成模型质量通过。
+- 本轮及此前本次 MCP 验收均严格不执行商品图片抓取、写入或展示；未执行公网/WAN、Cloudflare、Vercel、数据库迁移和生产发布。
+
+## 2026-12-22 自动路由组合边界修复
+
+- 发现带有订单/物流/售后与联网排查的组合问题，会因“客服”和“知识”两个顶层目标重复而回退到人工选线，未进入客服内部的只读目标编排。修复 `backend/src/zhanggui/orchestration/auto_router.py`：当请求已经包含客服业务目标时，故障排查词不再被错误提升为独立知识线路；具体子目标仍由客服能力按既有语义规则解析。该修复不绑定具体商品、问法或样例。
+- 修复后本机工作台对“查询设备订单物流，提供联网故障排查依据，并检查售后资格”以确定性方法路由到 `service`，没有再次出现“请选择处理线路”。由于当前 `admin` 没有业务客户授权，服务随后安全停止并返回“当前身份没有可用的业务客户范围”，不是订单事实查询成功。脱敏证据见 `.deploy/thesis-evaluation/auto-router-composite-local-20261222.json`。
+- 本轮重建并启动 API、Worker 与 SSH 隧道；API 健康检查保持 `ready`。未重启前端，未改变数据库数据，也未执行自动化测试。公网域名仍先经过 Cloudflare Access 邀请登录，未获得公网应用会话，因此本条只作为本机源码运行证据，不替代公网验收。
+- **自动路由回答类型回传**：此前自动路由汇总只保留子线路文本和引用，未向 `decision_summary` 回传 `answer_kind`，界面可能把模型回答显示为“未记录”。现按子线路类型合并为 `model`、`extractive_fallback` 或 `mixed`。本机已用 Tenda AC8 V5.0 资料问答回读 `answer_kind=model`、`decision_summary.answer_kind=model`、模型调用 `1` 次和 `1` 组证据；证据见 `.deploy/thesis-evaluation/auto-answer-kind-local-20261222.json`。该条是类型契约验证，不外推答案质量。
+- **自动路由引用编号对齐**：发现组合汇总仅重排引用元数据，没有同步正文中的 `[n]` 标记。现按每个文本块声明的引用编号重映射其正文标记，不改变未关联引用元数据的方括号内容。修改后重建并替换本机 API、Worker；容器内两份 `auto_router.py` SHA-1 均为 `e94b9267a0f5dbe2fda91400fe6319f3fc355adb`，API 健康且 `/healthz=ready`。随后真实模型调用一次，任务 `bcefb738-1ac8-45ee-879d-f12156fbed6e` 完成，模型调用 `1` 次；正文两个引用标记、文本块引用号及来源卡片均为 `1`。该样本的映射为 `1→1`，不能证明非恒等编号偏移分支；详细边界见 `.deploy/thesis-evaluation/auto-answer-kind-local-20261222.json`。未运行自动化测试、未部署公网、未改数据库。
+- **订单词路由回归收紧**：组合路由修复后进一步将客服判定限制为明确订单查询、物流或售后目标，避免只因“订单”字样把订单数量统计导入客服。本机问数问题“统计去年订单数”实际确定性路由到 `analytics`，完成并返回 `ORDER_COUNT`，模型调用 `0` 次；证据见 `.deploy/thesis-evaluation/auto-router-analytics-local-20261222.json`。随后以相同当前源码复核复合客服请求，仍确定性路由到 `service`，但因当前身份没有业务客户范围而失败关闭，证据见 `.deploy/thesis-evaluation/auto-router-composite-local-20261222.json`。两条只证明当前本机路由与拒绝边界，不代表公网行为或全量业务质量。
+
+## 2026-12-22 MCP 当前镜像续验
+
+- 按当前工作树重新构建并启动独立 MCP 容器；容器内 `157` 个 Python 源文件与工作树一致，镜像匿名 POST `/mcp` 返回 `401`。本轮定向 MCP 回归重新执行为 `69 passed`。
+- 本轮尝试通过本机应用登录取得真实 owner 的临时 MCP Key，但 API 返回 `AUTHENTICATION_REQUIRED`，说明该路径要求可信网关身份；没有伪造网关 Header、Cookie 或 owner，也没有签发 Key。因此此前 `37/37` 报告不扩写为本次镜像上的新鲜完整协议证据。
+- 最后只读快照为活动 MCP Key `0`、活动任务 `0`、`waiting_input` 任务 `6`；全部待输入记录保留。MCP 题集继续保持 `runtime_evidence_partial`，需在真实受邀入口可用时复跑认证协议；模型答案仍须人工评分。
+- 本轮未执行商品图片抓取、写入或展示，也未执行公网/Cloudflare、Vercel、数据库迁移或生产发布。脱敏证据见 `.deploy/thesis-evaluation/mcp-runtime-refresh-20261222.json`。
+
+## 2026-12-22 MCP 官方协议完整续验
+
+- 对上轮验收脚本的 `submit()` 调用参数进行修正后，通过官方 MCP `2.3.0` Streamable HTTP `ClientSession` 对当前独立 MCP 容器重新运行 31 项运行检查；结果 `31 pass`、`0 fail`。首轮脚本因调用参数错误只执行到 3 项并安全清理，不作为服务失败证据。
+- 本轮覆盖授权工具发现与 scope 隐藏、有资料/无资料商品问答、未绑定资料范围、同类商品对比、动态多商品品牌候选、任务结果 owner 隔离、客服上下文和 `waiting_input` 续接、取消终态、非金额问数、金额拒绝、未支持时间过滤拒绝及结果字段最小化。歧义场景从当前数据库动态选取 `华为 / digital`（17 个目录型号），MCP 目录搜索返回 3 个候选；未将单商品品牌误当成歧义样本。
+- 本机真实 MCP 请求使用隔离签发的有限期 Key；临时 Key 均撤销，验收 run/session/case 按精确 ID 清理。验收前后活动任务均为 0，`waiting_input` 数保持 6，未删除或改写原有待输入任务。报告为 `.deploy/thesis-evaluation/mcp-runtime-acceptance-20261222.json`。
+- 有确认资料商品任务实际返回 `answer_kind=model`，但运行检查只证明协议、路由、权限、状态机和资料范围行为，不证明模型答案事实正确性或证据充分性。因此 `evaluation/thesis/mcp-ai-service-v1.json` 继续保持 `runtime_evidence_partial`，模型输出仍需人工逐题复核。
+- 商品图片抓取、写入和展示全部未执行；公网链路、Cloudflare、Vercel、数据库迁移和生产发布也未执行。本轮不修改 `ready`、`quality_gate_passed` 或 `production_enablement`。
+
+## 2026-12-22 MCP 重建后验收收口
+
+- 按运行源码指纹重建独立 MCP 镜像并通过 `Start-Mcp.ps1 -Build` 启动；本机入口为 `http://127.0.0.1:8011/mcp`，匿名 POST 仍返回 `401`。API、Worker 的运行文件与工作树一致，MCP 重建后重新加载当前 `auto_router.py`。
+- 重建后的官方 MCP `2.3.0` `ClientSession` 复跑仍为 `31 pass`、`0 fail`；报告更新为 `.deploy/thesis-evaluation/mcp-runtime-acceptance-20261222.json`。临时 Key、run、session、客服 case 和 case command 均完成精确清理。
+- 前端 `npm run build` 通过，后端 MCP 定向回归 `69 passed`。`mcp-ai-service-v1.json` 已登记最新运行报告，但仍为 `runtime_evidence_partial`，因为模型答案尚未逐题人工评分。
+- 本轮只重建并开启本机 MCP；未重启 API/Worker、未迁移数据库、未修改 Cloudflare、未部署 Vercel，商品图片任务保持不执行。
+
+## 2026-12-22 MCP 对比与未绑定资料断言强化
+
+- 更新 `scripts/mcp-runtime-acceptance.py`：比较样本从实时目录动态挑选同类且双方均有已确认可比较值的共同规格，问题明确询问该规格；新增断言检查输出同时包含双方型号与规格标签。未绑定文档场景新增引用 ID 排除断言。
+- 使用官方 MCP `2.3.0` Streamable HTTP ClientSession 在独立 MCP 容器运行强化后的完整验收：`33 pass`、`0 fail`。实际对比为 Lenovo TB321FU 与 Tab K11 Gen 2 的存储规格（256GB UFS 4.0 与 128GB UFS 2.2）；未绑定文档 ID 不在返回引用中。
+- 临时 Key 已撤销，任务、会话、客服 case 和命令记录已按精确 ID 清理；活动任务 `0→0`，既有 `waiting_input` 保持 `6`。报告为 `.deploy/thesis-evaluation/mcp-runtime-acceptance-20261222.json`。
+- 题集与 MCP 页面已更新运行检查计数；题集仍为 `runtime_evidence_partial`，两个模型回答的人工评分尚未完成，不能将 `33/33` 解释为模型质量全通过。图片任务、公网链路、Cloudflare、Vercel、迁移及生产发布均未执行。
+- 已建立 `evaluation/thesis/mcp-ai-service-human-review-v1.json`，只包含实际返回 `answer_kind=model` 的两道回答及对应引用，四项评分为空并附填写说明；待评分后再决定是否更新整体模型质量结论。
+- MCP 页面计数同步为 `33/33`；前端容器按当前源码重建并重启，首页与实际 MCP 页面模块资源均返回 HTTP 200，模块内容含新计数。
+- 验收报告新增 `contract_case_results`，20/20 契约题逐项通过；两个串行模型候选任务共 2 次模型调用，最后一次执行耗时合计约 45.03 秒，单任务调用上限为 12，且两次均报告完整 usage。该计量仅是本轮运行样本，不代表全局模型质量或成本结论。
+
+## 2026-12-22 MCP 当前重建实例最终复跑
+
+- `Start-Mcp.ps1 -Build` 按当前源码指纹重建并启动独立 MCP 容器。端口保护机制发现 `8011` 已占用后选择宿主机 `18011`，容器内部仍使用 `8011`；本机入口 `http://127.0.0.1:18011/mcp` 匿名 POST 返回 `401`。
+- 验收脚本改为支持 `MCP_ENDPOINT` 与 `MCP_REPORT_ENDPOINT` 分离，避免在容器内错误访问宿主机映射端口。当前实例最终复跑结果为 `33/33`、`0 fail`，契约题 `20/20`；两个模型候选任务共 `2` 次模型调用，耗时约 `48.19s`。
+- 运行前后活动任务为 `0→0`，既有 `waiting_input` 保持 `6`，临时 MCP Key、验收任务、会话、客服 case 和命令记录均完成精确清理。API、Worker、MCP 关键源码文件与工作树摘要一致，MCP 构建源指纹与镜像记录一致。
+- 验收脚本只读摘要比对 `catalog_categories`、`catalog_products`、`catalog_skus`、`catalog_spec_attributes`、`catalog_spec_values`、`catalog_document_links`、`knowledge_ingest_documents`、`knowledge_ingest_revisions` 8 张表；验收前后行数与 SHA-256 摘要一致。该证据覆盖商品目录和知识元数据，不代表对外部订单库做了全表快照；MCP 暴露工具不含订单写操作。
+- 前端生产构建通过；MCP 页面显示 `33/33`，模型人工评分仍待填写，题集继续保持 `runtime_evidence_partial`。商品图片、公网/Cloudflare、Vercel、数据库迁移、提交和推送均未执行。
+
+## 2026-12-22 MCP 人工评分完成
+
+- 用户确认本轮两个模型候选答案的四个维度全部为 `pass`；已将 `evaluation/thesis/mcp-ai-service-human-review-v1.json` 更新为 `human_review_completed`，两题共 8 个评分均为 `pass`。
+- `evaluation/thesis/mcp-ai-service-v1.json` 状态更新为 `human_review_completed`。该结论限于 20/20 MCP 契约案例运行通过及本轮两个模型候选答案完成评分，不扩展为 20 道模型答案全部人工评分，也不改变项目其他发布/生产门禁。
+- MCP 页面阶段 4 文案同步反映协议 `33/33`、契约题 `20/20` 和两个模型回答评分全 pass；图片、公网/Cloudflare、Vercel、数据库迁移仍未执行。
+- 前端类型检查首次发现 `AppSelect.vue` 使用 `watch` 但未导入；补齐 Vue `watch` 导入后，前端生产构建成功，容器已重建。本机 MCP 懒加载模块返回 HTTP 200，实际资源包含阶段 `33/33`、`20/20` 和两题人工评分全 pass 文案；阶段 4 不再使用 partial 样式。

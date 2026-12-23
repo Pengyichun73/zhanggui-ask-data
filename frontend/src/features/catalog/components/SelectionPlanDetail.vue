@@ -5,6 +5,7 @@ import { changedFacts } from '../decision-facts'
 import { readSelectionDetails } from '../selection-export'
 import { useCatalogRead } from '../useCatalogRead'
 import { preparePurchasedSupport } from '../../../platform'
+import AppSelect from '../../../components/AppSelect.vue'
 
 const props = defineProps<{ id: string }>()
 const plan = shallowRef<Plan | null>(null), error = ref('')
@@ -62,7 +63,7 @@ async function revise() {
       <fieldset v-if="read.data.value" class="plan-fields" :disabled="busy"><div v-for="row in read.data.value" :key="row.current.skuId"><strong>{{ row.current.model }}</strong><span v-if="!row.changes.length"> · 选型依据一致</span>
         <label v-for="diff in row.changes" :key="diff.key"><input v-model="checked" type="checkbox" :value="diff.token" /> 已核对 {{ diff.after?.label ?? diff.before?.label }}：{{ diff.before?.summary ?? '未登记' }} → {{ diff.after?.summary ?? '已移除' }}<span v-if="diff.before && diff.after && diff.before.summary === diff.after.summary">（依据或定义有更新）</span></label>
         <a v-if="row.changes.length" :href="`#/catalog/sku/${row.current.skuId}`">查看当前规格及出处</a></div>
-        <label>本次选择<select v-model="chosen"><option v-for="row in read.data.value" :key="row.current.skuId" :value="row.current.skuId">{{ row.current.model }}</option></select></label>
+        <label>本次选择<AppSelect v-model="chosen" aria-label="续办方案的选定型号" :options="read.data.value.map(row => ({ value: row.current.skuId, label: row.current.model }))" /></label>
         <label>选择理由<textarea v-model="reason" maxlength="2000" /></label><button class="btn-primary tactile" :disabled="pending || !reason.trim()" @click="revise">保存为新版方案</button>
       </fieldset></section>
     <section class="section-card"><h2>继续处理已购设备</h2><p>会新建独立服务会话并预填只读查询问题；你确认后再手动发送。系统会按本人可访问的客户和订单核验，不会根据演示 SKU 映射认定实物型号。</p>

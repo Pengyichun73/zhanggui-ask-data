@@ -12,7 +12,15 @@ from zhanggui.mcp.models import McpApiKey
 from zhanggui.storage.models import utc_now_naive
 
 
-READ_SCOPES = frozenset({"catalog.read", "platform.self.read"})
+READ_SCOPES = frozenset({
+    "catalog.read",
+    "platform.self.read",
+    "ai.submit",
+    "ai.result.read",
+    "ai.knowledge.read",
+    "ai.analytics.read",
+    "ai.service.read",
+})
 KEY_PATTERN = re.compile(r"zg_mcp_[A-Za-z0-9_-]{43}")
 OWNER_PATTERN = re.compile(r"(?:access:[a-f0-9]{48}|account:[a-f0-9]{32}|local-user)")
 

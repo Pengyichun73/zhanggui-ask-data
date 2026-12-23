@@ -1,7 +1,7 @@
 import { PlatformApi, PlatformApiError } from './api'
 import { resolveBaseUrl } from './analytics'
 import { catalogParams, catalogId } from '../features/catalog/catalog-query'
-import type { RequirementItem } from '../features/catalog/types'
+import type { RequirementDraftResponse, RequirementItem } from '../features/catalog/types'
 import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification, CatalogMetadata, CatalogDomain } from '../features/catalog/types'
 import type { CatalogGallery, ProductImage } from '../features/catalog/types'
 
@@ -87,22 +87,46 @@ function items(value: unknown): unknown[] {
   return value.items
 }
 export const catalogClient = {
-  async draftRequirements(category: CatalogCategory, description: string, signal: AbortSignal): Promise<RequirementItem[]> {
-    const data = await api.draftCatalogRequirements(category.id, description, signal)
-    if (!record(data) || !Array.isArray(data.items) || !data.items.length || data.items.length > 49) return invalid()
-    return data.items.map(item => {
-      if (!record(item) || typeof item.quote !== 'string' || !item.quote || !description.includes(item.quote)) return invalid()
-      if (item.priority === 'review' && item.condition === null) return { quote: item.quote, priority: 'review', condition: null }
+  async draftRequirements(input: { category?: CatalogCategory; domainId?: string | null; description: string }, categories: CatalogCategory[], brands: string[], signal: AbortSignal): Promise<RequirementDraftResponse> {
+    const data = await api.draftCatalogRequirements({ ...(input.category ? { category_id: input.category.id } : {}),
+      ...(input.domainId ? { domain_id: input.domainId } : {}), description: input.description }, signal)
+    if (!record(data) || !record(data.classification) || !Array.isArray(data.items) || !data.items.length || data.items.length > 49
+      || !Array.isArray(data.suggested_brands) || !data.suggested_brands.every(value => text(value) && brands.includes(value))
+      || !text(data.suggested_q) || data.suggested_q.length > 200) return invalid()
+    const classification = data.classification
+    if (!['auto', 'manual'].includes(String(classification.mode)) || !['high', 'medium', 'low'].includes(String(classification.confidence))
+      || !nullableText(classification.domain_id) || !nullableText(classification.domain_name) || !nullableText(classification.category_id)
+      || !nullableText(classification.category_name) || !text(classification.reason) || !Array.isArray(classification.candidates)
+      || classification.candidates.length > 3) return invalid()
+    function candidate(value: unknown) {
+      if (!record(value) || !validId(value.domain_id) || !text(value.domain_name) || !validId(value.category_id) || !text(value.category_name)
+        || !categories.some(item => item.id === value.category_id)) return invalid()
+      return { domainId: value.domain_id as string, domainName: value.domain_name, categoryId: value.category_id as string, categoryName: value.category_name }
+    }
+    const selectedCategory = classification.category_id ? categories.find(item => item.id === classification.category_id) : undefined
+    if (classification.category_id && (!selectedCategory || !text(classification.domain_id) || !text(classification.domain_name))) return invalid()
+    const parsedClassification = {
+      mode: classification.mode as 'auto' | 'manual', confidence: classification.confidence as 'high' | 'medium' | 'low',
+      domain_id: classification.domain_id as string | null, domain_name: classification.domain_name as string | null,
+      category_id: classification.category_id as string | null, category_name: classification.category_name as string | null,
+      reason: classification.reason, candidates: classification.candidates.map(candidate),
+    }
+    if (parsedClassification.confidence === 'low' && parsedClassification.category_id !== null) return invalid()
+    const items = data.items.map(item => {
+      if (!record(item) || typeof item.quote !== 'string' || !item.quote || !input.description.includes(item.quote)) return invalid()
+      if (item.priority === 'review' && item.condition === null) return { quote: item.quote, priority: 'review' as const, condition: null }
       const value = item.condition
       if ((item.priority !== 'required' && item.priority !== 'preferred') || !record(value)) return invalid()
-      const attribute = category.attributes.find(attr => attr.filterable && attr.id === value.attribute_id)
+      if (!selectedCategory) return invalid()
+      const attribute = selectedCategory.attributes.find(attr => attr.filterable && attr.id === value.attribute_id)
       if (!attribute || value.unit !== attribute.canonical_unit || (value.operator !== 'eq' && value.operator !== 'gte' && value.operator !== 'lte')) return invalid()
       if (attribute.value_type !== 'number' && value.operator !== 'eq') return invalid()
       if (typeof value.value !== 'string' && typeof value.value !== 'boolean') return invalid()
       if (attribute.value_type === 'boolean' ? typeof value.value !== 'boolean' : typeof value.value !== 'string' || !value.value.trim() || value.value.length > 255) return invalid()
       if (attribute.value_type === 'number' && !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(String(value.value))) return invalid()
-      return { quote: item.quote, priority: item.priority, condition: { attribute_id: attribute.id, operator: value.operator, value: value.value, unit: attribute.canonical_unit } }
+      return { quote: item.quote, priority: item.priority as 'required' | 'preferred', condition: { attribute_id: attribute.id, operator: value.operator as 'eq' | 'gte' | 'lte', value: value.value, unit: attribute.canonical_unit } }
     })
+    return { classification: parsedClassification, suggested_brands: data.suggested_brands as string[], suggested_q: data.suggested_q, items }
   },
   async metadata(domain: string | null | undefined, signal: AbortSignal): Promise<CatalogMetadata> {
     const value = await api.getCatalogCategories(signal, domain)
@@ -126,6 +150,7 @@ export const catalogClient = {
   },
   async list(query: CatalogQuery, signal: AbortSignal, summaryAttributes: string[] = []): Promise<CatalogPage> {
     const params = catalogParams(query)
+    params.set('limit', String(query.limit))
     for (const id of summaryAttributes) params.append('summary_attributes', id)
     const value = await api.getCatalogSkus(params, signal)
     if (!record(value) || !integer(value.total) || value.limit !== query.limit || value.offset !== query.offset) return invalid()

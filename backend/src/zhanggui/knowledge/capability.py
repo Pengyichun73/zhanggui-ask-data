@@ -72,6 +72,16 @@ def multi_goal_answer_guidance(
     catalog: list[dict[str, str]],
     chunks: list[KnowledgeChunk],
 ) -> str:
+    evidence_documents = {
+        (chunk.document_id, chunk.revision_id)
+        for chunk in chunks
+        if chunk.document_id and chunk.revision_id
+    }
+    if scope.status == "general" and len(evidence_documents) > 1:
+        return (
+            "用户未指定具体商品或型号，本次引用来自多份已发布资料。不得把不同资料中的型号相关操作、参数或条件拼成一个通用产品答案；"
+            "只可总结各引用明确共同支持的概念。若证据不能证明结论具有通用性，应分别说明资料来源和适用范围，或指出当前资料不足。"
+        )
     goals = retrieval_goals(query, scope, catalog)
     if len(goals) < 2:
         return ""
@@ -160,7 +170,13 @@ class KnowledgeExecutor:
         catalog = await self.catalog()
         await publish_progress({"step_id": "knowledge_catalog", "step": "读取已发布资料目录", "status": "success"})
         pending = payload.get("pending_action") or {}
-        if pending.get("kind") == "knowledge_scope":
+        if pending.get("kind") == "knowledge_scope" and not pending.get("options"):
+            answer = str(payload.get("answer") or "").strip()
+            if not answer:
+                raise PlatformError("INVALID_INPUT", "请补充具体商品、型号或资料范围。", 400)
+            query = str(pending.get("query") or query) + "\n本轮补充资料范围：" + answer
+            scope = resolve_scope(query, catalog)
+        elif pending.get("kind") == "knowledge_scope":
             query = str(pending.get("query") or query)
             selected_option = next((option for option in pending.get("options", []) if option["value"] == payload.get("answer")), None)
             if selected_option is None:
@@ -180,10 +196,15 @@ class KnowledgeExecutor:
         if scope.status == "missing":
             return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"}}
         if requires_item_scope_clarification(query, scope, catalog):
+            identifier = str(uuid.uuid4())
+            question = "请先指定具体商品、型号或资料范围。我目前无法确认应使用哪份资料，因此不会根据其他商品的资料生成操作步骤。"
             return {
-                "blocks": [{"type": "text", "text": "请先指定具体商品、型号或资料范围。我目前无法确认应使用哪份资料，因此不会根据其他商品的资料生成操作步骤。"}],
+                "status": "awaiting_input",
+                "blocks": [{"type": "text", "text": question}],
                 "answer_kind": "scope_clarification",
                 "knowledge_scope": {"status": scope.status, "clarification_required": True},
+                "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "collect_scope"},
+                "pending_action": {"kind": "knowledge_scope", "query": query, "options": []},
             }
         if scope.status == "ambiguous":
             identifier = str(uuid.uuid4())
@@ -340,7 +361,17 @@ class KnowledgeExecutor:
         except PlatformError:
             raise
         except TimeoutError as exc:
-            raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED" if received_text else "KNOWLEDGE_FIRST_TEXT_TIMEOUT", "回答等待超时。", 504) from exc
+            if received_text:
+                raise PlatformError(
+                    "KNOWLEDGE_GENERATION_INTERRUPTED",
+                    "模型流式回答中断，当前内容不完整；请核对任务失败状态后手动重试，本次未自动改用资料摘录。",
+                    504,
+                ) from exc
+            raise PlatformError(
+                "KNOWLEDGE_FIRST_TEXT_TIMEOUT",
+                "模型首段回答等待超时；请核对任务失败状态后手动重试，本次未自动改用资料摘录。",
+                504,
+            ) from exc
         except Exception as exc:
             raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED" if received_text else "KNOWLEDGE_GENERATION_FAILED", "回答生成失败，请稍后重试。", 502) from exc
         content = getattr(message, "content", message)
@@ -359,7 +390,8 @@ class KnowledgeExecutor:
                 allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
                 task_guidance=task_guidance), False
         except PlatformError as error:
-            if (error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None
+            if (error.code in {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_INTERRUPTED"}
+                or error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None
                 or not selected or any(not chunk.document_id or not chunk.revision_id or not chunk.content.strip() for chunk in selected)):
                 raise
             await guard()

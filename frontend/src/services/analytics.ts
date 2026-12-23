@@ -55,16 +55,16 @@ export class AnalyticsClient {
     })
     this.references.onReference?.(sessionId, reference.run_id)
     signal.throwIfAborted()
-    return this.follow(reference, onEvent, signal)
+    return this.follow(reference, onEvent, signal, mode)
   }
 
-  async resume(interactionId: string, version: number, text: string, onEvent: (event: StreamEvent) => void, signal: AbortSignal) {
+  async resume(interactionId: string, version: number, text: string, onEvent: (event: StreamEvent) => void, signal: AbortSignal, mode: Mode = 'analytics') {
     if (!this.sessionId) throw new Error('当前知识会话尚未建立。')
     signal.throwIfAborted()
     const reference = await this.api.submitInput(this.sessionId, interactionId, version, text, crypto.randomUUID())
     this.references.onReference?.(this.sessionId, reference.run_id)
     signal.throwIfAborted()
-    return this.follow(reference, onEvent, signal)
+    return this.follow(reference, onEvent, signal, mode)
   }
 
   async abandon(interactionId: string, version: number, signal?: AbortSignal) {
@@ -72,12 +72,12 @@ export class AnalyticsClient {
     await this.api.abandonCaseInput(this.sessionId, interactionId, version, signal)
   }
 
-  resumeRun(reference: RunReference, onEvent: (event: StreamEvent) => void, signal: AbortSignal) {
-    return this.follow(reference, onEvent, signal)
+  resumeRun(reference: RunReference, onEvent: (event: StreamEvent) => void, signal: AbortSignal, mode: Mode = 'analytics') {
+    return this.follow(reference, onEvent, signal, mode)
   }
 
-  private async follow(reference: RunReference, onEvent: (event: StreamEvent) => void, signal: AbortSignal): Promise<AnalyticsRunResult> {
-    let current = createEventRun(reference, 'analytics')
+  private async follow(reference: RunReference, onEvent: (event: StreamEvent) => void, signal: AbortSignal, mode: Mode): Promise<AnalyticsRunResult> {
+    let current = createEventRun(reference, mode)
     let interaction: AnalyticsRunResult['interaction']
     for (let reconnect = 0; reconnect < 3; reconnect++) {
       if (reconnect) await reconnectDelay(reconnect - 1, signal)

@@ -135,12 +135,12 @@ class UnifiedServiceExecutor:
         if not grants:
             if hint and "troubleshooting" in plan["goals"]:
                 return {"result": await self._technical_without_order(plan, context, "CUSTOMER_SCOPE_REQUIRED",
-                    "物流查询需要本人已授权的客户和订单范围，未读取默认演示客户。")}
+                    "业务查询需要本人已授权的客户和订单范围，未读取默认演示客户。")}
             return {"result": self.unavailable(plan, "CUSTOMER_SCOPE_REQUIRED", "尚未配置此登录用户的业务客户访问范围，未查询默认演示客户。")}
         if len(grants) > 100:
             if hint and "troubleshooting" in plan["goals"]:
                 return {"result": await self._technical_without_order(plan, context, "CUSTOMER_SCOPE_TOO_LARGE",
-                    "当前客户授权范围过大，物流查询已暂停；型号手册仍独立核对。")}
+                    "当前客户授权范围过大，业务查询已暂停；型号手册仍独立核对。")}
             return {"result": self.unavailable(plan, "CUSTOMER_SCOPE_TOO_LARGE", "授权客户过多，请先由管理员缩小当前服务范围。")}
         if not plan.get("customer_id"):
             if len(grants) != 1:
@@ -191,7 +191,7 @@ class UnifiedServiceExecutor:
         return {"plan": plan, "detail": detail, "line": line}
 
     async def _technical_without_order(self, plan: dict[str, Any], context: Any,
-                                       logistics_code: str, logistics_message: str) -> dict[str, Any]:
+                                       scope_code: str, scope_message: str) -> dict[str, Any]:
         sku_id = plan["catalog_sku_hint"]
         result = CapabilityResult(capability_id="knowledge.retrieve", step_id="troubleshooting", status="succeeded")
         scope = await self.scopes.catalog_knowledge_scope(
@@ -259,14 +259,16 @@ class UnifiedServiceExecutor:
                                        "mapping_demo": demo_mapping(scope), "answer_kind": "extractive_fallback" if fallback else "model"}
                         technical_blocks = ([{"type": "text", "text": warning["message"]} for warning in result.warnings]
                                             + stable_blocks("knowledge", answer_blocks))
-        logistics = {"capability_id": "business.logistics.get", "step_id": "logistics", "status": "insufficient_evidence",
-                     "data": None, "facts": [], "evidence": [], "warnings": [{"code": logistics_code,
-                     "message": logistics_message}], "error": None}
-        return {"blocks": [{"type": "text", "text": "已独立核对型号资料；物流部分需要登录后配置本人授权范围。"}] + technical_blocks,
-                "_case_context": plan, "case_status": "needs_review", "capability_results": [result.model_dump(), logistics],
-                "outcomes": [{"goal": "troubleshooting", "status": result.status, "evidence_ids": [item["evidence_id"] for item in result.evidence]},
-                             {"goal": "logistics", "status": logistics["status"], "evidence_ids": []}],
-                "warnings": result.warnings + logistics["warnings"]}
+        results = [result if goal == "troubleshooting" else CapabilityResult(
+            capability_id="business." + goal, step_id=goal, status="insufficient_evidence",
+            warnings=[{"code": scope_code, "message": scope_message}],
+        ) for goal in plan["goals"]]
+        blocked = any(item.step_id != "troubleshooting" for item in results)
+        return {"blocks": ([{"type": "text", "text": scope_message}] if blocked else []) + technical_blocks,
+                "_case_context": plan, "case_status": "needs_review", "capability_results": [item.model_dump() for item in results],
+                "outcomes": [{"goal": item.step_id, "status": item.status,
+                              "evidence_ids": [evidence["evidence_id"] for evidence in item.evidence]} for item in results],
+                "warnings": [warning for item in results for warning in item.warnings]}
 
     async def read_and_respond(self, state: ServiceState, context: Any) -> dict[str, Any]:
         plan, detail, line = state["plan"], state["detail"], state.get("line")

@@ -42,7 +42,7 @@ async def test_explicit_order_never_bypasses_customer_grant():
 
 
 def test_goals_and_write_boundary():
-    assert query_goals("查订单物流，给出联网排查依据和售后资格") == ["logistics", "troubleshooting", "eligibility"]
+    assert query_goals("查订单物流，给出联网排查依据和售后资格") == ["order", "logistics", "troubleshooting", "eligibility"]
     with pytest.raises(PlatformError, match="写入"):
         query_goals("帮我取消订单")
 
@@ -114,10 +114,10 @@ async def test_explicit_catalog_manual_can_continue_when_order_scope_is_unavaila
     )
 
     assert result["case_status"] == "needs_review"
-    assert [item["status"] for item in result["capability_results"]] == ["succeeded", "insufficient_evidence"]
-    assert result["capability_results"][0]["evidence"][0]["revision_id"] == "rev1"
-    assert result["capability_results"][1]["warnings"][0]["code"] == expected_code
-    assert "物流查询" in result["warnings"][-1]["message"]
+    assert [item["status"] for item in result["capability_results"]] == ["insufficient_evidence", "insufficient_evidence", "succeeded"]
+    assert result["capability_results"][-1]["evidence"][0]["revision_id"] == "rev1"
+    assert result["capability_results"][0]["warnings"][0]["code"] == expected_code
+    assert "业务查询" in result["warnings"][-1]["message"]
     service.knowledge.answer_with_fallback.assert_awaited_once()
     service.scopes.knowledge_scope.assert_not_awaited()
     service.scopes.catalog_knowledge_scope.assert_any_await(

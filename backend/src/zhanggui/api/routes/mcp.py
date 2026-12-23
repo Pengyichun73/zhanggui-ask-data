@@ -20,7 +20,10 @@ CredentialId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 class IssueKey(StrictModel):
     label: str = Field(min_length=1, max_length=80)
-    scopes: list[Literal["catalog.read", "platform.self.read"]] = Field(min_length=1, max_length=2)
+    scopes: list[Literal[
+        "catalog.read", "platform.self.read", "ai.submit", "ai.result.read",
+        "ai.knowledge.read", "ai.analytics.read", "ai.service.read",
+    ]] = Field(min_length=1, max_length=7)
     valid_days: int = Field(30, ge=1, le=90, strict=True)
 
 

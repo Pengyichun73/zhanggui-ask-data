@@ -3,7 +3,9 @@ import { computed, ref } from 'vue'
 import { activeRun, attach, cancelRun, cancelLabel, caseActionsLocked, caseCommandPending, caseSessionReadOnly, modeLabels, pendingInput, send, serviceCases, session, sessionRecovery } from '../platform'
 import type { Mode } from '../types'
 import Icon from './Icon.vue'
+import AppSelect from './AppSelect.vue'
 
+withDefaults(defineProps<{ showModePicker?: boolean }>(), { showModePicker: true })
 const picker = ref<HTMLInputElement>()
 const modes = Object.keys(modeLabels) as Mode[]
 const locked = computed(() => caseSessionReadOnly.value || !!caseCommandPending[session.value.id]
@@ -31,7 +33,7 @@ function onInputKeydown(event: KeyboardEvent) {
       <div class="composer-toolbar">
         <div class="inline-actions">
           <button class="quiet" type="button" :disabled="locked" @click="picker?.click()"><Icon name="paperclip" :size="18" /><span>登记附件</span></button>
-          <select v-model="session.mode" aria-label="本次任务模式" :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id]"><option v-for="mode in modes" :key="mode" :value="mode">{{ modeLabels[mode] }}</option></select>
+          <AppSelect v-if="showModePicker" v-model="session.mode" aria-label="本次任务模式" size="sm" :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id]" :options="modes.map(mode => ({ value: mode, label: modeLabels[mode] }))" />
         </div>
         <button v-if="activeRun" class="button secondary" type="button" :disabled="['requesting', 'accepted'].includes(activeRun.cancelControl ?? '')" @click="cancelRun(activeRun)">{{ cancelLabel(activeRun) }}</button>
         <button v-else class="button primary send-button" type="submit" :disabled="locked || (!!serviceCases[session.id] && caseActionsLocked) || !session.draft.trim()"><span>发送</span><Icon name="arrow-up" :size="18" /></button>

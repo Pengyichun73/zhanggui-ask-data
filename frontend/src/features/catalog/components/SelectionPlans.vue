@@ -6,6 +6,7 @@ import { factsFingerprint } from '../decision-facts'
 import { confirmedRequirements } from '../requirement-selection'
 import { readSelectionDetails } from '../selection-export'
 import type { CatalogDetail } from '../types'
+import AppSelect from '../../../components/AppSelect.vue'
 
 const props = defineProps<{ details: CatalogDetail[] }>()
 const plans = ref<Plan[]>([]), error = ref(''), purpose = ref(''), reason = ref(''), chosen = ref(''), busy = ref(false)
@@ -46,7 +47,7 @@ async function create() {
   <ul v-if="plans.length"><li v-for="plan in plans" :key="plan.id"><a :href="`#/catalog/selection?plan=${plan.id}`">{{ plan.purpose }}</a> · {{ new Date(plan.date).toLocaleString() }}</li></ul>
   <details v-if="details.length"><summary>将当前清单保存为方案</summary><form @submit.prevent="create"><fieldset class="plan-fields" :disabled="busy">
     <label>设备用途<textarea v-model="purpose" maxlength="1000" required /></label><button v-if="requirements.length" type="button" class="catalog-text-button" @click="purpose = confirmedRequirements?.description ?? ''">使用已确认的用途</button>
-    <label>选定型号<select v-model="chosen" required><option value="">请选择</option><option v-for="item in details" :key="item.sku_id" :value="item.sku_id">{{ item.brand }} {{ item.model_code }}</option></select></label>
+    <label>选定型号<AppSelect v-model="chosen" aria-label="选型方案中的型号" required :options="[{ value: '', label: '请选择', disabled: true }, ...details.map(item => ({ value: item.sku_id, label: `${item.brand} ${item.model_code}` }))]" /></label>
     <label>选择理由<textarea v-model="reason" maxlength="2000" required /></label>
     <ul v-if="requirements.length"><li v-for="(row,index) in requirements" :key="index">{{ {required:'必需',preferred:'偏好',review:'待核对'}[row.priority] }} · {{ row.text }}</li></ul>
     <button class="btn-primary tactile" :disabled="!chosen || !purpose.trim() || !reason.trim()">{{ busy ? '核对资料中…' : '保存方案' }}</button>

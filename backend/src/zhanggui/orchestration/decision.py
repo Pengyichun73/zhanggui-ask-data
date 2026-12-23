@@ -4,12 +4,13 @@ from typing import Any
 GOALS = {
     'order': '订单查询', 'logistics': '物流查询', 'troubleshooting': '设备资料查证',
     'eligibility': '售后资格核对',
+    'knowledge': '知识问答', 'analytics': '智能问数', 'service': '只读客服',
 }
 FALLBACK_REASONS = {
-    'KNOWLEDGE_FIRST_TEXT_TIMEOUT': '模型正文首段等待超时，改用已授权资料摘录。',
     'KNOWLEDGE_GENERATION_FAILED': '回答生成服务异常，改用已授权资料摘录。',
     'KNOWLEDGE_GENERATION_EMPTY': '模型未返回可用正文，改用已授权资料摘录。',
 }
+OUTCOME_STATUSES = {'succeeded', 'awaiting_input', 'not_found', 'insufficient_evidence', 'unavailable', 'failed'}
 LIMITATIONS = {
     'DEMO_MODEL_MAPPING': '订单与型号使用演示映射，尚无实物型号核验依据。',
     'PRODUCT_SCOPE_REQUIRED': '尚未确认商品型号或适用资料。',
@@ -37,6 +38,12 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
     if route not in {'catalog', 'knowledge', 'analytics', 'service', 'auto'}:
         route = 'unknown'
     outcomes = _sequence(result.get('outcomes'))
+    outcome_summary = [
+        {'goal': GOALS[item['goal']], 'status': item['status'], 'evidence_count': len(_sequence(item.get('evidence_ids'))),
+         **({'processing_path': item['processing_path']} if item.get('processing_path') in {'model', 'deterministic', 'extractive', 'mixed'} else {})}
+        for item in outcomes if isinstance(item, dict) and item.get('goal') in GOALS
+        and item.get('status') in OUTCOME_STATUSES
+    ]
     plan = _mapping(result.get('_case_context'))
     goals = [item['goal'] for item in outcomes if isinstance(item, dict) and item.get('goal') in GOALS]
     if not goals:
@@ -51,6 +58,13 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
     codes = {warning.get('code') for warning in _sequence(result.get('warnings'))
              if isinstance(warning, dict) and isinstance(warning.get('code'), str)}
     fallback = result.get('answer_kind') == 'extractive_fallback' or 'KNOWLEDGE_EXTRACTIVE_FALLBACK' in codes
+    answer_kind = result.get('answer_kind')
+    if answer_kind not in {'model', 'extractive_fallback', 'mixed'}:
+        answer_kind = 'unrecorded'
+    processing_path = result.get('processing_path')
+    if processing_path not in {'model', 'deterministic', 'extractive', 'mixed'}:
+        paths = {item.get('processing_path') for item in outcome_summary if item.get('processing_path')}
+        processing_path = next(iter(paths)) if len(paths) == 1 else 'mixed' if paths else 'unrecorded'
     reasons = [FALLBACK_REASONS[code] for code in dict.fromkeys(fallback_codes) if code in FALLBACK_REASONS] if fallback else []
     if fallback and not reasons:
         reasons = ['本次仅提供资料原文摘录；旧记录未保存具体生成异常原因。']
@@ -84,6 +98,9 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
         scope = '未找到问题指定型号的适用资料，未扩大检索范围'
     observation = _mapping(result.get('selection_observation'))
     limitations = [label for code, label in LIMITATIONS.items() if code in codes]
+    routing = _mapping(result.get('routing'))
+    if route == 'auto' and routing.get('status') == 'partial':
+        limitations.append('本次只有部分目标完成，未完成目标需要单独核对。')
     if isinstance(observation, dict) and observation.get('missing_attributes'):
         limitations.append('本次提及的部分规格仍为未知，不能据此判定不支持。')
     if isinstance(observation, dict) and observation.get('manual_evidence_missing'):
@@ -100,6 +117,9 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
     waiting = result.get('status') == 'awaiting_input' or bool(result.get('interaction'))
     review = fallback or result.get('case_status') == 'needs_review' or bool(limitations)
     return {'schema_version': 'decision-summary.v1', 'route': route, 'goals': goals, 'rules': rules,
+        'outcomes': outcome_summary,
+        'answer_kind': answer_kind,
+        'processing_path': processing_path,
         'state': 'needs_input' if waiting else 'needs_review' if review else 'returned',
         'evidence_scope': scope, 'evidence_count': len(sources), 'sources': sources[:8],
         'fallback': {'used': fallback, 'reasons': reasons}, 'limitations': limitations,

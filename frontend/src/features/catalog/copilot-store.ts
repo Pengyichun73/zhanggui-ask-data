@@ -4,6 +4,7 @@ import { PlatformApi, PlatformApiError, type CreateRunRequest, type RunReference
 import { AnalyticsClient, resolveBaseUrl } from '../../services/analytics'
 import { createEventRun, freezeRun, isSettledRun, reduceRunEvent, reduceRunSnapshot } from '../../services/run-events'
 import { normalizeResultBlocks } from '../../services/result-contract'
+import { scopedStorageKey } from '../../services/storage-scope'
 import { catalogContext } from './context-store'
 import { readCatalogContext } from './copilot-contract'
 
@@ -20,7 +21,7 @@ let observing = false
 let submitting = false
 
 function save() {
-  try { sessionStorage.setItem(storageKey, JSON.stringify({ sessionId: copilot.sessionId, currentRunId: copilot.currentRunId, pending: copilot.pending })) } catch {}
+  try { localStorage.setItem(scopedStorageKey(storageKey), JSON.stringify({ sessionId: copilot.sessionId, currentRunId: copilot.currentRunId, pending: copilot.pending })) } catch {}
 }
 function deny(error: unknown) {
   if (!(error instanceof PlatformApiError) || ![401, 403, 404].includes(error.status)) return
@@ -32,10 +33,17 @@ function deny(error: unknown) {
   catalogContext.stale()
 }
 function publish(run: Run) {
-  copilot.runs[run.id] = run
+  const question = copilot.messages.find(message => message.role === 'user' && message.runId === run.id)
+    ?.blocks.find(block => block.type === 'text')
+  const title = question?.type === 'text' ? question.text.trim().slice(0, 120) : ''
+  copilot.runs[run.id] = {
+    ...run,
+    sessionId: copilot.sessionId,
+    title: run.title || title || '商品资料咨询',
+  }
   const message = copilot.messages.find(value => value.runId === run.id && value.role === 'assistant')
-  if (message) message.blocks = run.blocks
-  else copilot.messages.push({ id: `answer-${run.id}`, role: 'assistant', runId: run.id, blocks: run.blocks })
+  if (message) message.blocks = copilot.runs[run.id]!.blocks
+  else copilot.messages.push({ id: `answer-${run.id}`, role: 'assistant', runId: run.id, blocks: copilot.runs[run.id]!.blocks })
 }
 async function follow(reference: RunReference) {
   if (!observing) return
@@ -73,7 +81,7 @@ export async function restoreCatalogThread() {
   copilot.liveRuns.clear()
   try {
     if (!copilot.sessionId) {
-      const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as unknown
+      const saved = JSON.parse(localStorage.getItem(scopedStorageKey(storageKey)) ?? 'null') as unknown
       if (!saved || typeof saved !== 'object' || !('sessionId' in saved) || typeof saved.sessionId !== 'string') return
       if (!saved.sessionId) return
       if (!sessionIdentifier.test(saved.sessionId)) throw new Error('本机商品会话引用无效，请新建独立咨询；未发送旧请求。')

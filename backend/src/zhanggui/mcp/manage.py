@@ -24,7 +24,7 @@ async def execute(arguments):
             await service.revoke(arguments.owner, arguments.id)
             result = {"id": arguments.id, "revoked": True}
         else:
-            print("该凭据将允许第三方客户端读取所选范围中的商品或本人会话元数据。", file=sys.stderr)
+            print("该凭据将允许第三方客户端使用所选商品、本人任务或 AI 服务范围。", file=sys.stderr)
             print("完整密钥仅显示一次，请勿录屏、共享终端或开启会话转录。", file=sys.stderr)
             if input("输入 ISSUE 确认发放：").strip() != "ISSUE":
                 return
@@ -42,7 +42,10 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     issue = commands.add_parser("issue")
     issue.add_argument("--label", required=True)
-    issue.add_argument("--scope", action="append", required=True, choices=["catalog.read", "platform.self.read"])
+    issue.add_argument("--scope", action="append", required=True, choices=[
+        "catalog.read", "platform.self.read", "ai.submit", "ai.result.read",
+        "ai.knowledge.read", "ai.analytics.read", "ai.service.read",
+    ])
     issue.add_argument("--days", type=int, default=30)
     listing = commands.add_parser("list")
     listing.add_argument("--limit", type=int, default=20)
