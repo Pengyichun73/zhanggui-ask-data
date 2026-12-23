@@ -1,12 +1,17 @@
-# Environment & secrets
+# Environment and credentials
 .env
 .env.*
 !.env.example
+deploy/ssh/*
+!.gitkeep
 
-# Runtime & logs
-.runid
-*.log
+# Runtime state, local reports, and generated data
 .deploy/
+.runid
+outputs/
+tmp/
+知识库/
+*.log
 
 # Python
 .venv/
@@ -23,45 +28,35 @@ dist/
 .coverage.*
 htmlcov/
 
-# Node / Frontend
+# Node and frontend build output
 node_modules/
 .vite/
 .vercel/
 *.tsbuildinfo
 *.local
 
-# OS & IDE
-.DS_Store
-Thumbs.db
+# IDE and operating-system files
 .idea/
 .vscode/
+.DS_Store
+Thumbs.db
 
-# Large local model weights & Docker plugin archives
+# Generated design and acceptance artifacts
+design/brand/
+design/stitch/responses/
+design/tools/discovery/
+design/round2-layout/first-proposals.json
+design/**/*.png
+design/**/*.html
+design/**/*-request.json
+design/**/*-response.json
+design/**/*-screens-before.json
+design/**/screen-readback.json
+
+# Large local model weights and Docker plugin archives
 *.bin
 *.safetensors
 *.pt
 *.pth
 *.onnx
 掌柜问数/资料/zgws-docker/elasticsearch/plugins/*.zip
-
-# Large raw MCP / Stitch response & discovery caches
-design/stitch/responses/
-design/tools/discovery/
-
-# Generated design exports and local generation records
-/design/**/*.png
-/design/**/*.html
-/design/**/*-request.json
-/design/**/*-response.json
-/design/**/*-screens-before.json
-/design/**/screen-readback.json
-/design/round2-layout/first-proposals.json
-/design/brand/
-
-# Existing workspace ignores
-docs/
-!/docs/
-/docs/*
-!/docs/redesign-v2/
-
-/知识库
