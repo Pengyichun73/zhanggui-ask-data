@@ -37,8 +37,13 @@ function remove(id: string) {
 </template>
 
 <style scoped>
-.compare-table th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); border-right: 1px solid var(--color-border); }
-.compare-table thead th:first-child { background: var(--color-surface-subtle); }
-.compare-table tbody th:first-child { max-width: 180px; }
-.compare-table .comparison-status { display: block; margin-top: var(--space-4); font-weight: var(--weight-regular); }
+.compare-table th:first-child { position: sticky; left: 0; z-index: 1; background: #ffffff; border-right: 1px solid rgba(15, 23, 42, 0.09); }
+.compare-table thead th:first-child { background: #f1f5f9; }
+.compare-table tbody tr.is-diff th:first-child,
+.compare-table tbody tr.is-diff td { background: #eff6ff; }
+.compare-table tbody th:first-child { max-width: 190px; }
+.compare-table .comparison-status { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #f1f5f9; color: #475569; }
+.compare-table .comparison-status.different { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.compare-table .comparison-status.incomplete,
+.compare-table .comparison-status.incomparable { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
 </style>

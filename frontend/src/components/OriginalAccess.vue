@@ -66,13 +66,27 @@ async function check() {
 <template>
   <section class="original-access" aria-label="原件预览" :aria-busy="status === 'loading'">
     <h3>在线查看原文</h3>
-    <p>原始 PDF 仅保留本机，需核对当前引用及原件访问权限。</p>
+    <p class="muted small">原始 PDF 仅保留本机，打开前需实时核对当前引用与访问权限。</p>
     <p v-if="!url" class="muted small">此引用缺少原件访问所需的关联信息，或当前不是同源访问入口。</p>
     <template v-else>
-      <a v-if="status === 'ready'" ref="openLink" class="button secondary" :href="href" target="_blank" rel="noopener noreferrer">在线查看 PDF（新标签页）</a>
-      <button v-else ref="checkButton" class="button secondary" :disabled="status === 'loading'" @click="check">{{ status === 'loading' ? '正在核对原件访问条件' : status === 'error' ? '重新检查原件访问' : '在线查看原文（核对权限）' }}</button>
-      <p v-if="status === 'ready'" class="muted small">{{ page ? `将尝试定位第 ${page} 页；浏览器可能忽略页码定位。` : '未提供页码，将从文档首页打开。' }}每次打开均重新校验权限。</p>
-      <p v-if="message" class="muted small" role="status">{{ message }}</p>
+      <a v-if="status === 'ready'" ref="openLink" class="button primary" :href="href" target="_blank" rel="noopener noreferrer">在线查看 PDF（新标签页）</a>
+      <button v-else ref="checkButton" class="button secondary" :disabled="status === 'loading'" @click="check">{{ status === 'loading' ? '正在核对原件访问条件…' : status === 'error' ? '重新检查原件访问' : '核对权限并查看原文' }}</button>
+      <p v-if="status === 'ready'" class="muted small">{{ page ? `将尝试定位至物理第 ${page} 页。` : '未提供页码，将从首页打开。' }}每次打开均重新校验权限。</p>
+      <p v-if="message" class="original-error" role="status">{{ message }}</p>
     </template>
   </section>
 </template>
+
+<style scoped>
+.original-access {
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+}
+.original-access h3 { margin: 0; font-size: 13.5px; font-weight: 600; color: #0f172a; }
+.original-access p { margin: 0; }
+.original-error { font-size: 12px; color: #b91c1c; }
+</style>

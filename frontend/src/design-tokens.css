@@ -5,7 +5,7 @@
   --space-canvas-inset: clamp(16px, 2.2cqi, 24px);
   --space-copilot-inset: clamp(12px, 3cqi, 16px);
   --duration-press: 110ms;
-  --rim-light: inset 0 1px 0 rgba(255, 255, 255, .9);
+  --rim-light: 0 0 0 0 transparent;
   --blueprint-stroke: #64748b;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Cascadia Code", "Liberation Mono", monospace;
@@ -90,11 +90,11 @@
   --radius-control: 8px;
   --radius-panel: 12px;
   --radius-pill: 999px;
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, .04);
-  --shadow-card-hover: 0 6px 18px -4px rgba(15, 23, 42, .08);
-  --shadow-surface: 0 1px 2px rgba(15, 23, 42, .04);
-  --shadow-drawer: -4px 0 16px rgba(15, 23, 42, .06);
-  --shadow-floating: 0 10px 28px -6px rgba(15, 23, 42, .14), 0 2px 6px rgba(15, 23, 42, .05);
+  --shadow-card: none;
+  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, .06);
+  --shadow-surface: none;
+  --shadow-drawer: none;
+  --shadow-floating: 0 8px 24px -4px rgba(15, 23, 42, .10), 0 2px 6px rgba(15, 23, 42, .04);
   --focus-color: var(--color-primary);
   --focus-width: 2px;
   --focus-offset: 3px;

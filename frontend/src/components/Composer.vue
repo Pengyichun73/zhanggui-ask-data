@@ -53,7 +53,7 @@ function onInputKeydown(event: KeyboardEvent) {
       </div>
     </form>
     <input ref="picker" class="sr-only" type="file" multiple accept=".pdf,.md,.txt,.docx,.xlsx,.xls" @change="onFiles" />
-    <p id="composer-note" class="composer-note">Enter 发送，Shift + Enter 换行；输入法选词确认不会发送。附件仅登记、不上传，写入类业务暂未开放；统一服务仅使用已确认适用的资料。</p>
+    <p id="composer-note" class="composer-note">Enter 发送 · Shift + Enter 换行 · 仅基于已授权资料与只读业务数据作答</p>
     <p v-if="activeRun?.displayFrozen" class="composer-note" role="status">{{ activeRun.note ?? '已停止本地显示，正在确认后端停止状态。' }}</p>
   </div>
 </template>

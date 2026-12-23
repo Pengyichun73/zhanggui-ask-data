@@ -89,7 +89,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
       <form v-if="!current" class="catalog-management-form" @submit.prevent="draft"><fieldset :disabled="busy || !!pendingProposal"><legend>指定商品与目标标签</legend><label>完整 SKU 编号（换行或逗号分隔，最多50个）<textarea v-model="ids" rows="4" maxlength="3300" required /></label><label>替换后的型号标签<input v-model="label" maxlength="128" required /></label><p class="catalog-reading-note">只有标签送入模型整理；目标、当前资料和版本由服务器读取。请勿填写个人信息。</p><button class="button primary" type="submit">{{ proposalWriting ? '正在整理…' : '生成待确认提案' }}</button></fieldset></form>
       <section v-else class="catalog-management-form" aria-labelledby="proposal-preview"><h2 id="proposal-preview">商品标签变更预览</h2><p role="status">{{ statuses[current.status] }}<template v-if="current.status === 'pending' && expired"> · 有效期已过，请取回服务端状态</template></p><p>目标 {{ current.target_count }} 个 · 到期 {{ new Date(current.expires_at).toLocaleString('zh-CN') }}</p>
         <p class="catalog-reading-note">{{ changedTargets }} 个目标的标签有变化，{{ current.target_count - changedTargets }} 个保持不变。以下为生成提案时的快照，当前版本仍由服务端在确认时核验。</p>
-        <div class="admin-audit-scroll" tabindex="0" role="region" aria-label="商品标签变更前后对比，可横向滚动"><table class="admin-audit-table proposal-diff-table"><caption class="sr-only">提案生成时的标签与拟变更值，不代表当前实时资料</caption><thead><tr><th scope="col">商品型号</th><th scope="col">提案时标签</th><th scope="col">拟变更为</th><th scope="col">预期版本</th></tr></thead><tbody><tr v-for="change in current.changes" :key="change.sku_id" :class="{ 'proposal-changed': change.before !== change.after }"><th scope="row"><a :href="`#/catalog/sku/${encodeURIComponent(change.sku_id)}`">{{ change.model_code }}</a><small>{{ change.sku_id }}</small><span>{{ change.before === change.after ? '保持不变' : '标签有变更' }}</span></th><td>{{ change.before ?? '未设置' }}</td><td>{{ change.after }}</td><td>{{ change.expected_version }}</td></tr></tbody></table></div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="商品标签变更前后对比，可横向滚动"><table class="proposal-diff-table"><caption class="sr-only">提案生成时的标签与拟变更值，不代表当前实时资料</caption><thead><tr><th scope="col">商品型号</th><th scope="col">提案时标签</th><th scope="col">拟变更为</th><th scope="col">预期版本</th></tr></thead><tbody><tr v-for="change in current.changes" :key="change.sku_id" :class="{ 'proposal-changed': change.before !== change.after }"><th scope="row"><a :href="`#/catalog/sku/${encodeURIComponent(change.sku_id)}`">{{ change.model_code }}</a><small>{{ change.sku_id }}</small><span :class="['badge', change.before === change.after ? '' : 'info']">{{ change.before === change.after ? '保持不变' : '标签有变更' }}</span></th><td>{{ change.before ?? '未设置' }}</td><td>{{ change.after }}</td><td>{{ change.expected_version }}</td></tr></tbody></table></div>
         <p class="catalog-reading-note">任一目标版本变化，整批不执行。服务端回执到达前不会显示成功。确认权限仅用于本人提案，不支持审批他人提案。</p>
         <label v-if="current.status === 'pending'" class="proposal-review-check"><input v-model="reviewed" type="checkbox" :disabled="busy || expired || !!pendingProposal" />我已核对全部目标与前后差异</label>
         <p v-if="current.status === 'pending'" class="catalog-reading-note" role="status">{{ confirmationHint }}</p>
@@ -101,11 +101,11 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 </template>
 
 <style scoped>
-.proposal-flow { display: flex; flex-wrap: wrap; gap: var(--space-12) var(--space-24); padding: var(--space-16) var(--space-24); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); color: var(--ink-secondary); font-size: var(--font-auxiliary); }
-.proposal-flow li { margin-inline-start: var(--space-16); }
-.proposal-diff-table th { text-align: start; font-weight: var(--weight-medium); }
+.proposal-flow { display: flex; flex-wrap: wrap; gap: 10px 24px; padding: 14px 20px; border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 8px; background: #ffffff; color: #475569; font-size: 13px; }
+.proposal-flow li { margin-inline-start: 16px; }
+.proposal-diff-table th { text-align: start; font-weight: 600; }
 .proposal-diff-table tbody th { min-width: 150px; overflow-wrap: anywhere; }
-.proposal-diff-table small, .proposal-diff-table tbody th span { display: block; margin-top: var(--space-4); color: var(--ink-secondary); font-size: var(--font-auxiliary); }
-.proposal-diff-table .proposal-changed td:nth-child(3) { background: var(--bg-subtle); border-inline-start: 2px solid var(--accent); }
-.proposal-review-check { display: flex; align-items: flex-start; gap: var(--space-8); margin-block: var(--space-16); }
+.proposal-diff-table small { display: block; margin-top: 4px; color: #64748b; font-size: 12px; font-weight: 400; }
+.proposal-diff-table .proposal-changed td:nth-child(3) { background: #eff6ff; border-inline-start: 2px solid #2563eb; color: #1d4ed8; font-weight: 600; }
+.proposal-review-check { display: flex; align-items: flex-start; gap: 8px; margin-block: 14px; font-size: 13px; color: #0f172a; }
 </style>

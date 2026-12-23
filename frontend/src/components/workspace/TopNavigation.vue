@@ -96,45 +96,43 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
 </script>
 
 <template>
-  <header class="topbar topbar-layered" :inert="modal">
-    <div class="topbar-primary-row">
-      <div class="topbar-brand-group">
-        <slot name="leading" />
-        <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0</span></a>
-      </div>
-      <div class="topbar-right">
-        <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="15" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号…" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
-        <slot name="session" />
-        <WorkbenchThemeMenu />
-        <CommandPalette :links="links" :disabled="modal" />
-        <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }">
-          <summary :aria-label="`当前用户：${auth.user.display_name}`">
-            <span class="account-avatar-wrap">
-              <img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" />
-              <span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span>
-              <span class="account-online-dot" aria-hidden="true"></span>
-            </span>
-            <span class="account-identity">
-              <span class="account-name">{{ auth.user.display_name }}</span>
-              <span :class="['account-role-pill', { 'is-admin': auth.user.permissions.includes('accounts.manage') }]">{{ auth.user.permissions.includes('accounts.manage') ? '超管' : '成员' }}</span>
-            </span>
-            <Icon class="account-chevron" name="chevron-down" :size="14" />
-          </summary>
-          <nav aria-label="用户账号菜单">
-            <div class="account-menu-header">
-              <strong>{{ auth.user.display_name }}</strong>
-              <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small>
-            </div>
-            <a href="#/account">账号中心</a>
-            <a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a>
-            <div class="account-menu-divider"></div>
-            <button type="button" class="account-logout-btn" @click="logout">退出应用登录</button>
-          </nav>
-        </details>
-        <slot name="actions" />
-      </div>
+  <header class="topbar" :inert="modal">
+    <div class="topbar-brand-group">
+      <slot name="leading" />
+      <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="28" height="28" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0</span></a>
     </div>
-    <nav ref="track" class="pill-track topbar-nav-row" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
+    <nav ref="track" class="topbar-nav-row" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
+    <div class="topbar-right">
+      <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="15" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号…" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
+      <slot name="session" />
+      <WorkbenchThemeMenu />
+      <CommandPalette :links="links" :disabled="modal" />
+      <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }">
+        <summary :aria-label="`当前用户：${auth.user.display_name}`">
+          <span class="account-avatar-wrap">
+            <img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" />
+            <span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span>
+            <span class="account-online-dot" aria-hidden="true"></span>
+          </span>
+          <span class="account-identity">
+            <span class="account-name">{{ auth.user.display_name }}</span>
+            <span :class="['account-role-pill', { 'is-admin': auth.user.permissions.includes('accounts.manage') }]">{{ auth.user.permissions.includes('accounts.manage') ? '超管' : '成员' }}</span>
+          </span>
+          <Icon class="account-chevron" name="chevron-down" :size="14" />
+        </summary>
+        <nav aria-label="用户账号菜单">
+          <div class="account-menu-header">
+            <strong>{{ auth.user.display_name }}</strong>
+            <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small>
+          </div>
+          <a href="#/account">账号中心</a>
+          <a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a>
+          <div class="account-menu-divider"></div>
+          <button type="button" class="account-logout-btn" @click="logout">退出应用登录</button>
+        </nav>
+      </details>
+      <slot name="actions" />
+    </div>
   </header>
 </template>
 
@@ -147,31 +145,30 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
   gap: 8px;
   min-width: 0;
   max-width: 220px;
-  padding: 4px 10px 4px 5px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), var(--rim-light);
+  height: 36px;
+  padding: 0 10px 0 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #ffffff;
   cursor: pointer;
-  transition: border-color var(--dur-micro) var(--ease-micro), box-shadow var(--dur-micro) var(--ease-micro), background-color var(--dur-micro) var(--ease-micro);
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 .account-menu summary::-webkit-details-marker { display: none; }
 .account-menu summary:hover {
-  border-color: var(--color-primary-border);
-  box-shadow: 0 4px 12px -2px var(--color-primary-halo), var(--rim-light);
+  border-color: #94a3b8;
+  background: #f8fafc;
 }
-.account-avatar-wrap { position: relative; display: inline-flex; flex: 0 0 28px; width: 28px; height: 28px; }
+.account-avatar-wrap { position: relative; display: inline-flex; flex: 0 0 26px; width: 26px; height: 26px; }
 .account-avatar {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   place-items: center;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--color-primary) 0%, #3b82f6 100%);
+  background: #2563eb;
   color: #ffffff;
   font-size: 12px;
   font-weight: 700;
-  box-shadow: 0 2px 6px var(--color-primary-halo);
 }
 .account-avatar-image { object-fit: cover; background: var(--color-surface-subtle); }
 .account-online-dot {

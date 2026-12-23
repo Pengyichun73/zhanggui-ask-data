@@ -60,22 +60,23 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
       </template>
       <button type="button" class="button secondary" :disabled="readiness.loading.value" @click="readiness.refresh">刷新能力与统计</button>
     </section>
-    <section class="catalog-management-form" aria-labelledby="admin-role-heading"><h2 id="admin-role-heading">当前角色与能力</h2><p>{{ roleNames }}</p><ul><li v-for="permission in access.data.value.permissions" :key="permission">{{ permissionLabels[permission] }}</li></ul><p class="catalog-reading-note">角色权限与功能开关共同生效。台账按独立读取权限开放；AI 商品标签提案有独立开关，订单、客户和物流写入尚未开放。</p><a v-if="catalog.data.value?.can_manage" class="button secondary" href="#/catalog/manage">进入商品管理</a><p v-else-if="access.data.value.permissions.includes('catalog.manage')" class="catalog-reading-note">{{ catalog.error.value ? '商品管理状态暂不可读，请在商品管理入口重新核对。' : '商品管理未开放或正在读取。' }}</p><p v-if="access.data.value.permissions.includes('knowledge.manage')" class="catalog-reading-note"><a href="#/knowledge">进入知识库</a>，上传能力仍受独立开关控制。</p></section>
+    <section class="catalog-management-form" aria-labelledby="admin-role-heading"><h2 id="admin-role-heading">当前角色与能力</h2><p><strong>{{ roleNames }}</strong></p><div class="admin-perm-pills"><span v-for="permission in access.data.value.permissions" :key="permission" class="badge info">{{ permissionLabels[permission] }}</span></div><p class="catalog-reading-note">角色权限与功能开关共同生效。台账按独立读取权限开放；AI 商品标签提案有独立开关，订单、客户和物流写入尚未开放。</p><a v-if="catalog.data.value?.can_manage" class="button secondary" href="#/catalog/manage">进入商品管理</a><p v-else-if="access.data.value.permissions.includes('catalog.manage')" class="catalog-reading-note">{{ catalog.error.value ? '商品管理状态暂不可读，请在商品管理入口重新核对。' : '商品管理未开放或正在读取。' }}</p><p v-if="access.data.value.permissions.includes('knowledge.manage')" class="catalog-reading-note"><a href="#/knowledge">进入知识库</a>，上传能力仍受独立开关控制。</p></section>
     <section v-if="access.data.value.permissions.includes('audit.read')" class="catalog-management-form" aria-labelledby="admin-audit-heading">
       <h2 id="admin-audit-heading">管理变更审计</h2><p class="catalog-reading-note">只展示纳入审计后的成功变更，不代表全部访问日志；时间按本机时区显示。</p>
       <p v-if="audit.loading.value" role="status">正在读取审计记录…</p>
       <div v-else-if="audit.error.value" role="alert"><p>{{ audit.error.value.message }}</p><button class="button secondary" type="button" @click="audit.refresh">重新读取本页</button></div>
-      <template v-else-if="audit.data.value"><div v-if="audit.data.value.items.length" class="admin-audit-scroll" tabindex="0" role="region" aria-label="管理变更审计，可横向滚动"><table class="admin-audit-table"><thead><tr><th scope="col">时间</th><th scope="col">操作</th><th scope="col">执行人</th><th scope="col">目标引用</th></tr></thead><tbody><tr v-for="item in audit.data.value.items" :key="item.id"><td>{{ new Date(item.created_at).toLocaleString('zh-CN') }}</td><td>{{ actions[item.action] ?? '管理变更（待识别）' }}</td><td>{{ item.actor_label }}</td><td>{{ item.target_type === 'admin_role_binding' ? '管理角色' : item.target_id }}</td></tr></tbody></table></div><p v-else>当前分页没有审计记录。</p></template>
+      <template v-else-if="audit.data.value"><div v-if="audit.data.value.items.length" class="table-scroll" tabindex="0" role="region" aria-label="管理变更审计，可横向滚动"><table><thead><tr><th scope="col">时间</th><th scope="col">操作</th><th scope="col">执行人</th><th scope="col">目标引用</th></tr></thead><tbody><tr v-for="item in audit.data.value.items" :key="item.id"><td>{{ new Date(item.created_at).toLocaleString('zh-CN') }}</td><td><span class="badge">{{ actions[item.action] ?? '管理变更（待识别）' }}</span></td><td>{{ item.actor_label }}</td><td class="mono-text">{{ item.target_type === 'admin_role_binding' ? '管理角色' : item.target_id }}</td></tr></tbody></table></div><p v-else>当前分页没有审计记录。</p></template>
       <div class="gallery-controls"><button type="button" :disabled="!trail.length || audit.loading.value" @click="previousPage">上一页</button><button type="button" :disabled="!audit.data.value?.next_cursor || audit.loading.value" @click="nextPage">下一页</button><button type="button" :disabled="audit.loading.value" @click="cursor = null; trail = []; audit.refresh()">返回最新记录</button></div>
     </section>
   </template>
 </template>
 
 <style scoped>
-.readiness-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: var(--space-12); margin-block: var(--space-16); }
-.readiness-cards > div { min-width: 0; padding: var(--space-16); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--r-md); overflow-wrap: anywhere; }
-.readiness-cards dt, .readiness-cards small { color: var(--ink-secondary); font-size: var(--font-auxiliary); }
-.readiness-cards dd { margin: var(--space-8) 0; color: var(--ink-primary); font-size: var(--font-heading); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
-.readiness-details { margin-block: var(--space-16); }
-.readiness-details summary { cursor: pointer; color: var(--ink-primary); }
+.readiness-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; margin-block: 14px; }
+.readiness-cards > div { min-width: 0; padding: 14px 16px; background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 8px; overflow-wrap: anywhere; }
+.readiness-cards dt, .readiness-cards small { color: #64748b; font-size: 12px; }
+.readiness-cards dd { margin: 6px 0; color: #0f172a; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.readiness-details { margin-block: 14px; }
+.readiness-details summary { cursor: pointer; color: #0f172a; font-weight: 600; font-size: 13px; }
+.admin-perm-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; }
 </style>

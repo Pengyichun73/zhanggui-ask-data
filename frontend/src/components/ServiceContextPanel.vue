@@ -30,3 +30,16 @@ const missingLabels: Record<string, string> = { status_code: '订单状态', del
     </template>
   </div>
 </template>
+
+<style scoped>
+.service-context-body { display: grid; gap: 12px; }
+.context-disclaimer { margin: 0; padding: 10px 12px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; font-size: 12px; color: #92400e; }
+.context-section { padding: 12px 14px; background: #f8fafc; border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 8px; display: grid; gap: 6px; }
+.context-section h3 { margin: 0; font-size: 13px; font-weight: 600; color: #0f172a; }
+.context-section p { margin: 0; font-size: 13px; color: #475569; }
+.context-section small { font-size: 12px; color: #64748b; }
+.context-warning { display: inline-block; width: fit-content; padding: 2px 8px; border-radius: 999px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 11px; font-weight: 600; }
+.context-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 12.5px; color: #475569; }
+.context-evidence { display: grid; gap: 2px; text-align: left; padding: 8px 10px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; }
+.context-evidence:hover { border-color: #bfdbfe; background: #eff6ff; }
+</style>

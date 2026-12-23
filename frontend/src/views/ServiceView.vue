@@ -294,8 +294,8 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
       <Icon name="headset" :size="18" />
       <span>{{ demo ? '离线设计演示 · 全部为合成数据 · 非业务执行结果' : connected ? '真实客服数据 · 仅只读查询 · 写入操作未开放' : '客服连接尚未就绪 · 不展示虚构查询结果' }}</span>
     </div>
-    <div class="page-heading"><div><span class="eyebrow plain">客服 Flow · {{ demo ? '离线演示' : '服务端状态' }}</span><h1 id="flow-title">{{ titles[screen] }}</h1><p>{{ screen === 'S3' ? '待发起查询 · 仅在本地核对查询对象；这不是业务写入确认。' : screen === 'S5' || screen === 'S6' ? contextRule : '订单、物流、售后资格查询；每一步以服务端返回状态为准。' }}</p></div><a class="text-button" href="https://www.figma.com/design/VRTfoMKCm4PTXssKDIlNlh/?node-id=8-24" target="_blank" rel="noreferrer">六状态设计稿 <Icon name="chevron-right" :size="15" /></a></div>
-    <div class="business-entry" aria-label="只读查询入口"><button v-for="entry in entries" :key="entry.label" class="button secondary" :disabled="!canStart" @click="start(entry.query)">{{ entry.label }}</button><button class="button secondary" disabled title="涉及真实写入，当前未开放">修改收货信息 · 未开放</button><button class="button secondary" disabled>取消订单 · 未开放</button><button class="button secondary" disabled>售后提交 · 未开放</button></div>
+    <div class="page-heading"><div><span class="eyebrow plain">客服办理 · {{ demo ? '离线演示' : '服务端状态' }}</span><h1 id="flow-title">{{ titles[screen] }}</h1><p>{{ screen === 'S3' ? '待发起查询 · 仅在本地核对查询对象；这不是业务写入确认。' : screen === 'S5' || screen === 'S6' ? contextRule : '订单、物流、售后资格只读查询；每一步以服务端返回状态为准。' }}</p></div><span :class="['badge', connected ? 'info' : 'warning']">{{ connected ? '只读服务就绪' : '连接待核对' }}</span></div>
+    <div class="business-entry" aria-label="只读查询入口"><button v-for="entry in entries" :key="entry.label" class="button secondary" :disabled="!canStart" @click="start(entry.query)">{{ entry.label }}</button></div>
     <p v-if="failure" class="flow-error" role="alert">{{ failure }}</p>
     <div v-if="offline" class="panel flow-offline"><h2>后端连接不可用</h2><p>可以查看明确标注的合成设计状态；演示不发送业务请求。</p><div class="inline-actions wrap"><button v-for="item in ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'] as Screen[]" :key="item" class="button secondary" @click="demo = item; selected = item === 'S3' ? demoOptions[0]! : null">{{ item }} {{ titles[item] }}</button><button class="text-button" @click="initialize">检查连接</button></div></div>
     <div class="flow-layout">
@@ -361,28 +361,30 @@ onBeforeUnmount(() => { ++generation; controller.abort(); progressRenderer.dispo
 .flow-order-option { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-12); text-align: left; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: var(--space-20); background: var(--surface); min-width: 0; overflow-wrap: anywhere; font-size: var(--font-table); line-height: var(--line-table); }
 .flow-order-option:hover:not(:disabled) { border-color: var(--primary); background: var(--color-selected); }
 .flow-order-option > p { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--muted); }
-.flow-message { padding: var(--space-16); border-radius: var(--radius-control); background: var(--color-muted); font-size: var(--font-body); line-height: var(--line-body); }
-.flow-message p { margin-top: var(--space-8); }
-.flow-details { display: flex; flex-direction: column; gap: var(--space-8); margin: 0; }
-.flow-details > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--space-16); border-radius: var(--radius-control); background: var(--color-muted); padding: var(--space-16); }
-.flow-details dt { color: var(--muted); font-size: var(--font-table); line-height: var(--line-table); }
-.flow-details dd { margin: 0; font-size: var(--font-table); line-height: var(--line-table); overflow-wrap: anywhere; }
-.flow-notice { border: 1px solid var(--border); background: var(--color-muted); border-radius: var(--radius-panel); padding: var(--space-16); line-height: var(--line-body); }
-.flow-notice strong, .flow-write-warning { font-size: var(--font-table); color: var(--warning); font-weight: var(--weight-medium); }
-.flow-notice p { font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); color: var(--muted); margin-top: var(--space-8); }
-.flow-context-ids { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-10); font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); margin: 0; font-variant-numeric: tabular-nums; }
-.flow-context-ids dt { color: var(--muted); }
-.flow-context-ids dd { margin: 0; overflow-wrap: anywhere; }
+.flow-message { padding: 14px 16px; border: 1px solid rgba(15, 23, 42, 0.08); border-radius: 8px; background: #f8fafc; font-size: 14px; line-height: 1.6; color: #0f172a; }
+.flow-message p { margin-top: 6px; }
+.flow-details { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.flow-details > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; border: 1px solid rgba(15, 23, 42, 0.08); border-radius: 8px; background: #f8fafc; padding: 12px 14px; }
+.flow-details dt { color: #64748b; font-size: 13px; }
+.flow-details dd { margin: 0; font-size: 13.5px; color: #0f172a; overflow-wrap: anywhere; }
+.flow-notice { border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; padding: 12px 14px; line-height: 1.55; }
+.flow-notice strong, .flow-write-warning { font-size: 13px; color: #92400e; font-weight: 600; }
+.flow-notice p { font-size: 12.5px; color: #78350f; margin-top: 4px; }
+.flow-context-ids { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; font-size: 12.5px; margin: 0; font-variant-numeric: tabular-nums; }
+.flow-context-ids dt { color: #64748b; }
+.flow-context-ids dd { margin: 0; color: #0f172a; overflow-wrap: anywhere; }
 .flow-context > .badge { align-self: flex-start; }
-.flow-diagnostics { border-top: 1px solid var(--border); padding-top: var(--space-12); }
-.flow-diagnostics summary { cursor: pointer; color: var(--muted); font-size: var(--font-auxiliary); }
-.flow-diagnostics[open] summary { margin-bottom: var(--space-12); }
-.flow-slot-form { display: flex; flex-direction: column; gap: var(--space-20); }
-.flow-slot-form label { display: flex; flex-direction: column; gap: var(--space-8); font-size: var(--font-table); }
-.flow-slot-form input { padding: var(--space-10) var(--space-12); min-height: 42px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-size: var(--font-body); }
-.flow-error { padding: var(--space-14) var(--space-18); border: 1px solid var(--color-danger-border); background: var(--color-danger-bg); border-radius: var(--radius-control); color: var(--danger); font-size: var(--font-table); overflow-wrap: anywhere; }
-.flow-composer { padding: var(--space-20); display: flex; flex-direction: column; gap: var(--space-16); }
-.flow-composer textarea { resize: vertical; min-height: 56px; max-height: var(--layout-composer-max); overflow-y: auto; border: 0; background: transparent; color: var(--text); font-size: var(--font-body); line-height: var(--line-body); width: 100%; }
+.flow-diagnostics { border-top: 1px solid rgba(15, 23, 42, 0.09); padding-top: 10px; }
+.flow-diagnostics summary { cursor: pointer; color: #475569; font-size: 12.5px; font-weight: 500; }
+.flow-diagnostics[open] summary { margin-bottom: 10px; }
+.flow-slot-form { display: flex; flex-direction: column; gap: 16px; }
+.flow-slot-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #475569; }
+.flow-slot-form input { padding: 8px 12px; min-height: 38px; border: 1px solid #cbd5e1; border-radius: 8px; background: #ffffff; color: #0f172a; font-size: 13.5px; }
+.flow-error { padding: 12px 14px; border: 1px solid #fecaca; background: #fef2f2; border-radius: 8px; color: #b91c1c; font-size: 13px; overflow-wrap: anywhere; }
+.flow-composer { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; border: 1px solid #cbd5e1; border-radius: 12px; background: #ffffff; transition: border-color 150ms ease, box-shadow 150ms ease; }
+.flow-composer:focus-within { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+.flow-composer textarea { resize: vertical; min-height: 54px; max-height: var(--layout-composer-max); overflow-y: auto; border: 0; outline: none; box-shadow: none; background: transparent; color: #0f172a; font-size: 14px; line-height: 1.6; width: 100%; }
+.flow-composer textarea:focus, .flow-composer textarea:focus-visible { outline: none; border: 0; box-shadow: none; }
 .flow-composer-toolbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); }
 .flow-footnote { font-size: var(--font-auxiliary); color: var(--muted); line-height: var(--line-auxiliary); }
 .flow-draft { display: flex; flex-direction: column; gap: var(--space-10); overflow-wrap: anywhere; }

@@ -33,7 +33,7 @@ export function createBarChart(element: HTMLElement, dataset: AnalyticsDataset, 
         return `${plain(row[block.xKey] ?? '')}\n${plain(column.label)}：${plain(row[series.columnKey] ?? '未返回')}\n${plain(column.unit ?? '单位未确认')} · ${column.precision === 'approximate' ? '近似值' : '原始数值'}`
       },
     },
-    series: [{ name: column.label, type: 'bar', data: values, barMaxWidth: 40, itemStyle: { color: color('--color-primary'), borderRadius: 4 } }],
+    series: [{ name: column.label, type: 'bar', data: values, barMaxWidth: 40, itemStyle: { color: color('--color-primary'), borderRadius: [4, 4, 0, 0] } }],
   }
   const chart = init(element, undefined, { renderer: 'canvas' })
   try { chart.setOption(option, { notMerge: true }) } catch (error) { chart.dispose(); throw error }

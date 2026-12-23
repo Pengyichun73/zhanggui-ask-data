@@ -35,15 +35,15 @@
   --color-diff-bg: #eff6ff;
   --color-diff-border: #bfdbfe;
 
-  --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --rim-primary: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-card-hover: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
-  --shadow-panel: -6px 0 24px rgba(15, 23, 42, 0.06);
-  --shadow-panel-raised: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
-  --shadow-floating: 0 12px 32px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.05);
-  --shadow-btn-primary: 0 1px 2px rgba(37, 99, 235, 0.22), var(--rim-primary);
-  --shadow-btn-primary-hover: 0 4px 12px -2px rgba(37, 99, 235, 0.30), var(--rim-primary);
+  --rim-light: 0 0 0 0 transparent;
+  --rim-primary: 0 0 0 0 transparent;
+  --shadow-card: none;
+  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.06);
+  --shadow-panel: none;
+  --shadow-panel-raised: none;
+  --shadow-floating: 0 8px 24px -4px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-btn-primary: none;
+  --shadow-btn-primary-hover: 0 2px 8px rgba(37, 99, 235, 0.22);
   --radius-shell: 12px;
   --radius-panel: 12px;
   --radius-card: 8px;
@@ -51,14 +51,14 @@
   --radius-control: 8px;
   --radius-chip: 6px;
   --radius-pill: 999px;
-  --shadow-btn-secondary: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-btn-secondary-hover: 0 4px 10px -2px rgba(15, 23, 42, 0.08);
-  --spotlight-color: rgba(37, 99, 235, 0.04);
+  --shadow-btn-secondary: none;
+  --shadow-btn-secondary-hover: none;
+  --spotlight-color: rgba(37, 99, 235, 0.03);
 
-  --color-surface-glass: rgba(255, 255, 255, 0.94);
+  --color-surface-glass: #ffffff;
   --color-canvas-glow: none;
-  --shadow-nav: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --color-primary-halo: rgba(37, 99, 235, 0.14);
+  --shadow-nav: none;
+  --color-primary-halo: rgba(37, 99, 235, 0.12);
 
   /* 流体字阶与间距 */
   --font-title: clamp(1.2rem, 1.05rem + 0.85cqi, 1.45rem);
@@ -266,9 +266,12 @@
 .tabular, td, time, code, .spec-val, .badge-count, .kpi-value, .muted, .card-model, .gallery-counter { font-variant-numeric: tabular-nums; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { border: 0; background: transparent; cursor: pointer; padding: 0; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+input:focus-visible, textarea:focus-visible {
+  outline: none;
 }
 
 .tactile {

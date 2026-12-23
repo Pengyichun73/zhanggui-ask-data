@@ -8,15 +8,21 @@ import TableBlock from './blocks/TableBlock.vue'
 import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{ table: Extract<Block, { type: 'table' }>; metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
-const mode = ref<'table' | 'chart'>(props.charts.length ? 'chart' : 'table')
+const showDetailsTable = ref(true)
 const selection = ref('')
 const message = ref('')
-const tableButton = ref<HTMLButtonElement>()
+const tableSection = ref<HTMLElement>()
 const regionId = useId()
 const data = computed(() => props.table.dataset)
 const insightSummary = computed(() => {
   if (!data.value) return ''
   const parts = [`本次查询返回 ${data.value.returnedRows} 条记录`]
+  if (props.metrics.length) {
+    const first = props.metrics[0]!
+    const col = data.value.columns.find(c => c.key === first.columnKey)
+    const val = data.value.rows[first.rowIndex]?.[first.columnKey]
+    if (col && val !== null && val !== undefined) parts.push(`${col.label}：${val}${col.unit ? ` ${col.unit}` : ''}`)
+  }
   if (data.value.scope.factGrain) parts.push(`粒度：${data.value.scope.factGrain}`)
   if (data.value.scope.timeBasis) parts.push(`时间口径：${data.value.scope.timeBasis}`)
   if (data.value.truncated) parts.push('结果已按上限截断')
@@ -40,14 +46,13 @@ function clearDownload() {
   downloadUrl = undefined
 }
 onBeforeUnmount(clearDownload)
-watch(() => props.table.dataset, () => { mode.value = props.charts.length ? 'chart' : 'table'; selection.value = props.charts[0]?.series[0]?.columnKey ?? ''; message.value = ''; clearDownload() })
+watch(() => props.table.dataset, () => { showDetailsTable.value = true; selection.value = props.charts[0]?.series[0]?.columnKey ?? ''; message.value = ''; clearDownload() })
 watch(() => props.charts, charts => {
   if (!charts.some(block => block.series[0]?.columnKey === selection.value)) selection.value = charts[0]?.series[0]?.columnKey ?? ''
-  if (!charts.length) mode.value = 'table'
 }, { immediate: true })
 function showTable() {
-  mode.value = 'table'
-  void nextTick(() => tableButton.value?.focus({ preventScroll: true }))
+  showDetailsTable.value = true
+  void nextTick(() => tableSection.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
 }
 function exportRows() {
   if (!data.value) return
@@ -74,20 +79,38 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
       <span class="bi-insight-eyebrow">核心结论摘要</span>
       <p class="bi-insight-text">{{ insightSummary }}</p>
     </div>
-    <div v-if="metrics.length" class="bi-metric-grid"><MetricBlock v-for="block in metrics" :key="block.columnKey" :block="block" :dataset="data" /></div>
-    <div class="bi-toolbar">
-      <div class="bi-mode-switch" role="group" aria-label="结果展示方式">
-        <button v-if="charts.length" class="button secondary" :class="{ selected: mode === 'chart' }" :aria-pressed="mode === 'chart'" :aria-controls="regionId" @click="mode = 'chart'">图表视图</button>
-        <button ref="tableButton" class="button secondary" :class="{ selected: mode === 'table' }" :aria-pressed="mode === 'table'" :aria-controls="regionId" @click="mode = 'table'">明细表</button>
+
+    <div v-if="metrics.length" class="bi-metric-grid">
+      <MetricBlock v-for="block in metrics" :key="block.columnKey" :block="block" :dataset="data" />
+    </div>
+
+    <section v-if="charts.length && selected" class="bi-result-body bi-chart-card" aria-label="核心可视化图表">
+      <div class="bi-toolbar">
+        <label v-if="charts.length > 1" class="bi-series-selector">
+          <span>展示指标</span>
+          <AppSelect v-model="selection" aria-label="图表展示指标" size="sm" :options="charts.map(block => ({ value: block.series[0]?.columnKey ?? '', label: seriesLabel(block) }))" />
+        </label>
+        <strong v-else class="bi-section-title">{{ seriesLabel(selected) }}</strong>
+        <div class="inline-actions wrap">
+          <button class="button secondary" type="button" @click="exportRows">导出明细 CSV</button>
+          <button class="button secondary" type="button" :aria-expanded="showDetailsTable" :aria-controls="regionId" @click="showDetailsTable = !showDetailsTable">{{ showDetailsTable ? '收起明细表' : '展开明细表' }}</button>
+        </div>
       </div>
-      <button class="button secondary" @click="exportRows">导出已返回明细 CSV</button>
+      <p v-if="data.truncated" class="bi-notice">结果已被仓储截断，当前图表不代表全部分组。</p>
+      <ChartBlock :block="selected" :dataset="data" @show-table="showTable" />
+    </section>
+
+    <div v-else class="bi-toolbar">
+      <strong class="bi-section-title">返回数据明细</strong>
+      <button class="button secondary" type="button" @click="exportRows">导出已返回明细 CSV</button>
     </div>
+
     <p v-if="data.scope.limitSql" class="bi-notice">本次 SQL 包含行数限制，不能据此认定覆盖全部分组；导出仅包含已返回行。</p>
-    <p v-if="data.truncated && mode === 'chart'" class="bi-notice">结果已被仓储截断，当前图表不代表全部分组。</p>
-    <div :id="regionId" class="bi-result-body">
-      <template v-if="mode === 'chart' && selected"><label v-if="charts.length > 1" class="bi-series-selector">展示指标<AppSelect v-model="selection" aria-label="图表展示指标" size="sm" :options="charts.map(block => ({ value: block.series[0]?.columnKey ?? '', label: seriesLabel(block) }))" /></label><ChartBlock :block="selected" :dataset="data" @show-table="showTable" /></template>
-      <TableBlock v-else :block="displayTable" />
+
+    <div v-show="showDetailsTable" :id="regionId" ref="tableSection" class="bi-result-body">
+      <TableBlock :block="displayTable" />
     </div>
+
     <div class="bi-column-notes"><span v-for="column in columns" :key="column.key" class="muted small">{{ column.label }}：{{ column.unit ?? '单位未确认' }} · {{ column.precision === 'approximate' ? '近似值' : '原始精确数值' }}</span></div>
     <details class="bi-scope"><summary>统计口径与范围</summary><dl><template v-for="[label, value] in scopeItems" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></template></dl><p class="muted small">范围记录来自本次实际 SQL，不代表全量业务覆盖；聚合公式请结合上方 SQL 核对。</p></details>
     <details class="bi-scope"><summary>CSV 导出说明</summary><p class="muted small">导出仅包含已返回明细。CSV 按安全文本导出，非空单元格加入前导单引号，避免公式执行与大数字自动改写；空值导出为空白。</p></details>
@@ -97,8 +120,7 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
 </template>
 
 <style scoped>
-.bi-result-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-12); margin-block: var(--space-12); }
-.bi-result-overview > div { min-width: 0; padding: var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
-.bi-result-overview dt { font-size: var(--font-auxiliary); color: var(--ink-secondary); }
-.bi-result-overview dd { margin: var(--space-4) 0 0; color: var(--ink-primary); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.bi-chart-card { display: grid; gap: 12px; }
+.bi-section-title { font-size: 14px; font-weight: 600; color: #0f172a; }
+.bi-series-selector { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; font-weight: 500; }
 </style>

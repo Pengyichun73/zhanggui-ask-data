@@ -74,3 +74,121 @@ onBeforeUnmount(() => { requestId += 1; controller?.abort() })
     </section>
   </aside>
 </template>
+
+<style scoped>
+.workbench-context-panel {
+  width: 320px;
+  flex-shrink: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 16px;
+  background: #ffffff;
+  border-left: 1px solid rgba(15, 23, 42, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.context-panel-section {
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+}
+.context-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.context-panel-heading h2 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.context-panel-heading a,
+.context-panel-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: #2563eb;
+}
+.context-panel-heading a:hover,
+.context-panel-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.context-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.context-panel-icon {
+  padding: 3px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  cursor: pointer;
+}
+.context-panel-icon:hover:not(:disabled) {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.context-panel-note {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+}
+.context-document-list {
+  display: grid;
+  gap: 6px;
+}
+.context-document-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 6px;
+}
+.context-document-row a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #0f172a;
+}
+.context-document-row a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-order-id {
+  font-size: 14px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+.context-panel-action-link {
+  text-align: left;
+  padding: 0;
+}
+@media (max-width: 1120px) {
+  .workbench-context-panel {
+    position: fixed;
+    top: 64px;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    width: min(320px, 88vw);
+    box-shadow: var(--shadow-floating);
+  }
+}
+</style>

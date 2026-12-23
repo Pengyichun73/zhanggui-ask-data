@@ -24,6 +24,8 @@ const emit = defineEmits<{ citation: [citation: Citation] }>()
 const pageSize = 20
 const offset = ref(0)
 const statusFilter = ref<'' | KnowledgeStatus>('')
+const docKeyword = ref('')
+const showManagement = ref(false)
 const question = ref('')
 
 const query = computed(() => ({
@@ -34,6 +36,12 @@ const query = computed(() => ({
 
 const ingestionRead = useKnowledgeIngestion()
 const documentsRead = useKnowledgeDocuments(query, () => ingestionRead.data.value)
+const filteredDocs = computed(() => {
+  const items = documentsRead.data.value?.items ?? []
+  const kw = docKeyword.value.trim().toLowerCase()
+  if (!kw) return items
+  return items.filter(doc => `${doc.title || ''} ${doc.name || ''}`.toLowerCase().includes(kw))
+})
 
 watch(statusFilter, () => {
   offset.value = 0
@@ -124,48 +132,48 @@ function ask() {
   <section class="page-view">
     <div class="page-heading">
       <div>
+        <span class="eyebrow plain">知识库与文件治理</span>
         <h1>知识库</h1>
-        <p>查阅已发布资料、提出问题，并核对回答中的手册与图示来源。</p>
+        <p>查阅已发布资料、上传管理文档，并核对问答中的手册与图示来源。</p>
+      </div>
+      <div class="inline-actions wrap">
+        <span v-if="ingestionRead.data.value" class="badge info">已发布 {{ ingestionRead.data.value.counts.published }} / {{ ingestionRead.data.value.total_documents }}</span>
+        <button class="button primary" type="button" @click="showManagement = !showManagement">
+          {{ showManagement ? '收起上传与治理' : '+ 上传与资料管理' }}
+        </button>
       </div>
     </div>
 
-    <details class="knowledge-operations panel">
-      <summary>资料管理与处理状态</summary>
-    <div class="ingestion-banner">
-      <div class="ingestion-banner-head">
-        <h2>自动扫描 · 来源只读</h2>
-        <span :class="['badge', ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.actual_enabled && !heartbeatStale ? 'running' : 'queued') : 'unknown']">
-          {{ workerStatusLabel }}
-        </span>
+    <section v-if="showManagement" class="panel knowledge-management-drawer">
+      <div class="ingestion-banner">
+        <div class="ingestion-banner-head">
+          <h2>自动扫描 · 来源只读</h2>
+          <span :class="['badge', ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.actual_enabled && !heartbeatStale ? 'running' : 'queued') : 'unknown']">
+            {{ workerStatusLabel }}
+          </span>
+        </div>
+        <p>自动发现已配置来源中的 PDF，重复副本跳过。移除源文件不删除已发布知识。</p>
+        <div class="ingestion-status-line">
+          <span>{{ runtimeStateText }}</span>
+          <template v-if="ingestionRead.connection.value === 'connected' && ingestionRead.data.value">
+            <span>最近扫描：{{ formatTime(ingestionRead.data.value.last_scan_at) }}</span>
+            <span>已发布：{{ ingestionRead.data.value.counts.published }} / 文档：{{ ingestionRead.data.value.total_documents }}</span>
+            <span v-if="ingestionRead.data.value.scan_error" class="ingestion-error-text">扫描异常：{{ ingestionRead.data.value.scan_error.message }}</span>
+          </template>
+        </div>
       </div>
-      <p>自动发现已配置来源中的 PDF，重复副本跳过。移除源文件不删除已发布知识。</p>
-      <div class="ingestion-status-line">
-        <span>{{ runtimeStateText }}</span>
-        <template v-if="ingestionRead.connection.value === 'connected' && ingestionRead.data.value">
-          <span>最近扫描：{{ formatTime(ingestionRead.data.value.last_scan_at) }}</span>
-          <span>已发布：{{ ingestionRead.data.value.counts.published }} / 文档：{{ ingestionRead.data.value.total_documents }}</span>
-          <span v-if="ingestionRead.data.value.scan_error" class="ingestion-error-text">扫描异常：{{ ingestionRead.data.value.scan_error.message }}</span>
-        </template>
+      <KnowledgeManagement />
+      <div class="stage-legend-card">
+        <h3>处理阶段说明</h3>
+        <div class="stage-pill-row" aria-label="文档处理阶段顺序">
+          <span
+            v-for="stage in knowledgePipelineStages"
+            :key="stage.key"
+            :class="['stage-pill', stage.key === 'published' ? 'stage-published' : stage.key === 'queued' ? '' : 'stage-active']"
+          >{{ stage.label }}</span>
+        </div>
       </div>
-    </div>
-
-    <KnowledgeManagement />
-    <div class="panel stage-legend-card">
-      <h2>处理阶段说明</h2>
-      <div class="stage-pill-row" aria-label="文档处理阶段顺序">
-        <span
-          v-for="stage in knowledgePipelineStages"
-          :key="stage.key"
-          :class="['stage-pill', stage.key === 'published' ? 'stage-published' : stage.key === 'queued' ? '' : 'stage-active']"
-        >{{ stage.label }}</span>
-      </div>
-      <div class="stage-legend-notes">
-        <span>阶段顺序仅作说明；当前状态以文档记录为准，不表示所有文档均已完成处理。</span>
-        <span>待 OCR：未提取到可用文本；失败：查看文档详情中的错误说明。</span>
-      </div>
-    </div>
-
-    </details>
+    </section>
 
     <div class="panel knowledge-ask">
       <div class="section-heading">
@@ -214,9 +222,10 @@ function ask() {
             </h2>
           </div>
           <div class="queue-controls">
+            <input v-model="docKeyword" type="search" class="v2-search-input" placeholder="按文档名称筛选…" aria-label="按文档名称筛选" />
             <AppSelect v-model="statusFilter" class="status-filter" aria-label="按状态筛选文档" size="sm" :options="[{ value: '', label: '全部状态' }, ...knowledgeStatuses.map(item => ({ value: item, label: knowledgeStatusLabels[item] }))]" />
             <button class="button secondary" type="button" :disabled="refreshing" @click="refreshAll">
-              {{ refreshing ? '读取中…' : '刷新状态' }}
+              {{ refreshing ? '读取中…' : '刷新' }}
             </button>
           </div>
         </div>
@@ -227,31 +236,35 @@ function ask() {
             <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
             <button class="text-button" type="button" @click="refreshAll">重新读取</button>
           </div>
-          <div v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length" class="queue-empty"><WorkbenchEmptyState icon="book-open" :title="statusFilter ? '当前筛选状态下暂无文档' : '尚未发现可用文档'" description="知识问答只使用已发布资料；可先刷新状态，或返回工作台开始其他只读任务。" action-label="返回工作台" action-href="#/workspace" /><button class="text-button" type="button" @click="refreshAll">刷新文档状态</button></div>
+          <div v-else-if="!filteredDocs.length" class="queue-empty"><WorkbenchEmptyState icon="book-open" :title="statusFilter || docKeyword ? '当前筛选条件下暂无文档' : '尚未发现可用文档'" description="知识问答只使用已发布资料；可清空筛选或点击右上角上传新资料。" action-label="返回工作台" action-href="#/workspace" /><button class="text-button" type="button" @click="docKeyword = ''; statusFilter = ''; refreshAll()">重置筛选并刷新</button></div>
           <div v-else class="table-scroll management-table-scroll" tabindex="0" role="region" aria-label="文档处理队列表格，可横向滚动">
           <table class="document-table">
             <thead>
               <tr>
                 <th>文档名称</th>
+                <th>大小与发布态</th>
                 <th>入库状态</th>
                 <th>处理说明</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="doc in documentsRead.data.value.items" :key="doc.id">
+              <tr v-for="doc in filteredDocs" :key="doc.id">
                 <td class="document-cell">
-                  <button class="document-title-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">
+                  <button class="document-title-button doc-name-btn" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">
+                    <Icon name="file-text" :size="16" />
                     <strong>{{ doc.title || doc.name }}</strong>
-                    <small>{{ formatSize(doc.size_bytes) }} · {{ doc.published_revision_id ? '已有发布版本' : '尚未发布' }}<template v-if="doc.source_missing"> · 来源缺失</template></small>
                   </button>
+                </td>
+                <td class="muted small">
+                  {{ formatSize(doc.size_bytes) }} · {{ doc.published_revision_id ? '已发布' : '未发布' }}<template v-if="doc.source_missing"> · 来源缺失</template>
                 </td>
                 <td>
                   <span :class="['badge', doc.status]">{{ knowledgeStatusLabel(doc.status) }}</span>
                 </td>
                 <td class="document-desc-cell">{{ knowledgeStatusDescription(doc) }}</td>
                 <td class="document-action-cell">
-                  <button class="text-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">查看详情</button>
+                  <button class="text-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">查看溯源</button>
                 </td>
               </tr>
             </tbody>

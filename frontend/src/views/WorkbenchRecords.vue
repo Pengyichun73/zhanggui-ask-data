@@ -30,6 +30,18 @@ const orderGroups = computed<OrderGroup[]>(() => {
   }
   return groups
 })
+const orderVolume = computed(() => {
+  const totalOrders = orderGroups.value.length
+  const totalLines = page.data.value?.items.length ?? 0
+  let withLogistics = 0
+  let signed = 0
+  for (const g of orderGroups.value) {
+    const s = g.items[0]?.values[6] ?? ''
+    if (countFromSummary(s, '物流') > 0) withLogistics++
+    if (countFromSummary(s, '已签收') > 0) signed++
+  }
+  return { totalOrders, totalLines, withLogistics, signed }
+})
 function countFromSummary(summary: string | null | undefined, label: string): number {
   const match = summary?.match(new RegExp(`${label}\\s+(\\d+)`))
   const value = match ? Number(match[1]) : 0
@@ -85,6 +97,12 @@ function restart() { cursor.value = null; trail.value = []; void page.refresh() 
     <section v-if="page.loading.value" class="catalog-read-state" role="status">正在读取记录…</section>
     <section v-else-if="page.error.value" class="catalog-read-state" role="alert"><h2>记录暂不可读</h2><p>{{ page.error.value.message }}</p><button class="button secondary" type="button" @click="page.refresh">重读本页</button><button class="button secondary" type="button" @click="restart">返回第一页</button></section>
     <template v-else-if="page.data.value">
+      <section v-if="kind === 'orders' && orderGroups.length" class="v2-volume-grid records-volume" aria-label="当前页订单概览">
+        <div class="v2-volume-card"><span>本页订单数</span><strong>{{ orderVolume.totalOrders }}</strong></div>
+        <div class="v2-volume-card"><span>订单行明细</span><strong>{{ orderVolume.totalLines }}</strong></div>
+        <div class="v2-volume-card"><span>已关联物流</span><strong>{{ orderVolume.withLogistics }}</strong></div>
+        <div class="v2-volume-card"><span>已签收记录</span><strong>{{ orderVolume.signed }}</strong></div>
+      </section>
       <div v-if="kind === 'orders' && page.data.value.items.length" class="order-card-list">
         <article v-for="group in orderGroups" :key="group.id" class="order-card">
           <header><code>{{ group.id }}</code><button type="button" class="button secondary" @click="copyOrder(group.id)">复制订单编号</button><span>{{ group.items[0]?.values[5] ?? '时间未登记' }}</span><span class="badge">{{ group.items[0]?.values[4] ?? '状态未登记' }}</span></header>
@@ -96,7 +114,7 @@ function restart() { cursor.value = null; trail.value = []; void page.refresh() 
           <section v-if="expanded === group.id" class="logistics-inline"><p v-if="logistics[group.id]?.loading" role="status">正在读取物流…</p><p v-else-if="logistics[group.id]?.error" role="alert">{{ logistics[group.id]?.error }}</p><article v-for="entry in logistics[group.id]?.items ?? []" :key="entry.reference"><p>物流编号 {{ entry.values[1] ?? '未登记' }}</p><p>类别 {{ entry.values[4] ?? '未登记' }}</p><p>创建 {{ entry.values[2] ?? '未登记' }}</p><p>签收 {{ entry.values[3] ?? '未登记' }}</p><small>未登记实时快递轨迹。</small></article><p v-if="logistics[group.id] && !logistics[group.id].loading && !logistics[group.id].items.length">当前订单没有关联物流记录。</p></section>
         </article>
       </div>
-      <div v-else-if="page.data.value.items.length" class="admin-audit-scroll" tabindex="0" role="region" :aria-label="`${title}，可横向滚动`"><table class="admin-audit-table"><thead><tr><th v-for="column in columns" :key="column" scope="col">{{ column }}</th><th v-if="kind === 'products'" scope="col">详情</th></tr></thead><tbody><tr v-for="item in page.data.value.items" :key="item.reference"><td v-for="(cell, index) in item.values" :key="index">{{ cell ?? '未登记' }}</td><td v-if="kind === 'products'"><a :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">查看商品资料</a></td></tr></tbody></table></div>
+      <div v-else-if="page.data.value.items.length" class="panel table-scroll" tabindex="0" role="region" :aria-label="`${title}，可横向滚动`"><table><thead><tr><th v-for="column in columns" :key="column" scope="col">{{ column }}</th><th v-if="kind === 'products'" scope="col">详情</th></tr></thead><tbody><tr v-for="item in page.data.value.items" :key="item.reference"><td v-for="(cell, index) in item.values" :key="index">{{ cell ?? '未登记' }}</td><td v-if="kind === 'products'"><a :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">查看商品资料</a></td></tr></tbody></table></div>
       <section v-else class="catalog-read-state"><h2>当前范围暂无记录</h2><p>{{ kind === 'orders' ? '可能尚未授权业务客户或没有匹配订单；不会自动读取默认演示客户。' : '可以调整完整编号条件或返回第一页。' }}</p></section>
     </template>
     <div class="gallery-controls"><button type="button" :disabled="!trail.length || page.loading.value" @click="previous">上一页</button><button type="button" :disabled="!page.data.value?.next_cursor || page.loading.value" @click="next">下一页</button><button type="button" :disabled="page.loading.value" @click="restart">重读第一页</button></div>
