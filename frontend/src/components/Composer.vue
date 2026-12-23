@@ -8,6 +8,16 @@ import AppSelect from './AppSelect.vue'
 withDefaults(defineProps<{ showModePicker?: boolean }>(), { showModePicker: true })
 const picker = ref<HTMLInputElement>()
 const modes = Object.keys(modeLabels) as Mode[]
+const quickPrompts = [
+  '统计近 30 天各地区销售总额',
+  '对比热门工控型号核心规格',
+  '查询本人最近订单的物流状态',
+]
+function applyQuickPrompt(text: string) {
+  if (locked.value || activeRun.value) return
+  session.value.draft = text
+  document.getElementById('task-input')?.focus()
+}
 const locked = computed(() => caseSessionReadOnly.value || !!caseCommandPending[session.value.id]
   || (!!serviceCases[session.value.id] && ['loading', 'error'].includes(sessionRecovery[session.value.id]?.status ?? '')))
 function onFiles(event: Event) { attach((event.target as HTMLInputElement).files); (event.target as HTMLInputElement).value = '' }
@@ -21,7 +31,10 @@ function onInputKeydown(event: KeyboardEvent) {
 
 <template>
   <div class="composer-wrap">
-    <form class="composer" @submit.prevent="send()">
+    <div v-if="!session.draft && !activeRun && !locked" class="composer-quick-pills" aria-label="快捷提问">
+      <button v-for="prompt in quickPrompts" :key="prompt" type="button" class="composer-quick-pill" @click="applyQuickPrompt(prompt)">{{ prompt }}</button>
+    </div>
+    <form class="composer composer-v2" @submit.prevent="send()">
       <div v-if="session.attachments.length" class="attachments">
         <span v-for="file in session.attachments" :key="file.id" class="attachment">
           <Icon name="file-text" :size="16" />{{ file.name }}

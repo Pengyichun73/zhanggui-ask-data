@@ -27,8 +27,10 @@ export interface McpKey {
   label: string
   key_prefix: string
   scopes: string[]
+  created_at?: string
   expires_at: string
   revoked_at: string | null
+  last_used_at?: string | null
   active: boolean
 }
 

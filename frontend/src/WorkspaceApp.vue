@@ -198,61 +198,133 @@ function syncSessionOverlay(event: Event) {
 </script>
 
 <template>
-  <section v-if="catalogMode && !catalogEnabled && !adminMode && route.split('?')[0] !== '/orders'" class="page-view empty-state" role="status"><h1>商品选型入口暂未开放</h1><p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p><a class="button secondary" href="#/workspace">返回工作台</a></section>
+  <section v-if="catalogMode && !catalogEnabled && !adminMode && route.split('?')[0] !== '/orders'"
+    class="page-view empty-state" role="status">
+    <h1>商品选型入口暂未开放</h1>
+    <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p><a class="button secondary" href="#/workspace">返回工作台</a>
+  </section>
   <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
   <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
-  <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
-    <template #header-actions><button v-if="active === '/workspace' && serviceCases[session.id]" class="button secondary context-trigger" :aria-expanded="contextOpen" aria-controls="service-context-panel" @click="showContext">服务上下文</button></template>
-      <main id="main-content" tabindex="-1">
-        <section v-if="active === '/workspace'" class="unified-workbench">
-          <div class="workbench-compact-bar">
-            <div class="session-capsule" aria-label="会话切换">
-              <details ref="sessionMenu" class="session-history" @toggle="syncSessionOverlay" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open = false; (event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus({ preventScroll: true }) }" @focusout="event => { if (sessionMenu && !sessionMenu.contains(event.relatedTarget as Node)) sessionMenu.open = false }">
-                <summary><span>当前会话</span><strong>{{ session.title }}</strong><Icon name="chevron-down" :size="14" /></summary>
-                <nav aria-label="最近会话">
-                  <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button" :class="{ selected: item.id === state.sessionId }" @click="selectSession(item.id); closeSessionMenu()">{{ item.title }}</button>
-                </nav>
-              </details>
-              <button class="session-new" type="button" aria-label="新建会话" @click="createSession">＋ 新建会话</button>
-            </div>
-            <span class="workbench-unified-pill">4 合一智能路由 · 自动协同资料、数据与服务</span>
-            <button class="context-panel-toggle" type="button" :aria-expanded="contextSidebarOpen" aria-controls="workbench-context-panel" @click="contextSidebarOpen = !contextSidebarOpen"><Icon name="panel-right" :size="16" /><span>{{ contextSidebarOpen ? '收起上下文' : '展开上下文' }}</span></button>
+  <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }"
+    :content-inert="panelOpen && overlayMode">
+    <template #header-actions><button v-if="active === '/workspace' && serviceCases[session.id]"
+        class="button secondary context-trigger" :aria-expanded="contextOpen" aria-controls="service-context-panel"
+        @click="showContext">服务上下文</button></template>
+    <main id="main-content" tabindex="-1">
+      <section v-if="active === '/workspace'" class="unified-workbench">
+        <div class="workbench-compact-bar">
+          <div class="session-capsule" aria-label="会话切换">
+            <details ref="sessionMenu" class="session-history" @toggle="syncSessionOverlay"
+              @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open = false; (event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus({ preventScroll: true }) }"
+              @focusout="event => { if (sessionMenu && !sessionMenu.contains(event.relatedTarget as Node)) sessionMenu.open = false }">
+              <summary><span>当前会话</span><strong>{{ session.title }}</strong>
+                <Icon name="chevron-down" :size="14" />
+              </summary>
+              <nav aria-label="最近会话">
+                <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button"
+                  :class="{ selected: item.id === state.sessionId }"
+                  @click="selectSession(item.id); closeSessionMenu()">{{
+                  item.title }}</button>
+              </nav>
+            </details>
+            <button class="session-new" type="button" aria-label="新建会话" @click="createSession">＋ 新建会话</button>
           </div>
-          <div class="unified-workbench-body" :class="{ 'context-is-open': contextSidebarOpen }">
-            <button v-if="contextSidebarOpen && contextOverlay" class="context-scrim" type="button" aria-label="关闭上下文面板" @click="contextSidebarOpen = false"></button>
-            <section class="unified-workbench-stage" aria-label="AI 统一工作台">
-              <section v-if="missingSession" class="page-view empty-state"><h1>当前浏览器没有这段会话的恢复引用</h1><p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p><button class="button secondary" @click="navigate('/workspace')">返回工作台</button></section>
-              <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status"><h1>正在读取服务端会话</h1><p>仅恢复消息、任务和当前交互，不会重新提交任务。</p></section>
-              <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state" role="status"><h1>会话状态待核对</h1><p>{{ sessionRecovery[state.sessionId]?.message }}</p><button class="button secondary" @click="restoreSession(state.sessionId, true)">重新读取状态</button><button class="button secondary" @click="createSession()">新建独立会话</button></section>
-              <AsyncPage v-else key="unified-chat" :loader="pages.chat" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
+          <span class="workbench-unified-pill">4 合一智能路由 · 自动协同资料、数据与服务</span>
+          <button class="context-panel-toggle" type="button" :aria-expanded="contextSidebarOpen"
+            aria-controls="workbench-context-panel" @click="contextSidebarOpen = !contextSidebarOpen">
+            <Icon name="panel-right" :size="16" /><span>{{ contextSidebarOpen ? '收起上下文' : '展开上下文' }}</span>
+          </button>
+        </div>
+        <div class="unified-workbench-body" :class="{ 'context-is-open': contextSidebarOpen }">
+          <button v-if="contextSidebarOpen && contextOverlay" class="context-scrim" type="button" aria-label="关闭上下文面板"
+            @click="contextSidebarOpen = false"></button>
+          <section class="unified-workbench-stage" aria-label="AI 统一工作台">
+            <section v-if="missingSession" class="page-view empty-state">
+              <h1>当前浏览器没有这段会话的恢复引用</h1>
+              <p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p><button class="button secondary"
+                @click="navigate('/workspace')">返回工作台</button>
             </section>
-            <Transition name="context-panel">
-              <WorkbenchContextPanel v-if="contextSidebarOpen" id="workbench-context-panel" :role="contextOverlay ? 'dialog' : 'complementary'" :aria-modal="contextOverlay ? 'true' : undefined" />
-            </Transition>
-          </div>
-        </section>
-        <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
-        <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" />
-        <AsyncPage v-else-if="active === '/knowledge-governance'" key="knowledge-governance" :loader="pages.knowledge" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
-        <AsyncPage v-else-if="active === '/tasks'" key="tasks" :loader="pages.tasks" :run-id="runId" :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
-      </main>
+            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state"
+              role="status">
+              <h1>正在读取服务端会话</h1>
+              <p>仅恢复消息、任务和当前交互，不会重新提交任务。</p>
+            </section>
+            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state"
+              role="status">
+              <h1>会话状态待核对</h1>
+              <p>{{ sessionRecovery[state.sessionId]?.message }}</p><button class="button secondary"
+                @click="restoreSession(state.sessionId, true)">重新读取状态</button><button class="button secondary"
+                @click="createSession()">新建独立会话</button>
+            </section>
+            <AsyncPage v-else key="unified-chat" :loader="pages.chat" :selected-citation-id="source?.id"
+              :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
+          </section>
+          <Transition name="context-panel">
+            <WorkbenchContextPanel v-if="contextSidebarOpen" id="workbench-context-panel"
+              :role="contextOverlay ? 'dialog' : 'complementary'" :aria-modal="contextOverlay ? 'true' : undefined" />
+          </Transition>
+        </div>
+      </section>
+      <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
+      <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId"
+        :page="documentPage" />
+      <AsyncPage v-else-if="active === '/knowledge-governance'" key="knowledge-governance" :loader="pages.knowledge"
+        :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined"
+        @citation="showSource" />
+      <AsyncPage v-else-if="active === '/tasks'" key="tasks" :loader="pages.tasks" :run-id="runId"
+        :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined"
+        @citation="showSource" />
+    </main>
     <template #reference>
-    <Transition name="reference">
-      <div v-if="panelOpen" :class="['reference-layer', { 'drawer-overlay': overlayMode }]" @click.self="closeSource()">
-        <aside id="source-preview" ref="drawer" class="source-drawer" :role="overlayMode ? 'dialog' : 'complementary'" :aria-modal="overlayMode ? true : undefined" :aria-labelledby="source ? 'source-title' : 'context-title'" tabindex="-1">
-          <template v-if="source">
-          <div class="drawer-heading"><span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ? '已归档文档引用' : '引用来源' }}</span><button class="quiet" aria-label="关闭来源" @click="closeSource()"><Icon name="x" /></button></div>
-          <div v-if="active === '/workspace' && serviceCases[session.id]" class="context-switch"><button class="button secondary" @click="showContext">返回服务上下文</button></div>
-          <div class="source-body"><span class="file-icon"><Icon name="book-open" :size="24" /></span><h2 id="source-title">{{ source.title }}</h2><p class="source-section">{{ source.section }}</p><p class="source-pages">{{ citationPages(source) }}</p><p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p><blockquote>{{ source.text }}</blockquote><div class="source-note"><Icon name="file-text" /><span>{{ isArchivedDocumentId(source.documentId) ? '已归档文档' : '历史或未归档引用' }}<br /><small>{{ isArchivedDocumentId(source.documentId) ? '可打开文档详情查看发布状态与版本记录' : '该引用未关联当前平台归档文档，不提供详情正文' }}</small></span></div><a class="button secondary" :href="citationDocumentHref(source)">查看文档登记信息 <Icon name="chevron-right" :size="16" /></a><OriginalAccess :key="`${citationKey(source)}:${source.originRunId ?? ''}`" :citation="source" /></div>
-          </template>
-          <template v-else>
-            <div class="drawer-heading"><h2 id="context-title">服务上下文</h2><button class="quiet" aria-label="关闭服务上下文" @click="closeSource()"><Icon name="x" /></button></div>
-            <ServiceContextPanel id="service-context-panel" :snapshot="currentServiceContext" :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'" @citation="showSource" @refresh="restoreSession(session.id, true)" />
-          </template>
-        </aside>
-      </div>
-    </Transition>
+      <Transition name="reference">
+        <div v-if="panelOpen" :class="['reference-layer', { 'drawer-overlay': overlayMode }]"
+          @click.self="closeSource()">
+          <aside id="source-preview" ref="drawer" class="source-drawer" :role="overlayMode ? 'dialog' : 'complementary'"
+            :aria-modal="overlayMode ? true : undefined" :aria-labelledby="source ? 'source-title' : 'context-title'"
+            tabindex="-1">
+            <template v-if="source">
+              <div class="drawer-heading"><span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ?
+                  '已归档文档引用' : '引用来源' }}</span><button class="quiet" aria-label="关闭来源" @click="closeSource()">
+                  <Icon name="x" />
+                </button></div>
+              <div v-if="active === '/workspace' && serviceCases[session.id]" class="context-switch"><button
+                  class="button secondary" @click="showContext">返回服务上下文</button></div>
+              <div class="source-body"><span class="file-icon">
+                  <Icon name="book-open" :size="24" />
+                </span>
+                <h2 id="source-title">{{ source.title }}</h2>
+                <p class="source-section">{{ source.section }}</p>
+                <p class="source-pages">{{ citationPages(source) }}</p>
+                <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
+                <blockquote>{{ source.text }}</blockquote>
+                <div class="source-note">
+                  <Icon name="file-text" /><span>{{ isArchivedDocumentId(source.documentId) ? '已归档文档' : '历史或未归档引用'
+                    }}<br /><small>{{ isArchivedDocumentId(source.documentId) ? '可打开文档详情查看发布状态与版本记录' :
+                      '该引用未关联当前平台归档文档，不提供详情正文' }}</small></span>
+                </div><a class="button secondary" :href="citationDocumentHref(source)">查看文档登记信息
+                  <Icon name="chevron-right" :size="16" />
+                </a>
+                <OriginalAccess :key="`${citationKey(source)}:${source.originRunId ?? ''}`" :citation="source" />
+              </div>
+            </template>
+            <template v-else>
+              <div class="drawer-heading">
+                <h2 id="context-title">服务上下文</h2><button class="quiet" aria-label="关闭服务上下文" @click="closeSource()">
+                  <Icon name="x" />
+                </button>
+              </div>
+              <ServiceContextPanel id="service-context-panel" :snapshot="currentServiceContext"
+                :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'" @citation="showSource"
+                @refresh="restoreSession(session.id, true)" />
+            </template>
+          </aside>
+        </div>
+      </Transition>
     </template>
   </WorkbenchFrame>
-  <Transition name="toast"><div v-if="state.notice" :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]" role="status" aria-live="polite">{{ state.notice }}</div></Transition>
+  <Transition name="toast">
+    <div v-if="state.notice"
+      :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]"
+      role="status" aria-live="polite">{{ state.notice }}</div>
+  </Transition>
 </template>

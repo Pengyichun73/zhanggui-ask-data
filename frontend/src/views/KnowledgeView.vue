@@ -181,62 +181,89 @@ function ask() {
 
     <RunDecisionSummary v-if="knowledgeReply" :run="replyRun" />
 
-    <div class="queue-header">
-      <div class="section-heading">
-        <h2>
-          知识文档
-          <span v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value">共 {{ documentsRead.data.value.total }} 份</span>
-        </h2>
-      </div>
-      <div class="queue-controls">
-        <AppSelect v-model="statusFilter" class="status-filter" aria-label="按状态筛选文档" size="sm" :options="[{ value: '', label: '全部状态' }, ...knowledgeStatuses.map(item => ({ value: item, label: knowledgeStatusLabels[item] }))]" />
-        <button class="button secondary" type="button" :disabled="refreshing" @click="refreshAll">
-          {{ refreshing ? '读取中…' : '刷新状态' }}
-        </button>
-      </div>
-    </div>
+    <div class="knowledge-split">
+      <aside class="panel knowledge-sidebar" aria-label="知识目录与状态筛选">
+        <div class="knowledge-sidebar-head">
+          <h2>文档分类与状态</h2>
+          <span :class="['badge', ingestionRead.connection.value === 'connected' ? (ingestionRead.data.value?.actual_enabled && !heartbeatStale ? 'running' : 'queued') : 'unknown']">
+            {{ workerStatusLabel }}
+          </span>
+        </div>
+        <nav class="knowledge-filter-nav">
+          <button type="button" :class="{ selected: statusFilter === '' }" @click="statusFilter = ''">
+            <span>全部文档</span>
+            <b v-if="ingestionRead.data.value">{{ ingestionRead.data.value.total_documents }}</b>
+          </button>
+          <button v-for="item in knowledgeStatuses" :key="item" type="button" :class="{ selected: statusFilter === item }" @click="statusFilter = item">
+            <span>{{ knowledgeStatusLabels[item] }}</span>
+            <b v-if="ingestionRead.data.value">{{ (ingestionRead.data.value.counts as Record<string, number>)[item] ?? 0 }}</b>
+          </button>
+        </nav>
+        <div class="knowledge-sidebar-meta">
+          <p class="muted small">{{ runtimeStateText }}</p>
+          <p v-if="ingestionRead.data.value" class="muted small">最近扫描：{{ formatTime(ingestionRead.data.value.last_scan_at) }}</p>
+        </div>
+      </aside>
 
-    <div class="panel management-table-panel">
-      <div v-if="documentsRead.connection.value === 'loading'" class="queue-empty" role="status">正在读取文档处理队列…</div>
-      <div v-else-if="documentsRead.connection.value === 'disconnected'" class="queue-empty">
-        <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
-        <button class="text-button" type="button" @click="refreshAll">重新读取</button>
-      </div>
-       <div v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length" class="queue-empty"><WorkbenchEmptyState icon="book-open" :title="statusFilter ? '当前筛选状态下暂无文档' : '尚未发现可用文档'" description="知识问答只使用已发布资料；可先刷新状态，或返回工作台开始其他只读任务。" action-label="返回工作台" action-href="#/workspace" /><button class="text-button" type="button" @click="refreshAll">刷新文档状态</button></div>
-      <div v-else class="table-scroll management-table-scroll" tabindex="0" role="region" aria-label="文档处理队列表格，可横向滚动">
-      <table class="document-table">
-        <thead>
-          <tr>
-            <th>文档</th>
-            <th>最近处理阶段</th>
-            <th>处理说明</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="doc in documentsRead.data.value.items" :key="doc.id">
-            <td class="document-cell">
-              <button class="document-title-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">
-                <strong>{{ doc.title || doc.name }}</strong>
-                <small>{{ formatSize(doc.size_bytes) }} · {{ doc.published_revision_id ? '已有发布版本' : '尚未发布' }}<template v-if="doc.source_missing"> · 来源缺失</template></small>
-              </button>
-            </td>
-            <td>
-              <span :class="['badge', doc.status]">{{ knowledgeStatusLabel(doc.status) }}</span>
-            </td>
-            <td class="document-desc-cell">{{ knowledgeStatusDescription(doc) }}</td>
-            <td class="document-action-cell">
-              <button class="text-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">查看详情</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      </div>
-      <div v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value && documentsRead.data.value.total > pageSize" class="pagination-bar">
-        <span>第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ documentsRead.data.value.total }} 份</span>
-        <div class="inline-actions">
-          <button class="button secondary" type="button" :disabled="offset === 0" @click="prevPage">上一页</button>
-          <button class="button secondary" type="button" :disabled="offset + pageSize >= documentsRead.data.value.total" @click="nextPage">下一页</button>
+      <div class="knowledge-workspace">
+        <div class="queue-header">
+          <div class="section-heading">
+            <h2>
+              知识文档
+              <span v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value">共 {{ documentsRead.data.value.total }} 份</span>
+            </h2>
+          </div>
+          <div class="queue-controls">
+            <AppSelect v-model="statusFilter" class="status-filter" aria-label="按状态筛选文档" size="sm" :options="[{ value: '', label: '全部状态' }, ...knowledgeStatuses.map(item => ({ value: item, label: knowledgeStatusLabels[item] }))]" />
+            <button class="button secondary" type="button" :disabled="refreshing" @click="refreshAll">
+              {{ refreshing ? '读取中…' : '刷新状态' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="panel management-table-panel">
+          <div v-if="documentsRead.connection.value === 'loading'" class="queue-empty" role="status">正在读取文档处理队列…</div>
+          <div v-else-if="documentsRead.connection.value === 'disconnected'" class="queue-empty">
+            <p>{{ documentsRead.error.value?.message || '知识库未连接，暂无法读取文档队列。' }}</p>
+            <button class="text-button" type="button" @click="refreshAll">重新读取</button>
+          </div>
+          <div v-else-if="!documentsRead.data.value || !documentsRead.data.value.items.length" class="queue-empty"><WorkbenchEmptyState icon="book-open" :title="statusFilter ? '当前筛选状态下暂无文档' : '尚未发现可用文档'" description="知识问答只使用已发布资料；可先刷新状态，或返回工作台开始其他只读任务。" action-label="返回工作台" action-href="#/workspace" /><button class="text-button" type="button" @click="refreshAll">刷新文档状态</button></div>
+          <div v-else class="table-scroll management-table-scroll" tabindex="0" role="region" aria-label="文档处理队列表格，可横向滚动">
+          <table class="document-table">
+            <thead>
+              <tr>
+                <th>文档名称</th>
+                <th>入库状态</th>
+                <th>处理说明</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="doc in documentsRead.data.value.items" :key="doc.id">
+                <td class="document-cell">
+                  <button class="document-title-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">
+                    <strong>{{ doc.title || doc.name }}</strong>
+                    <small>{{ formatSize(doc.size_bytes) }} · {{ doc.published_revision_id ? '已有发布版本' : '尚未发布' }}<template v-if="doc.source_missing"> · 来源缺失</template></small>
+                  </button>
+                </td>
+                <td>
+                  <span :class="['badge', doc.status]">{{ knowledgeStatusLabel(doc.status) }}</span>
+                </td>
+                <td class="document-desc-cell">{{ knowledgeStatusDescription(doc) }}</td>
+                <td class="document-action-cell">
+                  <button class="text-button" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">查看详情</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          </div>
+          <div v-if="documentsRead.connection.value === 'connected' && documentsRead.data.value && documentsRead.data.value.total > pageSize" class="pagination-bar">
+            <span>第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ documentsRead.data.value.total }} 份</span>
+            <div class="inline-actions">
+              <button class="button secondary" type="button" :disabled="offset === 0" @click="prevPage">上一页</button>
+              <button class="button secondary" type="button" :disabled="offset + pageSize >= documentsRead.data.value.total" @click="nextPage">下一页</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

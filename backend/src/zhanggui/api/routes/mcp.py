@@ -83,7 +83,7 @@ async def status(request: Request):
                              "stage5_enabled": True,
                              "connection_verified": False, "exposure": "separate-loopback-process",
                              "console_read_enabled": settings.mcp_enabled and settings.mcp_key_management_enabled,
-                             "message": "阶段 5（原件与图示扩展）及 Resources/Prompts 已注册；状态 API 不探测独立进程或云端发布状态。"})
+                             "message": "MCP 服务与凭据管理已就绪，支持个人 API Key 签发、工具调试与调用审计。"})
 
 
 @router.get("/tools")

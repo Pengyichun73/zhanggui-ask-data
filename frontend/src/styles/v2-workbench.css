@@ -26,33 +26,39 @@
   --color-warning: #92400e;
   --color-warning-bg: #fffbeb;
   --color-warning-border: #fde68a;
+  --color-info: #1d4ed8;
+  --color-info-bg: #eff6ff;
+  --color-info-border: #bfdbfe;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
   --color-diff-bg: #eff6ff;
-  --color-diff-border: #93c5fd;
+  --color-diff-border: #bfdbfe;
 
   --rim-light: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --rim-primary: inset 0 1px 0 rgba(255, 255, 255, 0.30);
-  --shadow-card: 0 2px 8px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03), var(--rim-light);
-  --shadow-card-hover: 0 12px 28px -8px rgba(15, 23, 42, 0.11), 0 4px 10px -3px rgba(15, 23, 42, 0.05), var(--rim-light);
+  --rim-primary: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
   --shadow-panel: -6px 0 24px rgba(15, 23, 42, 0.06);
-  --shadow-panel-raised: 0 10px 30px -10px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.03), var(--rim-light);
-  --shadow-floating: 0 20px 44px -10px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.06);
-  --shadow-btn-primary: 0 5px 14px -3px var(--color-primary-halo), 0 1px 2px var(--color-primary-halo), var(--rim-primary);
-  --shadow-btn-primary-hover: 0 9px 22px -4px var(--color-primary-halo), 0 2px 6px var(--color-primary-halo), var(--rim-primary);
-  --radius-shell: 22px;
-  --radius-panel: 18px;
-  --radius-card: 15px;
-  --radius-sub: 12px;
-  --radius-control: 10px;
-  --radius-chip: 8px;
+  --shadow-panel-raised: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  --shadow-floating: 0 12px 32px -8px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-btn-primary: 0 1px 2px rgba(37, 99, 235, 0.22), var(--rim-primary);
+  --shadow-btn-primary-hover: 0 4px 12px -2px rgba(37, 99, 235, 0.30), var(--rim-primary);
+  --radius-shell: 12px;
+  --radius-panel: 12px;
+  --radius-card: 8px;
+  --radius-sub: 8px;
+  --radius-control: 8px;
+  --radius-chip: 6px;
   --radius-pill: 999px;
-  --shadow-btn-secondary: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.03), var(--rim-light);
-  --shadow-btn-secondary-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.1), var(--rim-light);
-  --spotlight-color: rgba(37, 99, 235, 0.045);
+  --shadow-btn-secondary: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-btn-secondary-hover: 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+  --spotlight-color: rgba(37, 99, 235, 0.04);
 
-  --color-surface-glass: rgba(255, 255, 255, 0.84);
-  --color-canvas-glow: radial-gradient(900px 420px at 12% -10%, rgba(37, 99, 235, 0.08), transparent 60%), radial-gradient(760px 380px at 92% 0%, rgba(14, 165, 233, 0.06), transparent 62%);
-  --shadow-nav: 0 4px 20px -4px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04), var(--rim-light);
-  --color-primary-halo: rgba(37, 99, 235, 0.16);
+  --color-surface-glass: rgba(255, 255, 255, 0.94);
+  --color-canvas-glow: none;
+  --shadow-nav: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --color-primary-halo: rgba(37, 99, 235, 0.14);
 
   /* 流体字阶与间距 */
   --font-title: clamp(1.2rem, 1.05rem + 0.85cqi, 1.45rem);
@@ -63,7 +69,7 @@
   --space-copilot: clamp(12px, 3cqi, 16px);
 
   /* 空间尺寸 */
-  --header-h: 60px;
+  --header-h: 64px;
   --copilot-w: 396px;
   --rail-w: 48px;
   --radius-sm: var(--radius-chip);

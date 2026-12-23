@@ -8,12 +8,20 @@ import TableBlock from './blocks/TableBlock.vue'
 import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{ table: Extract<Block, { type: 'table' }>; metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
-const mode = ref<'table' | 'chart'>('table')
+const mode = ref<'table' | 'chart'>(props.charts.length ? 'chart' : 'table')
 const selection = ref('')
 const message = ref('')
 const tableButton = ref<HTMLButtonElement>()
 const regionId = useId()
 const data = computed(() => props.table.dataset)
+const insightSummary = computed(() => {
+  if (!data.value) return ''
+  const parts = [`本次查询返回 ${data.value.returnedRows} 条记录`]
+  if (data.value.scope.factGrain) parts.push(`粒度：${data.value.scope.factGrain}`)
+  if (data.value.scope.timeBasis) parts.push(`时间口径：${data.value.scope.timeBasis}`)
+  if (data.value.truncated) parts.push('结果已按上限截断')
+  return `${parts.join(' · ')}。`
+})
 const selected = computed(() => props.charts.find(block => block.series[0]?.columnKey === selection.value) ?? props.charts[0])
 const columns = computed(() => data.value?.columns.filter(column => column.dataType !== 'category') ?? [])
 const displayTable = computed(() => data.value ? { ...props.table, columns: data.value.columns.map(column => ({ key: column.key, label: column.label })) } : props.table)
@@ -32,7 +40,7 @@ function clearDownload() {
   downloadUrl = undefined
 }
 onBeforeUnmount(clearDownload)
-watch(() => props.table.dataset, () => { mode.value = 'table'; selection.value = props.charts[0]?.series[0]?.columnKey ?? ''; message.value = ''; clearDownload() })
+watch(() => props.table.dataset, () => { mode.value = props.charts.length ? 'chart' : 'table'; selection.value = props.charts[0]?.series[0]?.columnKey ?? ''; message.value = ''; clearDownload() })
 watch(() => props.charts, charts => {
   if (!charts.some(block => block.series[0]?.columnKey === selection.value)) selection.value = charts[0]?.series[0]?.columnKey ?? ''
   if (!charts.length) mode.value = 'table'
@@ -62,14 +70,16 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
 
 <template>
   <section v-if="data" class="bi-result" aria-label="问数结果展示">
-    <dl class="bi-result-overview">
-      <div><dt>本次返回</dt><dd>{{ data.returnedRows }} 行<span v-if="data.truncated"> · 已截断</span></dd></div>
-      <div><dt>事实粒度</dt><dd>{{ data.scope.factGrain || '未提供' }}</dd></div>
-      <div><dt>时间口径</dt><dd>{{ data.scope.timeBasis || '未提供' }}</dd></div>
-    </dl>
+    <div class="bi-insight-card" role="region" aria-label="核心数据摘要">
+      <span class="bi-insight-eyebrow">核心结论摘要</span>
+      <p class="bi-insight-text">{{ insightSummary }}</p>
+    </div>
     <div v-if="metrics.length" class="bi-metric-grid"><MetricBlock v-for="block in metrics" :key="block.columnKey" :block="block" :dataset="data" /></div>
     <div class="bi-toolbar">
-      <div class="bi-mode-switch" role="group" aria-label="结果展示方式"><button ref="tableButton" class="button secondary" :class="{ selected: mode === 'table' }" :aria-pressed="mode === 'table'" :aria-controls="regionId" @click="mode = 'table'">明细表</button><button v-if="charts.length" class="button secondary" :class="{ selected: mode === 'chart' }" :aria-pressed="mode === 'chart'" :aria-controls="regionId" @click="mode = 'chart'">图表</button></div>
+      <div class="bi-mode-switch" role="group" aria-label="结果展示方式">
+        <button v-if="charts.length" class="button secondary" :class="{ selected: mode === 'chart' }" :aria-pressed="mode === 'chart'" :aria-controls="regionId" @click="mode = 'chart'">图表视图</button>
+        <button ref="tableButton" class="button secondary" :class="{ selected: mode === 'table' }" :aria-pressed="mode === 'table'" :aria-controls="regionId" @click="mode = 'table'">明细表</button>
+      </div>
       <button class="button secondary" @click="exportRows">导出已返回明细 CSV</button>
     </div>
     <p v-if="data.scope.limitSql" class="bi-notice">本次 SQL 包含行数限制，不能据此认定覆盖全部分组；导出仅包含已返回行。</p>

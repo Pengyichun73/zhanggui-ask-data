@@ -125,9 +125,11 @@ watch(() => props.analytics, value => { if (value && !activeRun.value && !pendin
           <div class="message-avatar"><template v-if="message.role === 'user'">你</template><img v-else src="/zhanggui-icon.png" width="32" height="32" alt="" /></div>
           <div class="message-content">
             <div class="message-author">{{ message.role === 'user' ? '你' : '掌柜智元' }}<span v-if="message.role === 'assistant'" class="muted small">{{ messageSource(message) }}</span></div>
-            <RunSteps v-if="message.role === 'assistant' && messageRun(message)" :run="messageRun(message)!" />
+            <div v-if="message.role === 'assistant' && messageRun(message)" class="ai-trace-header">
+              <RunSteps :run="messageRun(message)!" />
+              <RunDecisionSummary :run="messageRun(message)" />
+            </div>
             <ResultBlocks :blocks="message.blocks" :origin-run-id="citationRunId(message)" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" :streaming="message.role === 'assistant' && messageRun(message)?.status === 'running'" :display-frozen="!!messageRun(message)?.displayFrozen || !!messageRun(message)?.readDenied || messageRun(message)?.status === 'cancelling'" @citation="emit('citation', $event)" />
-            <RunDecisionSummary v-if="message.role === 'assistant'" :run="messageRun(message)" />
             <p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(messageRun(message)?.status ?? '')" class="typing-indicator"><i></i><i></i><i></i><span>{{ messageRun(message) ? runActivityLabel(messageRun(message)!) : '等待任务执行状态' }}</span></p>
           </div>
         </article>

@@ -12,12 +12,28 @@ import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
 const category = ref('all')
+const statusTab = ref<'all' | 'active' | 'completed' | 'attention'>('all')
+const keyword = ref('')
 const catalogRuns = computed(() => Object.values(copilot.runs))
 const allRuns = computed(() => {
   const known = new Set(state.runs.map(item => item.id))
   return [...state.runs, ...catalogRuns.value.filter(item => !known.has(item.id))]
 })
-const runs = computed(() => allRuns.value.filter(run => category.value === 'all' || (category.value === 'documents' ? run.mode === 'document' : run.mode !== 'document')))
+const volumeStats = computed(() => ({
+  total: allRuns.value.length,
+  active: allRuns.value.filter(r => ['queued', 'running', 'waiting_input', 'cancelling'].includes(r.status)).length,
+  completed: allRuns.value.filter(r => r.status === 'completed').length,
+  attention: allRuns.value.filter(r => ['failed', 'interrupted', 'cancelled'].includes(r.status)).length,
+}))
+const runs = computed(() => allRuns.value.filter(run => {
+  const catOk = category.value === 'all' || (category.value === 'documents' ? run.mode === 'document' : run.mode !== 'document')
+  const stOk = statusTab.value === 'all'
+    || (statusTab.value === 'active' && ['queued', 'running', 'waiting_input', 'cancelling'].includes(run.status))
+    || (statusTab.value === 'completed' && run.status === 'completed')
+    || (statusTab.value === 'attention' && ['failed', 'interrupted', 'cancelled'].includes(run.status))
+  const kwOk = !keyword.value.trim() || run.title.toLowerCase().includes(keyword.value.trim().toLowerCase())
+  return catOk && stOk && kwOk
+}))
 const run = computed(() => allRuns.value.find(item => item.id === props.runId))
 function sourceLabel(source: string | undefined, detail = false): string {
   if (source === 'demo') return detail ? '演示内容' : '演示记录'
@@ -32,7 +48,16 @@ onBeforeUnmount(stopCatalogObservation)
   <section class="page-view">
     <template v-if="!runId">
       <div class="page-heading"><div><span class="eyebrow plain">任务与结果</span><h1>每一步执行，都可以回看</h1><p>查看当前浏览器已记录的任务与结果，来源以各条记录标识为准。</p></div><span class="badge">本地会话记录</span></div>
-      <div class="tabs"><button v-for="item in [{ id: 'all', label: '全部任务' }, { id: 'conversations', label: '对话任务' }, { id: 'documents', label: '文档处理' }]" :key="item.id" :class="{ selected: category === item.id }" @click="category = item.id">{{ item.label }}</button></div>
+      <section class="v2-volume-grid" aria-label="任务总量概览">
+        <button type="button" :class="['v2-volume-card', { active: statusTab === 'all' }]" @click="statusTab = 'all'"><span>全部任务</span><strong>{{ volumeStats.total }}</strong></button>
+        <button type="button" :class="['v2-volume-card', { active: statusTab === 'active' }]" @click="statusTab = 'active'"><span>处理中 / 待补充</span><strong>{{ volumeStats.active }}</strong></button>
+        <button type="button" :class="['v2-volume-card', { active: statusTab === 'completed' }]" @click="statusTab = 'completed'"><span>已完成</span><strong>{{ volumeStats.completed }}</strong></button>
+        <button type="button" :class="['v2-volume-card', { active: statusTab === 'attention' }]" @click="statusTab = 'attention'"><span>异常 / 已取消</span><strong>{{ volumeStats.attention }}</strong></button>
+      </section>
+      <div class="v2-filter-bar">
+        <div class="tabs"><button v-for="item in [{ id: 'all', label: '全部类型' }, { id: 'conversations', label: '对话任务' }, { id: 'documents', label: '文档处理' }]" :key="item.id" :class="{ selected: category === item.id }" @click="category = item.id">{{ item.label }}</button></div>
+        <input v-model="keyword" type="search" class="v2-search-input" placeholder="按任务标题筛选…" aria-label="按任务标题筛选" />
+      </div>
       <div v-if="runs.length" class="panel management-table-panel"><div class="table-scroll management-table-scroll" tabindex="0" role="region" aria-label="本地任务记录表格，可横向滚动"><table class="task-table"><thead><tr><th>任务名称</th><th>类型</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody><tr v-for="item in runs" :key="item.id"><td><button class="task-title" @click="navigate(`/tasks/${item.id}`)">{{ item.title }}</button><small class="stage-label">{{ sourceLabel(item.source) }}<template v-if="!item.sessionId && item.source === 'demo'"> · {{ item.mode === 'document' ? '独立文档任务' : '状态展示示例' }}</template></small></td><td>{{ item.mode === 'document' ? '文档处理' : modeLabels[item.mode] }}</td><td><span :class="['badge', runStatusClass(item)]"><span :class="['status-dot', runStatusClass(item)]"></span>{{ runStatusLabel(item) }}</span></td><td class="muted small">{{ item.createdAt }}</td><td><button class="text-button" @click="navigate(`/tasks/${item.id}`)">{{ item.status === 'interrupted' ? '核对指引' : '查看详情' }} <Icon name="chevron-right" :size="14" /></button></td></tr></tbody></table></div></div><div v-else class="panel task-empty-panel"><WorkbenchEmptyState icon="list-checks" title="当前分类还没有任务记录" description="任务记录来自当前浏览器会话。完成一次知识问答、智能问数或客服只读查询后，结果会出现在这里。" action-label="回到工作台" action-href="#/workspace" /></div><p class="page-footnote">本页不是全量服务端审计记录。业务结果不确定时先核对，不提供通用重跑；演示记录不代表真实业务执行。</p>
     </template>
     <template v-else-if="run">
