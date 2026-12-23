@@ -20,6 +20,8 @@ READ_SCOPES = frozenset({
     "ai.knowledge.read",
     "ai.analytics.read",
     "ai.service.read",
+    "knowledge.original.read",
+    "knowledge.figure.read",
 })
 KEY_PATTERN = re.compile(r"zg_mcp_[A-Za-z0-9_-]{43}")
 OWNER_PATTERN = re.compile(r"(?:access:[a-f0-9]{48}|account:[a-f0-9]{32}|local-user)")

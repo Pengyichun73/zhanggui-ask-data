@@ -108,6 +108,9 @@ export class PlatformApi {
     })
   }
   getMcpTools(signal?: AbortSignal) { return this.request<{ items: import('./mcp').McpTool[] }>('/mcp/tools', { signal }) }
+  getMcpAuditLogs(limit = 20, signal?: AbortSignal) {
+    return this.request<{ available: boolean; items: import('./mcp').McpAuditItem[]; message?: string }>(`/mcp/audit-logs?limit=${limit}`, { signal })
+  }
   getMcpKeys(before?: string, signal?: AbortSignal) {
     return this.request<{ items: import('./mcp').McpKey[]; next_cursor: string | null }>(`/mcp/keys${before ? '?before=' + encodeURIComponent(before) : ''}`, { signal })
   }

@@ -13,6 +13,9 @@ router = APIRouter(prefix="/admin", tags=["admin-governance"])
 
 @router.get("/access", response_model=AdminAccess)
 async def access(request: Request, owner: str = Depends(get_owner_id)):
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None:
+        return await cache.get_or_set(f"access:{owner}:admin", 45, lambda: request_access(request, owner))
     return await request_access(request, owner)
 
 

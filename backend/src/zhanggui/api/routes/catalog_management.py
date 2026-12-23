@@ -65,9 +65,12 @@ def manager(request, owner):
     return CatalogManagement(request.app.state.session_factory, request.app.state.settings, owner)
 
 
-async def write_operation(operation):
+async def write_operation(operation, *, invalidate_cache=None):
     try:
-        return await operation
+        result = await operation
+        if invalidate_cache is not None:
+            await invalidate_cache.delete_prefix("catalog:")
+        return result
     except SQLAlchemyError as error:
         raise translate_catalog_error(error) from None
     except OSError:
@@ -77,8 +80,13 @@ async def write_operation(operation):
 @router.get("/access")
 async def access(request: Request, owner: str = Depends(get_owner_id)):
     settings = request.app.state.settings
-    permitted = settings.catalog_management_enabled and await management_allowed(request, owner, "catalog.manage", can_manage(settings, owner))
-    return {"can_manage": bool(permitted), "media_enabled": settings.catalog_media_enabled}
+    cache = getattr(request.app.state, "cache", None)
+    async def load():
+        permitted = settings.catalog_management_enabled and await management_allowed(request, owner, "catalog.manage", can_manage(settings, owner))
+        return {"can_manage": bool(permitted), "media_enabled": settings.catalog_media_enabled}
+    if cache is not None:
+        return await cache.get_or_set(f"access:{owner}:catalog", 45, load)
+    return await load()
 
 
 @router.get("/admin/commands/{key}")
@@ -92,7 +100,7 @@ async def command_receipt(key: CommandKey, request: Request, owner: str = Depend
 
 @router.post("/admin/products")
 async def create_product(payload: CreateProduct, request: Request, owner: str = Depends(administrator)):
-    return await write_operation(manager(request, owner).create(payload))
+    return await write_operation(manager(request, owner).create(payload), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.get('/admin/governance')

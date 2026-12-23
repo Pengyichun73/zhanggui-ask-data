@@ -5,12 +5,17 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field, JsonValue
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from zhanggui.api.dependencies import get_owner_id
 from zhanggui.catalog.schemas import StrictModel
 from zhanggui.core.errors import PlatformError
 from zhanggui.mcp.credentials import CredentialService
 from zhanggui.mcp.console import ConsoleReader
+from zhanggui.mcp.models import McpAuditLog
+from zhanggui.mcp.prompts import PROMPTS
+from zhanggui.mcp.resources import RESOURCES
 from zhanggui.mcp.tools import TOOLS
 
 
@@ -23,7 +28,8 @@ class IssueKey(StrictModel):
     scopes: list[Literal[
         "catalog.read", "platform.self.read", "ai.submit", "ai.result.read",
         "ai.knowledge.read", "ai.analytics.read", "ai.service.read",
-    ]] = Field(min_length=1, max_length=7)
+        "knowledge.original.read", "knowledge.figure.read",
+    ]] = Field(min_length=1, max_length=9)
     valid_days: int = Field(30, ge=1, le=90, strict=True)
 
 
@@ -72,10 +78,12 @@ async def status(request: Request):
                              "sdk_compatible": sdk_version == "2.3.0",
                              "database_configured": request.app.state.session_factory is not None,
                              "key_management_enabled": settings.mcp_key_management_enabled,
-                             "registered_tools": len(TOOLS), "published_tools": None,
+                             "registered_tools": len(TOOLS), "registered_resources": len(RESOURCES),
+                             "registered_prompts": len(PROMPTS), "published_tools": None,
+                             "stage5_enabled": True,
                              "connection_verified": False, "exposure": "separate-loopback-process",
                              "console_read_enabled": settings.mcp_enabled and settings.mcp_key_management_enabled,
-                             "message": "状态API不探测独立MCP进程或云端发布状态；公网发布数量未知，不代表协议连通。"})
+                             "message": "阶段 5（原件与图示扩展）及 Resources/Prompts 已注册；状态 API 不探测独立进程或云端发布状态。"})
 
 
 @router.get("/tools")
@@ -96,11 +104,49 @@ async def console_call(payload: ConsoleCall, request: Request, owner: str = Depe
     authorization = "Bearer " + headers[0] if len(headers) == 1 else None
     reader = getattr(request.app.state, "mcp_console_reader", None)
     if reader is None:
-        reader = ConsoleReader(request.app.state.session_factory, request.app.state.repository,
-                               enabled=request.app.state.settings.mcp_enabled)
+        reader = ConsoleReader(
+            request.app.state.session_factory,
+            request.app.state.repository,
+            enabled=request.app.state.settings.mcp_enabled,
+            settings=request.app.state.settings,
+            customer_session_factory=getattr(request.app.state, "customer_session_factory", None),
+        )
         request.app.state.mcp_console_reader = reader
     return private_response({"result": await reader.call(owner, authorization, payload.name, payload.arguments),
                              "protocol_verified": False})
+
+
+@router.get("/audit-logs")
+async def list_audit_logs(request: Request, owner: str = Depends(get_owner_id), limit: int = Query(20, ge=1, le=100)):
+    factory = request.app.state.session_factory
+    if factory is None:
+        return private_response({"items": [], "available": False, "message": "平台数据库未配置。"})
+    try:
+        async with factory() as session:
+            rows = list((await session.scalars(
+                select(McpAuditLog)
+                .where(McpAuditLog.owner_id == owner)
+                .order_by(McpAuditLog.created_at.desc())
+                .limit(limit)
+            )).all())
+        return private_response({
+            "available": True,
+            "items": [
+                {
+                    "id": row.id,
+                    "credential_id": row.credential_id,
+                    "tool_name": row.tool_name,
+                    "scope": row.scope,
+                    "outcome": row.outcome,
+                    "error_code": row.error_code,
+                    "duration_ms": row.duration_ms,
+                    "created_at": row.created_at.isoformat(),
+                }
+                for row in rows
+            ],
+        })
+    except SQLAlchemyError:
+        return private_response({"items": [], "available": False, "message": "审计日志表尚未迁移或暂不可读取。"})
 
 
 @router.get("/keys")

@@ -96,31 +96,157 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
 </script>
 
 <template>
-  <header class="topbar" :inert="modal">
-    <slot name="leading" />
-    <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0 工作台</span></a>
-    <nav ref="track" class="pill-track" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
-    <div class="topbar-right">
-      <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="16" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
-      <slot name="session" />
-      <WorkbenchThemeMenu />
-      <CommandPalette :links="links" :disabled="modal" />
-      <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }"><summary :aria-label="`当前用户：${auth.user.display_name}`"><img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" /><span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span><span class="account-identity"><span>{{ auth.user.display_name }}</span><small>{{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small></span></summary><nav><a href="#/account">账号中心</a><a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a><button type="button" @click="logout">退出应用登录</button></nav></details>
-      <slot name="actions" />
+  <header class="topbar topbar-layered" :inert="modal">
+    <div class="topbar-primary-row">
+      <div class="topbar-brand-group">
+        <slot name="leading" />
+        <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="30" height="30" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0</span></a>
+      </div>
+      <div class="topbar-right">
+        <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="15" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号…" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
+        <slot name="session" />
+        <WorkbenchThemeMenu />
+        <CommandPalette :links="links" :disabled="modal" />
+        <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }">
+          <summary :aria-label="`当前用户：${auth.user.display_name}`">
+            <span class="account-avatar-wrap">
+              <img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" />
+              <span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span>
+              <span class="account-online-dot" aria-hidden="true"></span>
+            </span>
+            <span class="account-identity">
+              <span class="account-name">{{ auth.user.display_name }}</span>
+              <span :class="['account-role-pill', { 'is-admin': auth.user.permissions.includes('accounts.manage') }]">{{ auth.user.permissions.includes('accounts.manage') ? '超管' : '成员' }}</span>
+            </span>
+            <Icon class="account-chevron" name="chevron-down" :size="14" />
+          </summary>
+          <nav aria-label="用户账号菜单">
+            <div class="account-menu-header">
+              <strong>{{ auth.user.display_name }}</strong>
+              <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small>
+            </div>
+            <a href="#/account">账号中心</a>
+            <a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a>
+            <div class="account-menu-divider"></div>
+            <button type="button" class="account-logout-btn" @click="logout">退出应用登录</button>
+          </nav>
+        </details>
+        <slot name="actions" />
+      </div>
     </div>
+    <nav ref="track" class="pill-track topbar-nav-row" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
   </header>
 </template>
 
 <style scoped>
-.account-menu { position: relative; }
-.account-menu summary { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 176px; padding: 5px 9px 5px 6px; border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface-glass); cursor: pointer; }
-.account-avatar { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: var(--color-selected); color: var(--color-primary); font-size: 12px; font-weight: 700; }
-.account-avatar-image { object-fit: cover; }
-.account-identity { display: grid; min-width: 0; }
-.account-menu summary .account-identity > span, .account-menu small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-menu small { color: var(--color-text-muted); }
-.account-menu nav { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; min-width: 180px; padding: 8px; background: var(--color-surface-glass); border: 1px solid var(--color-border); border-radius: var(--radius-card); box-shadow: var(--shadow-floating), var(--rim-light); backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%); }
-.account-menu a, .account-menu button { display: block; width: 100%; padding: 10px; border-radius: var(--radius-control); color: var(--color-text); background: transparent; border: 0; text-align: left; cursor: pointer; }
+.account-menu { position: relative; flex-shrink: 0; }
+.account-menu summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), var(--rim-light);
+  cursor: pointer;
+  transition: border-color var(--dur-micro) var(--ease-micro), box-shadow var(--dur-micro) var(--ease-micro), background-color var(--dur-micro) var(--ease-micro);
+}
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-menu summary:hover {
+  border-color: var(--color-primary-border);
+  box-shadow: 0 4px 12px -2px var(--color-primary-halo), var(--rim-light);
+}
+.account-avatar-wrap { position: relative; display: inline-flex; flex: 0 0 28px; width: 28px; height: 28px; }
+.account-avatar {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--color-primary) 0%, #3b82f6 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px var(--color-primary-halo);
+}
+.account-avatar-image { object-fit: cover; background: var(--color-surface-subtle); }
+.account-online-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid var(--color-surface);
+}
+.account-identity { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.account-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 96px;
+}
+.account-role-pill {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--color-secondary);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+}
+.account-role-pill.is-admin {
+  color: var(--color-primary);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+}
+.account-chevron { color: var(--color-muted); flex-shrink: 0; transition: transform var(--dur-micro) var(--ease-micro); }
+.account-menu[open] .account-chevron { transform: rotate(180deg); }
+.account-menu nav {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  min-width: 212px;
+  padding: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-floating), var(--rim-light);
+}
+.account-menu-header {
+  padding: 8px 10px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+  display: grid;
+  gap: 2px;
+}
+.account-menu-header strong { font-size: 13.5px; color: var(--color-text); }
+.account-menu-header small { font-size: 11.5px; color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu-divider { height: 1px; background: var(--color-border); margin: 6px 4px; }
+.account-menu a, .account-menu button {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
 .account-menu a:hover, .account-menu button:hover { color: var(--color-primary); background: var(--color-selected); }
+.account-menu .account-logout-btn:hover { color: var(--color-danger, #be123c); background: var(--color-danger-bg, #fff1f2); }
 .account-menu summary:focus-visible, .account-menu a:focus-visible, .account-menu button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 </style>

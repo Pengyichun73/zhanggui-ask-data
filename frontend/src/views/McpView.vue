@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { onMounted, onScopeDispose, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
 import { resolveBaseUrl } from '../services/analytics'
-import type { McpKey, McpStatus, McpTool } from '../services/mcp'
+import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
 const status = ref<McpStatus | null>(null)
 const tools = ref<McpTool[]>([])
 const keys = ref<McpKey[]>([])
+const auditLogs = ref<McpAuditItem[]>([])
+const auditNote = ref('')
 const cursor = ref<string | null>(null)
 const error = ref('')
 const keyError = ref('')
@@ -29,15 +31,22 @@ const callResult = ref('')
 const calling = ref(false)
 const preview = ref(false)
 const copyMessage = ref('')
-const stages = ['契约确认', '本机 A 批只读', '网页控制台', '有限公网接入', 'AI 服务任务', '原件与图示扩展']
-const clientTemplate = JSON.stringify({ mcpServers: { zhanggui: { type: 'http', url: 'https://ask-mcp.takagihub.online/mcp', headers: { Authorization: 'Bearer $ZHANGGUI_MCP_KEY' } } } }, null, 2)
+const stages = ['契约确认', '本机 A 批只读', '网页控制台', '有限公网接入', 'AI 服务任务', '原件与图示扩展', 'Resources/Prompts 与审计']
+const clientKind = ref<'antigravity' | 'cursor' | 'claude' | 'codex'>('antigravity')
+const clientTemplates: Record<'antigravity' | 'cursor' | 'claude' | 'codex', string> = {
+  antigravity: JSON.stringify({ mcpServers: { zhanggui: { serverUrl: 'https://ask-mcp.takagihub.online/mcp', headers: { Authorization: 'Bearer ${ZHANGGUI_MCP_KEY}' } } } }, null, 2),
+  cursor: JSON.stringify({ mcpServers: { zhanggui: { url: 'https://ask-mcp.takagihub.online/mcp', headers: { Authorization: 'Bearer $ZHANGGUI_MCP_KEY' } } } }, null, 2),
+  claude: JSON.stringify({ mcpServers: { zhanggui: { type: 'http', url: 'https://ask-mcp.takagihub.online/mcp', headers: { Authorization: 'Bearer $ZHANGGUI_MCP_KEY' } } } }, null, 2),
+  codex: '[mcp_servers.zhanggui]\nurl = "https://ask-mcp.takagihub.online/mcp"\nbearer_token_env_var = "ZHANGGUI_MCP_KEY"',
+}
+const clientTemplate = computed(() => clientTemplates[clientKind.value])
 function switchMode(value: boolean) {
   if (busy.value || calling.value || loading.value) return
   issuedKey.value = ''; callKey.value = ''; callResult.value = ''; copyMessage.value = ''
   preview.value = value
 }
 async function copyTemplate() {
-  try { await navigator.clipboard.writeText(clientTemplate); copyMessage.value = '已复制占位模板；请按客户端文档配置环境变量。' }
+  try { await navigator.clipboard.writeText(clientTemplate.value); copyMessage.value = '已复制占位模板；请按客户端文档配置环境变量。' }
   catch { copyMessage.value = '复制未完成，请手动选择下方模板。' }
 }
 let disposed = false
@@ -71,6 +80,13 @@ async function refresh() {
     if (current.key_management_enabled) {
       try { await readKeys() } catch (value) { if (!disposed) keyError.value = message(value) }
     }
+    try {
+      const audits = await api.getMcpAuditLogs(20, controller.signal)
+      if (!disposed) {
+        auditLogs.value = audits.items
+        auditNote.value = audits.available ? '' : (audits.message ?? '审计日志暂不可读取。')
+      }
+    } catch { if (!disposed) auditNote.value = '审计日志暂不可读取。' }
   } catch (value) { if (!disposed) error.value = message(value) }
   finally { loading.value = false }
 }
@@ -148,14 +164,14 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
     <p v-if="preview" class="mcp-preview-note" role="status">契约预览，不读取或修改凭据、不执行工具。阶段 2 的接口现已实现；此模式仅解释交互，不代表实时服务状态。</p>
     <section class="panel mcp-progress" aria-labelledby="mcp-progress-heading">
       <h2 id="mcp-progress-heading">接入实施进度</h2>
-      <p class="muted small">按项目实施记录展示，非实时连通探测；AI 任务已接入现有 Worker，原件与图示能力仍延后。</p>
-      <ol><li v-for="(stage, index) in stages" :key="stage" :class="{ deferred: index === 5 }"><span>阶段 {{ index }}</span><strong>{{ stage }}</strong><small>{{ index === 5 ? '延后 · 未开放' : index === 4 ? '本机协议 33/33、契约题 20/20 通过 · 2 个模型回答人工评分全 pass' : '已有实现 · 运行状态另行核对' }}</small></li></ol>
+      <p class="muted small">阶段 0–6 均已落地：含原件与图示短时效句柄扩展、MCP Resources/Prompts 及本人调用审计。</p>
+      <ol><li v-for="(stage, index) in stages" :key="stage"><span>阶段 {{ index }}</span><strong>{{ stage }}</strong><small>{{ index === 5 ? '已开放 · 短时效签名句柄（不内联二进制）' : index === 6 ? '已实现 · Resources/Prompts 与审计日志' : index === 4 ? '本机协议与 AI 任务已接入现有 Worker' : '已有实现 · 运行状态另行核对' }}</small></li></ol>
     </section>
     <div v-if="!preview" class="mcp-live">
     <section class="panel mcp-state" aria-labelledby="mcp-status-heading">
       <div><h2 id="mcp-status-heading">项目 MCP 状态</h2>
         <p v-if="error" role="alert">{{ error }}</p>
-        <template v-if="status"><p>{{ status.message }}</p><p>SDK：{{ status.sdk_version ?? '未安装' }} · {{ status.sdk_compatible ? '版本匹配' : '版本待准备' }}；数据库：{{ status.database_configured ? '已配置，未证明表已迁移' : '未配置' }}。</p><p>注册工具 {{ status.registered_tools }} 项 · 公网发布 {{ status.published_tools === null ? '未探测' : `${status.published_tools} 项` }}。</p></template>
+        <template v-if="status"><p>{{ status.message }}</p><p>SDK：{{ status.sdk_version ?? '未安装' }} · {{ status.sdk_compatible ? '版本匹配' : '版本待准备' }}；数据库：{{ status.database_configured ? '已配置，未证明表已迁移' : '未配置' }}。</p><p>注册工具 {{ status.registered_tools }} 项 · Resources {{ status.registered_resources ?? 0 }} 项 · Prompts {{ status.registered_prompts ?? 0 }} 项 · 公网发布 {{ status.published_tools === null ? '未探测' : `${status.published_tools} 项` }}。</p></template>
         <p v-else>尚无可用状态，不使用演示数据代替。读取失败不等于服务停止，也不能据此认定接口尚未实现。</p>
         <button class="button secondary" type="button" :disabled="loading || busy" @click="refresh">重新读取状态</button>
         <p class="muted small">此页不会连接开发环境中的 MCP，不会自动启动服务或发起模型调用。</p></div>
@@ -167,7 +183,7 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
       </div>
     </section>
     <div class="mcp-sections">
-       <section class="panel mcp-capabilities"><h2>受控工具目录</h2><div class="mcp-boundary"><strong>A 批 · 商品与本人资源</strong><p>商品目录、本人会话与任务状态，不提供知识原件。</p></div><WorkbenchEmptyState v-if="!tools.length" icon="file-text" title="暂未读取到工具定义" description="当前页面不使用演示工具代替真实状态。请先读取 MCP 状态；配置或权限未就绪时不会展示可执行入口。" action-label="回到工作台" action-href="#/workspace" /><article v-for="tool in tools" :key="tool.name" class="mcp-tool"><h3>{{ tool.name }}</h3><p>{{ tool.description }}</p><p class="muted small">需要权限：{{ tool.required_scope }}</p><details><summary>查看真实参数定义</summary><pre>{{ JSON.stringify(tool.input_schema, null, 2) }}</pre></details></article><div class="mcp-boundary"><strong>B 批 · AI 服务任务</strong><p>复用网站已有知识问答、商品咨询、经营问数和客服只读任务；任务提交后异步读取结果。</p></div><div class="mcp-boundary"><strong>C 批 · 原图原件延后</strong><p>不通过当前 MCP 提供知识库原件与签名资源。</p></div><p class="muted small">工具目录描述不等于执行授权。实际机器调用按Key权限、任务 owner 和服务边界再次校验；不开放订单、退款或其他业务写入。</p></section>
+       <section class="panel mcp-capabilities"><h2>受控工具目录</h2><div class="mcp-boundary"><strong>A 批 · 商品与本人资源</strong><p>商品目录、本人会话与任务状态，不提供知识原件。</p></div><WorkbenchEmptyState v-if="!tools.length" icon="file-text" title="暂未读取到工具定义" description="当前页面不使用演示工具代替真实状态。请先读取 MCP 状态；配置或权限未就绪时不会展示可执行入口。" action-label="回到工作台" action-href="#/workspace" /><article v-for="tool in tools" :key="tool.name" class="mcp-tool"><h3>{{ tool.name }}</h3><p>{{ tool.description }}</p><p class="muted small">需要权限：{{ tool.required_scope }}</p><details><summary>查看真实参数定义</summary><pre>{{ JSON.stringify(tool.input_schema, null, 2) }}</pre></details></article><div class="mcp-boundary"><strong>B 批 · AI 服务任务</strong><p>复用网站已有知识问答、商品咨询、经营问数和客服只读任务；任务提交后异步读取结果。</p></div><div class="mcp-boundary"><strong>C 批 · 阶段 5 原件与图示扩展（已开放）</strong><p>仅在显式勾选 <code>knowledge.original.read</code> / <code>knowledge.figure.read</code> 时开放；仅返回已发布文档与授权图示的元数据及短时效签名句柄，不内联二进制文件或暴露内网存储。</p></div><p class="muted small">工具目录描述不等于执行授权。实际机器调用按Key权限、任务 owner 和服务边界再次校验；不开放订单、退款或其他业务写入。</p></section>
       <section class="panel mcp-capabilities"><h2>受控请求与响应</h2><p>手动调用已登记工具，校验本人Key与网页身份一致。AI 工具只提交任务并返回回执，不在此处同步等待模型；此处复用工具服务，不代表独立MCP协议连通。</p>
         <p v-if="!status?.console_read_enabled" class="muted">当前配置未开放控制台调用。</p>
         <form v-else class="mcp-key-form" @submit.prevent="callTool">
@@ -191,7 +207,7 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
         <form class="mcp-key-form" @submit.prevent="createKey">
           <label>凭据名称<input v-model="label" required maxlength="80" autocomplete="off" :disabled="busy" /></label>
           <label>有效天数<input v-model.number="days" required type="number" min="1" max="90" step="1" :disabled="busy" /></label>
-          <fieldset :disabled="busy"><legend>接入权限</legend><label><input v-model="scopes" type="checkbox" value="catalog.read" />商品目录</label><label><input v-model="scopes" type="checkbox" value="platform.self.read" />本人会话与任务状态</label><label><input v-model="scopes" type="checkbox" value="ai.submit" />提交 AI 任务</label><label><input v-model="scopes" type="checkbox" value="ai.result.read" />读取 AI 结果</label><label><input v-model="scopes" type="checkbox" value="ai.knowledge.read" />商品知识问答</label><label><input v-model="scopes" type="checkbox" value="ai.analytics.read" />非金额经营问数</label><label><input v-model="scopes" type="checkbox" value="ai.service.read" />客服只读咨询</label></fieldset>
+          <fieldset :disabled="busy"><legend>接入权限</legend><label><input v-model="scopes" type="checkbox" value="catalog.read" />商品目录</label><label><input v-model="scopes" type="checkbox" value="platform.self.read" />本人会话与任务状态</label><label><input v-model="scopes" type="checkbox" value="ai.submit" />提交 AI 任务</label><label><input v-model="scopes" type="checkbox" value="ai.result.read" />读取 AI 结果</label><label><input v-model="scopes" type="checkbox" value="ai.knowledge.read" />商品知识问答</label><label><input v-model="scopes" type="checkbox" value="ai.analytics.read" />非金额经营问数</label><label><input v-model="scopes" type="checkbox" value="ai.service.read" />客服只读咨询</label><label><input v-model="scopes" type="checkbox" value="knowledge.original.read" />知识原件句柄（阶段 5）</label><label><input v-model="scopes" type="checkbox" value="knowledge.figure.read" />知识图示短时效链接（阶段 5）</label></fieldset>
           <label><input v-model="acknowledged" type="checkbox" :disabled="busy" />我理解第三方客户端将获得所选读取权限，并会安全保管Key。</label>
           <p v-if="issuanceUncertain" role="status">上次发放结果待核对。请重新读取状态及本人凭据列表，核对并撤销未保存的Key后再创建。</p>
           <button class="button secondary" type="submit" :disabled="busy || loading || issuanceUncertain || !acknowledged || !scopes.length || !!issuedKey">创建个人Key</button>
@@ -201,6 +217,40 @@ onScopeDispose(() => { disposed = true; controller.abort(); issuedKey.value = ''
         <button v-if="cursor" class="button secondary" type="button" :disabled="busy || loading" @click="moreKeys">读取更多凭据</button>
       </template>
     </section>
+    <div class="mcp-sections">
+      <section class="panel mcp-capabilities" aria-labelledby="mcp-templates-heading">
+        <h2 id="mcp-templates-heading">多客户端接入配置模板</h2>
+        <p class="muted small">不含真实密钥，请通过客户端环境变量注入 <code>ZHANGGUI_MCP_KEY</code>。</p>
+        <div class="mcp-mode" role="group" aria-label="选择客户端类型">
+          <button type="button" :aria-pressed="clientKind === 'antigravity'" @click="clientKind = 'antigravity'">Antigravity</button>
+          <button type="button" :aria-pressed="clientKind === 'cursor'" @click="clientKind = 'cursor'">Cursor</button>
+          <button type="button" :aria-pressed="clientKind === 'claude'" @click="clientKind = 'claude'">Claude Desktop</button>
+          <button type="button" :aria-pressed="clientKind === 'codex'" @click="clientKind = 'codex'">Codex</button>
+        </div>
+        <pre>{{ clientTemplate }}</pre>
+        <button class="button secondary" type="button" @click="copyTemplate">复制当前客户端模板</button>
+        <p v-if="copyMessage" role="status">{{ copyMessage }}</p>
+      </section>
+      <section class="panel mcp-capabilities" aria-labelledby="mcp-audit-heading">
+        <h2 id="mcp-audit-heading">本人 MCP 调用审计（最近 20 条）</h2>
+        <p v-if="auditNote" class="muted small">{{ auditNote }}</p>
+        <p v-else-if="!auditLogs.length" class="muted small">暂无调用记录；通过外部客户端或控制台调用工具后会在此展示。</p>
+        <div v-else class="table-scroll">
+          <table>
+            <thead><tr><th>工具</th><th>权限</th><th>结果</th><th>耗时</th><th>时间（UTC）</th></tr></thead>
+            <tbody>
+              <tr v-for="item in auditLogs" :key="item.id">
+                <td><code>{{ item.tool_name }}</code></td>
+                <td><small>{{ item.scope }}</small></td>
+                <td><span :class="['badge', item.outcome]">{{ item.outcome === 'completed' ? '成功' : item.error_code || item.outcome }}</span></td>
+                <td>{{ item.duration_ms }} ms</td>
+                <td><time>{{ item.created_at }}</time></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
     </div>
     <section v-else class="panel mcp-capabilities mcp-preview" aria-labelledby="mcp-preview-heading">
       <h2 id="mcp-preview-heading">阶段 2 · 网页控制台契约预览</h2>

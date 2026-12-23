@@ -53,6 +53,7 @@ while :; do
     -L "0.0.0.0:19530:127.0.0.1:${SERVER_MILVUS_PORT:-19530}" \
     -L "0.0.0.0:19200:127.0.0.1:${SERVER_ELASTICSEARCH_PORT:-19200}" \
     -L "0.0.0.0:19000:127.0.0.1:${SERVER_MINIO_PORT:-9000}" \
+    -L "0.0.0.0:16379:127.0.0.1:${SERVER_REDIS_PORT:-6379}" \
     "$SERVER_SSH_HOST" 2> "$error_log" &
   ssh_pid=$!
   while kill -0 "$ssh_pid" 2>/dev/null; do

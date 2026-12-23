@@ -25,6 +25,7 @@ from zhanggui.api.middleware import RequestLoggingMiddleware
 from zhanggui.analytics.repository import MetaCatalog
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
+from zhanggui.core.cache import create_cache_service
 from zhanggui.core.config import Settings, load_settings
 from zhanggui.core.database import (
     create_analytics_engines,
@@ -74,10 +75,13 @@ def create_app(
         registry, resolved_settings, analytics_session_factories, customer_session_factory, session_factory
     )
 
+    cache = create_cache_service(resolved_settings)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        logger.info("api.started")
+        logger.info("api.started", extra={"cache_backend": cache.active_backend})
         yield
+        await cache.close()
         if engine is not None:
             await engine.dispose()
         for analytics_engine in analytics_engines.values():
@@ -99,6 +103,7 @@ def create_app(
             expose_headers=["X-Request-ID"],
         )
     app.state.settings = resolved_settings
+    app.state.cache = cache
     app.state.capabilities = registry
     app.state.checkpointer_factory = checkpointer_factory
     app.state.engine = engine
@@ -133,6 +138,7 @@ def create_app(
         return {
             "status": "ready",
             "environment": resolved_settings.environment,
+            "cache_backend": cache.active_backend,
             "platform_database_configured": session_factory is not None,
             "analytics_databases": sorted(analytics_engines),
             "available_capabilities": sum(

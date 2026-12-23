@@ -29,6 +29,16 @@ services:
     ports: !override
       - "127.0.0.1:${MYSQL_PORT:-3308}:3306"
 
+  redis:
+    extends:
+      file: docker-compose.yml
+      service: redis
+    profiles: !override []
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in the server .env}
+    ports: !override
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
   etcd:
     extends:
       file: docker-compose.yml

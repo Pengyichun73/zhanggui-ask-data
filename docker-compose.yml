@@ -122,6 +122,34 @@ services:
     networks:
       - zhanggui-net
 
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    container_name: zg-redis
+    profiles: ["infra"]
+    restart: "no"
+    mem_limit: 192m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -ec
+      - 'exec redis-server --appendonly no --save "" --maxmemory 128mb --maxmemory-policy allkeys-lru --requirepass "$${REDIS_PASSWORD:?Set REDIS_PASSWORD}"'
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - zhanggui-net
+
   etcd:
     image: quay.io/coreos/etcd:v3.5.5
     container_name: zg-etcd

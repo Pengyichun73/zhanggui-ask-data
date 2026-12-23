@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { clearCatalogReadCache } from '../features/catalog/useCatalogRead'
 
 export interface AppUser { id: string; username: string; display_name: string; active: boolean; must_change_password: boolean; roles: string[]; permissions: string[]; avatar_preset: string; avatar_url: string | null }
 export const auth = reactive({ checked: false, enabled: true, user: null as AppUser | null, error: '' })
@@ -65,7 +66,7 @@ export async function readLogin() {
   finally { auth.checked = true }
 }
 
-export function notifyAccountChange() { try { localStorage.setItem('zhanggui.auth.changed', crypto.randomUUID()) } catch {} }
+export function notifyAccountChange() { clearCatalogReadCache(); try { localStorage.setItem('zhanggui.auth.changed', crypto.randomUUID()) } catch {} }
 
 export async function logout() {
   await authRequest('/auth/logout', { method: 'POST' })

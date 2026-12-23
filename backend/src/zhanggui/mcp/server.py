@@ -16,6 +16,8 @@ from zhanggui.core.database import create_database_engine, create_session_factor
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.logging import configure_logging
 from zhanggui.mcp.authentication import authenticate
+from zhanggui.mcp.prompts import PromptService
+from zhanggui.mcp.resources import ResourceService
 from zhanggui.mcp.tools import ReadToolService
 from zhanggui.storage.repository import PlatformRepository
 
@@ -37,7 +39,9 @@ def create_app():
     if sessions is not None:
         sessions.configure(info={"app_auth_enabled": settings.app_auth_enabled})
     repository = PlatformRepository(sessions, settings.worker_lease_seconds, settings.worker_concurrency) if sessions else None
-    service = ReadToolService(sessions, repository, enabled=settings.mcp_enabled)
+    service = ReadToolService(sessions, repository, enabled=settings.mcp_enabled, settings=settings)
+    resource_service = ResourceService(sessions, enabled=settings.mcp_enabled)
+    prompt_service = PromptService(sessions, enabled=settings.mcp_enabled)
 
     async def list_tools(context, params):
         try:
@@ -58,7 +62,56 @@ def create_app():
         except Exception:
             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=json.dumps({"error": {"code": "MCP_TOOL_UNAVAILABLE", "message": "工具读取暂不可用。"}}, ensure_ascii=False))])
 
-    server = Server("zhanggui", version="1.0.0", on_list_tools=list_tools, on_call_tool=call_tool)
+    async def list_resources(context, params):
+        try:
+            async with asyncio.timeout(10):
+                items = await resource_service.list_resources(authorization_context.get())
+            return types.ListResourcesResult(resources=[types.Resource.model_validate(item) for item in items])
+        except PlatformError as error:
+            raise MCPError(-32000, error.message, {"code": error.code}) from None
+        except Exception:
+            raise MCPError(-32603, "资源目录暂不可读取。") from None
+
+    async def read_resource(context, params):
+        try:
+            async with asyncio.timeout(15):
+                mime_type, text = await resource_service.read_resource(authorization_context.get(), str(params.uri))
+            return types.ReadResourceResult(contents=[types.TextResourceContents(uri=params.uri, mimeType=mime_type, text=text)])
+        except PlatformError as error:
+            raise MCPError(-32000, error.message, {"code": error.code}) from None
+        except Exception:
+            raise MCPError(-32603, "资源内容暂不可读取。") from None
+
+    async def list_prompts(context, params):
+        try:
+            async with asyncio.timeout(10):
+                items = await prompt_service.list_prompts(authorization_context.get())
+            return types.ListPromptsResult(prompts=[types.Prompt.model_validate(item) for item in items])
+        except PlatformError as error:
+            raise MCPError(-32000, error.message, {"code": error.code}) from None
+        except Exception:
+            raise MCPError(-32603, "提示词目录暂不可读取。") from None
+
+    async def get_prompt(context, params):
+        try:
+            async with asyncio.timeout(10):
+                result = await prompt_service.get_prompt(authorization_context.get(), params.name, params.arguments)
+            return types.GetPromptResult.model_validate(result)
+        except PlatformError as error:
+            raise MCPError(-32000, error.message, {"code": error.code}) from None
+        except Exception:
+            raise MCPError(-32603, "提示词模板暂不可读取。") from None
+
+    server = Server(
+        "zhanggui",
+        version="1.1.0",
+        on_list_tools=list_tools,
+        on_call_tool=call_tool,
+        on_list_resources=list_resources,
+        on_read_resource=read_resource,
+        on_list_prompts=list_prompts,
+        on_get_prompt=get_prompt,
+    )
     transport = server.streamable_http_app(streamable_http_path="/mcp", json_response=True,
                                            stateless_http=True, max_request_body_size=32768)
 

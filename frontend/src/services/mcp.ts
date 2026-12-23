@@ -6,6 +6,9 @@ export interface McpStatus {
   database_configured: boolean
   key_management_enabled: boolean
   registered_tools: number
+  registered_resources?: number
+  registered_prompts?: number
+  stage5_enabled?: boolean
   published_tools: number | null
   connection_verified: boolean
   console_read_enabled: boolean
@@ -27,4 +30,15 @@ export interface McpKey {
   expires_at: string
   revoked_at: string | null
   active: boolean
+}
+
+export interface McpAuditItem {
+  id: string
+  credential_id: string
+  tool_name: string
+  scope: string
+  outcome: string
+  error_code: string | null
+  duration_ms: number
+  created_at: string
 }

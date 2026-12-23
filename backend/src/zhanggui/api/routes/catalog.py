@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -22,7 +23,11 @@ SkuId = Annotated[str, Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
 
 
 @router.get("/categories")
-async def categories(owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session), domain: Identifier | None = Query(None)):
+async def categories(request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session), domain: Identifier | None = Query(None)):
+    cache = getattr(request.app.state, "cache", None)
+    key = f"catalog:categories:{domain or 'all'}"
+    if cache is not None:
+        return await cache.get_or_set(key, 300, lambda: read_catalog(session, "categories", domain))
     return await read_catalog(session, "categories", domain)
 
 
@@ -111,15 +116,33 @@ async def requirement_draft(payload: RequirementRequest, request: Request, sessi
 
 @router.get("/skus")
 async def skus(query: Annotated[ShelfQuery, Query()], request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
-    return await read_catalog(session, "list_skus", query, query.summary_attributes, media_enabled=request.app.state.settings.catalog_media_enabled)
+    media_enabled = request.app.state.settings.catalog_media_enabled
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None:
+        digest = hashlib.sha256(f"{request.url.query}|media={media_enabled}".encode()).hexdigest()[:24]
+        return await cache.get_or_set(
+            f"catalog:skus:{digest}", 120,
+            lambda: read_catalog(session, "list_skus", query, query.summary_attributes, media_enabled=media_enabled),
+        )
+    return await read_catalog(session, "list_skus", query, query.summary_attributes, media_enabled=media_enabled)
 
 
 @router.get("/skus/{sku_id}")
 async def sku(sku_id: SkuId, request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
     settings = request.app.state.settings
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None:
+        key = f"catalog:sku:{sku_id}:gov={int(settings.knowledge_governance_read_enabled)}:media={int(settings.catalog_media_enabled)}"
+        return await cache.get_or_set(
+            key, 120,
+            lambda: read_catalog(session, "get_sku", sku_id, settings.knowledge_governance_read_enabled, media_enabled=settings.catalog_media_enabled),
+        )
     return await read_catalog(session, "get_sku", sku_id, settings.knowledge_governance_read_enabled, media_enabled=settings.catalog_media_enabled)
 
 
 @router.get("/skus/{sku_id}/documents")
-async def documents(sku_id: SkuId, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
+async def documents(sku_id: SkuId, request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None:
+        return await cache.get_or_set(f"catalog:sku_docs:{sku_id}", 120, lambda: read_catalog(session, "documents", sku_id))
     return await read_catalog(session, "documents", sku_id)

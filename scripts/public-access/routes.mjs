@@ -12,7 +12,7 @@ const routes = [
   ['GET', '/admin/(express|users|products)'], ['GET', '/me/order-lines'],
   ['GET', '/me/orders/[A-Za-z0-9_-]{1,50}/logistics'],
   ['GET', '/capabilities'],
-  ['GET', '/mcp/status'], ['GET', '/mcp/tools'], ['GET', '/mcp/keys'],
+  ['GET', '/mcp/status'], ['GET', '/mcp/tools'], ['GET', '/mcp/keys'], ['GET', '/mcp/audit-logs'],
   ['POST', '/mcp/keys'], ['POST', '/mcp/keys/[0-9a-f]{32}/revoke'],
   ['POST', '/mcp/call'],
   ['GET', '/sessions'], ['POST', '/sessions'],

@@ -71,15 +71,26 @@ async def documents(
     status: Literal["queued", "parsing", "chunking", "embedding", "indexing", "published", "failed", "needs_ocr"] | None = None,
     owner_id: str = Depends(get_owner_id),
 ):
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None:
+        return await cache.get_or_set(
+            f"kb:docs:{status or 'all'}:{limit}:{offset}", 120,
+            lambda: _repository(request).list_documents(limit=limit, offset=offset, status=status),
+        )
     return await _repository(request).list_documents(limit=limit, offset=offset, status=status)
 
 
 @router.get("/documents/{document_id}")
 async def document_detail(document_id: str, request: Request, owner_id: str = Depends(get_owner_id)):
-    document = await _repository(request).get_document(document_id)
-    if document is None:
-        raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
-    return document
+    async def load():
+        document = await _repository(request).get_document(document_id)
+        if document is None:
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
+        return document
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None:
+        return await cache.get_or_set(f"kb:doc:{document_id}", 120, load)
+    return await load()
 
 
 @router.api_route("/documents/{document_id}/original", methods=["GET", "HEAD"])
