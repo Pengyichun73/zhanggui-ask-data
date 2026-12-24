@@ -17,8 +17,7 @@ export function vendorLink(value: unknown): string | null {
   if (!text(value) || value.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(value)) return invalid()
   try {
     const url = new URL(value)
-    if (url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443')
-      && ['asus.com', 'tendacn.com', 'tenda.com.cn', 'lenovo.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) return value
+    if (url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443') && url.hostname.includes('.')) return value
   } catch {}
   return invalid()
 }

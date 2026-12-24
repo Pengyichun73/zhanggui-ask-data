@@ -2,8 +2,8 @@ import { PlatformApi } from './api'
 import { resolveBaseUrl } from './analytics'
 
 const api = new PlatformApi(resolveBaseUrl())
-export const roleLabels: Record<string, string> = { customer_user: '普通用户', platform_admin: '平台管理员', catalog_admin: '商品管理员', knowledge_admin: '知识管理员', auditor: '审计只读人员', operations_reader: '运营只读人员' }
-export const permissionLabels: Record<string, string> = { 'accounts.manage': '账号管理', 'admin.access': '进入管理后台', 'catalog.manage': '商品维护', 'knowledge.manage': '知识治理', 'audit.read': '读取管理审计', 'express.read': '读取快递关联台账', 'customers.read': '读取业务客户', 'catalog.read': '读取商品主数据', 'ai.propose': '整理本人商品提案', 'ai.confirm': '确认本人商品提案' }
+export const roleLabels: Record<string, string> = { super_admin: '超级管理员', customer_user: '普通用户', platform_admin: '平台管理员', catalog_admin: '商品管理员', knowledge_admin: '知识管理员', auditor: '审计只读人员', operations_reader: '运营只读人员' }
+export const permissionLabels: Record<string, string> = { 'accounts.manage': '账号管理', 'admin.access': '进入管理后台', 'catalog.manage': '商品维护', 'knowledge.manage': '知识治理', 'audit.read': '读取管理审计', 'express.read': '读取快递关联台账', 'customers.read': '读取业务客户', 'catalog.read': '读取商品主数据', 'ai.propose': '整理本人商品提案', 'ai.confirm': '确认本人商品提案', 'mcp.keys.manage': '管理 MCP 凭据', 'workspace.feedback.read': '查看工作台反馈统计' }
 export type AdminAccess = { enabled: boolean; can_access_admin: boolean; roles: string[]; permissions: string[] }
 export type AuditRecord = { id: string; action: string; target_type: string; target_id: string; actor_label: string; created_at: string }
 export type AuditPage = { items: AuditRecord[]; next_cursor: string | null }
@@ -60,9 +60,8 @@ function object(value: unknown): Record<string, unknown> {
 export async function readAdminAccess(signal: AbortSignal): Promise<AdminAccess> {
   const value = object(await api.getAdminAccess(signal))
   if (typeof value.enabled !== 'boolean' || typeof value.can_access_admin !== 'boolean'
-    || !Array.isArray(value.roles) || !value.roles.every(item => typeof item === 'string' && Object.hasOwn(roleLabels, item))
-    || !Array.isArray(value.permissions) || !value.permissions.every(item => typeof item === 'string' && Object.hasOwn(permissionLabels, item))
-    || value.can_access_admin !== (value.enabled && value.permissions.includes('admin.access'))
+    || !Array.isArray(value.roles) || !value.roles.every(item => typeof item === 'string' && item.length > 0)
+    || !Array.isArray(value.permissions) || !value.permissions.every(item => typeof item === 'string' && item.length > 0)
     || !value.enabled && (value.roles.length > 0 || value.permissions.length > 0)) throw new Error('管理权限响应不可确认。')
   return value as AdminAccess
 }

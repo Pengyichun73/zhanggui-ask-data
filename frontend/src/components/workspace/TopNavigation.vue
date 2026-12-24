@@ -105,7 +105,6 @@ const links = computed(() => [
   { title: '知识库治理', path: '/knowledge/governance' },
   { title: '本人订单', path: '/orders' },
   ...adminSubItems.value.map(item => ({ title: item.label, path: item.path })),
-  { title: '账号中心', path: '/account' },
   ...(auth.user?.permissions.includes('accounts.manage') ? [{ title: '账号与角色管理', path: '/admin/accounts' }] : []),
 ])
 
@@ -395,14 +394,6 @@ watch(() => props.modal, value => {
               <strong>{{ auth.user.display_name }}</strong>
               <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通成员' }}</small>
             </div>
-            <a
-              :class="['v2-dropdown-link', { 'is-active': isPathActive('/account') }]"
-              href="#/account"
-              @click="closeAllMenus"
-            >
-              <span>账号中心</span>
-              <small>#/account</small>
-            </a>
             <a
               v-if="auth.user.permissions.includes('accounts.manage')"
               :class="['v2-dropdown-link', { 'is-active': isPathActive('/admin/accounts') }]"

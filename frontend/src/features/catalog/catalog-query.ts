@@ -47,7 +47,7 @@ export function parseCatalogQuery(params: URLSearchParams): CatalogQuery {
   if (filters.length && !category_id) throw new Error('规格筛选需要先选择类目。')
   if ((params.has('page') || params.has('pageSize')) && (params.has('limit') || params.has('offset'))) throw new Error('不能混用两套分页参数。')
   const aliases = params.has('page') || params.has('pageSize')
-  const limit = aliases ? integer('pageSize', 16, 1, 100) : integer('limit', 16, 1, 100)
+  const limit = aliases ? integer('pageSize', 12, 1, 99) : integer('limit', 12, 1, 99)
   const offset = aliases ? (integer('page', 1, 1, 1000001) - 1) * limit : integer('offset', 0, 0, 1000000)
   if (offset > 1000000) throw new Error('分页超出当前目录读取范围。')
   return { q, category_id, domain, brand, brands, doc_status: doc_status as CatalogQuery['doc_status'], sort: sort as CatalogQuery['sort'], limit, offset, filters: filters as SpecFilter[] }
@@ -60,7 +60,7 @@ export function catalogParams(query: CatalogQuery): URLSearchParams {
   if (query.brand) params.set('brand', query.brand)
   for (const brand of [...new Set(query.brands ?? [])]) params.append('brands', brand)
   if (query.doc_status && query.doc_status !== 'all') params.set('doc_status', query.doc_status)
-  if (query.limit !== 16) params.set('limit', String(query.limit))
+  if (query.limit !== 12) params.set('limit', String(query.limit))
   if (query.offset) params.set('offset', String(query.offset))
   if (query.sort !== 'name_asc') params.set('sort', query.sort)
   if (query.filters.length) params.set('filters', JSON.stringify(query.filters))

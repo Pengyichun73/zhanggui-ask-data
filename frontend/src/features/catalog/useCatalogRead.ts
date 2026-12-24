@@ -85,7 +85,13 @@ export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Val
       if (controller === current && !current.signal.aborted) data.value = value
     } catch (failure) {
       if (controller === current && !current.signal.aborted && !cached.hit) {
-        error.value = failure instanceof PlatformApiError ? failure : new PlatformApiError('目录连接不可用，请检查网络后重试。', 'CATALOG_CONNECTION_FAILED', 0)
+        error.value = failure instanceof PlatformApiError
+          ? failure
+          : new PlatformApiError(
+              failure instanceof Error && failure.message ? failure.message : '目录连接不可用，请检查网络后重试。',
+              'CATALOG_CONNECTION_FAILED',
+              0,
+            )
       }
     } finally {
       if (controller === current) loading.value = false

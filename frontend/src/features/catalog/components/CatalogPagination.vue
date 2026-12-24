@@ -16,7 +16,7 @@ function jump() {
   if (!Number.isSafeInteger(target.value) || target.value < 1 || target.value > maximum.value || (target.value - 1) * props.query.limit > 1000000) { error.value = '页码超出当前结果或可读取范围。'; return }
   window.location.hash = href((target.value - 1) * props.query.limit).slice(1)
 }
-const pageSizes = [12, 16, 24, 36]
+const pageSizes = [9, 12, 18, 24, 36]
 function pageSize(value: string) { window.location.hash = catalogHref({ ...props.query, offset: 0, limit: Number(value) }).slice(1) }
 </script>
 <template>

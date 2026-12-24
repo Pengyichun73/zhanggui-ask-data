@@ -233,6 +233,7 @@ async function submit() {
         method: 'POST',
         body: JSON.stringify({ username: username.value, password: password.value }),
       })
+      window.location.hash = '/catalog'
       await readLogin()
       if (auth.error || !auth.user) throw new Error(auth.error || '登录状态尚未确认，请重新登录。')
       if (!auth.user.must_change_password) window.location.hash = catalogEnabled ? catalogRoute : '/workspace'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cancelRun, cancelLabel, modeLabels, navigate, runStatusClass, runStatusLabel, send, state } from '../platform'
 import { copilot, restoreCatalogThread, stopCatalogObservation } from '../features/catalog/copilot-store'
 import type { Citation, Run } from '../types'
@@ -34,6 +34,16 @@ const runs = computed(() => allRuns.value.filter(run => {
   const kwOk = !keyword.value.trim() || run.title.toLowerCase().includes(keyword.value.trim().toLowerCase())
   return catOk && stOk && kwOk
 }))
+const taskPage = ref(1)
+const taskPageSize = ref(10)
+const taskTotalPages = computed(() => Math.max(1, Math.ceil(runs.value.length / taskPageSize.value)))
+const pagedRuns = computed(() => {
+  const safePage = Math.min(taskPage.value, taskTotalPages.value)
+  const start = (safePage - 1) * taskPageSize.value
+  return runs.value.slice(start, start + taskPageSize.value)
+})
+watch([category, statusTab, keyword, taskPageSize], () => { taskPage.value = 1 })
+watch(taskTotalPages, max => { if (taskPage.value > max) taskPage.value = max })
 const run = computed(() => allRuns.value.find(item => item.id === props.runId))
 function sourceLabel(source: string | undefined, detail = false): string {
   if (source === 'demo') return detail ? '演示内容' : '演示记录'
@@ -114,7 +124,7 @@ onBeforeUnmount(stopCatalogObservation)
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in runs" :key="item.id">
+              <tr v-for="item in pagedRuns" :key="item.id">
                 <td>
                   <button type="button" class="task-title-btn" @click="navigate(`/tasks/${item.id}`)">{{ item.title }}</button>
                   <small class="stage-label">
@@ -138,6 +148,18 @@ onBeforeUnmount(stopCatalogObservation)
             </tbody>
           </table>
         </div>
+        <nav class="task-pagination" aria-label="任务记录分页">
+          <span class="muted-small">共 {{ runs.length }} 条任务 · 第 {{ taskPage }} / {{ taskTotalPages }} 页</span>
+          <div class="task-page-controls">
+            <select v-model.number="taskPageSize" class="task-page-size" aria-label="每页显示条数">
+              <option :value="10">10 条/页</option>
+              <option :value="20">20 条/页</option>
+              <option :value="50">50 条/页</option>
+            </select>
+            <button type="button" class="task-btn" :disabled="taskPage <= 1" @click="taskPage -= 1">上一页</button>
+            <button type="button" class="task-btn" :disabled="taskPage >= taskTotalPages" @click="taskPage += 1">下一页</button>
+          </div>
+        </nav>
       </div>
 
       <div v-else class="task-panel empty-panel">
@@ -655,5 +677,29 @@ onBeforeUnmount(stopCatalogObservation)
   .input-box {
     min-width: 100%;
   }
+}
+.task-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f8fafc;
+}
+.task-page-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.task-page-size {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
 }
 </style>

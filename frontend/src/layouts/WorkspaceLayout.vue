@@ -70,7 +70,6 @@ defineExpose({
 
 <template>
   <div ref="root" :class="['workspace', 'workspace-shell-unified', { 'is-dragging': dragging }]" :style="layoutStyle" @keydown="onKey">
-    <button class="workbench-skip" type="button" :inert="modal" @click="main?.focus()">跳至主要内容</button>
     <button :class="['mobile-scrim', { 'is-open': modal }]" type="button" tabindex="-1" aria-label="关闭伴随助手覆层" :hidden="!modal" @click="close"></button>
     <TopNavigation :opened="assistantAvailable && opened" :modal="modal" :assistant-available="false" @toggle="toggle" />
     <div class="workspace-split">
@@ -90,7 +89,8 @@ defineExpose({
 .workspace-shell-unified {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
 }
 .workspace-shell-unified > .workspace-split {
   flex: 1;

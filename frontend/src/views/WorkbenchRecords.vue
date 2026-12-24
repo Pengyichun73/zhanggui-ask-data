@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/admin'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
@@ -89,6 +89,18 @@ const recordCountHint = computed(() => {
   if (!page.data.value) return ''
   if (props.kind === 'orders') return `当前展示 ${filteredOrderGroups.value.length} 笔订单`
   return `当前展示 ${page.data.value.items.length} 条记录`
+})
+
+const orderPage = ref(1)
+const orderPageSize = ref(5)
+const orderTotalPages = computed(() => Math.max(1, Math.ceil(filteredOrderGroups.value.length / orderPageSize.value)))
+const pagedOrderGroups = computed(() => {
+  const safe = Math.min(orderPage.value, orderTotalPages.value)
+  const start = (safe - 1) * orderPageSize.value
+  return filteredOrderGroups.value.slice(start, start + orderPageSize.value)
+})
+watch([orderFilter, orderPageSize, () => filteredOrderGroups.value.length], () => {
+  if (orderPage.value > orderTotalPages.value) orderPage.value = 1
 })
 
 function fulfillmentStages(group: OrderGroup): { stages: FulfillmentStage[]; fillPct: number } {
@@ -360,7 +372,7 @@ onBeforeUnmount(() => {
       <template v-else-if="page.data.value">
         <div v-if="kind === 'orders' && orderGroups.length" class="orders-view">
           <div v-if="filteredOrderGroups.length" class="order-card-list">
-            <article v-for="group in filteredOrderGroups" :key="group.id" class="order-card">
+            <article v-for="group in pagedOrderGroups" :key="group.id" class="order-card">
               <header class="order-card-head">
                 <div class="order-head-left">
                   <span class="order-id-code">{{ group.id }}</span>
@@ -460,6 +472,18 @@ onBeforeUnmount(() => {
                 </div>
               </footer>
             </article>
+            <nav class="orders-pagination" aria-label="本人订单分页">
+              <span class="muted-small">本批共 {{ filteredOrderGroups.length }} 笔订单 · 第 {{ orderPage }} / {{ orderTotalPages }} 页</span>
+              <div class="orders-page-controls">
+                <select v-model.number="orderPageSize" class="orders-page-size" aria-label="每页订单数">
+                  <option :value="5">5 笔/页</option>
+                  <option :value="10">10 笔/页</option>
+                  <option :value="20">20 笔/页</option>
+                </select>
+                <button type="button" class="rec-btn rec-btn-sm" :disabled="orderPage <= 1" @click="orderPage -= 1">上一页</button>
+                <button type="button" class="rec-btn rec-btn-sm" :disabled="orderPage >= orderTotalPages" @click="orderPage += 1">下一页</button>
+              </div>
+            </nav>
           </div>
           <section v-else class="rec-panel state-panel">
             <h2>当前筛选范围暂无匹配订单</h2>
@@ -1148,5 +1172,30 @@ onBeforeUnmount(() => {
   .stepper-list { grid-template-columns: 1fr; }
   .stepper-node { flex-direction: row; align-items: center; }
   .input-box { min-width: 0; flex: 1 1 200px; }
+}
+.orders-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+}
+.orders-page-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.orders-page-size {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
 }
 </style>
