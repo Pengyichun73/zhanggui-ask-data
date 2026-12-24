@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Citation, Message, Run } from '../types'
-import { activeRun, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, serviceCases, session, state } from '../platform'
+import { activeRun, askSideQuestion, business, modeLabels, navigate, pendingInput, prepare, restoreUnifiedCase, send, serviceCases, session, state } from '../platform'
+import { workspaceSessionClient, type MessageFeedbackRecord } from '../services/workspaceSessionClient'
 import Icon from '../components/Icon.vue'
 import Composer from '../components/Composer.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
@@ -78,6 +79,85 @@ function choose(question: string) {
   prepare('auto', question)
   document.getElementById('task-input')?.focus()
 }
+
+const copiedMsgId = ref('')
+const feedbackOpenId = ref('')
+const feedbackTick = ref(0)
+let copyMsgTimer: number | undefined
+
+function getFeedback(messageId: string): MessageFeedbackRecord | undefined {
+  void feedbackTick.value
+  return workspaceSessionClient.getFeedback(messageId)
+}
+
+async function copyAssistantMessage(message: Message) {
+  const text = message.blocks
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('\n\n')
+    .trim()
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedMsgId.value = message.id
+    window.clearTimeout(copyMsgTimer)
+    copyMsgTimer = window.setTimeout(() => {
+      if (copiedMsgId.value === message.id) copiedMsgId.value = ''
+    }, 1400)
+  } catch {
+    // ignore
+  }
+}
+
+function regenerateFrom(messageIndex: number) {
+  if (activeRun.value) return
+  for (let i = messageIndex - 1; i >= 0; i -= 1) {
+    const prev = session.value.messages[i]
+    if (prev?.role === 'user') {
+      const prompt = prev.blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+      if (prompt) {
+        session.value.draft = prompt
+        void send()
+      }
+      break
+    }
+  }
+}
+
+function rateMessage(messageId: string, rating: 'up' | 'down') {
+  if (rating === 'up') {
+    workspaceSessionClient.saveFeedback(messageId, { rating: 'up' })
+    if (feedbackOpenId.value === messageId) feedbackOpenId.value = ''
+    feedbackTick.value += 1
+  } else {
+    feedbackOpenId.value = feedbackOpenId.value === messageId ? '' : messageId
+  }
+}
+
+function submitDownReason(messageId: string, reason: 'missing_citation' | 'inaccurate' | 'incomplete') {
+  workspaceSessionClient.saveFeedback(messageId, { rating: 'down', reason })
+  feedbackOpenId.value = ''
+  feedbackTick.value += 1
+}
+
+function followUpsFor(message: Message): string[] {
+  const run = messageRun(message)
+  if (!run || run.status !== 'completed') return []
+  const mode = run.mode
+  if (mode === 'analytics') {
+    return ['按月份拆分上述指标的变化趋势', '导出该分析对应的只读 SQL 口径说明']
+  }
+  if (mode === 'service') {
+    return ['核对关联订单的物流签收时间与售后窗口', '查看该型号已发布手册的故障排查步骤']
+  }
+  return ['补充列出本回答引用的手册页码与关键参数', '对比同品类其他型号的关键差异项']
+}
+
+function sendFollowUp(question: string) {
+  if (activeRun.value) return
+  session.value.draft = question
+  void send()
+}
 function messageSource(message: Message): string {
   if (!message.runId) return ''
   const run = messageRun(message)
@@ -105,14 +185,6 @@ watch(() => props.analytics, value => {
 
 <template>
   <section :class="['chat-column', { 'is-landing': landing }]">
-    <div v-if="!landing" class="chat-subheader">
-      <div class="chat-subheader-left">
-        <h1>{{ session.title }}</h1>
-        <span class="badge info">统一路由会话</span>
-      </div>
-      <span class="badge success">只读安全边界已启用</span>
-    </div>
-
     <div ref="scrollRegion" class="chat-scroll" @scroll.passive="trackScroll">
       <div ref="scrollContent" class="chat-inner">
         <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">← 返回此型号的资料与支持</a>
@@ -170,7 +242,7 @@ watch(() => props.analytics, value => {
           </div>
 
           <div class="messages-stack">
-            <article v-for="message in session.messages" :key="message.id" :class="['message-row', { 'is-user': message.role === 'user' }]">
+            <article v-for="(message, msgIdx) in session.messages" :key="message.id" :class="['message-row', { 'is-user': message.role === 'user' }]">
               <template v-if="message.role === 'user'">
                 <div class="user-bubble">
                   <ResultBlocks :blocks="message.blocks" />
@@ -198,6 +270,54 @@ watch(() => props.analytics, value => {
                   <p v-if="!message.blocks.length && message.runId && ['queued', 'running'].includes(messageRun(message)?.status ?? '')" class="typing-indicator">
                     <i></i><i></i><i></i><span>{{ messageRun(message) ? runActivityLabel(messageRun(message)!) : '等待任务执行状态' }}</span>
                   </p>
+
+                  <!-- Message Action Bar & Tiered Feedback -->
+                  <div v-if="message.blocks.length && messageRun(message)?.status === 'completed'" class="msg-actions">
+                    <button type="button" class="msg-act-btn" @click="copyAssistantMessage(message)">
+                      {{ copiedMsgId === message.id ? '已复制 ✓' : '复制回答' }}
+                    </button>
+                    <button type="button" class="msg-act-btn" :disabled="!!activeRun" @click="regenerateFrom(msgIdx)">
+                      重新生成
+                    </button>
+                    <button
+                      type="button"
+                      :class="['msg-act-btn', { 'is-active': getFeedback(message.id)?.rating === 'up' }]"
+                      @click="rateMessage(message.id, 'up')"
+                    >
+                      {{ getFeedback(message.id)?.rating === 'up' ? '👍 感谢反馈' : '👍 有帮助' }}
+                    </button>
+                    <button
+                      type="button"
+                      :class="['msg-act-btn', { 'is-active': getFeedback(message.id)?.rating === 'down' }]"
+                      @click="rateMessage(message.id, 'down')"
+                    >
+                      👎 需改进
+                    </button>
+                  </div>
+
+                  <div v-if="feedbackOpenId === message.id" class="feedback-row">
+                    <span>哪里不够准确？</span>
+                    <button type="button" class="msg-act-btn" @click="submitDownReason(message.id, 'missing_citation')">缺少出处</button>
+                    <button type="button" class="msg-act-btn" @click="submitDownReason(message.id, 'inaccurate')">结论不准确</button>
+                    <button type="button" class="msg-act-btn" @click="submitDownReason(message.id, 'incomplete')">步骤不完整</button>
+                  </div>
+                  <div v-else-if="getFeedback(message.id)?.rating === 'down'" class="feedback-done">
+                    已记录改进反馈，感谢帮助优化检索质量 ✓
+                  </div>
+
+                  <!-- Follow-up Suggestions (only on latest completed assistant message) -->
+                  <div v-if="msgIdx === session.messages.length - 1 && followUpsFor(message).length" class="followup-row">
+                    <button
+                      v-for="fu in followUpsFor(message)"
+                      :key="fu"
+                      type="button"
+                      class="followup-chip"
+                      :disabled="!!activeRun"
+                      @click="sendFollowUp(fu)"
+                    >
+                      {{ fu }} →
+                    </button>
+                  </div>
                 </div>
               </template>
             </article>
@@ -498,6 +618,77 @@ watch(() => props.analytics, value => {
   background: transparent;
 }
 
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.msg-act-btn {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.msg-act-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.msg-act-btn.is-active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.msg-act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.feedback-row {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #475569;
+}
+.feedback-done {
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+.followup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+.followup-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+.followup-chip:hover:not(:disabled) {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.followup-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
 .composer-area-wrap {
   position: relative;
   flex-shrink: 0;
@@ -506,6 +697,5 @@ watch(() => props.analytics, value => {
 @media (max-width: 720px) {
   .feature-grid { grid-template-columns: 1fr; }
   .chat-scroll { padding: 16px; }
-  .chat-subheader { padding: 10px 16px; }
 }
 </style>

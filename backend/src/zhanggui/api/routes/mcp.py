@@ -38,6 +38,10 @@ class ConsoleCall(StrictModel):
     arguments: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+class PurgeKeys(StrictModel):
+    include_expired: bool = True
+
+
 def private_response(value, status_code=200):
     return JSONResponse(value, status_code=status_code, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
 
@@ -150,9 +154,27 @@ async def list_audit_logs(request: Request, owner: str = Depends(get_owner_id), 
 
 
 @router.get("/keys")
-async def list_keys(request: Request, owner: str = Depends(get_owner_id), limit: int = Query(20, ge=1, le=100),
-                    before: str | None = Query(None, pattern=r"^[0-9a-f]{32}$")):
-    return private_response(await credentials(request).list_keys(owner, limit=limit, before=before))
+async def list_keys(
+    request: Request,
+    owner: str = Depends(get_owner_id),
+    status: Literal["all", "active", "revoked", "expired"] = Query("all"),
+    q: str | None = Query(None, max_length=80),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=50),
+    limit: int | None = Query(None, ge=1, le=100),
+    before: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
+):
+    return private_response(
+        await credentials(request).list_keys(
+            owner,
+            status=status,
+            q=q,
+            page=page,
+            page_size=page_size,
+            limit=limit,
+            before=before,
+        )
+    )
 
 
 @router.post("/keys")
@@ -163,9 +185,30 @@ async def issue_key(payload: IssueKey, request: Request, owner: str = Depends(ge
     return private_response({"id": issued.id, "key": issued.key, "shown_once": True}, 201)
 
 
+@router.post("/keys/purge-revoked")
+async def purge_revoked_keys(
+    request: Request,
+    payload: PurgeKeys | None = None,
+    owner: str = Depends(get_owner_id),
+):
+    service = credentials(request)
+    require_write_origin(request)
+    include_expired = payload.include_expired if payload is not None else True
+    deleted_count = await service.purge_inactive(owner, include_expired=include_expired)
+    return private_response({"deleted_count": deleted_count})
+
+
 @router.post("/keys/{credential_id}/revoke")
 async def revoke_key(credential_id: CredentialId, request: Request, owner: str = Depends(get_owner_id)):
     service = credentials(request)
     require_write_origin(request)
     await service.revoke(owner, credential_id)
     return private_response({"id": credential_id, "revoked": True})
+
+
+@router.delete("/keys/{credential_id}")
+async def delete_key(credential_id: CredentialId, request: Request, owner: str = Depends(get_owner_id)):
+    service = credentials(request)
+    require_write_origin(request)
+    await service.delete(owner, credential_id)
+    return private_response({"id": credential_id, "deleted": True})

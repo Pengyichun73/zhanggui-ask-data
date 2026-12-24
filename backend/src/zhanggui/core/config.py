@@ -118,6 +118,11 @@ class Settings(BaseSettings):
     milvus_metric_collection: str = Field(
         "zg_analytics_metrics_v1", validation_alias="MILVUS_METRIC_COLLECTION"
     )
+    suggestions_enabled: bool = Field(True, validation_alias="SUGGESTIONS_ENABLED")
+    suggestion_model_name: str = Field("", validation_alias="SUGGESTION_MODEL_NAME")
+    suggestion_timeout_seconds: float = Field(3.0, gt=0.1, le=30.0, validation_alias="SUGGESTION_TIMEOUT_SECONDS")
+    autocomplete_llm_enabled: bool = Field(False, validation_alias="AUTOCOMPLETE_LLM_ENABLED")
+    autocomplete_timeout_ms: int = Field(220, ge=50, le=5000, validation_alias="AUTOCOMPLETE_TIMEOUT_MS")
     elasticsearch_url: str = Field("http://127.0.0.1:19200", validation_alias="ELASTICSEARCH_URL")
     elasticsearch_value_index: str = Field(
         "zg-analytics-value", validation_alias="ELASTICSEARCH_VALUE_INDEX"

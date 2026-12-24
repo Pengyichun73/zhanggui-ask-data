@@ -4,8 +4,9 @@ import time
 import logging
 from collections.abc import AsyncIterator
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from zhanggui.api.dependencies import get_owner_id
 from zhanggui.api.schemas import (
@@ -67,14 +68,57 @@ async def list_capabilities(request: Request) -> dict[str, list[dict[str, str | 
     return {"items": request.app.state.capabilities.public_status()}
 
 
+class UpdateSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    is_pinned: bool | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+
+
 @router.get("/sessions")
 async def list_sessions(
     request: Request,
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     cursor: str | None = None,
+    q: str | None = Query(None, max_length=120),
+    pinned: bool | None = None,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    return await _repository(request).list_sessions(owner_id, limit, cursor)
+    return await _repository(request).list_sessions(
+        owner_id,
+        limit,
+        cursor,
+        q=q,
+        pinned=pinned,
+        offset=offset,
+    )
+
+
+@router.patch("/sessions/{session_id}")
+async def update_session(
+    session_id: str,
+    payload: UpdateSessionRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, object]:
+    return await _repository(request).update_session(
+        owner_id,
+        session_id,
+        title=payload.title,
+        is_pinned=payload.is_pinned,
+        expected_version=payload.expected_version,
+    )
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+async def delete_session(
+    session_id: str,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+) -> Response:
+    await _repository(request).soft_delete_session(owner_id, session_id)
+    return Response(status_code=204)
 
 
 @router.post("/sessions", response_model=CreateSessionResponse)

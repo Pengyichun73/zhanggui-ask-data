@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Citation } from './types'
-import { activeRun, createSession, currentServiceContext, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
+import { activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
 import { runViewTransition } from './services/view-transition'
+import { workspaceSessionClient } from './services/workspaceSessionClient'
 import Icon from './components/Icon.vue'
 import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
@@ -33,18 +34,126 @@ const route = ref(readRoute())
 const catalogPreview = computed(() => route.value.split('?')[0] === '/catalog-preview')
 const adminMode = computed(() => ['/admin', '/admin/accounts', '/admin/express', '/admin/users', '/admin/products', '/admin/proposals'].includes(route.value.split('?')[0]!))
 const catalogMode = computed(() => adminMode.value || catalogPreview.value || ['/orders', '/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
+
 const source = ref<Citation>()
 const contextOpen = ref(false)
-const panelOpen = computed(() => !!source.value || contextOpen.value)
+const panelOpen = computed(() => (active.value !== '/workspace' && !!source.value) || contextOpen.value)
 const drawer = ref<HTMLElement>()
-const sessionMenu = ref<HTMLDetailsElement>()
-const sessionOverlay = Symbol('session-history')
 const overlayQuery = window.matchMedia('(max-width: 1280px)')
 const overlayMode = ref(overlayQuery.matches)
 let sourceTrigger: HTMLElement | undefined
 const drawerOverlay = Symbol('source-drawer')
 const updateOverlayMode = () => { overlayMode.value = overlayQuery.matches }
 overlayQuery.addEventListener('change', updateOverlayMode)
+
+// 3-Pane Workspace Rails
+const isNarrow = ref(window.innerWidth < 1024)
+const leftRailOpen = ref(window.innerWidth >= 1024)
+const rightRailOpen = ref(window.innerWidth >= 1120)
+const sessionSearch = ref('')
+const metaTick = ref(0)
+const openActionMenuId = ref('')
+const renamingId = ref('')
+const renameDraft = ref('')
+
+function syncWorkspaceRails() {
+  const narrow = window.innerWidth < 1024
+  if (narrow === isNarrow.value) return
+  isNarrow.value = narrow
+  if (narrow) {
+    leftRailOpen.value = false
+    rightRailOpen.value = false
+  } else {
+    leftRailOpen.value = true
+    rightRailOpen.value = window.innerWidth >= 1120
+  }
+}
+
+const sessionGroups = computed(() => {
+  void metaTick.value
+  const metaMap = workspaceSessionClient.getAllMeta()
+  const deleted = workspaceSessionClient.getDeletedIds()
+  const kw = sessionSearch.value.trim().toLowerCase()
+  const now = Date.now()
+  const dayMs = 86_400_000
+
+  const enriched = state.sessions
+    .filter(item => !deleted.has(item.id))
+    .map(item => {
+      const m = metaMap[item.id]
+      const title = m?.customTitle || item.title
+      const pinned = !!m?.pinned
+      const updatedAt = m?.updatedAt ?? now
+      return { id: item.id, title, pinned, updatedAt }
+    })
+    .filter(item => !kw || item.title.toLowerCase().includes(kw))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+
+  const pinnedList = enriched.filter(i => i.pinned)
+  const rest = enriched.filter(i => !i.pinned)
+  const today = rest.filter(i => now - i.updatedAt < dayMs)
+  const week = rest.filter(i => now - i.updatedAt >= dayMs && now - i.updatedAt < 7 * dayMs)
+  const earlier = rest.filter(i => now - i.updatedAt >= 7 * dayMs)
+
+  return [
+    { label: '已置顶', items: pinnedList },
+    { label: '今天', items: today },
+    { label: '近 7 天', items: week },
+    { label: '更早', items: earlier },
+  ].filter(g => g.items.length > 0)
+})
+
+const currentSessionDisplayTitle = computed(() => {
+  void metaTick.value
+  const m = workspaceSessionClient.getAllMeta()[session.value.id]
+  return m?.customTitle || session.value.title
+})
+
+const sessionCitations = computed<Citation[]>(() => {
+  const seen = new Set<string>()
+  const list: Citation[] = []
+  for (const msg of session.value.messages) {
+    for (const block of msg.blocks) {
+      if (block.type === 'citation') {
+        const key = citationKey(block.citation)
+        if (!seen.has(key)) {
+          seen.add(key)
+          list.push(block.citation)
+        }
+      }
+    }
+  }
+  return list
+})
+
+function handleTogglePin(id: string) {
+  workspaceSessionClient.togglePin(id)
+  openActionMenuId.value = ''
+  metaTick.value += 1
+}
+function startRename(id: string, currentTitle: string) {
+  renamingId.value = id
+  renameDraft.value = currentTitle
+  openActionMenuId.value = ''
+}
+function commitRename(id: string) {
+  if (renameDraft.value.trim()) {
+    workspaceSessionClient.rename(id, renameDraft.value)
+    const target = state.sessions.find(s => s.id === id)
+    if (target) target.title = renameDraft.value.trim()
+  }
+  renamingId.value = ''
+  metaTick.value += 1
+}
+function handleDeleteSession(id: string) {
+  workspaceSessionClient.markDeleted(id)
+  openActionMenuId.value = ''
+  if (state.sessionId === id) {
+    createSession()
+  }
+  metaTick.value += 1
+}
+
 function closeSource(restoreFocus = true) {
   source.value = undefined
   contextOpen.value = false
@@ -54,17 +163,14 @@ function closeSource(restoreFocus = true) {
     target?.focus({ preventScroll: true })
   })
 }
+
 function onSourceKey(event: KeyboardEvent) {
-  if (event.key === 'Escape' && contextSidebarOpen.value && contextOverlay.value && !source.value) {
-    event.preventDefault()
-    contextSidebarOpen.value = false
-    return
+  if (event.key === 'Escape') {
+    if (openActionMenuId.value) { openActionMenuId.value = ''; return }
+    if (renamingId.value) { renamingId.value = ''; return }
+    if (panelOpen.value) { event.preventDefault(); closeSource(); return }
   }
-  if (!panelOpen.value) {
-    return
-  }
-  if (event.key === 'Escape') { event.preventDefault(); closeSource(); return }
-  if (event.key !== 'Tab' || !overlayMode.value || !drawer.value) return
+  if (!panelOpen.value || event.key !== 'Tab' || !overlayMode.value || !drawer.value) return
   const controls = Array.from(drawer.value.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex="0"]'))
   const first = controls[0]
   const last = controls.at(-1)
@@ -75,13 +181,7 @@ function onSourceKey(event: KeyboardEvent) {
   }
 }
 window.addEventListener('keydown', onSourceKey)
-watch(() => panelOpen.value && overlayMode.value, (modal, _, onCleanup) => {
-  if (!modal) return
-  const previousOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
-  if (panelOpen.value) void nextTick(() => drawer.value?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }))
-  onCleanup(() => { document.body.style.overflow = previousOverflow })
-})
+
 const onRoute = () => {
   const hadSource = panelOpen.value
   const previous = route.value
@@ -89,7 +189,6 @@ const onRoute = () => {
   runViewTransition(previous, next, () => {
     route.value = next
     applyLegacyMode(next)
-    if (sessionMenu.value) sessionMenu.value.open = false
     source.value = undefined
     contextOpen.value = false
     releaseOverlay(drawerOverlay)
@@ -97,12 +196,15 @@ const onRoute = () => {
   if (hadSource) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
 }
 window.addEventListener('hashchange', onRoute)
+
 onBeforeUnmount(() => {
   stopSessionRead()
   window.removeEventListener('hashchange', onRoute)
   window.removeEventListener('keydown', onSourceKey)
+  window.removeEventListener('resize', syncWorkspaceRails)
   overlayQuery.removeEventListener('change', updateOverlayMode)
 })
+
 const routePath = computed(() => route.value.split('?')[0] ?? '')
 const active = computed(() => {
   if (routePath.value.startsWith('/knowledge/documents/')) return '/document'
@@ -111,28 +213,14 @@ const active = computed(() => {
   if (routePath.value === '/mcp') return '/mcp'
   return '/workspace'
 })
-const contextQuery = window.matchMedia('(min-width: 761px)')
-const contextNarrow = ref(window.innerWidth < 761)
-const contextSidebarOpen = ref(!contextNarrow.value)
-const contextOverlay = computed(() => contextNarrow.value)
-function syncContextSize() {
-  const narrow = window.innerWidth < 761
-  if (narrow === contextNarrow.value) return
-  contextNarrow.value = narrow
-  contextSidebarOpen.value = !narrow
-}
-watch(() => contextOverlay.value && contextSidebarOpen.value, (modal, _, onCleanup) => {
-  if (!modal) return
-  const previousOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
-  onCleanup(() => { document.body.style.overflow = previousOverflow })
-})
+
 function applyLegacyMode(path: string) {
   const clean = path.split('?')[0] ?? ''
   if (['/knowledge', '/analytics', '/service', '/workspace'].includes(clean) && !activeRun.value && !state.inputs[session.value.id] && !serviceCases[session.value.id]) {
     session.value.mode = 'auto'
   }
 }
+
 const documentId = computed(() => route.value.split('?')[0]?.split('/')[3] ?? '')
 const documentPage = computed(() => {
   const page = Number(new URLSearchParams(route.value.split('?')[1] ?? '').get('page'))
@@ -140,6 +228,7 @@ const documentPage = computed(() => {
 })
 const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.split('/')[2] : undefined)
 const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
+
 watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
 watch(route, async value => {
   if (new URLSearchParams(value.split('?')[1] ?? '').get('focus') !== 'prompt') return
@@ -150,17 +239,17 @@ watch(route, async value => {
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   }
 })
+
 onMounted(() => {
-  contextQuery.addEventListener('change', syncContextSize)
-  window.addEventListener('resize', syncContextSize)
+  window.addEventListener('resize', syncWorkspaceRails)
   if (!window.location.hash) window.location.hash = catalogEnabled ? catalogRoute : '/workspace'
   if (!catalogMode.value) void restoreSession().then(() => applyLegacyMode(route.value))
 })
-onBeforeUnmount(() => {
-  contextQuery.removeEventListener('change', syncContextSize)
-  window.removeEventListener('resize', syncContextSize)
+
+watch(() => state.sessionId, id => {
+  workspaceSessionClient.touch(id)
+  if (!catalogMode.value) void restoreSession(id)
 })
-watch(() => state.sessionId, id => { if (!catalogMode.value) void restoreSession(id) })
 watch(catalogMode, (value, previous) => {
   if (value) { source.value = undefined; contextOpen.value = false }
   else if (previous) void restoreSession()
@@ -172,13 +261,20 @@ watch(() => state.sessionId, () => {
   releaseOverlay(drawerOverlay)
   if (hadPanel) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
 })
+
 function showSource(citation: Citation) {
+  if (active.value === '/workspace') {
+    source.value = citation
+    rightRailOpen.value = true
+    return
+  }
   if (document.activeElement instanceof HTMLElement && !drawer.value?.contains(document.activeElement)) sourceTrigger = document.activeElement
   claimOverlay(drawerOverlay, () => closeSource(false))
   contextOpen.value = false
   source.value = citation
   void nextTick(() => drawer.value?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }))
 }
+
 function showContext() {
   if (document.activeElement instanceof HTMLElement && !drawer.value?.contains(document.activeElement)) sourceTrigger = document.activeElement
   claimOverlay(drawerOverlay, () => closeSource(false))
@@ -186,136 +282,221 @@ function showContext() {
   contextOpen.value = true
   void nextTick(() => drawer.value?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }))
 }
-function closeSessionMenu() {
-  if (sessionMenu.value) sessionMenu.value.open = false
-  releaseOverlay(sessionOverlay)
-}
-function syncSessionOverlay(event: Event) {
-  const details = event.currentTarget as HTMLDetailsElement
-  if (details.open) claimOverlay(sessionOverlay, closeSessionMenu)
-  else releaseOverlay(sessionOverlay)
-}
 </script>
 
 <template>
-  <section v-if="catalogMode && !catalogEnabled && !adminMode && route.split('?')[0] !== '/orders'"
-    class="page-view empty-state" role="status">
+  <section v-if="catalogMode && !catalogEnabled && !adminMode && route.split('?')[0] !== '/orders'" class="page-view empty-state" role="status">
     <h1>商品选型入口暂未开放</h1>
-    <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p><a class="button secondary" href="#/workspace">返回工作台</a>
+    <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p>
+    <a class="button secondary" href="#/workspace">返回工作台</a>
   </section>
   <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
   <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
-  <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }"
-    :content-inert="panelOpen && overlayMode">
-    <template #header-actions><button v-if="active === '/workspace' && serviceCases[session.id]"
-        class="button secondary context-trigger" :aria-expanded="contextOpen" aria-controls="service-context-panel"
-        @click="showContext">服务上下文</button></template>
+  <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
+    <template #header-actions>
+      <button
+        v-if="active === '/workspace' && serviceCases[session.id]"
+        class="button secondary context-trigger"
+        :aria-expanded="contextOpen"
+        aria-controls="service-context-panel"
+        @click="showContext"
+      >
+        服务上下文
+      </button>
+    </template>
+
     <main id="main-content" tabindex="-1">
-      <section v-if="active === '/workspace'" class="unified-workbench">
-        <div class="workbench-compact-bar">
-          <div class="session-capsule" aria-label="会话切换">
-            <details ref="sessionMenu" class="session-history" @toggle="syncSessionOverlay"
-              @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open = false; (event.currentTarget as HTMLDetailsElement).querySelector('summary')?.focus({ preventScroll: true }) }"
-              @focusout="event => { if (sessionMenu && !sessionMenu.contains(event.relatedTarget as Node)) sessionMenu.open = false }">
-              <summary><span>当前会话</span><strong>{{ session.title }}</strong>
-                <Icon name="chevron-down" :size="14" />
-              </summary>
-              <nav aria-label="最近会话">
-                <button v-for="item in state.sessions.slice(0, 6)" :key="item.id" type="button"
-                  :class="{ selected: item.id === state.sessionId }"
-                  @click="selectSession(item.id); closeSessionMenu()">{{
-                  item.title }}</button>
-              </nav>
-            </details>
-            <button class="session-new" type="button" aria-label="新建会话" @click="createSession">＋ 新建会话</button>
+      <section v-if="active === '/workspace'" class="ws-shell">
+        <!-- Narrow Screen Backdrop -->
+        <div
+          v-if="isNarrow && (leftRailOpen || rightRailOpen)"
+          class="ws-scrim"
+          @click="leftRailOpen = false; rightRailOpen = false"
+        ></div>
+
+        <!-- Left Collapsible Session Rail (260px) -->
+        <aside :class="['ws-session-rail', { 'is-collapsed': !leftRailOpen, 'is-floating': isNarrow }]" aria-label="会话历史侧边栏">
+          <div class="ws-rail-head">
+            <button type="button" class="ws-btn ws-btn-primary ws-btn-full" @click="createSession(); if (isNarrow) leftRailOpen = false">
+              ＋ 新建会话
+            </button>
+            <div class="ws-search-box">
+              <input v-model="sessionSearch" type="text" placeholder="搜索历史会话…" autocomplete="off" />
+            </div>
           </div>
-          <span class="workbench-unified-pill">4 合一智能路由 · 自动协同资料、数据与服务</span>
-          <button class="context-panel-toggle" type="button" :aria-expanded="contextSidebarOpen"
-            aria-controls="workbench-context-panel" @click="contextSidebarOpen = !contextSidebarOpen">
-            <Icon name="panel-right" :size="16" /><span>{{ contextSidebarOpen ? '收起上下文' : '展开上下文' }}</span>
-          </button>
-        </div>
-        <div class="unified-workbench-body" :class="{ 'context-is-open': contextSidebarOpen }">
-          <button v-if="contextSidebarOpen && contextOverlay" class="context-scrim" type="button" aria-label="关闭上下文面板"
-            @click="contextSidebarOpen = false"></button>
-          <section class="unified-workbench-stage" aria-label="AI 统一工作台">
+
+          <div class="ws-rail-list">
+            <div v-for="group in sessionGroups" :key="group.label" class="ws-rail-group">
+              <span class="ws-rail-group-label">{{ group.label }}</span>
+              <div
+                v-for="item in group.items"
+                :key="item.id"
+                :class="['ws-session-row', { 'is-active': item.id === state.sessionId }]"
+              >
+                <template v-if="renamingId === item.id">
+                  <div class="ws-search-box ws-rename-box">
+                    <input
+                      v-model="renameDraft"
+                      type="text"
+                      maxlength="80"
+                      @keydown.enter.prevent="commitRename(item.id)"
+                      @keydown.esc.prevent="renamingId = ''"
+                      @blur="commitRename(item.id)"
+                    />
+                  </div>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="ws-session-btn"
+                    @click="selectSession(item.id); if (isNarrow) leftRailOpen = false"
+                  >
+                    <span class="ws-session-title">{{ item.title }}</span>
+                    <span v-if="item.pinned" class="ws-pin-tag">置顶</span>
+                  </button>
+                  <div class="ws-session-menu-wrap">
+                    <button
+                      type="button"
+                      class="ws-more-btn"
+                      aria-label="会话操作"
+                      @click.stop="openActionMenuId = openActionMenuId === item.id ? '' : item.id"
+                    >
+                      ⋮
+                    </button>
+                    <div v-if="openActionMenuId === item.id" class="ws-action-popover">
+                      <button type="button" @click="handleTogglePin(item.id)">{{ item.pinned ? '取消置顶' : '置顶会话' }}</button>
+                      <button type="button" @click="startRename(item.id, item.title)">重命名</button>
+                      <button type="button" class="is-danger" @click="handleDeleteSession(item.id)">删除会话</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <p v-if="!sessionGroups.length" class="ws-empty-hint">未找到匹配会话</p>
+          </div>
+        </aside>
+
+        <!-- Center Conversation Stage -->
+        <section class="ws-chat-stage" aria-label="AI 统一工作台">
+          <div class="stage-subbar">
+            <div class="stage-subbar-left">
+              <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" @click="leftRailOpen = !leftRailOpen">
+                ☰ 会话栏
+              </button>
+              <strong class="stage-title">{{ currentSessionDisplayTitle }}</strong>
+              <span class="ws-badge info">{{ modeLabels[session.mode] }}</span>
+            </div>
+            <div class="stage-subbar-right">
+              <span class="ws-context-count mono">上下文：{{ session.messages.length }} 条消息</span>
+              <button type="button" class="ws-btn ws-btn-sm" @click="rightRailOpen = !rightRailOpen">
+                {{ rightRailOpen ? '收起溯源面板' : '展开溯源面板' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ws-stage-body">
             <section v-if="missingSession" class="page-view empty-state">
               <h1>当前浏览器没有这段会话的恢复引用</h1>
-              <p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p><button class="button secondary"
-                @click="navigate('/workspace')">返回工作台</button>
+              <p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p>
+              <button class="button secondary" @click="navigate('/workspace')">返回工作台</button>
             </section>
-            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state"
-              role="status">
+            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status">
               <h1>正在读取服务端会话</h1>
               <p>仅恢复消息、任务和当前交互，不会重新提交任务。</p>
             </section>
-            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state"
-              role="status">
+            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state" role="status">
               <h1>会话状态待核对</h1>
-              <p>{{ sessionRecovery[state.sessionId]?.message }}</p><button class="button secondary"
-                @click="restoreSession(state.sessionId, true)">重新读取状态</button><button class="button secondary"
-                @click="createSession()">新建独立会话</button>
+              <p>{{ sessionRecovery[state.sessionId]?.message }}</p>
+              <button class="button secondary" @click="restoreSession(state.sessionId, true)">重新读取状态</button>
+              <button class="button secondary" @click="createSession()">新建独立会话</button>
             </section>
-            <AsyncPage v-else key="unified-chat" :loader="pages.chat" :selected-citation-id="source?.id"
-              :selected-citation-key="source ? citationKey(source) : undefined" @citation="showSource" />
-          </section>
-          <Transition name="context-panel">
-            <WorkbenchContextPanel v-if="contextSidebarOpen" id="workbench-context-panel"
-              :role="contextOverlay ? 'dialog' : 'complementary'" :aria-modal="contextOverlay ? 'true' : undefined" />
-          </Transition>
+            <AsyncPage
+              v-else
+              key="unified-chat"
+              :loader="pages.chat"
+              :selected-citation-id="source?.id"
+              :selected-citation-key="source ? citationKey(source) : undefined"
+              @citation="showSource"
+            />
+          </div>
+        </section>
+
+        <!-- Right Collapsible Evidence & Published Docs Drawer (320px) -->
+        <div :class="['ws-right-wrap', { 'is-collapsed': !rightRailOpen, 'is-floating': isNarrow }]">
+          <WorkbenchContextPanel
+            v-if="rightRailOpen"
+            id="workbench-context-panel"
+            :active-citation="source"
+            :citations="sessionCitations"
+            @select-citation="showSource"
+            @close="rightRailOpen = false"
+          />
         </div>
       </section>
+
       <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
-      <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId"
-        :page="documentPage" />
-      <AsyncPage v-else-if="active === '/knowledge-governance'" key="knowledge-governance" :loader="pages.knowledge"
-        :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined"
-        @citation="showSource" />
-      <AsyncPage v-else-if="active === '/tasks'" key="tasks" :loader="pages.tasks" :run-id="runId"
-        :selected-citation-id="source?.id" :selected-citation-key="source ? citationKey(source) : undefined"
-        @citation="showSource" />
+      <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" />
+      <AsyncPage
+        v-else-if="active === '/knowledge-governance'"
+        key="knowledge-governance"
+        :loader="pages.knowledge"
+        :selected-citation-id="source?.id"
+        :selected-citation-key="source ? citationKey(source) : undefined"
+        @citation="showSource"
+      />
+      <AsyncPage
+        v-else-if="active === '/tasks'"
+        key="tasks"
+        :loader="pages.tasks"
+        :run-id="runId"
+        :selected-citation-id="source?.id"
+        :selected-citation-key="source ? citationKey(source) : undefined"
+        @citation="showSource"
+      />
     </main>
+
     <template #reference>
       <Transition name="reference">
-        <div v-if="panelOpen" :class="['reference-layer', { 'drawer-overlay': overlayMode }]"
-          @click.self="closeSource()">
-          <aside id="source-preview" ref="drawer" class="source-drawer" :role="overlayMode ? 'dialog' : 'complementary'"
-            :aria-modal="overlayMode ? true : undefined" :aria-labelledby="source ? 'source-title' : 'context-title'"
-            tabindex="-1">
+        <div v-if="panelOpen" :class="['reference-layer', { 'drawer-overlay': overlayMode }]" @click.self="closeSource()">
+          <aside
+            id="source-preview"
+            ref="drawer"
+            class="source-drawer"
+            :role="overlayMode ? 'dialog' : 'complementary'"
+            :aria-modal="overlayMode ? true : undefined"
+            :aria-labelledby="source ? 'source-title' : 'context-title'"
+            tabindex="-1"
+          >
             <template v-if="source">
-              <div class="drawer-heading"><span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ?
-                  '已归档文档引用' : '引用来源' }}</span><button class="quiet" aria-label="关闭来源" @click="closeSource()">
-                  <Icon name="x" />
-                </button></div>
-              <div v-if="active === '/workspace' && serviceCases[session.id]" class="context-switch"><button
-                  class="button secondary" @click="showContext">返回服务上下文</button></div>
-              <div class="source-body"><span class="file-icon">
-                  <Icon name="book-open" :size="24" />
-                </span>
+              <div class="drawer-heading">
+                <span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ? '已归档文档引用' : '引用来源' }}</span>
+                <button class="quiet" aria-label="关闭来源" @click="closeSource()"><Icon name="x" /></button>
+              </div>
+              <div class="source-body">
+                <span class="file-icon"><Icon name="book-open" :size="24" /></span>
                 <h2 id="source-title">{{ source.title }}</h2>
                 <p class="source-section">{{ source.section }}</p>
                 <p class="source-pages">{{ citationPages(source) }}</p>
                 <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
                 <blockquote>{{ source.text }}</blockquote>
-                <div class="source-note">
-                  <Icon name="file-text" /><span>{{ isArchivedDocumentId(source.documentId) ? '已归档文档' : '历史或未归档引用'
-                    }}<br /><small>{{ isArchivedDocumentId(source.documentId) ? '可打开文档详情查看发布状态与版本记录' :
-                      '该引用未关联当前平台归档文档，不提供详情正文' }}</small></span>
-                </div><a class="button secondary" :href="citationDocumentHref(source)">查看文档登记信息
-                  <Icon name="chevron-right" :size="16" />
+                <a class="button secondary" :href="citationDocumentHref(source)">
+                  查看文档登记信息 <Icon name="chevron-right" :size="16" />
                 </a>
                 <OriginalAccess :key="`${citationKey(source)}:${source.originRunId ?? ''}`" :citation="source" />
               </div>
             </template>
             <template v-else>
               <div class="drawer-heading">
-                <h2 id="context-title">服务上下文</h2><button class="quiet" aria-label="关闭服务上下文" @click="closeSource()">
-                  <Icon name="x" />
-                </button>
+                <h2 id="context-title">服务上下文</h2>
+                <button class="quiet" aria-label="关闭服务上下文" @click="closeSource()"><Icon name="x" /></button>
               </div>
-              <ServiceContextPanel id="service-context-panel" :snapshot="currentServiceContext"
-                :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'" @citation="showSource"
-                @refresh="restoreSession(session.id, true)" />
+              <ServiceContextPanel
+                id="service-context-panel"
+                :snapshot="currentServiceContext"
+                :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'"
+                @citation="showSource"
+                @refresh="restoreSession(session.id, true)"
+              />
             </template>
           </aside>
         </div>
@@ -323,8 +504,293 @@ function syncSessionOverlay(event: Event) {
     </template>
   </WorkbenchFrame>
   <Transition name="toast">
-    <div v-if="state.notice"
-      :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]"
-      role="status" aria-live="polite">{{ state.notice }}</div>
+    <div v-if="state.notice" :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]" role="status" aria-live="polite">
+      {{ state.notice }}
+    </div>
   </Transition>
 </template>
+
+<style scoped>
+.ws-shell {
+  position: relative;
+  display: flex;
+  height: calc(100dvh - 58px);
+  width: 100%;
+  overflow: hidden;
+  background: #f8fafc;
+}
+.ws-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgba(15, 23, 42, 0.28);
+}
+
+/* Left Session Rail */
+.ws-session-rail {
+  width: 260px;
+  flex-shrink: 0;
+  background: #ffffff;
+  border-right: 1px solid rgba(15, 23, 42, 0.09);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ws-session-rail.is-collapsed {
+  width: 0;
+  border-right: 0;
+}
+.ws-session-rail.is-floating {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.16);
+}
+.ws-rail-head {
+  padding: 12px 12px 10px;
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+}
+.ws-search-box {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 9px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 8px;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+.ws-search-box:focus-within {
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.ws-search-box input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.ws-rail-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 8px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.ws-rail-group { display: grid; gap: 2px; }
+.ws-rail-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  padding: 0 8px 4px;
+}
+.ws-session-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease;
+}
+.ws-session-row:hover { background: #f1f5f9; }
+.ws-session-row.is-active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.ws-session-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px;
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-session-row.is-active .ws-session-btn {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.ws-session-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-pin-tag {
+  font-size: 10px;
+  color: #2563eb;
+  flex-shrink: 0;
+}
+.ws-session-menu-wrap { position: relative; flex-shrink: 0; }
+.ws-more-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  opacity: 0;
+}
+.ws-session-row:hover .ws-more-btn,
+.ws-session-row.is-active .ws-more-btn,
+.ws-more-btn:focus-visible { opacity: 1; }
+.ws-more-btn:hover { background: rgba(15, 23, 42, 0.08); color: #0f172a; }
+.ws-action-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  min-width: 112px;
+  padding: 4px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.14);
+  display: grid;
+  gap: 2px;
+}
+.ws-action-popover button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #0f172a;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-action-popover button:hover { background: #f1f5f9; }
+.ws-action-popover button.is-danger { color: #b91c1c; }
+.ws-action-popover button.is-danger:hover { background: #fef2f2; }
+.ws-rename-box { width: 100%; }
+.ws-empty-hint { padding: 16px; font-size: 12px; color: #64748b; text-align: center; margin: 0; }
+
+/* Center Stage */
+.ws-chat-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.stage-subbar {
+  height: 48px;
+  min-height: 48px;
+  flex-shrink: 0;
+  padding: 0 16px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.stage-subbar-left,
+.stage-subbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.stage-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-context-count {
+  font-size: 11.5px;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ws-stage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Right Rail Wrapper */
+.ws-right-wrap {
+  width: 320px;
+  flex-shrink: 0;
+  height: 100%;
+  overflow: hidden;
+  transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ws-right-wrap.is-collapsed {
+  width: 0;
+}
+.ws-right-wrap.is-floating {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 30;
+  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.14);
+}
+
+/* Buttons & Badges */
+.ws-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ws-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+.ws-btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+.ws-btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+.ws-btn-full { width: 100%; }
+.ws-btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
+.ws-btn-ghost { border-color: transparent; background: transparent; color: #475569; }
+.ws-btn-ghost:hover { background: #f1f5f9; border-color: transparent; color: #0f172a; }
+
+.ws-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ws-badge.info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+</style>

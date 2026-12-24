@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import LONGBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -16,7 +16,10 @@ class Base(DeclarativeBase):
 
 class PlatformSession(Base):
     __tablename__ = "platform_sessions"
-    __table_args__ = (Index("ix_platform_sessions_owner_created", "owner_id", "created_at", "id"),)
+    __table_args__ = (
+        Index("ix_platform_sessions_owner_created", "owner_id", "created_at", "id"),
+        Index("ix_platform_sessions_owner_active_pin", "owner_id", "deleted_at", "is_pinned", "updated_at", "id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     owner_id: Mapped[str] = mapped_column(String(191), nullable=False)
@@ -24,6 +27,9 @@ class PlatformSession(Base):
     mode: Mapped[str] = mapped_column(String(32), nullable=False)
     version: Mapped[int] = mapped_column(BigInteger, nullable=False, default=1)
     state_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
 
@@ -64,7 +70,7 @@ class PlatformRunEvent(Base):
         Index("ix_platform_run_events_created", "run_id", "created_at", "sequence"),
     )
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer(), "sqlite"), primary_key=True, autoincrement=True)
     run_id: Mapped[str] = mapped_column(String(36), ForeignKey("platform_runs.id"), nullable=False)
     sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
     event_type: Mapped[str] = mapped_column(String(96), nullable=False)
@@ -115,3 +121,54 @@ class ServiceCheckpointWrite(Base):
     channel: Mapped[str] = mapped_column(Text, nullable=False)
     value_type: Mapped[str] = mapped_column(String(32), nullable=False)
     value_blob: Mapped[bytes] = mapped_column(LargeBinary().with_variant(LONGBLOB(), "mysql"), nullable=False)
+
+
+class PlatformRunFeedback(Base):
+    __tablename__ = "platform_run_feedback"
+    __table_args__ = (
+        UniqueConstraint("run_id", "owner_id", name="uq_run_feedback_run_owner"),
+        Index("ix_run_feedback_stats", "capability_id", "rating", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer(), "sqlite"), primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(36), ForeignKey("platform_runs.id"), nullable=False)
+    session_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(191), nullable=False)
+    rating: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    capability_id: Mapped[str] = mapped_column(String(96), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
+
+
+class PlatformRunSuggestion(Base):
+    __tablename__ = "platform_run_suggestions"
+    __table_args__ = (Index("ix_run_suggestions_session_created", "session_id", "created_at"),)
+
+    run_id: Mapped[str] = mapped_column(String(36), ForeignKey("platform_runs.id"), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(191), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    ghost_prompt: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    follow_ups_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    model_name: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
+
+
+class PlatformWorkspaceTelemetry(Base):
+    __tablename__ = "platform_workspace_telemetry"
+    __table_args__ = (
+        Index("ix_ws_telemetry_type_created", "event_type", "created_at"),
+        Index("ix_ws_telemetry_run", "run_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer(), "sqlite"), primary_key=True, autoincrement=True)
+    owner_id: Mapped[str] = mapped_column(String(191), nullable=False)
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    payload_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive)

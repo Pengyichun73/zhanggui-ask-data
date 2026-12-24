@@ -21,7 +21,16 @@ const password = ref('')
 const newPassword = ref('')
 const confirmation = ref('')
 const visible = ref(false)
+const capsLock = ref(false)
 const busy = ref(false)
+const newPwdLenOk = computed(() => newPassword.value.length >= 12)
+const newPwdMatchOk = computed(() => confirmation.value.length > 0 && newPassword.value === confirmation.value)
+
+function onPasswordKeyup(event: KeyboardEvent) {
+  if (typeof event.getModifierState === 'function') {
+    capsLock.value = event.getModifierState('CapsLock')
+  }
+}
 const error = ref('')
 const checking = ref(true)
 const enabled = ref(false)
@@ -296,7 +305,10 @@ async function submit() {
           </div>
 
           <div class="field">
-            <label class="field-label" for="login-password">{{ changing ? '当前密码' : '密码' }}</label>
+            <div class="field-header">
+              <label class="field-label" for="login-password">{{ changing ? '当前密码' : '密码' }}</label>
+              <span v-if="capsLock" class="caps-hint" role="status">已开启大写锁定</span>
+            </div>
             <div class="input-box">
               <span class="input-icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -311,6 +323,7 @@ async function submit() {
                 maxlength="128"
                 :disabled="busy"
                 placeholder="请输入密码"
+                @keyup="onPasswordKeyup"
               />
               <button
                 type="button"
@@ -342,7 +355,16 @@ async function submit() {
                   maxlength="128"
                   :disabled="busy"
                   placeholder="请输入至少 12 位新密码"
+                  @keyup="onPasswordKeyup"
                 />
+              </div>
+              <div class="pwd-rules" aria-live="polite">
+                <span class="pwd-rule" :class="newPwdLenOk ? 'is-ok' : newPassword.length ? 'is-bad' : ''">
+                  {{ newPwdLenOk ? '✓' : '○' }} 长度 ≥ 12 位（当前 {{ newPassword.length }} 位）
+                </span>
+                <span class="pwd-rule" :class="newPwdMatchOk ? 'is-ok' : confirmation.length ? 'is-bad' : ''">
+                  {{ newPwdMatchOk ? '✓' : '○' }} 两次输入一致
+                </span>
               </div>
             </div>
             <div class="field">
@@ -361,6 +383,7 @@ async function submit() {
                   maxlength="128"
                   :disabled="busy"
                   placeholder="请再次输入新密码"
+                  @keyup="onPasswordKeyup"
                 />
               </div>
             </div>
@@ -426,9 +449,10 @@ async function submit() {
 }
 
 .login-frame {
-  width: min(100%, 1080px);
+  width: min(100%, 1180px);
+  min-height: 668px;
   display: grid;
-  grid-template-columns: minmax(0, 1.24fr) minmax(380px, 436px);
+  grid-template-columns: minmax(0, 1.38fr) minmax(380px, 444px);
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.11);
   border-radius: 16px;
@@ -713,10 +737,46 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-@media (max-width: 920px) {
+.field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.caps-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  padding: 1px 8px;
+  line-height: 1.5;
+}
+.pwd-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 2px;
+}
+.pwd-rule {
+  font-size: 11.5px;
+  color: #64748b;
+  transition: color 120ms ease;
+}
+.pwd-rule.is-ok {
+  color: #15803d;
+  font-weight: 600;
+}
+.pwd-rule.is-bad {
+  color: #b91c1c;
+}
+
+@media (max-width: 960px) {
   .login-frame {
     grid-template-columns: 1fr;
-    max-width: 450px;
+    max-width: 460px;
+    min-height: auto;
   }
   .mobile-brand {
     display: inline-flex;

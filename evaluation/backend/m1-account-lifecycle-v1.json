@@ -1,0 +1,25 @@
+{
+  "schema_version": "backend-module-acceptance.v1",
+  "module": "M1",
+  "status": "passed",
+  "runtime_evidence": ".deploy/backend-acceptance/m1-accounts/20261224T022655150494Z/report.json",
+  "mutation_evidence": ".deploy/backend-acceptance/m1-accounts/20261224T022655150494Z/mutations.json",
+  "runtime_checks_passed": 93,
+  "runner": "scripts/backend-acceptance-runtime.py --account-lifecycle --prompt-credentials",
+  "execution_scope": "local_real_http_with_application_login",
+  "business_execution_completed": true,
+  "requires": ["real_application_login", "accounts.manage", "Pillow_in_api_container", "MinIO"],
+  "preserve": ["original_account_profiles", "original_account_passwords", "original_account_roles", "catalog_and_knowledge_data"],
+  "retention": "one_randomly_named_inactive_demo_account_per_successful_run_and_auth_audit",
+  "credential_policy": "operator_password_only_in_process_memory_and_stdin_to_api_container; demo_passwords_random_in_memory; no_passwords_or_cookies_in_reports",
+  "case_groups": [
+    {"id": "management", "expected": ["super_admin_lists_and_creates_demo", "invalid_role_rejected", "duplicate_username_rejected", "creation_readback_matches"]},
+    {"id": "password", "expected": ["initial_password_must_change", "change_revokes_session", "new_password_login", "admin_reset_requires_change"]},
+    {"id": "profile", "expected": ["default_preset_switch", "name_edit_preserves_preset", "empty_update_rejected", "invalid_preset_rejected"]},
+    {"id": "avatar", "expected": ["type_spoof_rejected", "over_2MiB_rejected", "synthetic_png_upload", "webp_decode_and_headers", "other_owner_denied", "name_edit_preserves_upload", "restore_default_and_old_url_unavailable"]},
+    {"id": "authorization", "expected": ["ordinary_user_cannot_list_create_or_edit_accounts", "role_change_revokes_session", "new_role_permissions_readback", "auditor_cannot_manage_accounts"]},
+    {"id": "disable", "expected": ["admin_disables_only_demo", "disabled_session_rejected", "disabled_login_rejected", "inactive_state_readback"]},
+    {"id": "cleanup", "expected": ["lost_create_response_reconciled_by_exact_random_username", "cleanup_errors_reported", "avatar_or_logout_failure_does_not_skip_disable", "retained_demo_record_recorded"]}
+  ],
+  "not_covered": ["public_browser_secure_cookie", "Cloudflare_WAN_failure", "all_backend_modules", "product_images"]
+}

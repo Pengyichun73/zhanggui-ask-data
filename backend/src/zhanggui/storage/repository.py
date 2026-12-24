@@ -48,6 +48,7 @@ class PlatformRepository:
                 select(PlatformSession).where(
                     PlatformSession.id == session_id,
                     PlatformSession.owner_id == owner_id,
+                    PlatformSession.deleted_at.is_(None),
                 )
             )
         if record is None:
@@ -90,22 +91,107 @@ class PlatformRepository:
             ],
         }
 
-    async def list_sessions(self, owner_id: str, limit: int, cursor: str | None) -> dict[str, Any]:
+    async def list_sessions(
+        self,
+        owner_id: str,
+        limit: int = 30,
+        cursor: str | None = None,
+        *,
+        q: str | None = None,
+        pinned: bool | None = None,
+        offset: int = 0,
+    ) -> dict[str, Any]:
         cursor_values = _decode_cursor(cursor)
-        statement = select(PlatformSession).where(PlatformSession.owner_id == owner_id)
-        if cursor_values is not None:
-            created_at, record_id = cursor_values
-            statement = statement.where(
-                or_(
-                    PlatformSession.created_at < created_at,
-                    and_(PlatformSession.created_at == created_at, PlatformSession.id < record_id),
-                )
-            )
-        statement = statement.order_by(PlatformSession.created_at.desc(), PlatformSession.id.desc()).limit(limit + 1)
+        base_stmt = select(PlatformSession).where(
+            PlatformSession.owner_id == owner_id,
+            PlatformSession.deleted_at.is_(None),
+        )
+        if pinned is not None:
+            base_stmt = base_stmt.where(PlatformSession.is_pinned.is_(pinned))
+        keyword = q.strip().lower() if isinstance(q, str) and q.strip() else None
+        if keyword:
+            base_stmt = base_stmt.where(func.lower(PlatformSession.title).like(f"%{keyword}%"))
+
         async with self._sessions() as session:
+            total = int(await session.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0)
+            statement = base_stmt
+            if cursor_values is not None:
+                created_at, record_id = cursor_values
+                statement = statement.where(
+                    or_(
+                        PlatformSession.created_at < created_at,
+                        and_(PlatformSession.created_at == created_at, PlatformSession.id < record_id),
+                    )
+                )
+                statement = statement.order_by(PlatformSession.created_at.desc(), PlatformSession.id.desc()).limit(limit + 1)
+                rows = list((await session.scalars(statement)).all())
+                next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
+                return {"items": [_encode_session(record) for record in rows[:limit]], "next_cursor": next_cursor, "total": total}
+            statement = (
+                statement.order_by(
+                    PlatformSession.is_pinned.desc(),
+                    PlatformSession.updated_at.desc(),
+                    PlatformSession.id.desc(),
+                )
+                .offset(offset)
+                .limit(limit + 1)
+            )
             rows = list((await session.scalars(statement)).all())
         next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
-        return {"items": [_encode_session(record) for record in rows[:limit]], "next_cursor": next_cursor}
+        return {"items": [_encode_session(record) for record in rows[:limit]], "next_cursor": next_cursor, "total": total}
+
+    async def update_session(
+        self,
+        owner_id: str,
+        session_id: str,
+        *,
+        title: str | None = None,
+        is_pinned: bool | None = None,
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now_naive()
+        async with self._sessions() as session, session.begin():
+            record = await session.scalar(
+                select(PlatformSession)
+                .where(
+                    PlatformSession.id == session_id,
+                    PlatformSession.owner_id == owner_id,
+                    PlatformSession.deleted_at.is_(None),
+                )
+                .with_for_update()
+            )
+            if record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            if expected_version is not None and record.version != expected_version:
+                raise PlatformError("VERSION_CONFLICT", "会话已被其他操作更新，请刷新后重试。", 409)
+            if title is not None:
+                cleaned = title.strip()
+                if not cleaned or len(cleaned) > 120:
+                    raise PlatformError("INVALID_ARGUMENT", "会话标题长度必须为1至120字。", 422)
+                record.title = cleaned
+            if is_pinned is not None:
+                record.is_pinned = bool(is_pinned)
+                record.pinned_at = now if is_pinned else None
+            record.version += 1
+            record.updated_at = now
+        return _encode_session(record)
+
+    async def soft_delete_session(self, owner_id: str, session_id: str) -> None:
+        now = utc_now_naive()
+        async with self._sessions() as session, session.begin():
+            record = await session.scalar(
+                select(PlatformSession)
+                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                .with_for_update()
+            )
+            if record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            if record.deleted_at is None:
+                record.deleted_at = now
+                record.is_pinned = False
+                record.pinned_at = None
+                record.version += 1
+                record.updated_at = now
 
     async def list_messages(self, owner_id: str, session_id: str, limit: int, cursor: str | None) -> dict[str, Any]:
         await self.get_session(owner_id, session_id)
@@ -160,7 +246,11 @@ class PlatformRepository:
                     await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
                 session_record = await session.scalar(
                     select(PlatformSession)
-                    .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                    .where(
+                        PlatformSession.id == session_id,
+                        PlatformSession.owner_id == owner_id,
+                        PlatformSession.deleted_at.is_(None),
+                    )
                     .with_for_update()
                 )
                 if session_record is None:
@@ -396,7 +486,11 @@ class PlatformRepository:
             async with self._sessions() as session, session.begin():
                 session_record = await session.scalar(
                     select(PlatformSession)
-                    .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                    .where(
+                        PlatformSession.id == session_id,
+                        PlatformSession.owner_id == owner_id,
+                        PlatformSession.deleted_at.is_(None),
+                    )
                     .with_for_update()
                 )
                 if session_record is None:
@@ -498,7 +592,11 @@ class PlatformRepository:
             async with self._sessions() as session, session.begin():
                 session_record = await session.scalar(
                     select(PlatformSession)
-                    .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                    .where(
+                        PlatformSession.id == session_id,
+                        PlatformSession.owner_id == owner_id,
+                        PlatformSession.deleted_at.is_(None),
+                    )
                     .with_for_update()
                 )
                 if session_record is None:
@@ -1179,6 +1277,8 @@ def _encode_session(record: PlatformSession) -> dict[str, Any]:
         "title": record.title,
         "mode": record.mode,
         "version": record.version,
+        "is_pinned": bool(getattr(record, "is_pinned", False)),
+        "pinned_at": record.pinned_at.isoformat() if getattr(record, "pinned_at", None) else None,
         "created_at": record.created_at.isoformat(),
         "updated_at": record.updated_at.isoformat(),
     }

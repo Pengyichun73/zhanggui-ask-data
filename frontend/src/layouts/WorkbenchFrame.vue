@@ -21,23 +21,19 @@ function focusMain() {
   <div ref="element" :class="sessionLayout ? 'app-shell workspace' : 'workspace'">
     <button class="workbench-skip" type="button" :inert="modal || contentInert" @click="focusMain">跳至主要内容</button>
     <div v-if="sessionLayout" class="main-shell" :inert="contentInert">
-      <div class="nav-wrap">
-        <TopNavigation class="workbench-shared-header" :assistant-available="assistantAvailable" :opened="opened" :modal="modal" @toggle="emit('toggle', $event)">
-          <template #leading><slot name="header-leading" /></template>
-          <template #actions><slot name="header-actions" /></template>
-        </TopNavigation>
-      </div>
+      <TopNavigation :assistant-available="assistantAvailable" :opened="opened" :modal="modal" @toggle="emit('toggle', $event)">
+        <template #leading><slot name="header-leading" /></template>
+        <template #actions><slot name="header-actions" /></template>
+      </TopNavigation>
       <div v-if="$slots.toolbar" class="workbench-toolbar"><slot name="toolbar" /></div>
       <slot />
     </div>
     <template v-else>
-      <div class="nav-wrap">
-        <TopNavigation :assistant-available="assistantAvailable" :opened="opened" :modal="modal" @toggle="emit('toggle', $event)">
-          <template #leading><slot name="header-leading" /></template>
-          <template #session><slot name="session" /></template>
-          <template #actions><slot name="header-actions" /></template>
-        </TopNavigation>
-      </div>
+      <TopNavigation :assistant-available="assistantAvailable" :opened="opened" :modal="modal" @toggle="emit('toggle', $event)">
+        <template #leading><slot name="header-leading" /></template>
+        <template #session><slot name="session" /></template>
+        <template #actions><slot name="header-actions" /></template>
+      </TopNavigation>
       <slot />
     </template>
     <slot name="reference" />

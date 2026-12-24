@@ -1832,13 +1832,7 @@ button:disabled { cursor: not-allowed; }
 .brand img { object-fit: contain; flex-shrink: 0; }
 .brand { padding: 0; }
 .brand .brand-tag { max-width: 100%; }
-.topbar { position: relative; justify-content: flex-start; }
-:scope.workbench-shared-header { position: sticky; top: 0; min-height: var(--header-h); height: auto; flex-shrink: 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px 14px; padding: 8px 18px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); box-shadow: var(--rim-light); overflow: visible; z-index: 30; }
-@container workbench-shell (max-width: 760px) {
-  :scope.workbench-shared-header .brand-tag, :scope.workbench-shared-header .btn-label { display: none; }
-  :scope.workbench-shared-header { gap: var(--space-8); padding: var(--space-8); }
-  :scope.workbench-shared-header .context-trigger { max-width: 100px; white-space: normal; font-size: var(--font-auxiliary); }
-}
+.topbar { position: relative; }
 @container workbench-shell (max-width: 1120px) {
   .chat-page.is-landing .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -2088,28 +2082,27 @@ textarea.bom-note-input { min-height: 40px; max-height: 160px; resize: vertical;
   .command-results > button { scroll-behavior: auto; transition: none; }
 }
 
-/* Shell refinement: the navigation floats above the canvas while preserving
-   existing routes, permissions and page-specific layouts. */
+/* Unified flat 58px single-shell navigation bar */
 .workspace .nav-wrap {
   position: sticky;
   top: 0;
-  z-index: 40;
-  isolation: isolate;
+  z-index: 50;
   flex: 0 0 auto;
-  padding: 12px 18px 0;
+  width: 100%;
+  padding: 0;
 }
 .workspace .nav-wrap > .topbar {
-  width: min(100%, 1320px);
-  height: auto;
-  min-height: 62px;
-  margin: 0 auto;
-  padding: 8px 18px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-shell);
-  background: var(--color-surface-glass);
-  box-shadow: var(--shadow-nav);
-  backdrop-filter: blur(18px) saturate(180%);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  width: 100%;
+  height: 58px;
+  min-height: 58px;
+  max-height: 58px;
+  margin: 0;
+  padding: 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  background: var(--color-surface);
+  box-shadow: none;
   overflow: visible;
 }
 .workspace .main-shell,
@@ -2225,8 +2218,6 @@ textarea.bom-note-input { min-height: 40px; max-height: 160px; resize: vertical;
 .workspace .btn-soft:hover:not(:disabled) { background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); box-shadow: var(--shadow-btn-primary-hover); }
 
 @media (max-width: 760px) {
-  .workspace .nav-wrap { padding: 8px 10px 0; }
-  .workspace .nav-wrap > .topbar { height: auto; min-height: 60px; padding: 8px 12px; border-radius: 18px; }
   .workspace .workbench-mode-strip { margin: 8px 10px 0; }
   .workspace .unified-workbench-body { gap: 8px; padding: 8px 10px 10px; }
   .workspace .unified-workbench-stage { border-radius: var(--radius-panel); }

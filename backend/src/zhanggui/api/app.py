@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from zhanggui.api.routes.platform import router as platform_router
+from zhanggui.api.routes.workspace_intelligence import router as workspace_intelligence_router
 from zhanggui.api.routes.auth import router as auth_router
 from zhanggui.auth.middleware import ApplicationAuthMiddleware, validate_auth_configuration
 from zhanggui.api.routes.mcp import router as mcp_router
@@ -149,6 +150,7 @@ def create_app(
     from zhanggui.api.media_router import router as media_router
     app.include_router(media_router)
     app.include_router(platform_router, prefix="/api/v1")
+    app.include_router(workspace_intelligence_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(mcp_router, prefix="/api/v1")
     app.include_router(analytics_router, prefix="/api/v1")

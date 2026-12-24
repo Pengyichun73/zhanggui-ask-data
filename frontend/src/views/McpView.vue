@@ -1,23 +1,37 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
 import { resolveBaseUrl } from '../services/analytics'
-import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
+import type { McpAuditItem, McpKey, McpKeyCounts, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
 const status = ref<McpStatus | null>(null)
 const tools = ref<McpTool[]>([])
 const keys = ref<McpKey[]>([])
+const counts = ref<McpKeyCounts>({ all: 0, active: 0, revoked: 0, expired: 0 })
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(10)
+const totalPages = ref(1)
+const filterStatus = ref<'all' | 'active' | 'revoked' | 'expired'>('all')
+const searchKw = ref('')
+
 const auditLogs = ref<McpAuditItem[]>([])
 const auditNote = ref('')
-const cursor = ref<string | null>(null)
 const error = ref('')
 const keyError = ref('')
 const loading = ref(false)
+const keysLoading = ref(false)
 const busy = ref(false)
 
+// Inline 2-step confirmations
+const confirmActionId = ref('')
+const showPurgeConfirm = ref(false)
+
+// Issue Modal
+const issueModalOpen = ref(false)
 const label = ref('')
 const days = ref(30)
 const scopes = ref<string[]>(['catalog.read', 'platform.self.read'])
@@ -26,6 +40,10 @@ const keyCopied = ref(false)
 const acknowledged = ref(false)
 const issuanceUncertain = ref(false)
 
+// Right rail tabs & debug
+const clientKind = ref<'antigravity' | 'cursor' | 'claude' | 'codex'>('antigravity')
+const copyDone = ref(false)
+const auxTab = ref<'audit' | 'debug'>('audit')
 const selectedTool = ref('catalog_list_categories')
 const callArguments = ref('{}')
 const callKey = ref('')
@@ -33,8 +51,10 @@ const callError = ref('')
 const callResult = ref('')
 const calling = ref(false)
 
-const clientKind = ref<'antigravity' | 'cursor' | 'claude' | 'codex'>('antigravity')
-const copyMessage = ref('')
+let disposed = false
+const controller = new AbortController()
+let searchTimer: number | undefined
+let copyTimer: number | undefined
 
 const scopeGroups = [
   {
@@ -64,7 +84,10 @@ const scopeGroups = [
 ] as const
 
 const allScopeValues = scopeGroups.flatMap(group => group.items.map(item => item.value))
-const activeKeyCount = computed(() => keys.value.filter(item => item.active && !item.revoked_at).length)
+const cleanableCount = computed(() => counts.value.revoked + counts.value.expired)
+const quotaPct = computed(() => Math.min(100, Math.round((counts.value.active / 3) * 100)))
+const cleanablePct = computed(() => (counts.value.all ? Math.round((cleanableCount.value / counts.value.all) * 100) : 0))
+const toolOptions = computed(() => tools.value.map(t => ({ value: t.name, label: t.name })))
 
 const clientTemplates: Record<'antigravity' | 'cursor' | 'claude' | 'codex', string> = {
   antigravity: JSON.stringify(
@@ -108,10 +131,24 @@ const clientTemplates: Record<'antigravity' | 'cursor' | 'claude' | 'codex', str
 }
 const clientTemplate = computed(() => clientTemplates[clientKind.value])
 
+const message = (value: unknown) => (value instanceof Error ? value.message : '请求未完成，请重新读取状态。')
+
+function resolveKeyStatus(item: McpKey): 'active' | 'revoked' | 'expired' {
+  if (item.status) return item.status
+  if (item.revoked_at) return 'revoked'
+  return item.active ? 'active' : 'expired'
+}
+
+function formatDateShort(iso: string | null | undefined): string {
+  if (!iso) return '从未调用'
+  return iso.slice(0, 10)
+}
+
 function applyScopePreset(preset: 'basic' | 'ai' | 'all') {
   if (preset === 'basic') scopes.value = ['catalog.read', 'platform.self.read']
-  else if (preset === 'ai') scopes.value = ['catalog.read', 'platform.self.read', 'ai.submit', 'ai.result.read', 'ai.knowledge.read', 'ai.analytics.read', 'ai.service.read']
-  else scopes.value = [...allScopeValues]
+  else if (preset === 'ai') {
+    scopes.value = ['catalog.read', 'platform.self.read', 'ai.submit', 'ai.result.read', 'ai.knowledge.read', 'ai.analytics.read', 'ai.service.read']
+  } else scopes.value = [...allScopeValues]
 }
 
 async function copyIssuedKey() {
@@ -127,30 +164,41 @@ async function copyIssuedKey() {
 async function copyTemplate() {
   try {
     await navigator.clipboard.writeText(clientTemplate.value)
-    copyMessage.value = '已复制客户端配置模板，请将个人 Key 注入环境变量 ZHANGGUI_MCP_KEY。'
+    copyDone.value = true
+    window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => { copyDone.value = false }, 1500)
   } catch {
-    copyMessage.value = '复制未完成，请手动选择下方模板。'
+    copyDone.value = false
   }
 }
 
-function selectToolForDebug(tool: McpTool) {
-  selectedTool.value = tool.name
-  callArguments.value = '{}'
-  callError.value = ''
-  const panel = document.getElementById('mcp-console-panel')
-  panel?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-let disposed = false
-const controller = new AbortController()
-const message = (value: unknown) => (value instanceof Error ? value.message : '请求未完成，请重新读取状态。')
-
-async function readKeys(append = false) {
-  const value = await api.getMcpKeys(append ? cursor.value ?? undefined : undefined, controller.signal)
-  if (disposed) return
-  keys.value = append ? [...keys.value, ...value.items] : value.items
-  cursor.value = value.next_cursor
-  if (!append) issuanceUncertain.value = false
+async function readKeys() {
+  if (!status.value?.key_management_enabled) return
+  keysLoading.value = true
+  keyError.value = ''
+  try {
+    const res = await api.getMcpKeys(
+      {
+        status: filterStatus.value,
+        q: searchKw.value.trim() || undefined,
+        page: page.value,
+        page_size: pageSize.value,
+      },
+      controller.signal,
+    )
+    if (disposed) return
+    keys.value = res.items
+    total.value = res.total
+    page.value = res.page
+    pageSize.value = res.page_size
+    totalPages.value = res.total_pages
+    counts.value = res.counts
+    issuanceUncertain.value = false
+  } catch (value) {
+    if (!disposed) keyError.value = message(value)
+  } finally {
+    if (!disposed) keysLoading.value = false
+  }
 }
 
 async function refresh() {
@@ -158,10 +206,6 @@ async function refresh() {
   loading.value = true
   error.value = ''
   keyError.value = ''
-  status.value = null
-  tools.value = []
-  keys.value = []
-  cursor.value = null
   try {
     const current = await api.getMcpStatus(controller.signal)
     if (disposed) return
@@ -173,17 +217,13 @@ async function refresh() {
       selectedTool.value = catalog.items[0].name
     }
     if (current.key_management_enabled) {
-      try {
-        await readKeys()
-      } catch (value) {
-        if (!disposed) keyError.value = message(value)
-      }
+      await readKeys()
     }
     try {
-      const audits = await api.getMcpAuditLogs(20, controller.signal)
+      const logs = await api.getMcpAuditLogs(20, controller.signal)
       if (!disposed) {
-        auditLogs.value = audits.items
-        auditNote.value = audits.available ? '' : (audits.message ?? '审计日志暂不可读取。')
+        auditLogs.value = logs.items
+        auditNote.value = logs.available ? '' : (logs.message ?? '')
       }
     } catch {
       if (!disposed) auditNote.value = '审计日志暂不可读取。'
@@ -191,417 +231,610 @@ async function refresh() {
   } catch (value) {
     if (!disposed) error.value = message(value)
   } finally {
-    loading.value = false
+    if (!disposed) loading.value = false
   }
 }
 
-async function createKey() {
-  if (busy.value || loading.value || issuanceUncertain.value || !acknowledged.value || issuedKey.value || !status.value?.key_management_enabled) return
-  busy.value = true
-  keyError.value = ''
+function setStatusFilter(next: 'all' | 'active' | 'revoked' | 'expired') {
+  if (filterStatus.value === next) return
+  filterStatus.value = next
+  page.value = 1
+  confirmActionId.value = ''
+  void readKeys()
+}
+
+function goPage(next: number) {
+  if (next < 1 || next > totalPages.value || next === page.value) return
+  page.value = next
+  confirmActionId.value = ''
+  void readKeys()
+}
+
+function onPageSizeChange(event: Event) {
+  const val = Number((event.target as HTMLSelectElement).value)
+  if (!Number.isSafeInteger(val) || val < 1) return
+  pageSize.value = val
+  page.value = 1
+  void readKeys()
+}
+
+watch(searchKw, () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => {
+    page.value = 1
+    void readKeys()
+  }, 250)
+})
+
+function openIssueModal() {
+  issuedKey.value = ''
   keyCopied.value = false
-  try {
-    const value = await api.issueMcpKey({ label: label.value.trim(), scopes: scopes.value, valid_days: days.value })
-    if (disposed) return
-    issuedKey.value = value.key
-    label.value = ''
-    acknowledged.value = false
-    try {
-      await readKeys()
-    } catch (value) {
-      keyError.value = message(value)
-    }
-  } catch (value) {
-    if (!disposed) {
-      issuanceUncertain.value = true
-      acknowledged.value = false
-      keyError.value = `${message(value)} 若请求已送达但回执丢失，请先刷新本人凭据列表；不会自动重试发放。`
-    }
-  } finally {
-    busy.value = false
+  acknowledged.value = false
+  issuanceUncertain.value = false
+  keyError.value = ''
+  issueModalOpen.value = true
+}
+
+function closeIssueModal() {
+  issueModalOpen.value = false
+  if (issuedKey.value) {
+    issuedKey.value = ''
+    page.value = 1
+    void readKeys()
   }
 }
 
-async function revoke(key: McpKey) {
-  if (busy.value || !window.confirm(`撤销“${key.label}”后，持有者将无法继续通过该 Key 读取。确认撤销？`)) return
+async function submitIssue() {
+  if (busy.value || !label.value.trim() || !scopes.value.length || !acknowledged.value) return
+  busy.value = true
+  keyError.value = ''
+  issuanceUncertain.value = false
+  try {
+    const res = await api.issueMcpKey({
+      label: label.value.trim(),
+      scopes: [...scopes.value],
+      valid_days: Number(days.value) || 30,
+    })
+    if (disposed) return
+    issuedKey.value = res.key
+    keyCopied.value = false
+    label.value = ''
+    page.value = 1
+    await readKeys()
+  } catch (value) {
+    if (!disposed) {
+      keyError.value = message(value)
+      issuanceUncertain.value = true
+    }
+  } finally {
+    if (!disposed) busy.value = false
+  }
+}
+
+async function confirmRevoke(id: string) {
+  if (busy.value) return
   busy.value = true
   keyError.value = ''
   try {
-    await api.revokeMcpKey(key.id)
-    if (!disposed) {
-      issuedKey.value = ''
-      await readKeys()
-    }
+    await api.revokeMcpKey(id)
+    confirmActionId.value = ''
+    await readKeys()
   } catch (value) {
     if (!disposed) keyError.value = message(value)
   } finally {
-    busy.value = false
+    if (!disposed) busy.value = false
   }
 }
 
-async function moreKeys() {
-  if (busy.value || !cursor.value) return
+async function confirmDelete(id: string) {
+  if (busy.value) return
   busy.value = true
+  keyError.value = ''
   try {
-    await readKeys(true)
+    await api.deleteMcpKey(id)
+    confirmActionId.value = ''
+    if (keys.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    await readKeys()
   } catch (value) {
     if (!disposed) keyError.value = message(value)
   } finally {
-    busy.value = false
+    if (!disposed) busy.value = false
   }
 }
 
-async function callTool() {
-  if (calling.value || !status.value?.console_read_enabled) return
+async function confirmPurgeInactive() {
+  if (busy.value) return
+  busy.value = true
+  keyError.value = ''
+  try {
+    await api.purgeRevokedMcpKeys(true)
+    showPurgeConfirm.value = false
+    page.value = 1
+    await readKeys()
+  } catch (value) {
+    if (!disposed) keyError.value = message(value)
+  } finally {
+    if (!disposed) busy.value = false
+  }
+}
+
+async function runDebugCall() {
+  if (calling.value || !selectedTool.value || !callKey.value.trim()) return
   callError.value = ''
   callResult.value = ''
-  let argumentsValue: unknown
+  let parsed: Record<string, unknown> = {}
   try {
-    if (new TextEncoder().encode(callArguments.value).length > 16384) throw new Error('参数超过 16KiB，请缩小查询范围。')
-    argumentsValue = JSON.parse(callArguments.value)
-    if (!argumentsValue || typeof argumentsValue !== 'object' || Array.isArray(argumentsValue)) throw new Error('参数必须是 JSON 对象。')
-    if (!tools.value.some(tool => tool.name === selectedTool.value)) throw new Error('请选择当前已登记工具。')
-    if (!/^zg_mcp_[A-Za-z0-9_-]{43}$/.test(callKey.value)) throw new Error('请填写有效格式的本人 MCP Key（zg_mcp_...）。')
-  } catch (value) {
-    callError.value = message(value)
+    parsed = callArguments.value.trim() ? JSON.parse(callArguments.value) : {}
+  } catch {
+    callError.value = '参数必须是合法 JSON 对象。'
     return
   }
   calling.value = true
-  const key = callKey.value
-  callKey.value = ''
   try {
-    const value = await api.callMcpTool(selectedTool.value, argumentsValue as Record<string, unknown>, key, controller.signal)
-    if (!disposed) {
-      callResult.value = JSON.stringify(value.result, null, 2)
-      try {
-        const audits = await api.getMcpAuditLogs(20, controller.signal)
-        if (!disposed && audits.available) auditLogs.value = audits.items
-      } catch {
-        // 审计刷新失败不影响主结果展示
-      }
-    }
+    const res = await api.callMcpTool(selectedTool.value, parsed, callKey.value.trim(), controller.signal)
+    if (!disposed) callResult.value = JSON.stringify(res.result, null, 2)
   } catch (value) {
     if (!disposed) callError.value = message(value)
   } finally {
-    calling.value = false
+    if (!disposed) calling.value = false
   }
 }
 
-onMounted(refresh)
+onMounted(() => void refresh())
 onScopeDispose(() => {
   disposed = true
+  window.clearTimeout(searchTimer)
+  window.clearTimeout(copyTimer)
   controller.abort()
-  issuedKey.value = ''
-  callKey.value = ''
-  callResult.value = ''
 })
 </script>
 
 <template>
-  <section class="page-view mcp-page">
-    <div class="page-heading">
+  <main class="mcp-page">
+    <header class="view-header">
       <div>
-        <span class="mcp-eyebrow">MCP 开放平台</span>
-        <h1>MCP 服务与凭据控制台</h1>
-        <p>签发与管理个人 MCP API Key，接入外部 AI 客户端并在线调试受控业务工具。</p>
+        <span class="mcp-eyebrow">MCP STREAMABLE HTTP · CREDENTIAL GOVERNANCE</span>
+        <h1>MCP 接入与凭据管理</h1>
+        <p class="view-subtitle">管理个人只读 API Key、客户端接入配置与工具调试；已撤销/已过期凭据支持单独或一键清理，不再无限堆积</p>
       </div>
-      <div class="heading-actions">
-        <span :class="['mcp-badge', status?.enabled ? 'completed' : !status && !loading ? 'failed' : 'neutral']">
-          <span class="badge-dot" aria-hidden="true"></span>
-          <span>{{ loading ? '读取中' : !status ? '状态不可读取' : status.enabled ? 'MCP 服务已启用' : 'MCP 服务未启用' }}</span>
-        </span>
-        <button class="mcp-btn" type="button" :disabled="loading || busy" @click="refresh">刷新状态</button>
+      <div class="inline-actions">
+        <button type="button" class="mcp-btn" :disabled="loading" @click="refresh">
+          <span v-if="loading" class="spinner" aria-hidden="true"></span>
+          <span>{{ loading ? '同步中…' : '刷新状态' }}</span>
+        </button>
+        <button
+          v-if="status?.key_management_enabled"
+          type="button"
+          class="mcp-btn mcp-btn-primary"
+          @click="openIssueModal"
+        >
+          + 签发新凭据
+        </button>
       </div>
-    </div>
+    </header>
 
-    <p v-if="error" class="mcp-alert" role="alert">{{ error }}</p>
+    <WorkbenchEmptyState
+      v-if="error"
+      title="MCP 状态暂不可读取"
+      :description="error"
+      action-label="重新读取"
+      @action="refresh"
+    />
 
-    <section class="mcp-stats-grid" aria-label="MCP 运行概览">
-      <article class="mcp-panel mcp-stat-card">
-        <span class="mcp-stat-label">服务状态</span>
-        <strong class="mcp-stat-value">{{ status?.enabled ? '运行中' : loading ? '检测中' : '未启用' }}</strong>
-        <span class="mcp-stat-sub">SDK {{ status?.sdk_version ?? '—' }} · {{ status?.sdk_compatible ? '版本匹配' : '待核对' }}</span>
-      </article>
-      <article class="mcp-panel mcp-stat-card">
-        <span class="mcp-stat-label">有效 API Key</span>
-        <strong class="mcp-stat-value">{{ activeKeyCount }} / 3</strong>
-        <span class="mcp-stat-sub">{{ status?.key_management_enabled ? '支持创建与撤销' : '凭据管理未开启' }}</span>
-      </article>
-      <article class="mcp-panel mcp-stat-card">
-        <span class="mcp-stat-label">已开放工具</span>
-        <strong class="mcp-stat-value">{{ status?.registered_tools ?? tools.length }}</strong>
-        <span class="mcp-stat-sub">Resources {{ status?.registered_resources ?? 0 }} · Prompts {{ status?.registered_prompts ?? 0 }}</span>
-      </article>
-      <article class="mcp-panel mcp-stat-card">
-        <span class="mcp-stat-label">接入端点</span>
-        <strong class="mcp-stat-value mcp-stat-endpoint">Streamable HTTP</strong>
-        <span class="mcp-stat-sub"><code>https://ask-mcp.takagihub.online/mcp</code></span>
-      </article>
-    </section>
+    <template v-else>
+      <!-- 4-Card KPI Strip -->
+      <section class="kpi-grid" aria-label="MCP 运行与凭据配额概览">
+        <article class="mcp-panel kpi-card">
+          <div class="kpi-top">
+            <span>有效凭据配额</span>
+            <span class="mcp-badge info mono">{{ counts.active }} / 3</span>
+          </div>
+          <div class="kpi-val">{{ counts.active }} 把生效中</div>
+          <div class="progress-track"><div class="progress-fill" :style="{ width: `${quotaPct}%` }"></div></div>
+        </article>
 
-    <div class="mcp-main-grid">
-      <section class="mcp-panel mcp-card" aria-labelledby="mcp-keys-heading">
-        <div>
-          <h2 id="mcp-keys-heading">个人 API 密钥管理</h2>
-          <p class="mcp-card-sub">每个账号最多同时持有 3 把有效密钥；完整明文仅在创建成功时展示一次。</p>
-        </div>
+        <article class="mcp-panel kpi-card">
+          <div class="kpi-top">
+            <span>可清理失效凭据</span>
+            <span class="mcp-badge warning">已撤销 / 已过期</span>
+          </div>
+          <div class="kpi-val">{{ cleanableCount }} 把</div>
+          <div class="progress-track"><div class="progress-fill is-amber" :style="{ width: `${cleanablePct}%` }"></div></div>
+        </article>
 
-        <p v-if="status && !status.key_management_enabled" class="muted-small">
-          当前环境未开启 <code>MCP_KEY_MANAGEMENT_ENABLED</code>，请联系管理员开启后再创建密钥。
-        </p>
+        <article class="mcp-panel kpi-card">
+          <div class="kpi-top">
+            <span>已注册 MCP 工具</span>
+            <span class="mcp-badge success">Streamable HTTP</span>
+          </div>
+          <div class="kpi-val">{{ status?.registered_tools ?? tools.length }} 个工具</div>
+          <span class="muted-small">含目录查询、知识库溯源与受控问数</span>
+        </article>
 
-        <template v-else>
-          <p v-if="keyError" class="mcp-alert" role="alert">{{ keyError }}</p>
+        <article class="mcp-panel kpi-card">
+          <div class="kpi-top">
+            <span>服务运行状态</span>
+            <span :class="['mcp-badge', status?.enabled ? 'success' : 'warning']">{{ status?.enabled ? '就绪' : '未启用' }}</span>
+          </div>
+          <div class="kpi-val kpi-val-sm">
+            SDK {{ status?.sdk_version ? `v${status.sdk_version}` : '—' }} · {{ status?.enabled ? '已连接' : '待启用' }}
+          </div>
+          <span class="muted-small">删除失效凭据不影响历史审计留痕</span>
+        </article>
+      </section>
 
-          <div v-if="issuedKey" class="mcp-issued" role="status">
-            <div class="mcp-issued-top">
-              <strong>新密钥已创建（仅本次展示）</strong>
+      <!-- Main 2-Column Split -->
+      <section class="mcp-split">
+        <!-- LEFT: Paginated Credentials Manager -->
+        <section class="mcp-panel cred-panel" aria-label="个人凭据列表与分页治理">
+          <template v-if="status && !status.key_management_enabled">
+            <div class="empty-pad">
+              <WorkbenchEmptyState
+                title="个人凭据管理尚未开放"
+                description="请联系管理员在服务端开启 MCP_KEY_MANAGEMENT_ENABLED 后重试。"
+              />
+            </div>
+          </template>
+          <template v-else>
+            <div class="cred-toolbar">
+              <div class="seg-tabs" role="tablist" aria-label="按状态筛选凭据">
+                <button type="button" :class="['seg-tab', { 'is-active': filterStatus === 'all' }]" @click="setStatusFilter('all')">
+                  全部 ({{ counts.all }})
+                </button>
+                <button type="button" :class="['seg-tab', { 'is-active': filterStatus === 'active' }]" @click="setStatusFilter('active')">
+                  生效中 ({{ counts.active }})
+                </button>
+                <button type="button" :class="['seg-tab', { 'is-active': filterStatus === 'revoked' }]" @click="setStatusFilter('revoked')">
+                  已撤销 ({{ counts.revoked }})
+                </button>
+                <button type="button" :class="['seg-tab', { 'is-active': filterStatus === 'expired' }]" @click="setStatusFilter('expired')">
+                  已过期 ({{ counts.expired }})
+                </button>
+              </div>
+              <div class="cred-toolbar-right">
+                <div class="input-box search-box">
+                  <input v-model="searchKw" type="text" maxlength="80" placeholder="搜索凭据名称或前缀…" autocomplete="off" />
+                </div>
+                <button
+                  type="button"
+                  class="mcp-btn mcp-btn-sm mcp-btn-danger"
+                  :disabled="cleanableCount === 0 || busy"
+                  @click="showPurgeConfirm = true"
+                >
+                  一键清理失效 ({{ cleanableCount }})
+                </button>
+              </div>
+            </div>
+
+            <div v-if="showPurgeConfirm" class="cred-subbar" role="alert">
+              <span class="purge-warn">确认永久删除全部已撤销与已过期凭据？历史审计日志将保留，生效中凭据不受影响。</span>
               <div class="inline-actions">
-                <button class="mcp-btn mcp-btn-primary mcp-btn-sm" type="button" @click="copyIssuedKey">{{ keyCopied ? '已复制' : '复制完整 Key' }}</button>
-                <button class="mcp-btn mcp-btn-sm" type="button" @click="issuedKey = ''; keyCopied = false">已保存，隐藏</button>
+                <button type="button" class="mcp-btn mcp-btn-sm mcp-btn-danger" :disabled="busy" @click="confirmPurgeInactive">
+                  <span v-if="busy" class="spinner" aria-hidden="true"></span>
+                  <span>确认永久清理</span>
+                </button>
+                <button type="button" class="mcp-btn mcp-btn-sm" :disabled="busy" @click="showPurgeConfirm = false">取消</button>
               </div>
             </div>
-            <code class="mcp-issued-code">{{ issuedKey }}</code>
-            <p class="muted-small">请立即保存至客户端环境变量 <code>ZHANGGUI_MCP_KEY</code>；离开此页后无法再次查看明文。</p>
-          </div>
 
-          <form class="mcp-key-form" @submit.prevent="createKey">
-            <div class="mcp-form-row">
-              <div class="field">
-                <label for="mcp-key-label">凭据名称</label>
+            <p v-if="keyError" class="inline-error" role="alert">{{ keyError }}</p>
+
+            <div class="cred-table-wrap">
+              <table class="cred-table">
+                <thead>
+                  <tr>
+                    <th>凭据名称 / 前缀</th>
+                    <th>状态</th>
+                    <th>授权范围</th>
+                    <th>有效期 / 最近调用</th>
+                    <th style="text-align: right;">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="keysLoading">
+                    <td colspan="5" class="table-empty">正在读取凭据列表…</td>
+                  </tr>
+                  <tr v-else-if="!keys.length">
+                    <td colspan="5" class="table-empty">当前筛选条件下暂无凭据记录。</td>
+                  </tr>
+                  <tr v-for="item in keys" v-else :key="item.id" :class="{ 'is-inactive': resolveKeyStatus(item) !== 'active' }">
+                    <td>
+                      <strong class="key-label">{{ item.label }}</strong>
+                      <span class="mono muted-small">{{ item.key_prefix }}…</span>
+                    </td>
+                    <td>
+                      <span v-if="resolveKeyStatus(item) === 'active'" class="mcp-badge success">生效中</span>
+                      <span v-else-if="resolveKeyStatus(item) === 'revoked'" class="mcp-badge danger">已撤销</span>
+                      <span v-else class="mcp-badge warning">已过期</span>
+                    </td>
+                    <td>
+                      <div class="scope-chips">
+                        <span v-for="s in item.scopes.slice(0, 2)" :key="s" class="scope-chip">{{ s }}</span>
+                        <span v-if="item.scopes.length > 2" class="scope-chip">+{{ item.scopes.length - 2 }}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="mono date-main">到期 {{ formatDateShort(item.expires_at) }}</div>
+                      <div class="muted-small">最近：{{ formatDateShort(item.last_used_at) }}</div>
+                    </td>
+                    <td style="text-align: right;">
+                      <template v-if="resolveKeyStatus(item) === 'active'">
+                        <button
+                          v-if="confirmActionId === `rev:${item.id}`"
+                          type="button"
+                          class="mcp-btn mcp-btn-sm mcp-btn-danger"
+                          :disabled="busy"
+                          @click="confirmRevoke(item.id)"
+                        >
+                          确认撤销
+                        </button>
+                        <button
+                          v-else
+                          type="button"
+                          class="mcp-btn mcp-btn-sm"
+                          :disabled="busy"
+                          @click="confirmActionId = `rev:${item.id}`"
+                        >
+                          撤销
+                        </button>
+                      </template>
+                      <template v-else>
+                        <button
+                          v-if="confirmActionId === `del:${item.id}`"
+                          type="button"
+                          class="mcp-btn mcp-btn-sm mcp-btn-danger"
+                          :disabled="busy"
+                          @click="confirmDelete(item.id)"
+                        >
+                          确认彻底删除
+                        </button>
+                        <button
+                          v-else
+                          type="button"
+                          class="mcp-btn mcp-btn-sm mcp-btn-danger"
+                          :disabled="busy"
+                          @click="confirmActionId = `del:${item.id}`"
+                        >
+                          彻底删除
+                        </button>
+                      </template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pager-bar">
+              <span>共 {{ total }} 条 · 当前第 {{ page }} / {{ totalPages }} 页</span>
+              <div class="pager-right">
+                <label class="page-size-label">
+                  <span>每页</span>
+                  <select :value="pageSize" @change="onPageSizeChange">
+                    <option :value="10">10 条</option>
+                    <option :value="20">20 条</option>
+                    <option :value="50">50 条</option>
+                  </select>
+                </label>
+                <div class="pager-nums">
+                  <button type="button" class="mcp-btn mcp-btn-sm" :disabled="page <= 1 || keysLoading" @click="goPage(page - 1)">上一页</button>
+                  <button
+                    v-for="p in totalPages"
+                    :key="p"
+                    type="button"
+                    :class="['page-num', { 'is-current': p === page }]"
+                    :disabled="keysLoading"
+                    @click="goPage(p)"
+                  >
+                    {{ p }}
+                  </button>
+                  <button type="button" class="mcp-btn mcp-btn-sm" :disabled="page >= totalPages || keysLoading" @click="goPage(page + 1)">下一页</button>
+                </div>
+              </div>
+            </div>
+          </template>
+        </section>
+
+        <!-- RIGHT: Client Config + Audit/Debug Dual Tab -->
+        <aside class="side-stack">
+          <section class="mcp-panel side-card">
+            <div class="side-card-head">
+              <h2>客户端快速接入</h2>
+              <button type="button" :class="['mcp-btn', 'mcp-btn-sm', { 'mcp-btn-success': copyDone }]" @click="copyTemplate">
+                {{ copyDone ? '已复制 ✓' : '复制配置' }}
+              </button>
+            </div>
+            <div class="seg-tabs">
+              <button type="button" :class="['seg-tab', { 'is-active': clientKind === 'antigravity' }]" @click="clientKind = 'antigravity'">Antigravity</button>
+              <button type="button" :class="['seg-tab', { 'is-active': clientKind === 'cursor' }]" @click="clientKind = 'cursor'">Cursor</button>
+              <button type="button" :class="['seg-tab', { 'is-active': clientKind === 'claude' }]" @click="clientKind = 'claude'">Claude</button>
+              <button type="button" :class="['seg-tab', { 'is-active': clientKind === 'codex' }]" @click="clientKind = 'codex'">Codex</button>
+            </div>
+            <pre class="code-box">{{ clientTemplate }}</pre>
+          </section>
+
+          <section id="mcp-console-panel" class="mcp-panel side-card">
+            <div class="side-card-head">
+              <div class="seg-tabs">
+                <button type="button" :class="['seg-tab', { 'is-active': auxTab === 'audit' }]" @click="auxTab = 'audit'">
+                  最近审计 ({{ auditLogs.length }})
+                </button>
+                <button type="button" :class="['seg-tab', { 'is-active': auxTab === 'debug' }]" @click="auxTab = 'debug'">
+                  在线调试
+                </button>
+              </div>
+              <span class="mcp-badge">只读隔离</span>
+            </div>
+
+            <div v-if="auxTab === 'audit'" class="audit-list">
+              <p v-if="auditNote" class="muted-small">{{ auditNote }}</p>
+              <p v-else-if="!auditLogs.length" class="muted-small">暂无调用审计记录。</p>
+              <div v-for="log in auditLogs.slice(0, 8)" :key="log.id" class="audit-item">
+                <div>
+                  <strong class="mono">{{ log.tool_name }}</strong>
+                  <div class="muted-small">{{ log.scope }} · {{ log.duration_ms }}ms</div>
+                </div>
+                <span :class="['mcp-badge', log.outcome === 'success' ? 'success' : 'danger']">{{ log.outcome }}</span>
+              </div>
+            </div>
+
+            <div v-else class="debug-panel">
+              <template v-if="!status?.console_read_enabled">
+                <p class="muted-small">在线受控调试未开放。</p>
+              </template>
+              <template v-else>
+                <AppSelect v-model="selectedTool" :options="toolOptions" aria-label="选择调试工具" />
                 <div class="input-box">
-                  <input id="mcp-key-label" v-model="label" required maxlength="80" placeholder="例如：Cursor 本地开发 / Antigravity" autocomplete="off" :disabled="busy" />
+                  <input v-model="callKey" type="password" placeholder="粘贴个人 API Key (zg_mcp_...)" autocomplete="off" />
                 </div>
-              </div>
-              <div class="field">
-                <label for="mcp-key-days">有效期（天）</label>
-                <div class="days-wrap">
-                  <div class="input-box">
-                    <input id="mcp-key-days" v-model.number="days" required type="number" min="1" max="90" step="1" :disabled="busy" />
-                  </div>
-                  <div class="preset-pills">
-                    <button type="button" :class="{ active: days === 7 }" :disabled="busy" @click="days = 7">7天</button>
-                    <button type="button" :class="{ active: days === 30 }" :disabled="busy" @click="days = 30">30天</button>
-                    <button type="button" :class="{ active: days === 90 }" :disabled="busy" @click="days = 90">90天</button>
-                  </div>
+                <div class="input-box">
+                  <input v-model="callArguments" class="mono" type="text" placeholder='JSON 参数，如 {"limit": 5}' />
                 </div>
-              </div>
+                <button
+                  type="button"
+                  class="mcp-btn mcp-btn-primary mcp-btn-sm"
+                  :disabled="calling || !callKey.trim()"
+                  @click="runDebugCall"
+                >
+                  <span v-if="calling" class="spinner" aria-hidden="true"></span>
+                  <span>{{ calling ? '调用中…' : '执行只读调试调用' }}</span>
+                </button>
+                <p v-if="callError" class="inline-error" role="alert">{{ callError }}</p>
+                <pre v-if="callResult" class="code-box debug-result">{{ callResult }}</pre>
+              </template>
             </div>
-
-            <fieldset class="scopes-box" :disabled="busy">
-              <div class="scopes-head">
-                <strong>授权范围（最小权限原则）</strong>
-                <div class="scope-presets">
-                  <button type="button" class="link-btn" @click="applyScopePreset('basic')">基础只读</button>
-                  <button type="button" class="link-btn" @click="applyScopePreset('ai')">常用 AI 套件</button>
-                  <button type="button" class="link-btn" @click="applyScopePreset('all')">全部只读权限</button>
-                </div>
-              </div>
-              <div class="scope-groups">
-                <div v-for="group in scopeGroups" :key="group.title">
-                  <span class="scope-group-title">{{ group.title }}</span>
-                  <div class="scope-list">
-                    <label v-for="item in group.items" :key="item.value" class="checkbox-label">
-                      <input v-model="scopes" type="checkbox" :value="item.value" />
-                      <span>{{ item.label }}</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-            </fieldset>
-
-            <label class="checkbox-label ack-label">
-              <input v-model="acknowledged" type="checkbox" :disabled="busy" />
-              <span>我确认外部客户端将获得所选只读权限，并会妥善保管 API Key。</span>
-            </label>
-
-            <p v-if="issuanceUncertain" class="mcp-alert mcp-alert-warn" role="status">
-              上次创建回执未确认，请先点击顶部“刷新状态”核对列表后再操作。
-            </p>
-
-            <div class="inline-actions">
-              <button
-                class="mcp-btn mcp-btn-primary"
-                type="submit"
-                :disabled="busy || loading || issuanceUncertain || !acknowledged || !scopes.length || !label.trim() || !!issuedKey"
-              >
-                {{ busy ? '创建中…' : '创建 API Key' }}
-              </button>
-            </div>
-          </form>
-
-          <div class="key-list">
-            <h3>已有凭据（{{ keys.length }}）</h3>
-            <p v-if="!keys.length" class="muted-small">暂无个人 API Key，可在上方创建第一把凭据。</p>
-            <article v-for="key in keys" :key="key.id" class="key-item">
-              <div class="key-meta">
-                <div class="key-title-row">
-                  <strong>{{ key.label }}</strong>
-                  <span :class="['mcp-badge', key.revoked_at ? 'failed' : key.active ? 'completed' : 'neutral']">
-                    {{ key.revoked_at ? '已撤销' : key.active ? '有效' : '已过期' }}
-                  </span>
-                </div>
-                <p class="key-prefix"><code>{{ key.key_prefix }}…</code> · 到期（UTC）：{{ key.expires_at }}</p>
-                <div class="scope-tags">
-                  <span v-for="scope in key.scopes" :key="scope" class="scope-tag">{{ scope }}</span>
-                </div>
-              </div>
-              <button class="mcp-btn mcp-btn-sm" type="button" :disabled="busy || loading || !!key.revoked_at" @click="revoke(key)">
-                {{ key.revoked_at ? '已撤销' : '撤销' }}
-              </button>
-            </article>
-            <button v-if="cursor" class="mcp-btn" type="button" :disabled="busy || loading" @click="moreKeys">加载更多凭据</button>
-          </div>
-        </template>
+          </section>
+        </aside>
       </section>
+    </template>
 
-      <section class="mcp-panel mcp-card" aria-labelledby="mcp-templates-heading">
-        <div>
-          <h2 id="mcp-templates-heading">外部客户端快速接入</h2>
-          <p class="mcp-card-sub">选择你的 AI 客户端并复制配置，通过环境变量 <code>ZHANGGUI_MCP_KEY</code> 注入上方创建的 API Key。</p>
+    <!-- Issue New Credential Modal -->
+    <div v-if="issueModalOpen" class="modal-backdrop" @click.self="closeIssueModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="issue-modal-title">
+        <div class="side-card-head">
+          <h2 id="issue-modal-title">签发新的个人 MCP 凭据</h2>
+          <button type="button" class="mcp-btn mcp-btn-sm" @click="closeIssueModal">关闭</button>
         </div>
 
-        <div class="mode-tabs" role="group" aria-label="选择客户端类型">
-          <button type="button" :class="{ active: clientKind === 'antigravity' }" @click="clientKind = 'antigravity'">Antigravity</button>
-          <button type="button" :class="{ active: clientKind === 'cursor' }" @click="clientKind = 'cursor'">Cursor</button>
-          <button type="button" :class="{ active: clientKind === 'claude' }" @click="clientKind = 'claude'">Claude Desktop</button>
-          <button type="button" :class="{ active: clientKind === 'codex' }" @click="clientKind = 'codex'">Codex</button>
-        </div>
-
-        <pre class="code-block">{{ clientTemplate }}</pre>
-
-        <div class="inline-actions">
-          <button class="mcp-btn" type="button" @click="copyTemplate">复制当前客户端配置</button>
-          <span v-if="copyMessage" class="muted-small" role="status">{{ copyMessage }}</span>
-        </div>
-
-        <div class="safety-box">
-          <h3>安全边界</h3>
-          <ul>
-            <li><strong>身份绑定</strong>：网页调试时，API Key 归属必须与当前登录账号一致。</li>
-            <li><strong>只读隔离</strong>：不开放订单、退款、售后状态变更或知识库写入。</li>
-            <li><strong>随时可撤</strong>：单把 Key 泄露可立即撤销，不影响网页登录与其它 Key。</li>
-          </ul>
-        </div>
-      </section>
-    </div>
-
-    <div class="mcp-sections">
-      <section class="mcp-panel mcp-card" aria-labelledby="mcp-tools-heading">
-        <h2 id="mcp-tools-heading">已注册工具目录（{{ tools.length }}）</h2>
-        <WorkbenchEmptyState
-          v-if="!tools.length"
-          icon="file-text"
-          title="暂未读取到工具定义"
-          description="请点击顶部“刷新状态”重新获取后端已注册的 MCP 工具列表。"
-          action-label="回到工作台"
-          action-href="#/workspace"
-        />
-        <div v-else class="tool-list">
-          <article v-for="tool in tools" :key="tool.name" class="tool-item">
-            <div class="tool-top">
-              <div>
-                <h3><code>{{ tool.name }}</code></h3>
-                <p>{{ tool.description }}</p>
-              </div>
-              <button class="mcp-btn mcp-btn-sm" type="button" @click="selectToolForDebug(tool)">填入调试</button>
-            </div>
-            <div class="tool-foot">
-              <div><span class="scope-tag">{{ tool.required_scope }}</span></div>
-              <details>
-                <summary>查看参数 Schema</summary>
-                <pre class="code-block schema-code">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
-              </details>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section id="mcp-console-panel" class="mcp-panel mcp-card" aria-labelledby="mcp-debug-heading">
-        <div>
-          <h2 id="mcp-debug-heading">在线受控调试</h2>
-          <p class="mcp-card-sub">使用本人 API Key 直接调用已登记工具，实时校验权限与返回结构；Key 仅本次发送，不写入浏览器存储。</p>
-        </div>
-        <p v-if="!status?.console_read_enabled" class="muted-small">当前环境未开放控制台调用。</p>
-        <form v-else class="mcp-key-form" @submit.prevent="callTool">
-          <div class="field">
-            <span>目标工具</span>
-            <AppSelect
-              v-model="selectedTool"
-              aria-label="选择目标工具"
-              :disabled="calling"
-              :options="tools.map(tool => ({ value: tool.name, label: tool.name }))"
-            />
-          </div>
-          <div class="field">
-            <label for="mcp-args-input">JSON 参数</label>
-            <div class="input-box">
-              <textarea id="mcp-args-input" v-model="callArguments" rows="4" maxlength="16384" spellcheck="false" :disabled="calling" />
-            </div>
-          </div>
-          <div class="field">
-            <label for="mcp-call-key">本人 MCP Key</label>
-            <div class="input-box">
-              <input id="mcp-call-key" v-model="callKey" type="password" placeholder="zg_mcp_..." autocomplete="off" maxlength="60" :disabled="calling" />
-            </div>
-          </div>
+        <div v-if="issuedKey" class="issued-secret-box">
+          <strong>凭据已签发（仅展示一次，请立即复制保存）：</strong>
+          <code class="mono secret-code">{{ issuedKey }}</code>
           <div class="inline-actions">
-            <button class="mcp-btn mcp-btn-primary" type="submit" :disabled="calling || !callKey">
-              {{ calling ? '调用中…' : '执行调用' }}
+            <button type="button" :class="['mcp-btn', 'mcp-btn-sm', { 'mcp-btn-success': keyCopied }]" @click="copyIssuedKey">
+              {{ keyCopied ? '已复制完整 Key ✓' : '复制完整 Key' }}
             </button>
-            <button v-if="callResult" class="mcp-btn" type="button" @click="callResult = ''">清除结果</button>
+            <button type="button" class="mcp-btn mcp-btn-sm" @click="closeIssueModal">已保存，关闭</button>
+          </div>
+        </div>
+
+        <form v-else class="issue-form" @submit.prevent="submitIssue">
+          <div class="field">
+            <label for="mcp-key-label">凭据名称（1–80 字）</label>
+            <div class="input-box">
+              <input id="mcp-key-label" v-model="label" type="text" maxlength="80" required placeholder="例如：Antigravity 本地开发机" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="mcp-key-days">有效期（1–90 天）</label>
+            <div class="days-row">
+              <div class="input-box" style="width: 110px;">
+                <input id="mcp-key-days" v-model.number="days" type="number" min="1" max="90" required />
+              </div>
+              <button type="button" class="mcp-btn mcp-btn-sm" @click="days = 7">7 天</button>
+              <button type="button" class="mcp-btn mcp-btn-sm" @click="days = 30">30 天</button>
+              <button type="button" class="mcp-btn mcp-btn-sm" @click="days = 90">90 天</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="side-card-head">
+              <label>只读权限范围（最小权限原则）</label>
+              <div class="inline-actions">
+                <button type="button" class="mcp-btn mcp-btn-sm" @click="applyScopePreset('basic')">基础只读</button>
+                <button type="button" class="mcp-btn mcp-btn-sm" @click="applyScopePreset('ai')">常用 AI</button>
+                <button type="button" class="mcp-btn mcp-btn-sm" @click="applyScopePreset('all')">全部</button>
+              </div>
+            </div>
+            <div v-for="group in scopeGroups" :key="group.title" class="scope-group">
+              <span class="scope-group-title">{{ group.title }}</span>
+              <div class="scope-check-grid">
+                <label v-for="item in group.items" :key="item.value" class="scope-check">
+                  <input v-model="scopes" type="checkbox" :value="item.value" />
+                  <span>{{ item.label }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <label class="ack-row">
+            <input v-model="acknowledged" type="checkbox" />
+            <span>我已知悉：明文凭据仅展示一次，丢失需撤销后重新签发。</span>
+          </label>
+
+          <p v-if="issuanceUncertain" class="inline-error" role="alert">签发请求未收到确认回执，请先关闭弹窗刷新列表核对，切勿盲目重复提交。</p>
+          <p v-else-if="keyError" class="inline-error" role="alert">{{ keyError }}</p>
+
+          <div class="modal-foot">
+            <button type="button" class="mcp-btn" @click="closeIssueModal">取消</button>
+            <button
+              type="submit"
+              class="mcp-btn mcp-btn-primary"
+              :disabled="busy || !label.trim() || !scopes.length || !acknowledged"
+            >
+              <span v-if="busy" class="spinner" aria-hidden="true"></span>
+              <span>{{ busy ? '签发中…' : '确认签发' }}</span>
+            </button>
           </div>
         </form>
-        <p v-if="callError" class="mcp-alert" role="alert">{{ callError }}</p>
-        <pre v-if="callResult" class="code-block" aria-label="工具返回结果">{{ callResult }}</pre>
-      </section>
+      </div>
     </div>
-
-    <section class="mcp-panel mcp-card" aria-labelledby="mcp-audit-heading">
-      <div>
-        <h2 id="mcp-audit-heading">本人 MCP 调用审计（最近 20 条）</h2>
-        <p class="mcp-card-sub">记录通过外部客户端或在线控制台发起的本人工具调用。</p>
-      </div>
-      <p v-if="auditNote" class="muted-small">{{ auditNote }}</p>
-      <p v-else-if="!auditLogs.length" class="muted-small">暂无调用记录；通过外部客户端或上方调试面板调用工具后会在此展示。</p>
-      <div v-else class="audit-table-scroll">
-        <table class="audit-table">
-          <thead>
-            <tr>
-              <th>工具</th>
-              <th>权限</th>
-              <th>结果</th>
-              <th>耗时</th>
-              <th>时间（UTC）</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in auditLogs" :key="item.id">
-              <td><code>{{ item.tool_name }}</code></td>
-              <td><span class="scope-tag">{{ item.scope }}</span></td>
-              <td>
-                <span :class="['mcp-badge', item.outcome === 'completed' ? 'completed' : 'failed']">
-                  {{ item.outcome === 'completed' ? '成功' : item.error_code || item.outcome }}
-                </span>
-              </td>
-              <td class="mono">{{ item.duration_ms }} ms</td>
-              <td class="mono muted-cell"><time>{{ item.created_at }}</time></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </section>
+  </main>
 </template>
 
 <style scoped>
 .mcp-page {
-  max-width: 1260px;
+  max-width: 1360px;
   width: 100%;
   margin: 0 auto;
   display: grid;
+  gap: 18px;
+}
+
+.view-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: 16px;
-  min-width: 0;
+  flex-wrap: wrap;
+}
+.mcp-eyebrow {
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #2563eb;
+  margin-bottom: 4px;
+}
+.view-header h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+.view-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #475569;
+}
+.inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .mcp-panel {
@@ -611,6 +844,15 @@ onScopeDispose(() => {
   box-shadow: none;
 }
 
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.muted-small {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
 .mcp-btn {
   display: inline-flex;
   align-items: center;
@@ -618,40 +860,25 @@ onScopeDispose(() => {
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #0f172a;
   font-size: 13px;
   font-weight: 500;
-  cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
 }
-.mcp-btn:hover:not(:disabled) {
-  background: #f1f5f9;
-  border-color: #94a3b8;
-}
-.mcp-btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
-  font-weight: 600;
-}
-.mcp-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-}
-.mcp-btn-sm {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-radius: 6px;
-}
-.mcp-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+.mcp-btn:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+.mcp-btn:active:not(:disabled) { transform: scale(0.98); }
+.mcp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mcp-btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+.mcp-btn-primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+.mcp-btn-success { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; font-weight: 600; }
+.mcp-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; font-weight: 600; }
+.mcp-btn-danger:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+.mcp-btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
 
 .mcp-badge {
   display: inline-flex;
@@ -659,209 +886,34 @@ onScopeDispose(() => {
   gap: 5px;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.45;
-  border: 1px solid transparent;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f1f5f9;
+  color: #475569;
   white-space: nowrap;
 }
-.badge-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.mcp-badge.completed { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.mcp-badge.failed { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
-.mcp-badge.neutral { background: #f1f5f9; color: #475569; border-color: rgba(15, 23, 42, 0.09); }
-
-.page-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.mcp-eyebrow {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2563eb;
-}
-.page-heading h1 {
-  margin: 4px 0 4px;
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: #0f172a;
-}
-.page-heading p {
-  margin: 0;
-  font-size: 13.5px;
-  color: #475569;
-}
-.heading-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.mcp-alert {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  border-left: 4px solid #dc2626;
-  color: #b91c1c;
-  font-size: 13px;
-}
-.mcp-alert-warn {
-  background: #fffbeb;
-  border-color: #fde68a;
-  border-left-color: #d97706;
-  color: #92400e;
-}
-
-.mcp-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.mcp-stat-card {
-  padding: 15px 18px;
-  display: grid;
-  gap: 5px;
-  align-content: start;
-}
-.mcp-stat-label {
-  font-size: 12px;
-  color: #64748b;
-  font-weight: 500;
-}
-.mcp-stat-value {
-  font-size: 21px;
-  font-weight: 700;
-  color: #0f172a;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.mcp-stat-endpoint {
-  font-size: 16px;
-}
-.mcp-stat-sub {
-  font-size: 12px;
-  color: #475569;
-  overflow-wrap: anywhere;
-}
-
-.mcp-page code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  background: #f1f5f9;
-  padding: 1px 5px;
-  border-radius: 4px;
-  color: #0f172a;
-}
-
-.mcp-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.mcp-sections {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.mcp-card {
-  padding: 20px 22px;
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-.mcp-card h2 {
-  margin: 0;
-  font-size: 15.5px;
-  font-weight: 600;
-  color: #0f172a;
-}
-.mcp-card-sub {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: #475569;
-}
-
-.mcp-issued {
-  padding: 14px 16px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-left: 4px solid #2563eb;
-  border-radius: 8px;
-  display: grid;
-  gap: 10px;
-}
-.mcp-issued-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.mcp-issued-top strong {
-  color: #1d4ed8;
-  font-size: 13.5px;
-}
-.mcp-issued-code {
-  display: block;
-  padding: 10px 12px;
-  background: #ffffff;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12.5px;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.mcp-key-form {
-  display: grid;
-  gap: 14px;
-}
-.mcp-form-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 12px;
-}
-.field {
-  display: grid;
-  gap: 5px;
-}
-.field > span,
-.field > label {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #475569;
-}
+.mcp-badge.success { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+.mcp-badge.info { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.mcp-badge.warning { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.mcp-badge.danger { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 
 .input-box {
   display: flex;
   align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  padding: 0 11px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .input-box:focus-within {
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
-.input-box input,
-.input-box textarea {
+.input-box input {
   width: 100%;
   min-width: 0;
   border: 0;
@@ -870,348 +922,278 @@ onScopeDispose(() => {
   background: transparent;
   font-size: 13px;
   color: #0f172a;
-  padding: 8px 0;
 }
 .input-box input:focus,
-.input-box input:focus-visible,
-.input-box textarea:focus,
-.input-box textarea:focus-visible {
+.input-box input:focus-visible {
   border: 0;
   outline: none;
   box-shadow: none;
 }
-.input-box textarea {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12.5px;
-  resize: vertical;
-  line-height: 1.5;
-}
 
-.days-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.days-wrap .input-box {
-  width: 78px;
-  flex-shrink: 0;
-}
-.preset-pills {
-  display: flex;
-  gap: 4px;
-}
-.preset-pills button {
-  padding: 5px 9px;
-  font-size: 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #f8fafc;
-  color: #475569;
-  cursor: pointer;
-}
-.preset-pills button.active {
-  border-color: #2563eb;
-  color: #2563eb;
-  background: #eff6ff;
-  font-weight: 600;
-}
+.progress-track { height: 5px; border-radius: 999px; background: #f1f5f9; overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 999px; background: #2563eb; transition: width 320ms cubic-bezier(0.16, 1, 0.3, 1); }
+.progress-fill.is-amber { background: #d97706; }
 
-.scopes-box {
-  margin: 0;
-  padding: 13px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-  background: #f8fafc;
+/* 4-Card KPI Strip */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpi-card { padding: 14px 16px; display: grid; gap: 6px; }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #64748b; font-weight: 500; }
+.kpi-val { font-size: 22px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.kpi-val-sm { font-size: 17px; }
+
+/* 2-Column Split */
+.mcp-split {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1.58fr) minmax(340px, 0.92fr);
+  gap: 16px;
+  align-items: start;
 }
-.scopes-head {
+
+.cred-panel { overflow: hidden; display: grid; }
+.empty-pad { padding: 28px; }
+.cred-toolbar {
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cred-toolbar-right {
+  display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.scopes-head strong {
-  font-size: 13px;
-  color: #0f172a;
+.search-box { width: 210px; }
+
+.seg-tabs {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f1f5f9;
 }
-.scope-presets {
+.seg-tab {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 140ms ease;
+}
+.seg-tab.is-active {
+  background: #ffffff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.cred-subbar {
+  padding: 10px 16px;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
-.link-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
+.purge-warn { font-size: 12.5px; color: #b91c1c; font-weight: 600; }
+
+.inline-error {
+  margin: 0;
+  padding: 10px 16px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12.5px;
+  border-bottom: 1px solid #fecaca;
 }
-.link-btn:hover {
-  text-decoration: underline;
-}
-.scope-groups {
-  display: grid;
-  gap: 10px;
-}
-.scope-group-title {
+
+.cred-table-wrap { overflow-x: auto; }
+.cred-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cred-table thead th {
+  text-align: left;
+  padding: 10px 14px;
   font-size: 11.5px;
   font-weight: 600;
   color: #64748b;
-  margin-bottom: 4px;
-  display: block;
-}
-.scope-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px 14px;
-}
-.checkbox-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: #0f172a;
-  cursor: pointer;
-}
-.checkbox-label input {
-  accent-color: #2563eb;
-}
-.ack-label span {
-  color: #475569;
-}
-
-.key-list {
-  display: grid;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
-}
-.key-list h3 {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #0f172a;
-}
-.key-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-}
-.key-meta {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.key-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.key-prefix {
-  margin: 0;
-  font-size: 12px;
-  color: #475569;
-}
-.scope-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.scope-tag {
-  display: inline-block;
-  padding: 1px 7px;
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 999px;
-  color: #475569;
-}
-
-.mode-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-  background: #f1f5f9;
-  width: fit-content;
-}
-.mode-tabs button {
-  padding: 5px 11px;
-  font-size: 12.5px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: #475569;
-  cursor: pointer;
-  font-weight: 500;
-}
-.mode-tabs button.active {
-  background: #ffffff;
-  border-color: rgba(15, 23, 42, 0.09);
-  color: #2563eb;
-  font-weight: 600;
-}
-
-.code-block {
-  margin: 0;
-  padding: 12px 14px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-  overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
-  color: #0f172a;
-}
-.schema-code {
-  margin-top: 6px;
-}
-
-.safety-box {
-  padding: 13px 15px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-}
-.safety-box h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f172a;
-}
-.safety-box ul {
-  margin: 0;
-  padding-left: 18px;
-  display: grid;
-  gap: 5px;
-  font-size: 12.5px;
-  color: #475569;
-}
-
-.tool-list {
-  display: grid;
-  gap: 10px;
-  max-height: 460px;
-  overflow: auto;
-}
-.tool-item {
-  padding: 12px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-  background: #f8fafc;
-  display: grid;
-  gap: 8px;
-}
-.tool-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
-}
-.tool-top h3 {
-  margin: 0;
-  font-size: 13px;
-}
-.tool-top p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: #475569;
-}
-.tool-foot {
-  display: grid;
-  gap: 6px;
-}
-.tool-foot details {
-  font-size: 12px;
-  color: #475569;
-}
-.tool-foot summary {
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.audit-table-scroll {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-}
-.audit-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 620px;
-  font-size: 13px;
-}
-.audit-table thead th {
-  text-align: left;
-  padding: 10px 12px;
-  background: #f8fafc;
-  color: #475569;
-  font-weight: 600;
-  font-size: 12px;
   border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  white-space: nowrap;
 }
-.audit-table tbody td {
-  padding: 10px 12px;
+.cred-table tbody td {
+  padding: 12px 14px;
   border-bottom: 1px solid rgba(15, 23, 42, 0.09);
   vertical-align: middle;
-  color: #0f172a;
 }
-.audit-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.audit-table tbody tr:hover td {
-  background: #f8fafc;
+.cred-table tbody tr:last-child td { border-bottom: 0; }
+.cred-table tbody tr:hover td { background: #f8fafc; }
+.cred-table tbody tr.is-inactive td { opacity: 0.82; }
+.table-empty { text-align: center; padding: 34px; color: #64748b; }
+.key-label { display: block; font-size: 13px; color: #0f172a; }
+.date-main { font-size: 12px; color: #0f172a; }
+
+.scope-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 240px; }
+.scope-chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-.inline-actions {
+.pager-bar {
+  padding: 11px 16px;
+  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 12px;
   flex-wrap: wrap;
-}
-.muted-small {
-  font-size: 12px;
-  color: #64748b;
-  margin: 0;
-}
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
+  color: #475569;
 }
-.muted-cell {
-  color: #64748b;
+.pager-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.page-size-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.page-size-label select {
+  height: 28px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0 6px;
+  background: #ffffff;
+  font-size: 12px;
+  color: #0f172a;
+}
+.pager-nums { display: inline-flex; align-items: center; gap: 4px; }
+.page-num {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.page-num.is-current { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+
+/* Right Rail */
+.side-stack { display: grid; gap: 16px; }
+.side-card { padding: 16px 18px; display: grid; gap: 12px; }
+.side-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.side-card h2 { margin: 0; font-size: 14.5px; font-weight: 700; color: #0f172a; }
+
+.code-box {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+.debug-result { max-height: 150px; }
+
+.audit-list, .debug-panel { display: grid; gap: 8px; }
+.audit-item {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
 }
 
-@media (max-width: 1020px) {
-  .mcp-stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .mcp-main-grid,
-  .mcp-sections {
-    grid-template-columns: 1fr;
-  }
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(15, 23, 42, 0.36);
+  display: grid;
+  place-items: center;
+  padding: 16px;
 }
-@media (max-width: 720px) {
-  .mcp-form-row {
-    grid-template-columns: 1fr;
-  }
+.modal-card {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  padding: 20px 22px;
+  display: grid;
+  gap: 14px;
+}
+.modal-card h2 { margin: 0; font-size: 16px; color: #0f172a; }
+
+.issue-form { display: grid; gap: 12px; }
+.field { display: grid; gap: 6px; }
+.field > label { font-size: 12px; font-weight: 600; color: #475569; }
+.days-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scope-group { display: grid; gap: 5px; }
+.scope-group-title { font-size: 11.5px; font-weight: 600; color: #64748b; }
+.scope-check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.scope-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f8fafc;
+  font-size: 12px;
+  cursor: pointer;
+}
+.scope-check input, .ack-row input { accent-color: #2563eb; }
+.ack-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #475569; cursor: pointer; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+
+.issued-secret-box {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  display: grid;
+  gap: 8px;
+  color: #15803d;
+  font-size: 12.5px;
+}
+.secret-code { font-size: 12px; word-break: break-all; color: #0f172a; background: #ffffff; padding: 8px; border-radius: 6px; border: 1px solid #bbf7d0; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: spin 0.7s linear infinite;
+  display: inline-block;
+}
+
+@media (max-width: 1080px) {
+  .mcp-split { grid-template-columns: 1fr; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .kpi-grid, .scope-check-grid { grid-template-columns: 1fr; }
+  .search-box { width: 100%; }
 }
 </style>

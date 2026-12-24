@@ -22,6 +22,8 @@ export interface McpTool {
   input_schema: Record<string, unknown>
 }
 
+export type McpKeyStatus = 'active' | 'revoked' | 'expired'
+
 export interface McpKey {
   id: string
   label: string
@@ -32,6 +34,24 @@ export interface McpKey {
   revoked_at: string | null
   last_used_at?: string | null
   active: boolean
+  status?: McpKeyStatus
+}
+
+export interface McpKeyCounts {
+  all: number
+  active: number
+  revoked: number
+  expired: number
+}
+
+export interface McpKeyPage {
+  items: McpKey[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+  counts: McpKeyCounts
+  next_cursor: string | null
 }
 
 export interface McpAuditItem {

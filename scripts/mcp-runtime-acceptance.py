@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import os
+from pathlib import Path
 import secrets
 from datetime import UTC, datetime
 
@@ -10,6 +11,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import delete, select, text
 
+from zhanggui.admin.models import AdminRoleBinding
 from zhanggui.auth.models import AppAccount
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import create_database_engine, create_session_factory
@@ -33,6 +35,15 @@ REPORT = {
     "checks": [],
     "model_review_candidates": [],
 }
+
+
+def source_digest():
+    root = Path(__file__).resolve().parents[1] / "backend/src" if "__file__" in globals() and __file__ != "<stdin>" else Path("/app/backend/src")
+    digest = hashlib.sha256()
+    for source in sorted(root.rglob("*.py")):
+        digest.update(source.relative_to(root).as_posix().encode())
+        digest.update(source.read_bytes().replace(b"\r\n", b"\n"))
+    return digest.hexdigest()
 
 
 def record(identifier, passed, expected, observed):
@@ -144,6 +155,7 @@ async def snapshot_business_data(engine):
 
 async def run():
     settings = load_settings()
+    REPORT["source_sha256"] = source_digest()
     REPORT["maximum_model_calls_per_task"] = settings.ai_max_model_calls
     REPORT["model_candidate_execution"] = "sequential"
     engine = create_database_engine(settings)
@@ -159,16 +171,18 @@ async def run():
     waiting_input_before = None
     business_snapshot_before = None
 
-    async def issue(username, scopes):
+    async def issue(identity, scopes):
         async with sessions() as session:
-            account = await session.scalar(select(AppAccount).where(
-                AppAccount.username == username,
+            account = await session.scalar(select(AppAccount).join(
+                AdminRoleBinding, AdminRoleBinding.owner_id == AppAccount.owner_id).where(
+                AdminRoleBinding.role == ("super_admin" if identity == "admin" else "customer_user"),
+                AdminRoleBinding.active.is_(True),
                 AppAccount.active.is_(True),
                 AppAccount.must_change_password.is_(False),
-            ))
+            ).order_by(AppAccount.id).limit(1))
         if account is None:
             raise RuntimeError("eligible owner unavailable")
-        owner_ids[username] = account.owner_id
+        owner_ids[identity] = account.owner_id
         item = await credential_service.issue(account.owner_id, "MCP 当前源码隔离验收", scopes, valid_days=1)
         issued.append((account.owner_id, item.id))
         return item.key
@@ -365,7 +379,7 @@ async def run():
             "catalog.read", "platform.self.read", "ai.submit", "ai.result.read",
             "ai.knowledge.read", "ai.analytics.read", "ai.service.read",
         ])
-        customer_key = await issue("customer02", [
+        customer_key = await issue("customer", [
             "catalog.read", "platform.self.read", "ai.submit", "ai.result.read",
             "ai.knowledge.read", "ai.analytics.read", "ai.service.read",
         ])
@@ -470,10 +484,15 @@ async def run():
                     record("cancel-scope-denied", error_code(cancel_scope_denied) == "MCP_SCOPE_REQUIRED", "ai.submit 不能取消知识任务", cancel_scope_denied.get("_error"))
 
                     analytics_session = await create_session(admin, "analytics")
-                    count_submit = await submit(admin, analytics_session["session_id"], "统计订单数量", "analytics", "count")
+                    count_submit = await submit(admin, analytics_session["session_id"], "统计订单记录数", "analytics", "count")
                     count_run = await wait(admin, count_submit["run_id"]) if count_submit.get("run_id") else count_submit
                     record("analytics-count", "run_id" in count_submit, "非金额问数允许提交", {key: count_submit.get(key) for key in ("run_id", "status")})
-                    record("analytics-count-terminal", count_run.get("status") in {"completed", "failed"} and error_code(count_run) != "MCP_ANALYTICS_SCOPE_DENIED", "非金额问数到达业务终态", {"status": count_run.get("status"), "error": count_run.get("error")})
+                    reference = os.environ.get("BACKEND_ACCEPTANCE_ORDER_COUNT_REFERENCE")
+                    tables = [block for block in (count_run.get("result") or {}).get("blocks", []) if block.get("type") == "table"]
+                    rows = tables[0].get("rows", []) if len(tables) == 1 else []
+                    actual = str(next(iter(rows[0].values()))) if len(rows) == 1 and len(rows[0]) == 1 else None
+                    record("analytics-count-terminal", count_run.get("status") == "completed" and reference is not None and actual == reference,
+                           "非金额问数完成且与独立数仓 COUNT(*) 一致", {"status": count_run.get("status"), "error": count_run.get("error"), "reference_count": reference, "actual_count": actual})
                     money = await submit(admin, analytics_session["session_id"], "统计销售额和客单价", "analytics", "money")
                     record("analytics-money-denied", error_code(money) == "MCP_ANALYTICS_SCOPE_DENIED", "金额问数创建前拒绝", money.get("_error"))
                     auto_money = await submit(admin, linked_session["session_id"], "统计商品销售金额", "auto", "auto-money", context=context("ctx_auto_money_20261222", "product", "pinned", [linked["id"]], linked["category_id"]))
@@ -522,7 +541,7 @@ async def run():
                     continuation_run = await wait(admin, continuation["run_id"]) if continuation.get("run_id") else continuation
                     if continuation.get("run_id"):
                         run_ids.add(continuation["run_id"])
-                    record("waiting-input-resume", "run_id" in continuation and continuation_run.get("status") in {"completed", "waiting_input", "failed"}, "waiting_input 有效续接并消费版本", {"run_id": continuation.get("run_id"), "status": continuation_run.get("status")})
+                    record("waiting-input-resume", "run_id" in continuation and continuation_run.get("status") in {"completed", "waiting_input"}, "waiting_input 有效续接并消费版本，失败不计通过", {"run_id": continuation.get("run_id"), "status": continuation_run.get("status"), "error": continuation_run.get("error")})
                     record("service-result-minimized", result_is_non_monetary(continuation_run.get("result")), "客服结果不返回财务字段或金额内容", sorted((continuation_run.get("result") or {}).keys()) if isinstance(continuation_run.get("result"), dict) else None)
                     admin_http.headers["Authorization"] = "Bearer " + customer_key
                     cross = await call(admin, "ai_submit_task", {"session_id": service_session["session_id"], "query": "查询物流", "mode": "auto", "case_id": service_case["case_id"], "expected_case_version": service_case["version"], "idempotency_key": "mcp-cross-" + secrets.token_hex(5)})
@@ -533,11 +552,12 @@ async def run():
                     cancel_submit = await submit(admin, cancel_session["session_id"], "请基于已发布资料给出一份详细的设备使用说明。", "knowledge", "cancel")
                     cancel_result = await call(admin, "ai_cancel_task", {"run_id": cancel_submit["run_id"]})
                     cancel_final = await wait(admin, cancel_result["run_id"], 60)
-                    record("cancel-task", cancel_final.get("status") in {"cancelled", "cancelling", "interrupted", "completed"}, "取消本人未完成任务沿用状态机", {"cancel_response": cancel_result.get("status"), "final_status": cancel_final.get("status")})
+                    record("cancel-task", cancel_final.get("status") in {"cancelled", "interrupted", "completed"}, "取消本人任务后必须观察到稳定终态", {"cancel_response": cancel_result.get("status"), "final_status": cancel_final.get("status")})
     except Exception as error:
         REPORT["fatal_error_type"] = type(error).__name__
         REPORT["fatal_errors"] = flatten_errors(error)
     finally:
+        REPORT["tracked_run_ids"] = sorted(run_ids)
         await cleanup()
         business_snapshot_after = await snapshot_business_data(engine)
         REPORT["business_data_snapshot"] = {
@@ -588,6 +608,7 @@ async def run():
         }
         REPORT["passed"] = (REPORT["failed_checks"] == 0 and REPORT["contract_cases_failed"] == 0
                             and "fatal_error_type" not in REPORT)
+        REPORT["observed_until"] = datetime.now(UTC).isoformat()
         await engine.dispose()
         print(json.dumps(REPORT, ensure_ascii=False))
 

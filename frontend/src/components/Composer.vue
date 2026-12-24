@@ -7,7 +7,13 @@ import AppSelect from './AppSelect.vue'
 
 withDefaults(defineProps<{ showModePicker?: boolean }>(), { showModePicker: true })
 const picker = ref<HTMLInputElement>()
-const modes = Object.keys(modeLabels) as Mode[]
+const scopePills: { mode: Mode; label: string }[] = [
+  { mode: 'auto', label: '自动 4 合一协同' },
+  { mode: 'knowledge', label: '仅查已发布手册' },
+  { mode: 'analytics', label: '经营只读问数' },
+  { mode: 'service', label: '订单与售后核对' },
+]
+const modeDisabled = computed(() => !!activeRun.value || !!pendingInput.value || !!serviceCases[session.value.id])
 const quickPrompts = [
   '统计近 30 天各地区销售总额',
   '对比热门工控型号核心规格',
@@ -45,6 +51,20 @@ function onInputKeydown(event: KeyboardEvent) {
       </div>
 
       <form class="composer-box" @submit.prevent="send()">
+        <div class="scope-chips-row" role="group" aria-label="检索范围边界">
+          <span class="scope-prefix">检索范围：</span>
+          <button
+            v-for="pill in scopePills"
+            :key="pill.mode"
+            type="button"
+            :class="['scope-pill', { 'is-active': session.mode === pill.mode }]"
+            :disabled="modeDisabled"
+            @click="session.mode = pill.mode"
+          >
+            {{ pill.label }}
+          </button>
+        </div>
+
         <div v-if="session.attachments.length" class="attachments">
           <span v-for="file in session.attachments" :key="file.id" class="attachment">
             <Icon name="file-text" :size="15" />{{ file.name }}
@@ -69,15 +89,7 @@ function onInputKeydown(event: KeyboardEvent) {
               <Icon name="paperclip" :size="15" />
               <span>登记附件</span>
             </button>
-            <AppSelect
-              v-if="showModePicker"
-              v-model="session.mode"
-              aria-label="本次任务模式"
-              size="sm"
-              :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id]"
-              :options="modes.map(mode => ({ value: mode, label: modeLabels[mode] }))"
-            />
-            <span v-else class="badge">自动路由</span>
+            <span class="scope-hint">缺依据时明确边界 · 不编造参数</span>
           </div>
 
           <button
@@ -156,6 +168,47 @@ function onInputKeydown(event: KeyboardEvent) {
 .composer-box:focus-within {
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.scope-chips-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.scope-prefix {
+  font-size: 11.5px;
+  color: #64748b;
+}
+.scope-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+.scope-pill:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.scope-pill.is-active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+.scope-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.scope-hint {
+  font-size: 11.5px;
+  color: #64748b;
 }
 .composer-box textarea {
   width: 100%;

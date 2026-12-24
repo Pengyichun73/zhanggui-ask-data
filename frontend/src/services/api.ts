@@ -111,8 +111,18 @@ export class PlatformApi {
   getMcpAuditLogs(limit = 20, signal?: AbortSignal) {
     return this.request<{ available: boolean; items: import('./mcp').McpAuditItem[]; message?: string }>(`/mcp/audit-logs?limit=${limit}`, { signal })
   }
-  getMcpKeys(before?: string, signal?: AbortSignal) {
-    return this.request<{ items: import('./mcp').McpKey[]; next_cursor: string | null }>(`/mcp/keys${before ? '?before=' + encodeURIComponent(before) : ''}`, { signal })
+  getMcpKeys(
+    params?: { status?: 'all' | 'active' | 'revoked' | 'expired'; q?: string; page?: number; page_size?: number; before?: string },
+    signal?: AbortSignal,
+  ) {
+    const query = new URLSearchParams()
+    if (params?.status && params.status !== 'all') query.set('status', params.status)
+    if (params?.q?.trim()) query.set('q', params.q.trim())
+    if (params?.page) query.set('page', String(params.page))
+    if (params?.page_size) query.set('page_size', String(params.page_size))
+    if (params?.before) query.set('before', params.before)
+    const suffix = query.toString()
+    return this.request<import('./mcp').McpKeyPage>(`/mcp/keys${suffix ? `?${suffix}` : ''}`, { signal })
   }
   issueMcpKey(input: { label: string; scopes: string[]; valid_days: number }) {
     return this.request<{ id: string; key: string; shown_once: boolean }>('/mcp/keys', {
@@ -122,6 +132,19 @@ export class PlatformApi {
   revokeMcpKey(id: string) {
     return this.request<{ id: string; revoked: boolean }>(`/mcp/keys/${encodeURIComponent(id)}/revoke`, {
       method: 'POST', headers: { 'X-Mcp-Intent': 'mcp-keys.v1' }, signal: AbortSignal.timeout(20_000),
+    })
+  }
+  deleteMcpKey(id: string) {
+    return this.request<{ id: string; deleted: boolean }>(`/mcp/keys/${encodeURIComponent(id)}`, {
+      method: 'DELETE', headers: { 'X-Mcp-Intent': 'mcp-keys.v1' }, signal: AbortSignal.timeout(20_000),
+    })
+  }
+  purgeRevokedMcpKeys(includeExpired = true) {
+    return this.request<{ deleted_count: number }>('/mcp/keys/purge-revoked', {
+      method: 'POST',
+      headers: { 'X-Mcp-Intent': 'mcp-keys.v1' },
+      body: JSON.stringify({ include_expired: includeExpired }),
+      signal: AbortSignal.timeout(20_000),
     })
   }
   draftCatalogRequirements(input: { category_id?: string; domain_id?: string; description: string }, signal: AbortSignal) {

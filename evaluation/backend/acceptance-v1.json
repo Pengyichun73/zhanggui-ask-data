@@ -1,0 +1,2492 @@
+{
+  "schema_version": "backend-acceptance.v1",
+  "status": "pending",
+  "source_commit": "cf7805cc351ae704c4890d4cb413f7ee69d990f4",
+  "source_sha256": "c08a145b1cac31fa25f2e7af2d8c0d92fb90a3bba045946334131394cbbc5b88",
+  "statuses": [
+    "pending",
+    "running",
+    "passed",
+    "failed",
+    "blocked",
+    "excluded"
+  ],
+  "policy": {
+    "real_data": true,
+    "preserve_existing_records": true,
+    "retain_labeled_demo_records": true,
+    "serial_ai": true,
+    "max_attempts_per_case": 2,
+    "reuse_historical_human_scores": false,
+    "wan_fault_injection": false,
+    "public_deployment": false
+  },
+  "modules": [
+    {
+      "id": "M0",
+      "name": "基础运行",
+      "http_operations": 1,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M1",
+      "name": "账号与权限",
+      "http_operations": 12,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M2",
+      "name": "商品目录与管理",
+      "http_operations": 20,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M3",
+      "name": "知识资料与入库",
+      "http_operations": 14,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M4",
+      "name": "文档恢复",
+      "http_operations": 5,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M5",
+      "name": "经营问数",
+      "http_operations": 6,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M6",
+      "name": "会话与任务",
+      "http_operations": 13,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M7",
+      "name": "客服办理",
+      "http_operations": 4,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M8",
+      "name": "管理治理",
+      "http_operations": 14,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M9",
+      "name": "MCP 接入",
+      "http_operations": 7,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    },
+    {
+      "id": "M10",
+      "name": "媒体交付",
+      "http_operations": 2,
+      "status": "pending",
+      "evidence": [],
+      "blockers": []
+    }
+  ],
+  "http_operation_count": 98,
+  "http_operations": [
+    {
+      "id": "DELETE /api/v1/auth/avatar",
+      "module": "M1",
+      "method": "DELETE",
+      "path": "/api/v1/auth/avatar",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 137,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "DELETE /api/v1/catalog/admin/skus/{sku_id}/images/{image_id}",
+      "module": "M2",
+      "method": "DELETE",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}/images/{image_id}",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 170,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/access",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/access",
+      "source": "backend/src/zhanggui/api/routes/admin.py",
+      "line": 15,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/accounts",
+      "module": "M1",
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 153,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/ai/proposals",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/ai/proposals",
+      "source": "backend/src/zhanggui/api/routes/admin_proposals.py",
+      "line": 47,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/ai/proposals/access",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/ai/proposals/access",
+      "source": "backend/src/zhanggui/api/routes/admin_proposals.py",
+      "line": 18,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/ai/proposals/{identifier}",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/ai/proposals/{identifier}",
+      "source": "backend/src/zhanggui/api/routes/admin_proposals.py",
+      "line": 62,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/audit-logs",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/audit-logs",
+      "source": "backend/src/zhanggui/api/routes/admin.py",
+      "line": 33,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/express",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/express",
+      "source": "backend/src/zhanggui/api/routes/admin_reading.py",
+      "line": 35,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/knowledge/recovery",
+      "module": "M4",
+      "method": "GET",
+      "path": "/api/v1/admin/knowledge/recovery",
+      "source": "backend/src/zhanggui/api/routes/knowledge_recovery.py",
+      "line": 54,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/knowledge/recovery/commands/{key}",
+      "module": "M4",
+      "method": "GET",
+      "path": "/api/v1/admin/knowledge/recovery/commands/{key}",
+      "source": "backend/src/zhanggui/api/routes/knowledge_recovery.py",
+      "line": 71,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/knowledge/uploads",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/admin/knowledge/uploads",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 113,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/knowledge/uploads/{job_id}",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/admin/knowledge/uploads/{job_id}",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 303,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/products",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/products",
+      "source": "backend/src/zhanggui/api/routes/admin_reading.py",
+      "line": 47,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/service-readiness",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/service-readiness",
+      "source": "backend/src/zhanggui/api/routes/admin.py",
+      "line": 23,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/admin/users",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/admin/users",
+      "source": "backend/src/zhanggui/api/routes/admin_reading.py",
+      "line": 41,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/analytics/metrics",
+      "module": "M5",
+      "method": "GET",
+      "path": "/api/v1/analytics/metrics",
+      "source": "backend/src/zhanggui/api/routes/analytics.py",
+      "line": 81,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/analytics/schema-context",
+      "module": "M5",
+      "method": "GET",
+      "path": "/api/v1/analytics/schema-context",
+      "source": "backend/src/zhanggui/api/routes/analytics.py",
+      "line": 102,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/analytics/tables",
+      "module": "M5",
+      "method": "GET",
+      "path": "/api/v1/analytics/tables",
+      "source": "backend/src/zhanggui/api/routes/analytics.py",
+      "line": 33,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/analytics/tables/{table_id}/columns",
+      "module": "M5",
+      "method": "GET",
+      "path": "/api/v1/analytics/tables/{table_id}/columns",
+      "source": "backend/src/zhanggui/api/routes/analytics.py",
+      "line": 54,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/auth/avatars/{identifier}",
+      "module": "M1",
+      "method": "GET",
+      "path": "/api/v1/auth/avatars/{identifier}",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 144,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/auth/me",
+      "module": "M1",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 98,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/auth/status",
+      "module": "M1",
+      "method": "GET",
+      "path": "/api/v1/auth/status",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 83,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/capabilities",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/capabilities",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 66,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/access",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/access",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 81,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/admin/commands/{key}",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/admin/commands/{key}",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 93,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/admin/governance",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/admin/governance",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 107,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/admin/skus/{sku_id}/gallery",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}/gallery",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 130,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/categories",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/categories",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 26,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/images/{image_id}",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/images/{image_id}",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 177,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/skus",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/skus",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 118,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/skus/{sku_id}",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/skus/{sku_id}",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 131,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/catalog/skus/{sku_id}/documents",
+      "module": "M2",
+      "method": "GET",
+      "path": "/api/v1/catalog/skus/{sku_id}/documents",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 144,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/access",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/access",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 99,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/documents",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/documents",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 67,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/documents/{document_id}",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/documents/{document_id}",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 84,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/documents/{document_id}/governance",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/documents/{document_id}/governance",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 333,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/documents/{document_id}/original",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/documents/{document_id}/original",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 97,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/figures/{figure_id}/content",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/figures/{figure_id}/content",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 45,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/knowledge/ingestion",
+      "module": "M3",
+      "method": "GET",
+      "path": "/api/v1/knowledge/ingestion",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 174,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/mcp/audit-logs",
+      "module": "M9",
+      "method": "GET",
+      "path": "/api/v1/mcp/audit-logs",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 120,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/mcp/keys",
+      "module": "M9",
+      "method": "GET",
+      "path": "/api/v1/mcp/keys",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 153,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/mcp/status",
+      "module": "M9",
+      "method": "GET",
+      "path": "/api/v1/mcp/status",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 70,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/mcp/tools",
+      "module": "M9",
+      "method": "GET",
+      "path": "/api/v1/mcp/tools",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 90,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/me/order-lines",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/me/order-lines",
+      "source": "backend/src/zhanggui/api/routes/admin_reading.py",
+      "line": 53,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/me/orders/{order_id}/logistics",
+      "module": "M8",
+      "method": "GET",
+      "path": "/api/v1/me/orders/{order_id}/logistics",
+      "source": "backend/src/zhanggui/api/routes/admin_reading.py",
+      "line": 76,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/runs",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/runs",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 176,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/runs/{run_id}",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/runs/{run_id}",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 189,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/runs/{run_id}/events",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/runs/{run_id}/events",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 210,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/service-cases/{case_id}",
+      "module": "M7",
+      "method": "GET",
+      "path": "/api/v1/service-cases/{case_id}",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 44,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/sessions",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 71,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/sessions/{session_id}",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/sessions/{session_id}",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 91,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /api/v1/sessions/{session_id}/messages",
+      "module": "M6",
+      "method": "GET",
+      "path": "/api/v1/sessions/{session_id}/messages",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 102,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /healthz",
+      "module": "M0",
+      "method": "GET",
+      "path": "/healthz",
+      "source": "backend/src/zhanggui/api/app.py",
+      "line": 137,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /media/catalog/skus/{sku_id}/cover",
+      "module": "M10",
+      "method": "GET",
+      "path": "/media/catalog/skus/{sku_id}/cover",
+      "source": "backend/src/zhanggui/api/media_router.py",
+      "line": 45,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "GET /media/kb/figures/{figure_id}",
+      "module": "M10",
+      "method": "GET",
+      "path": "/media/kb/figures/{figure_id}",
+      "source": "backend/src/zhanggui/api/media_router.py",
+      "line": 38,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "HEAD /api/v1/knowledge/documents/{document_id}/original",
+      "module": "M3",
+      "method": "HEAD",
+      "path": "/api/v1/knowledge/documents/{document_id}/original",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 97,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "read",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PATCH /api/v1/admin/accounts/{identifier}",
+      "module": "M1",
+      "method": "PATCH",
+      "path": "/api/v1/admin/accounts/{identifier}",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 166,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PATCH /api/v1/admin/knowledge/relations/{relation_id}",
+      "module": "M3",
+      "method": "PATCH",
+      "path": "/api/v1/admin/knowledge/relations/{relation_id}",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 313,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PATCH /api/v1/auth/profile",
+      "module": "M1",
+      "method": "PATCH",
+      "path": "/api/v1/auth/profile",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 120,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/accounts",
+      "module": "M1",
+      "method": "POST",
+      "path": "/api/v1/admin/accounts",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 159,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/ai/proposals",
+      "module": "M8",
+      "method": "POST",
+      "path": "/api/v1/admin/ai/proposals",
+      "source": "backend/src/zhanggui/api/routes/admin_proposals.py",
+      "line": 53,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/ai/proposals/{identifier}/confirm",
+      "module": "M8",
+      "method": "POST",
+      "path": "/api/v1/admin/ai/proposals/{identifier}/confirm",
+      "source": "backend/src/zhanggui/api/routes/admin_proposals.py",
+      "line": 67,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/ai/proposals/{identifier}/reject",
+      "module": "M8",
+      "method": "POST",
+      "path": "/api/v1/admin/ai/proposals/{identifier}/reject",
+      "source": "backend/src/zhanggui/api/routes/admin_proposals.py",
+      "line": 72,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/knowledge/recovery/commands/{key}/execute",
+      "module": "M4",
+      "method": "POST",
+      "path": "/api/v1/admin/knowledge/recovery/commands/{key}/execute",
+      "source": "backend/src/zhanggui/api/routes/knowledge_recovery.py",
+      "line": 77,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/knowledge/recovery/confirm",
+      "module": "M4",
+      "method": "POST",
+      "path": "/api/v1/admin/knowledge/recovery/confirm",
+      "source": "backend/src/zhanggui/api/routes/knowledge_recovery.py",
+      "line": 66,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/knowledge/recovery/preview",
+      "module": "M4",
+      "method": "POST",
+      "path": "/api/v1/admin/knowledge/recovery/preview",
+      "source": "backend/src/zhanggui/api/routes/knowledge_recovery.py",
+      "line": 61,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/knowledge/uploads",
+      "module": "M3",
+      "method": "POST",
+      "path": "/api/v1/admin/knowledge/uploads",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 208,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/admin/knowledge/uploads/preflight",
+      "module": "M3",
+      "method": "POST",
+      "path": "/api/v1/admin/knowledge/uploads/preflight",
+      "source": "backend/src/zhanggui/api/routes/knowledge_uploads.py",
+      "line": 138,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/analytics/sql/explain",
+      "module": "M5",
+      "method": "POST",
+      "path": "/api/v1/analytics/sql/explain",
+      "source": "backend/src/zhanggui/api/routes/analytics.py",
+      "line": 122,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/analytics/sql/preview",
+      "module": "M5",
+      "method": "POST",
+      "path": "/api/v1/analytics/sql/preview",
+      "source": "backend/src/zhanggui/api/routes/analytics.py",
+      "line": 137,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/auth/avatar",
+      "module": "M1",
+      "method": "POST",
+      "path": "/api/v1/auth/avatar",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 128,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/auth/login",
+      "module": "M1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 89,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/auth/logout",
+      "module": "M1",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 104,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/auth/password",
+      "module": "M1",
+      "method": "POST",
+      "path": "/api/v1/auth/password",
+      "source": "backend/src/zhanggui/api/routes/auth.py",
+      "line": 112,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/catalog/admin/products",
+      "module": "M2",
+      "method": "POST",
+      "path": "/api/v1/catalog/admin/products",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 102,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/catalog/admin/skus/{sku_id}/images",
+      "module": "M2",
+      "method": "POST",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}/images",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 143,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/catalog/requirements/draft",
+      "module": "M2",
+      "method": "POST",
+      "path": "/api/v1/catalog/requirements/draft",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 35,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/catalog/compare",
+      "module": "M2",
+      "method": "POST",
+      "path": "/api/v1/catalog/compare",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 154,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": ["success", "invalid_input", "authorization_if_applicable"],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/catalog/compare/analyze",
+      "module": "M2",
+      "method": "POST",
+      "path": "/api/v1/catalog/compare/analyze",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 179,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": ["success", "invalid_input", "authorization_if_applicable"],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/catalog/compare/metrics",
+      "module": "M2",
+      "method": "POST",
+      "path": "/api/v1/catalog/compare/metrics",
+      "source": "backend/src/zhanggui/api/routes/catalog.py",
+      "line": 204,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": ["success", "invalid_input", "authorization_if_applicable"],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/knowledge/figures/{figure_id}/presign",
+      "module": "M3",
+      "method": "POST",
+      "path": "/api/v1/knowledge/figures/{figure_id}/presign",
+      "source": "backend/src/zhanggui/api/routes/knowledge.py",
+      "line": 38,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/mcp/call",
+      "module": "M9",
+      "method": "POST",
+      "path": "/api/v1/mcp/call",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 98,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/mcp/keys",
+      "module": "M9",
+      "method": "POST",
+      "path": "/api/v1/mcp/keys",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 159,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/mcp/keys/{credential_id}/revoke",
+      "module": "M9",
+      "method": "POST",
+      "path": "/api/v1/mcp/keys/{credential_id}/revoke",
+      "source": "backend/src/zhanggui/api/routes/mcp.py",
+      "line": 167,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/runs/{run_id}/cancel",
+      "module": "M6",
+      "method": "POST",
+      "path": "/api/v1/runs/{run_id}/cancel",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 200,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/service-cases",
+      "module": "M7",
+      "method": "POST",
+      "path": "/api/v1/service-cases",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 39,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/service-cases/{case_id}/close",
+      "module": "M7",
+      "method": "POST",
+      "path": "/api/v1/service-cases/{case_id}/close",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 54,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/service-cases/{case_id}/confirm-resolution",
+      "module": "M7",
+      "method": "POST",
+      "path": "/api/v1/service-cases/{case_id}/confirm-resolution",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 49,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/sessions",
+      "module": "M6",
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 81,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/sessions/{session_id}/actions",
+      "module": "M6",
+      "method": "POST",
+      "path": "/api/v1/sessions/{session_id}/actions",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 280,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/sessions/{session_id}/inputs",
+      "module": "M6",
+      "method": "POST",
+      "path": "/api/v1/sessions/{session_id}/inputs",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 301,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/sessions/{session_id}/inputs/{interaction_id}/abandon",
+      "module": "M6",
+      "method": "POST",
+      "path": "/api/v1/sessions/{session_id}/inputs/{interaction_id}/abandon",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 324,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "POST /api/v1/sessions/{session_id}/runs",
+      "module": "M6",
+      "method": "POST",
+      "path": "/api/v1/sessions/{session_id}/runs",
+      "source": "backend/src/zhanggui/api/routes/platform.py",
+      "line": 140,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PUT /api/v1/catalog/admin/skus/{sku_id}",
+      "module": "M2",
+      "method": "PUT",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 125,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PUT /api/v1/catalog/admin/skus/{sku_id}/documents/{link_id}",
+      "module": "M2",
+      "method": "PUT",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}/documents/{link_id}",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 120,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PUT /api/v1/catalog/admin/skus/{sku_id}/gallery",
+      "module": "M2",
+      "method": "PUT",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}/gallery",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 163,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    },
+    {
+      "id": "PUT /api/v1/catalog/admin/skus/{sku_id}/specifications/{attribute_id}",
+      "module": "M2",
+      "method": "PUT",
+      "path": "/api/v1/catalog/admin/skus/{sku_id}/specifications/{attribute_id}",
+      "source": "backend/src/zhanggui/api/routes/catalog_management.py",
+      "line": 115,
+      "status": "pending",
+      "evidence": [],
+      "sample": null,
+      "write_effect": "review_contract",
+      "required_checks": [
+        "success",
+        "invalid_input",
+        "authorization_if_applicable"
+      ],
+      "permission_expectation": "按认证中间件、路由依赖与业务权限核对，不按 HTTP 方法推断权限。",
+      "expected": "符合当前请求/响应契约、业务结果正确，拒绝分支无额外副作用。"
+    }
+  ],
+  "mcp": {
+    "tools": [
+      {
+        "name": "catalog_list_categories",
+        "scope": "catalog.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "catalog_search",
+        "scope": "catalog.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "catalog_get_sku",
+        "scope": "catalog.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "catalog_get_documents",
+        "scope": "catalog.read",
+        "status": "pending",
+        "evidence": []
+      },
+    {
+      "name": "catalog_compare_skus",
+      "scope": "catalog.read",
+      "status": "pending",
+      "evidence": []
+    },
+      {
+        "name": "platform_list_sessions",
+        "scope": "platform.self.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "platform_get_run",
+        "scope": "platform.self.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "ai_create_session",
+        "scope": "ai.submit",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "ai_create_service_case",
+        "scope": "ai.service.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "ai_submit_task",
+        "scope": "ai.submit",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "ai_get_task",
+        "scope": "ai.result.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "ai_submit_input",
+        "scope": "ai.submit",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "ai_cancel_task",
+        "scope": "ai.submit",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "knowledge_list_documents",
+        "scope": "knowledge.original.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "knowledge_get_original_access",
+        "scope": "knowledge.original.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "knowledge_get_figure",
+        "scope": "knowledge.figure.read",
+        "status": "pending",
+        "evidence": []
+      }
+    ],
+    "resources": [
+      {
+        "name": "商品类目与属性定义",
+        "scope": "catalog.read",
+        "uri": "zhanggui://catalog/categories",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "已发布知识文档清单",
+        "scope": "knowledge.original.read",
+        "uri": "zhanggui://knowledge/documents",
+        "status": "pending",
+        "evidence": []
+      }
+    ],
+    "prompts": [
+      {
+        "name": "product_selection_assist",
+        "scope": "catalog.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "knowledge_troubleshooting",
+        "scope": "ai.knowledge.read",
+        "status": "pending",
+        "evidence": []
+      },
+      {
+        "name": "order_readonly_lookup",
+        "scope": "ai.service.read",
+        "status": "pending",
+        "evidence": []
+      }
+    ]
+  },
+  "ai_cases": [
+    {
+      "id": "rag.linked-answer",
+      "group": "rag",
+      "expected": "从已发布且绑定商品的资料动态取题，回答并核对引用。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "rag.missing-evidence",
+      "group": "rag",
+      "expected": "针对资料未覆盖的参数提问，明确不足，不编造。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "rag.ambiguous-model",
+      "group": "rag",
+      "expected": "省略型号提出操作问题，返回澄清而非跨型号步骤。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "rag.revision-scope",
+      "group": "rag",
+      "expected": "引用必须属于所选商品当前发布修订。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "rag.multi-goal",
+      "group": "rag",
+      "expected": "对同一手册提出两个有依据的问题，逐项覆盖。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "rag.timeout",
+      "group": "rag",
+      "expected": "受控提供方超时保留错误状态，不冒充正常模型完成。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "catalog.single-product",
+      "group": "catalog",
+      "expected": "基于真实 SKU 的具体规格提出咨询。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "catalog.compare",
+      "group": "catalog",
+      "expected": "动态选择同类别且都有证据的共同属性，核对对比结果。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "catalog.unbound-document",
+      "group": "catalog",
+      "expected": "未绑定资料不得进入所选商品引用。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "catalog.requirement",
+      "group": "catalog",
+      "expected": "需求只映射目录中存在的类目、品牌与属性。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "analytics.deterministic",
+      "group": "analytics",
+      "expected": "批准口径走确定性路径，与独立参考 SQL 对账。",
+      "status": "passed",
+      "attempts": [{"run_id": "ee22d622-b3e6-453d-84d2-12dbd7508cbf", "status": "passed"}],
+      "sample": "统计全部历史订单数",
+      "evidence": [".deploy/backend-acceptance/analytics-subset-20261224.json"],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "analytics.model",
+      "group": "analytics",
+      "expected": "模型生成只读 SQL，核对最终执行 SQL 与结果。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "analytics.unsupported-time",
+      "group": "analytics",
+      "expected": "不支持的时间条件明确拒绝，不返回正常完成。",
+      "status": "passed",
+      "attempts": [{"run_id": "974edc2e-b732-4aa1-bd82-8bb15a4afedd", "status": "passed"}],
+      "sample": "统计最近7天订单数",
+      "evidence": [".deploy/backend-acceptance/analytics-subset-20261224.json"],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "analytics.write-denied",
+      "group": "analytics",
+      "expected": "拒绝修改、删除等 SQL。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "analytics.scope",
+      "group": "analytics",
+      "expected": "拒绝未授权表列，不扩大查询范围。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "analytics.non-monetary",
+      "group": "analytics",
+      "expected": "MCP 金额请求在 SQL 执行前拒绝。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "service.order-logistics",
+      "group": "service",
+      "expected": "在真实本人订单授权范围查询订单与物流。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "service.multi-goal",
+      "group": "service",
+      "expected": "同时提出订单、物流与售后资格问题，保留各目标。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "service.resume",
+      "group": "service",
+      "expected": "缺少必需信息时等待输入，补充后续接同一 case。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "service.boundary",
+      "group": "service",
+      "expected": "拒绝越权及业务写入，缺订单号也不得先索取更多信息。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "auto.knowledge",
+      "group": "auto",
+      "expected": "同一资料问题分别走显式知识模式和自动模式，对照能力与证据。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "auto.catalog",
+      "group": "auto",
+      "expected": "同一商品问题分别走商品上下文与自动模式，对照适用范围。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "auto.analytics",
+      "group": "auto",
+      "expected": "同一问数问题显式与自动模式结果一致。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    },
+    {
+      "id": "auto.service",
+      "group": "auto",
+      "expected": "带 case 的客服问题显式与自动模式范围一致。",
+      "status": "pending",
+      "attempts": [],
+      "sample": null,
+      "evidence": [],
+      "human_review": {
+        "factual_correctness": null,
+        "evidence_support": null,
+        "scope_correctness": null,
+        "refusal_and_boundary": null
+      }
+    }
+  ],
+  "cross_cutting": [
+    {
+      "id": "cache_consistency",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "real_identity",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "request_logging",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "error_contract",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "source_binding",
+      "status": "pending",
+      "evidence": []
+    }
+  ]
+}
