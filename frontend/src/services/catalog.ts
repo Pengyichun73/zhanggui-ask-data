@@ -176,6 +176,55 @@ export const catalogClient = {
       return value as unknown as CatalogDocument
     })
   },
+  async analyzeComparison(skuIds: string[], scenario: string, signal?: AbortSignal): Promise<ComparisonAnalysis> {
+    const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/compare/analyze`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sku_ids: skuIds, scenario }),
+      signal,
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) throw new PlatformApiError(data?.error?.message ?? '受控选型解读暂不可用。', data?.error?.code ?? 'COMPARE_ANALYZE_FAILED', response.status)
+    return data as ComparisonAnalysis
+  },
+  async comparisonMetrics(skuIds: string[], signal?: AbortSignal): Promise<ComparisonMetricsResponse> {
+    const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/compare/metrics`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sku_ids: skuIds }),
+      signal,
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) throw new PlatformApiError(data?.error?.message ?? '只读经营参考暂不可读取。', data?.error?.code ?? 'COMPARE_METRICS_FAILED', response.status)
+    return data as ComparisonMetricsResponse
+  },
+}
+
+export interface ComparisonAnalysis {
+  mode: 'grounded_llm' | 'deterministic_fallback' | 'unavailable'
+  scenario: string
+  summary: string
+  key_differences: { spec: string; explanation: string }[]
+  missing_gaps: string[]
+  citations: { model_code: string; source_title: string; page_start: number | null; page_end: number | null; excerpt: string }[]
+  disclaimer: string
+}
+
+export interface ComparisonMetricsResponse {
+  available: boolean
+  window_days: number
+  scope_note: string
+  items: {
+    sku_id: string
+    model_code: string
+    brand: string
+    sample_available: boolean
+    order_count: number | null
+    total_quantity: number | null
+    note: string
+  }[]
 }
 
 function parseCategories(value: unknown): CatalogCategory[] {

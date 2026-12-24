@@ -278,10 +278,111 @@ async function retryOriginalApproval() {
 </template>
 
 <style scoped>
-.governance-panel { display:grid; gap:var(--space-3,12px); overflow-wrap:anywhere }
-.recovery-preview { display:grid; gap:var(--space-2,8px) }
-fieldset, label { display:grid; gap:var(--space-2,8px); min-width:0 }
-fieldset { border:0; padding:12px 0; max-width:48rem }
-input,textarea,select { width:100%; min-width:0; max-width:100%; box-sizing:border-box }
-summary { cursor:pointer; padding-block:6px } li { margin-block:6px }
+.governance-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.recovery-preview {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 8px;
+  background: #f8fafc;
+  box-shadow: none;
+}
+fieldset {
+  border: 0;
+  padding: 10px 0 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+fieldset > button,
+fieldset > .inline-actions,
+fieldset > details {
+  grid-column: 1 / -1;
+}
+label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+input:not([type="file"]),
+textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 400;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+input:not([type="file"]) {
+  height: 36px;
+  padding: 0 11px;
+}
+textarea {
+  min-height: 76px;
+  padding: 8px 11px;
+  resize: vertical;
+}
+input:not([type="file"]):hover,
+textarea:hover {
+  border-color: #94a3b8;
+}
+input:not([type="file"]):focus,
+input:not([type="file"]):focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  outline: none;
+}
+input[type="file"] {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12.5px;
+  color: #475569;
+}
+details {
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  padding-top: 8px;
+}
+summary {
+  cursor: pointer;
+  padding-block: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+li {
+  margin-block: 6px;
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  fieldset {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

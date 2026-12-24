@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import WorkspaceLayout from '../layouts/WorkspaceLayout.vue'
 import { catalogClient } from '../services/catalog'
 import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../features/catalog/catalog-query'
@@ -32,24 +32,7 @@ const workspace = ref<InstanceType<typeof WorkspaceLayout>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
 const previewId = ref<string | null>(null)
 const modelLabels = ref<Record<string, string>>({})
-let spotlightFrame = 0
-let spotlightCard: HTMLElement | null = null
-function spotlight(event: PointerEvent) {
-  if (!matchMedia('(hover: hover) and (pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const card = event.target instanceof Element ? event.target.closest<HTMLElement>('.product-card') : null
-  if (!card) return
-  if (spotlightCard && spotlightCard !== card) { spotlightCard.style.removeProperty('--mx'); spotlightCard.style.removeProperty('--my') }
-  spotlightCard = card
-  cancelAnimationFrame(spotlightFrame)
-  const clientX = event.clientX, clientY = event.clientY
-  spotlightFrame = requestAnimationFrame(() => {
-    if (!card.isConnected) return
-    const bounds = card.getBoundingClientRect()
-    card.style.setProperty('--mx', `${clientX - bounds.left}px`)
-    card.style.setProperty('--my', `${clientY - bounds.top}px`)
-  })
-}
-onBeforeUnmount(() => cancelAnimationFrame(spotlightFrame))
+
 let questionSku: string | undefined
 function openModelManual() {
   catalogContext.follow()
@@ -61,9 +44,14 @@ function askSelection(ids: string[]) {
   consultComparison = comparisonHref(ids).slice(1)
   window.location.hash = consultComparison
 }
-function askProduct(skuId: string) { questionSku = skuId; window.location.hash = `/catalog/sku/${encodeURIComponent(skuId)}${search.value ? '?' + search.value : ''}` }
+function askProduct(skuId: string) {
+  questionSku = skuId
+  window.location.hash = `/catalog/sku/${encodeURIComponent(skuId)}${search.value ? '?' + search.value : ''}`
+}
+
 onMounted(() => loadSelection())
 watch(() => storefrontUi.navigationVersion, () => workspace.value?.revealMain())
+
 const route = computed(() => {
   const separator = props.hashRoute.indexOf('?')
   const path = separator < 0 ? props.hashRoute : props.hashRoute.slice(0, separator)
@@ -117,6 +105,7 @@ const route = computed(() => {
     return { kind: id ? 'product' : 'catalog', query, id, ids: [], error: '' }
   } catch (failure) { return { kind: 'invalid', query: null, id: null, ids: [], error: failure instanceof Error ? failure.message : '目录地址无效。' } }
 })
+
 const listKey = computed(() => route.value.kind === 'catalog' && route.value.query ? catalogParams(route.value.query).toString() : null)
 watch(route, value => {
   previewId.value = null
@@ -130,6 +119,7 @@ watch(route, value => {
   }
   consultComparison = undefined
 }, { immediate: true })
+
 const categories = useCatalogRead(signal => catalogClient.metadata(route.value.query?.domain, signal), () => listKey.value === null ? null : `categories:${route.value.query?.domain ?? ''}`)
 const summaryIds = computed(() => {
   const record = route.value.query && requirementsForQuery(route.value.query)
@@ -152,9 +142,22 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 </script>
 <template>
   <WorkspaceLayout ref="workspace" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
-    <template #copilot="{ close }"><section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form"><h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2><p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p><button class="button secondary" type="button" @click="close">收起助手</button></section><CatalogCopilot v-else ref="assistant" @close="close" /></template>
+    <template #copilot="{ close }">
+      <section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form">
+        <h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2>
+        <p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p>
+        <button class="button secondary" type="button" @click="close">收起助手</button>
+      </section>
+      <CatalogCopilot v-else ref="assistant" @close="close" />
+    </template>
+
     <p v-if="selection.notice" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
-    <section v-if="route.error" class="catalog-read-state" role="status"><h1>目录地址待核对</h1><p>{{ route.error }}</p><a class="button secondary" href="#/catalog">清空地址条件</a></section>
+    <section v-if="route.error" class="catalog-read-state" role="status">
+      <h1>目录地址待核对</h1>
+      <p>{{ route.error }}</p>
+      <a class="button secondary" href="#/catalog">清空地址条件</a>
+    </section>
+
     <AccountAdminView v-else-if="route.kind === 'accounts'" />
     <CatalogAdminView v-else-if="route.kind === 'management'" :key="route.id ?? 'create'" :sku-id="route.id" />
     <AdminOverview v-else-if="route.kind === 'administration'" />
@@ -165,22 +168,297 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
     <SelectionList v-else-if="route.kind === 'selection'" @consult="askSelection" />
     <SelectionPlanDetail v-else-if="route.kind === 'plan' && route.id" :key="route.id" :id="route.id" />
     <ProductDetail v-else-if="route.id" :key="route.id" :sku-id="route.id" :back-href="`#/catalog${search ? '?' + search : ''}`" @manual="openModelManual" />
+
     <template v-else-if="route.query">
-      <div class="catalog-page-shell" :class="{ 'has-compare-dock': selection.compareIds.length > 0 }">
-      <div class="view-header"><div><h1>多领域智能选型货架</h1><p class="view-subtitle">按业务领域、细分类目与厂商资料筛选 · 未登记的参数保持未知</p></div><span class="deterministic-pill">确定性查询<template v-if="categories.data.value"> · {{ categories.data.value.total }} 款型号</template></span></div>
-      <div v-if="categories.error.value" class="catalog-read-state" role="status"><p>筛选元信息暂不可读：{{ categories.error.value.message }}</p><button type="button" class="button secondary" @click="categories.refresh">重新读取类目</button></div>
-      <ProductFilters :query="route.query" :categories="categories.data.value?.items ?? []" :metadata="categories.data.value" :metadata-ready="categories.data.value !== null" />
-      <div v-if="page.loading.value" class="catalog-loading-grid" role="status" aria-label="正在读取商品目录"><div v-for="number in 4" :key="number" class="catalog-read-skeleton"></div></div>
-      <section v-else-if="page.error.value" class="catalog-read-state" role="status"><h2>{{ page.error.value.code === 'CATALOG_SCHEMA_UNAVAILABLE' ? '商品目录尚未准备' : '商品目录暂不可读取' }}</h2><p>{{ page.error.value.message }}</p><p class="catalog-reading-note">不会使用布局演示数据替代失败的请求。</p><button type="button" class="button secondary" @click="page.refresh">重新读取</button></section>
-      <template v-else-if="page.data.value">
-        <div class="catalog-result-heading"><span>共 {{ page.data.value.total }} 个目录型号</span><button type="button" class="catalog-text-button" @click="page.refresh">刷新结果</button></div>
-        <div v-if="page.data.value.items.length" class="product-grid" :class="{ 'balance-two-columns': route.query.offset + route.query.limit < page.data.value.total && page.data.value.items.length % 3 !== 0 }" :data-count="page.data.value.items.length" @pointermove.passive="spotlight"><ProductCard v-for="sku in page.data.value.items" :key="sku.sku_id" :sku="sku" :search="search" :priority="summaryAttributes" @ask="askProduct" @preview="previewId = $event" /></div>
-        <section v-else class="catalog-read-state"><h2>{{ page.data.value.total && route.query.offset >= page.data.value.total ? '当前页没有结果' : '没有符合当前条件的商品' }}</h2><p>未知规格不会被当作确定值匹配；可以清空条件或调整范围。</p><a v-if="route.query.offset > 0" class="button secondary" :href="pageLink(0)">返回第一页并保留筛选</a><a class="catalog-text-button" href="#/catalog">清空筛选</a></section>
-        <CatalogPagination :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
-      </template>
-      <Transition name="compare-dock"><aside v-if="selection.compareIds.length" class="compare-dock" aria-label="已选对比型号"><span class="compare-dock-count">{{ selection.compareIds.length }}/4</span><div class="compare-dock-models"><button v-for="id in selection.compareIds" :key="id" type="button" :aria-label="`移出对比：${modelLabels[id] ?? id}`" @click="selection.compareIds = selection.compareIds.filter(value => value !== id)">{{ modelLabels[id] ?? id }} <span aria-hidden="true">×</span></button></div><button class="reset-link" type="button" @click="selection.compareIds = []">清空</button><a v-if="selection.compareIds.length >= 2" class="btn-primary" :href="comparisonHref()">立即对比 →</a><button v-else class="btn-primary" type="button" disabled>再选一款</button></aside></Transition>
-      <ProductQuickPreview v-if="previewId" :key="previewId" :sku-id="previewId" :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`" @close="previewId = null" />
+      <div class="catalog-page-main" :class="{ 'has-compare-dock': selection.compareIds.length > 0 }">
+        <header class="page-header">
+          <div>
+            <h1>多领域智能选型货架</h1>
+            <p>按业务领域、细分类目与厂商资料精准筛选 · 未登记参数保持未知不臆造</p>
+          </div>
+          <span class="badge info">
+            确定性查询<template v-if="categories.data.value"> · {{ categories.data.value.total }} 款型号</template>
+          </span>
+        </header>
+
+        <div v-if="categories.error.value" class="catalog-read-state" role="status">
+          <p>筛选元信息暂不可读：{{ categories.error.value.message }}</p>
+          <button type="button" class="button secondary" @click="categories.refresh">重新读取类目</button>
+        </div>
+
+        <ProductFilters
+          :query="route.query"
+          :categories="categories.data.value?.items ?? []"
+          :metadata="categories.data.value"
+          :metadata-ready="categories.data.value !== null"
+        />
+
+        <div v-if="page.loading.value" class="catalog-loading-grid" role="status" aria-label="正在读取商品目录">
+          <div v-for="number in 6" :key="number" class="catalog-read-skeleton"></div>
+        </div>
+
+        <section v-else-if="page.error.value" class="catalog-read-state" role="status">
+          <h2>{{ page.error.value.code === 'CATALOG_SCHEMA_UNAVAILABLE' ? '商品目录尚未准备' : '商品目录暂不可读取' }}</h2>
+          <p>{{ page.error.value.message }}</p>
+          <p class="catalog-reading-note">不会使用布局演示数据替代失败的请求。</p>
+          <button type="button" class="button secondary" @click="page.refresh">重新读取</button>
+        </section>
+
+        <template v-else-if="page.data.value">
+          <div class="result-bar">
+            <span>共匹配 {{ page.data.value.total }} 个目录型号</span>
+            <div class="result-bar-actions">
+              <button type="button" class="text-link" @click="page.refresh">刷新结果</button>
+              <a class="text-link" href="#/catalog">重置全部筛选</a>
+            </div>
+          </div>
+
+          <section v-if="page.data.value.items.length" class="catalog-product-grid" aria-label="商品目录列表">
+            <ProductCard
+              v-for="sku in page.data.value.items"
+              :key="sku.sku_id"
+              :sku="sku"
+              :search="search"
+              :priority="summaryAttributes"
+              @ask="askProduct"
+              @preview="previewId = $event"
+            />
+          </section>
+
+          <section v-else class="catalog-empty-card">
+            <h2>{{ page.data.value.total && route.query.offset >= page.data.value.total ? '当前页没有结果' : '没有符合当前条件的商品型号' }}</h2>
+            <p>未知规格不会被当作确定值匹配；可清空或放宽筛选范围。</p>
+            <div class="empty-actions">
+              <a v-if="route.query.offset > 0" class="button secondary" :href="pageLink(0)">返回第一页并保留筛选</a>
+              <a class="button secondary" href="#/catalog">清空筛选</a>
+            </div>
+          </section>
+
+          <CatalogPagination :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
+        </template>
+
+        <Transition name="compare-dock">
+          <aside v-if="selection.compareIds.length" class="compare-dock" aria-label="已选对比型号">
+            <span class="badge info dock-count">{{ selection.compareIds.length }}/4</span>
+            <div class="dock-chips">
+              <button
+                v-for="id in selection.compareIds"
+                :key="id"
+                type="button"
+                class="dock-chip"
+                :aria-label="`移出对比：${modelLabels[id] ?? id}`"
+                @click="selection.compareIds = selection.compareIds.filter(value => value !== id)"
+              >
+                {{ modelLabels[id] ?? id }} <span aria-hidden="true">×</span>
+              </button>
+            </div>
+            <button class="dock-clear" type="button" @click="selection.compareIds = []">清空</button>
+            <a v-if="selection.compareIds.length >= 2" class="dock-primary" :href="comparisonHref()">立即对比 →</a>
+            <button v-else class="dock-primary" type="button" disabled>再选一款</button>
+          </aside>
+        </Transition>
+
+        <ProductQuickPreview
+          v-if="previewId"
+          :key="previewId"
+          :sku-id="previewId"
+          :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`"
+          @close="previewId = null"
+          @ask="askProduct"
+        />
       </div>
     </template>
   </WorkspaceLayout>
 </template>
+<style scoped>
+.catalog-page-main {
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 6px 4px 28px;
+  display: grid;
+  gap: 16px;
+}
+.catalog-page-main.has-compare-dock {
+  padding-bottom: 96px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.page-header h1 {
+  margin: 0 0 4px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+.page-header p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #475569;
+}
+.result-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.text-link {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  color: #64748b;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.text-link:hover {
+  color: #2563eb;
+}
+
+.catalog-product-grid,
+.catalog-loading-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.catalog-empty-card {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 12px;
+  padding: 32px 24px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.catalog-empty-card h2 {
+  margin: 0;
+  font-size: 15px;
+  color: #0f172a;
+}
+.catalog-empty-card p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.compare-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+.dock-count {
+  font-variant-numeric: tabular-nums;
+}
+.dock-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dock-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dock-chip:hover {
+  background: #dbeafe;
+}
+.dock-clear {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  color: #64748b;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dock-clear:hover {
+  color: #2563eb;
+}
+.dock-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dock-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+.dock-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1020px) {
+  .catalog-product-grid,
+  .catalog-loading-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .catalog-product-grid,
+  .catalog-loading-grid {
+    grid-template-columns: 1fr;
+  }
+  .compare-dock {
+    border-radius: 14px;
+    left: 12px;
+    right: 12px;
+    transform: none;
+    max-width: none;
+  }
+}
+</style>

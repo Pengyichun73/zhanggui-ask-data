@@ -20,5 +20,70 @@ async function add() {
 }
 </script>
 <template>
-  <div :class="detailHref ? 'card-actions' : 'detail-actions'"><button type="button" :class="['btn-secondary', 'tactile', { 'is-active': selection.compareIds.includes(skuId) }]" :aria-pressed="selection.compareIds.includes(skuId)" @click="toggleComparison(skuId)">{{ selection.compareIds.includes(skuId) ? '移出对比' : '加入对比' }}</button><button type="button" :class="['btn-secondary', 'tactile', { 'is-active': selection.items.some(item => item.skuId === skuId) }]" :disabled="busy || selection.persistence === 'conflict' || selection.items.some(item => item.skuId === skuId)" @click="add">{{ busy ? '读取中…' : selection.items.some(item => item.skuId === skuId) ? '已在清单' : '加入清单' }}</button><button v-if="detailHref" class="btn-primary tactile" type="button" @click="$emit('ask')">问助手</button><p v-if="error" role="alert">{{ error }}</p></div>
+  <div :class="detailHref ? 'card-actions' : 'detail-actions'">
+    <button
+      type="button"
+      :class="['sel-btn', { 'btn-picked': selection.compareIds.includes(skuId) }]"
+      :aria-pressed="selection.compareIds.includes(skuId)"
+      @click="toggleComparison(skuId)"
+    >
+      {{ selection.compareIds.includes(skuId) ? '✓ 已选对比' : '+ 对比' }}
+    </button>
+    <button
+      type="button"
+      :class="['sel-btn', { 'btn-picked': selection.items.some(item => item.skuId === skuId) }]"
+      :disabled="busy || selection.persistence === 'conflict' || selection.items.some(item => item.skuId === skuId)"
+      @click="add"
+    >
+      {{ busy ? '读取中…' : selection.items.some(item => item.skuId === skuId) ? '✓ 在清单' : '加入选型' }}
+    </button>
+    <p v-if="error" class="sel-error" role="alert">{{ error }}</p>
+  </div>
 </template>
+<style scoped>
+.card-actions,
+.detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.sel-btn:hover:not(:disabled) {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+}
+.sel-btn.btn-picked {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+  font-weight: 600;
+}
+.sel-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.sel-error {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: #b91c1c;
+  font-size: 11.5px;
+}
+</style>

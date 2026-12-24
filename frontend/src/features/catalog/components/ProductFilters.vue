@@ -40,7 +40,7 @@ const availableCategories = computed(() => {
   const ids = props.metadata?.domains.find(item => item.id === draft.value.domain)?.category_ids ?? []
   return props.categories.filter(item => ids.includes(item.id))
 })
-const statusLabels = { all: '全部资料', archived: '当前归档', kb_manual: '已确认发布', source_only: '仅来源' }
+const statusLabels = { all: '全部资料状态', archived: '当前归档', kb_manual: '已确认发布手册', source_only: '仅厂商来源' }
 const categoryOptions = computed(() => [
   { value: '', label: '全部类目' },
   ...(draft.value.category_id && !availableCategories.value.some(item => item.id === draft.value.category_id) ? [{ value: draft.value.category_id, label: '所选类目待核对' }] : []),
@@ -57,12 +57,12 @@ const sortOptions = [
   { value: 'brand_asc', label: '品牌排序' }, { value: 'completeness_desc', label: '已知规格占比' },
 ]
 const chips = computed(() => [
-  ...(props.query.domain ? [{ id: 'domain', label: props.metadata?.domains.find(item => item.id === props.query.domain)?.name ?? '领域待核对' }] : []),
-  ...(props.query.category_id ? [{ id: 'category_id', label: props.categories.find(item => item.id === props.query.category_id)?.name ?? '类目待核对' }] : []),
-  ...(props.query.brand ? [{ id: 'brand', label: props.query.brand }] : []),
-  ...(props.query.brands ?? []).map((brand, index) => ({ id: `brand-${index}`, label: brand })),
+  ...(props.query.domain ? [{ id: 'domain', label: `领域：${props.metadata?.domains.find(item => item.id === props.query.domain)?.name ?? '待核对'}` }] : []),
+  ...(props.query.category_id ? [{ id: 'category_id', label: `类目：${props.categories.find(item => item.id === props.query.category_id)?.name ?? '待核对'}` }] : []),
+  ...(props.query.brand ? [{ id: 'brand', label: `品牌：${props.query.brand}` }] : []),
+  ...(props.query.brands ?? []).map((brand, index) => ({ id: `brand-${index}`, label: `品牌：${brand}` })),
   ...(props.query.q ? [{ id: 'q', label: `关键词：${props.query.q}` }] : []),
-  ...(props.query.doc_status && props.query.doc_status !== 'all' ? [{ id: 'doc_status', label: statusLabels[props.query.doc_status] }] : []),
+  ...(props.query.doc_status && props.query.doc_status !== 'all' ? [{ id: 'doc_status', label: `资料：${statusLabels[props.query.doc_status]}` }] : []),
   ...props.query.filters.map((filter, index) => ({ id: `spec-${index}`, label: `${props.categories.flatMap(item => item.attributes).find(item => item.id === filter.attribute_id)?.label ?? '原规格'} ${filter.operator === 'eq' ? '=' : filter.operator === 'gte' ? '≥' : '≤'} ${typeof filter.value === 'boolean' ? filter.value ? '是' : '否' : filter.value}${filter.unit ?? ''}` })),
 ])
 function removeChip(id: string) {
@@ -109,33 +109,377 @@ function submit() {
 </script>
 <template>
   <RequirementDraft v-if="metadataReady && requirementsEnabled" :query="query" :categories="requirementCategories" :metadata="metadata" />
-  <form class="faceted-panel" aria-label="商品搜索与筛选" @submit.prevent="submit">
+  <form class="filter-panel" aria-label="商品多条件筛选" @submit.prevent="submit">
     <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
-    <div class="filter-top">
-      <div class="catalog-searchbox"><svg class="catalog-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input ref="searchInput" v-model="draft.q" aria-label="商品、品牌或型号" type="search" maxlength="200" placeholder="搜索商品名称、品牌或型号编码…" /><kbd>/</kbd><button v-if="draft.q" type="button" aria-label="清空关键词" @click="draft.q = ''; searchInput?.focus()">×</button></div>
-      <button type="submit" class="button primary">{{ unapplied ? '应用修改' : '搜索筛选' }}</button>
-    </div>
-    <div v-if="unapplied" class="catalog-filter-status" role="status">
-      <span>有尚未应用的筛选修改，点击“应用修改”更新列表。</span>
-      <button type="button" class="catalog-text-button" @click="resetDraft">撤销修改</button>
-    </div>
-    <div class="facet-controls">
-      <label class="facet-field">细分类目<AppSelect :model-value="draft.category_id ?? ''" :options="categoryOptions" :disabled="!metadataReady" aria-label="细分类目" @update:model-value="value => { draft.category_id = value || null; changeCategory() }" /></label>
-      <label class="facet-field">品牌厂商<AppSelect :model-value="draft.brand ?? ''" :options="brandOptions" :disabled="!metadataReady" aria-label="品牌厂商" @update:model-value="value => { draft.brand = value || null; draft.brands = [] }" /></label>
-      <label class="facet-field">资料状态<AppSelect :model-value="draft.doc_status ?? 'all'" :options="statusOptions" aria-label="资料状态" @update:model-value="value => draft.doc_status = value as CatalogQuery['doc_status']" /></label>
-      <label class="facet-field">排序方式<AppSelect :model-value="draft.sort" :options="sortOptions" aria-label="排序方式" @update:model-value="value => draft.sort = value as CatalogQuery['sort']" /></label>
-    </div>
-    <details class="catalog-spec-filters" :open="draft.filters.length > 0"><summary>高级规格筛选 <span v-if="draft.filters.length" class="badge info">{{ draft.filters.length }} 项</span></summary>
-      <p class="catalog-reading-note">先选择具体类目；仅筛选资料已提供的规格，数值使用标注的规范单位。</p>
-      <div v-for="(filter, index) in draft.filters" :key="index" class="catalog-filter-row">
-        <label><span class="sr-only">属性</span><AppSelect :model-value="filter.attribute_id" :options="[...(!meta(filter) ? [{ value: filter.attribute_id, label: '原属性已不可用' }] : []), ...attributes.map(item => ({ value: item.id, label: `${item.label}${item.canonical_unit ? `（${item.canonical_unit}）` : ''}` }))]" :disabled="!metadataReady" aria-label="规格属性" @update:model-value="value => { filter.attribute_id = value; changeAttribute(filter) }" /></label>
-        <label><span class="sr-only">操作</span><AppSelect :model-value="filter.operator" :options="[{ value: 'eq', label: '等于' }, ...(meta(filter)?.value_type === 'number' ? [{ value: 'gte', label: '大于等于' }, { value: 'lte', label: '小于等于' }] : [])]" aria-label="规格条件操作" @update:model-value="value => filter.operator = value as SpecFilter['operator']" /></label>
-        <label><span class="sr-only">规格值</span><AppSelect v-if="meta(filter)?.value_type === 'boolean'" :model-value="String(filter.value)" :options="[{ value: 'true', label: '是' }, { value: 'false', label: '否' }]" aria-label="布尔规格值" @update:model-value="value => filter.value = value === 'true'" /><input v-else v-model="filter.value" :inputmode="meta(filter)?.value_type === 'number' ? 'decimal' : 'text'" maxlength="255" placeholder="填写资料中的值" /></label>
-        <button type="button" class="catalog-text-button" :aria-label="`移除第${index + 1}项规格条件`" @click="draft.filters.splice(index, 1)">移除</button>
+
+    <div class="filter-row">
+      <div class="search-box">
+        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          ref="searchInput"
+          v-model="draft.q"
+          aria-label="商品、品牌或型号"
+          type="search"
+          maxlength="200"
+          placeholder="搜索型号、品牌或关键规格（按 / 聚焦）"
+        />
+        <button v-if="draft.q" type="button" class="search-clear-btn" aria-label="清空关键词" @click="draft.q = ''; searchInput?.focus()">×</button>
+        <span v-else class="kbd-hint">/</span>
       </div>
-      <button type="button" class="catalog-text-button" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">+ 添加规格条件</button>
+
+      <div class="select-group">
+        <AppSelect
+          :model-value="draft.category_id ?? ''"
+          :options="categoryOptions"
+          :disabled="!metadataReady"
+          aria-label="按细分类目筛选"
+          @update:model-value="value => { draft.category_id = value || null; changeCategory() }"
+        />
+        <AppSelect
+          :model-value="draft.brand ?? ''"
+          :options="brandOptions"
+          :disabled="!metadataReady"
+          aria-label="按品牌筛选"
+          @update:model-value="value => { draft.brand = value || null; draft.brands = [] }"
+        />
+        <AppSelect
+          :model-value="draft.doc_status ?? 'all'"
+          :options="statusOptions"
+          aria-label="按资料状态筛选"
+          @update:model-value="value => draft.doc_status = value as CatalogQuery['doc_status']"
+        />
+        <AppSelect
+          :model-value="draft.sort"
+          :options="sortOptions"
+          aria-label="排序方式"
+          @update:model-value="value => draft.sort = value as CatalogQuery['sort']"
+        />
+        <button type="submit" class="filter-submit-btn">{{ unapplied ? '应用修改' : '筛选' }}</button>
+      </div>
+    </div>
+
+    <div v-if="unapplied" class="unapplied-bar" role="status">
+      <span>筛选条件已修改，点击“应用修改”更新列表。</span>
+      <button type="button" class="text-link" @click="resetDraft">撤销修改</button>
+    </div>
+
+    <details class="spec-filters-fold" :open="draft.filters.length > 0">
+      <summary>高级规格筛选 <span v-if="draft.filters.length" class="badge info">{{ draft.filters.length }} 项</span></summary>
+      <p class="spec-filters-note">先选择具体类目；仅筛选资料已提供的规格，数值使用标注的规范单位。</p>
+      <div v-for="(filter, index) in draft.filters" :key="index" class="spec-filter-row">
+        <AppSelect
+          :model-value="filter.attribute_id"
+          :options="[...(!meta(filter) ? [{ value: filter.attribute_id, label: '原属性已不可用' }] : []), ...attributes.map(item => ({ value: item.id, label: `${item.label}${item.canonical_unit ? `（${item.canonical_unit}）` : ''}` }))]"
+          :disabled="!metadataReady"
+          aria-label="规格属性"
+          @update:model-value="value => { filter.attribute_id = value; changeAttribute(filter) }"
+        />
+        <AppSelect
+          :model-value="filter.operator"
+          :options="[{ value: 'eq', label: '等于' }, ...(meta(filter)?.value_type === 'number' ? [{ value: 'gte', label: '大于等于' }, { value: 'lte', label: '小于等于' }] : [])]"
+          aria-label="规格条件操作"
+          @update:model-value="value => filter.operator = value as SpecFilter['operator']"
+        />
+        <AppSelect
+          v-if="meta(filter)?.value_type === 'boolean'"
+          :model-value="String(filter.value)"
+          :options="[{ value: 'true', label: '是' }, { value: 'false', label: '否' }]"
+          aria-label="布尔规格值"
+          @update:model-value="value => filter.value = value === 'true'"
+        />
+        <input
+          v-else
+          v-model="filter.value"
+          class="spec-value-input"
+          :inputmode="meta(filter)?.value_type === 'number' ? 'decimal' : 'text'"
+          maxlength="255"
+          placeholder="填写资料中的值"
+        />
+        <button type="button" class="text-link" :aria-label="`移除第${index + 1}项规格条件`" @click="draft.filters.splice(index, 1)">移除</button>
+      </div>
+      <button type="button" class="text-link add-spec-btn" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">+ 添加规格条件</button>
     </details>
-    <div v-if="chips.length" class="facet-footer"><div class="active-chips" role="group" aria-label="已生效筛选条件"><span class="catalog-reading-note">已选 {{ chips.length }} 项：</span><span v-for="chip in chips" :key="chip.id" class="filter-chip">{{ chip.label }}<button type="button" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">×</button></span><a class="reset-link tactile" href="#/catalog">清空全部</a></div></div>
-    <p v-if="error" class="catalog-read-error" role="alert">{{ error }}</p>
+
+    <div v-if="chips.length" class="active-chips" role="group" aria-label="已生效筛选条件">
+      <button v-for="chip in chips" :key="chip.id" type="button" class="chip-remove" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">
+        {{ chip.label }} <span aria-hidden="true">×</span>
+      </button>
+      <a class="text-link reset-all-link" href="#/catalog">重置全部筛选</a>
+    </div>
+
+    <p v-if="error" class="filter-error" role="alert">{{ error }}</p>
   </form>
 </template>
+<style scoped>
+.filter-panel {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  box-shadow: none;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.search-box {
+  flex: 1 1 240px;
+  min-width: 220px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.search-box:hover {
+  border-color: #94a3b8;
+}
+.search-box:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.search-icon {
+  flex-shrink: 0;
+}
+.search-box input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+}
+.search-box input:focus,
+.search-box input:focus-visible {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+.search-box input::placeholder {
+  color: #94a3b8;
+}
+.kbd-hint {
+  font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: #94a3b8;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f8fafc;
+  flex-shrink: 0;
+}
+.search-clear-btn {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #64748b;
+  font-size: 15px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.search-clear-btn:hover {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.select-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.select-group :deep(.app-select) {
+  min-width: 124px;
+}
+.select-group :deep(.app-select__trigger) {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  box-shadow: none;
+}
+.select-group :deep(.app-select__trigger:hover:not(:disabled)) {
+  border-color: #94a3b8;
+}
+.select-group :deep(.app-select.is-open .app-select__trigger),
+.select-group :deep(.app-select__trigger:focus-visible) {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  outline: none;
+}
+
+.filter-submit-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.filter-submit-btn:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.unapplied-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 12.5px;
+}
+
+.spec-filters-fold {
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  padding-top: 10px;
+}
+.spec-filters-fold summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.spec-filters-fold summary:hover {
+  color: #0f172a;
+}
+.spec-filters-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+.spec-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) minmax(0, 2fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.spec-value-input {
+  height: 36px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  outline: none;
+}
+.spec-value-input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.add-spec-btn {
+  margin-top: 8px;
+  color: #2563eb;
+  font-weight: 500;
+}
+.add-spec-btn:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.active-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.chip-remove:hover {
+  background: #dbeafe;
+}
+.text-link {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  color: #64748b;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.text-link:hover {
+  color: #2563eb;
+}
+.reset-all-link {
+  margin-left: auto;
+}
+.filter-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12.5px;
+}
+
+@media (max-width: 680px) {
+  .select-group {
+    width: 100%;
+  }
+  .select-group :deep(.app-select) {
+    flex: 1 1 140px;
+  }
+  .filter-submit-btn {
+    width: 100%;
+  }
+  .spec-filter-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .spec-filter-row > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+</style>

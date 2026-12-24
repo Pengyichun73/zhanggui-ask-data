@@ -16,24 +16,36 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 </script>
 
 <template>
-  <details class="decision-summary">
-    <summary class="decision-summary-head">
-      <span class="decision-summary-title">思考路径与检索来源</span>
-      <span class="decision-summary-pills">
+  <details class="trace-card">
+    <summary class="trace-summary">
+      <span class="trace-summary-left">
+        <span :class="['status-dot', summary.state === 'returned' ? 'completed' : 'waiting_input']" aria-hidden="true"></span>
+        <span>思考路径与检索来源</span>
+      </span>
+      <span class="trace-pills">
         <span class="badge info">{{ routes[summary.route] }}</span>
         <span class="badge">{{ summary.evidence_count }} 组证据</span>
         <span v-if="summary.metrics" class="badge">{{ duration(summary.metrics.execution_ms) }}</span>
         <span :class="['badge', summary.state === 'returned' ? 'success' : 'warning']">{{ states[summary.state] }}</span>
       </span>
     </summary>
-    <div class="decision-summary-body">
+
+    <div class="trace-detail">
       <dl class="decision-grid">
         <div><dt>本次目标</dt><dd>{{ summary.goals.join('、') || '未保存明确目标，请核对当前问题' }}</dd></div>
         <div><dt>证据范围</dt><dd>{{ summary.evidence_scope }}</dd></div>
         <div><dt>回答方式</dt><dd>{{ answerKinds[summary.answer_kind] }}</dd></div>
         <div><dt>执行路径</dt><dd>{{ processingPaths[summary.processing_path] }}</dd></div>
-        <div v-if="summary.outcomes?.length" class="decision-wide"><dt>逐项目标结果</dt><dd><ul><li v-for="item in summary.outcomes" :key="item.goal">{{ item.goal }}：{{ outcomeStates[item.status] }} · {{ item.evidence_count }} 组证据<template v-if="item.processing_path"> · {{ processingPaths[item.processing_path] }}</template></li></ul></dd></div>
+        <div v-if="summary.outcomes?.length" class="decision-wide">
+          <dt>逐项目标结果</dt>
+          <dd>
+            <ul>
+              <li v-for="item in summary.outcomes" :key="item.goal">{{ item.goal }}：{{ outcomeStates[item.status] }} · {{ item.evidence_count }} 组证据<template v-if="item.processing_path"> · {{ processingPaths[item.processing_path] }}</template></li>
+            </ul>
+          </dd>
+        </div>
       </dl>
+
       <ul v-if="summary.rules.length"><li v-for="rule in summary.rules" :key="rule">{{ rule }}</li></ul>
       <ul v-if="summary.sources.length" aria-label="实际引用的资料与物理页码">
         <li v-for="(source, index) in summary.sources" :key="index">{{ source.title }}<template v-if="source.page_start !== null"> · PDF 物理页 {{ source.page_start }}<template v-if="source.page_end !== source.page_start">–{{ source.page_end }}</template></template><template v-else> · 页码未记录</template></li>
@@ -42,6 +54,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
       <p v-if="summary.evidence_count > summary.sources.length" class="muted small">共 {{ summary.evidence_count }} 组引用范围，此处展示前 {{ summary.sources.length }} 组。</p>
       <ul v-if="summary.fallback.reasons.length" aria-label="兜底原因"><li v-for="reason in summary.fallback.reasons" :key="reason">{{ reason }}</li></ul>
       <ul v-if="summary.limitations.length" aria-label="待核对事项"><li v-for="item in summary.limitations" :key="item">{{ item }}</li></ul>
+
       <template v-if="summary.metrics">
         <dl class="decision-metrics">
           <div><dt>能力执行耗时</dt><dd>{{ duration(summary.metrics.execution_ms) }}</dd></div>
@@ -56,15 +69,70 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 </template>
 
 <style scoped>
-.decision-summary { padding: 10px 14px; border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 8px; background: #ffffff; color: #0f172a; min-width: 0; overflow-wrap: anywhere; }
-.decision-summary-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: #0f172a; list-style: none; }
-.decision-summary-head::-webkit-details-marker { display: none; }
-.decision-summary-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.decision-summary-body { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(15, 23, 42, 0.07); display: grid; gap: 10px; }
-.decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin: 0; }
+.trace-card {
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trace-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  background: #f8fafc;
+}
+.trace-summary::-webkit-details-marker { display: none; }
+.trace-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.trace-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.trace-detail {
+  padding: 12px 14px;
+  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  display: grid;
+  gap: 10px;
+  background: #ffffff;
+}
+.decision-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 12px;
+}
 .decision-wide { grid-column: 1 / -1; }
-dt { color: #64748b; font-size: 12px; }
-dd { margin: 2px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.decision-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid rgba(15, 23, 42, 0.07); border-radius: 8px; margin: 0; }
-ul { margin: 0; padding-inline-start: 18px; font-size: 12.5px; color: #475569; }
+dt { color: #64748b; margin-bottom: 2px; font-size: 12px; }
+dd { margin: 0; color: #0f172a; font-weight: 500; font-variant-numeric: tabular-nums; }
+.decision-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 8px;
+  margin: 0;
+}
+ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: #475569; }
+@media (max-width: 720px) {
+  .decision-grid { grid-template-columns: 1fr; }
+}
 </style>

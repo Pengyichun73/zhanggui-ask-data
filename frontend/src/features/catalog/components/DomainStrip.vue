@@ -17,5 +17,62 @@ onMounted(() => { observer = new ResizeObserver(() => void revealSelection()); i
 onBeforeUnmount(() => observer?.disconnect())
 </script>
 <template>
-  <div class="domain-strip-wrap"><nav ref="nav" class="domain-strip" aria-label="业务领域，计数为未筛选的全库型号数"><a class="domain-tab tactile" :href="href(null)" :aria-current="!query.domain ? 'page' : undefined">全部领域 <span class="tab-cnt">{{ metadata.total }}</span></a><a v-for="domain in metadata.domains" :key="domain.id" class="domain-tab tactile" :href="href(domain.id)" :aria-current="query.domain === domain.id ? 'page' : undefined">{{ domain.name }} <span class="tab-cnt">{{ domain.count }}</span></a></nav></div>
+  <nav ref="nav" class="domain-strip" aria-label="业务领域，计数为未筛选的全库型号数">
+    <a class="domain-btn" :class="{ 'is-active': !query.domain }" :href="href(null)" :aria-current="!query.domain ? 'page' : undefined">
+      全部领域 <span class="domain-cnt">{{ metadata.total }}</span>
+    </a>
+    <a
+      v-for="domain in metadata.domains"
+      :key="domain.id"
+      class="domain-btn"
+      :class="{ 'is-active': query.domain === domain.id }"
+      :href="href(domain.id)"
+      :aria-current="query.domain === domain.id ? 'page' : undefined"
+    >
+      {{ domain.name }} <span class="domain-cnt">{{ domain.count }}</span>
+    </a>
+  </nav>
 </template>
+<style scoped>
+.domain-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+}
+.domain-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.domain-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.domain-btn.is-active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
+  font-weight: 600;
+}
+.domain-cnt {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+}
+.domain-btn.is-active .domain-cnt {
+  color: #1d4ed8;
+}
+</style>

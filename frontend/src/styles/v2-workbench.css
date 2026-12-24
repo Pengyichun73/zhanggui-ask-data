@@ -816,24 +816,9 @@ input:focus-visible, textarea:focus-visible {
 }
 .product-card:hover {
   border-color: var(--color-primary-border);
-  box-shadow: var(--shadow-card-hover), var(--rim-light);
-  transform: translateY(-1px);
 }
 .product-card.is-selected {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-card);
-}
-@media (hover: hover) and (pointer: fine) {
-  .product-card::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 20%), var(--spotlight-color), transparent 72%);
-    transition: opacity var(--dur-micro) var(--ease-micro);
-  }
-  .product-card:hover::before { opacity: 1; }
 }
 
 .card-visual {
@@ -975,7 +960,7 @@ input:focus-visible, textarea:focus-visible {
 .catalog-quick-preview h2 { font-size: 16px; }
 .catalog-quick-preview h3 { margin-top: 12px; }
 .catalog-quick-preview > .btn-primary { margin-top: 14px; padding: 8px 12px; border-radius: 9px; }
-.compare-dock { position: fixed; z-index: 55; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 9px 12px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: color-mix(in srgb, var(--color-surface) 88%, transparent); box-shadow: var(--shadow-floating), var(--rim-light); backdrop-filter: blur(14px) saturate(165%); transform: translateX(-50%); }
+.compare-dock { position: fixed; z-index: 55; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 8px 12px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: rgba(255, 255, 255, 0.96); box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08); backdrop-filter: blur(10px); transform: translateX(-50%); }
 .compare-dock-count { flex: 0 0 auto; color: var(--color-primary); font: 600 12px var(--font-mono); }
 .compare-dock-models { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: auto; }
 .compare-dock-models button { max-width: 150px; overflow: hidden; padding: 6px 9px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-text); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }

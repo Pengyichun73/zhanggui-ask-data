@@ -8,6 +8,7 @@ import CopilotPanel from '../components/workspace/CopilotPanel.vue'
 
 const emptyExample = ref(false)
 const previewAssistant = ref<InstanceType<typeof CopilotPanel>>()
+
 function onPreviewEscape(event: KeyboardEvent) {
   if (previewAssistant.value?.backFromSource()) {
     event.preventDefault()
@@ -18,16 +19,277 @@ function onPreviewEscape(event: KeyboardEvent) {
 
 <template>
   <WorkspaceLayout>
-    <template #copilot="{ close }"><div class="copilot-preview-content" @keydown.esc="onPreviewEscape"><CopilotPanel ref="previewAssistant" @close="close" /></div></template>
-    <div class="catalog-heading"><div><span class="catalog-demo-label">M1 空间骨架 · 仅布局演示</span><h1>商品选型空间</h1><p>先浏览与比较，再让 AI 陪伴每一次选型。</p></div><GlobalSearch /></div>
-    <div class="catalog-boundary-note"><Icon name="file-text" :size="17" /><p>当前为布局样例，不是真实商品目录。搜索、规格、资料与 AI 咨询将在后续阶段接入。</p></div>
-    <div class="catalog-canvas-toolbar"><span>{{ emptyExample ? '目录空态布局' : '商品网格布局' }}</span><button type="button" class="catalog-text-button" :aria-pressed="emptyExample" @click="emptyExample = !emptyExample">{{ emptyExample ? '返回网格样例' : '查看空态样例' }}</button></div>
-    <section v-if="emptyExample" class="catalog-empty-example" aria-label="目录空态演示"><Icon name="book-open" :size="28" /><h2>当前为目录空态布局样例</h2><p>没有真实商品数据。本阶段不会查询数据库或自动发起模型请求。</p><a class="button secondary" href="#/workspace">返回工作台</a></section>
-    <div v-else class="catalog-grid" aria-label="商品网格布局样例，非真实商品"><DemoProductCard v-for="number in 8" :key="number" :number="number" /></div>
+    <template #copilot="{ close }">
+      <div class="copilot-preview-content" @keydown.esc="onPreviewEscape">
+        <CopilotPanel ref="previewAssistant" @close="close" />
+      </div>
+    </template>
+
+    <div class="skeleton-main">
+      <header class="skeleton-header">
+        <div>
+          <span class="badge info">M1 空间骨架 · 仅布局演示</span>
+          <h1>商品选型空间</h1>
+          <p>先浏览与比较，再让 AI 陪伴每一次选型。</p>
+        </div>
+        <div class="header-search-wrap">
+          <GlobalSearch />
+        </div>
+      </header>
+
+      <div class="boundary-banner" role="note">
+        <Icon name="file-text" :size="17" class="boundary-icon" />
+        <span>当前为布局样例，不是真实商品目录。搜索、规格、资料与 AI 咨询请在真实目录（<code>#/catalog</code>）中体验。</span>
+      </div>
+
+      <div class="canvas-toolbar">
+        <div class="toolbar-left">
+          <span>{{ emptyExample ? '目录空态布局' : '商品网格布局（8 位样例）' }}</span>
+          <span class="badge">{{ emptyExample ? '空态' : '网格态' }}</span>
+        </div>
+        <button
+          type="button"
+          class="skel-btn-outline"
+          :aria-pressed="emptyExample"
+          @click="emptyExample = !emptyExample"
+        >
+          {{ emptyExample ? '返回网格样例' : '查看空态样例' }}
+        </button>
+      </div>
+
+      <section v-if="emptyExample" class="empty-card" aria-label="目录空态演示">
+        <div class="empty-icon" aria-hidden="true">
+          <Icon name="book-open" :size="24" />
+        </div>
+        <h2>当前为目录空态布局样例</h2>
+        <p>没有真实商品数据。本骨架预览页不会查询数据库，也不会自动发起大模型请求。</p>
+        <div class="empty-actions">
+          <button type="button" class="skel-btn-outline" @click="emptyExample = false">返回网格样例</button>
+          <a class="skel-btn-primary" href="#/workspace">返回工作台</a>
+        </div>
+      </section>
+
+      <section v-else class="demo-grid" aria-label="商品网格布局样例，非真实商品">
+        <DemoProductCard v-for="number in 8" :key="number" :number="number" />
+      </section>
+    </div>
   </WorkspaceLayout>
 </template>
 
 <style scoped>
-.copilot-preview-content { display: contents; }
-.catalog-grid { --catalog-card-min: 224px; }
+.copilot-preview-content {
+  display: contents;
+}
+
+.skeleton-main {
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 6px 4px 32px;
+  display: grid;
+  gap: 16px;
+}
+
+.skeleton-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.skeleton-header h1 {
+  margin: 6px 0 4px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+.skeleton-header p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.header-search-wrap {
+  width: min(100%, 280px);
+}
+.header-search-wrap :deep(.catalog-search) {
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #64748b;
+  box-shadow: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.header-search-wrap :deep(.catalog-search:focus-within) {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.header-search-wrap :deep(.catalog-search input) {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  font-size: 13px;
+  color: #0f172a;
+}
+.header-search-wrap :deep(.catalog-search input:focus),
+.header-search-wrap :deep(.catalog-search input:focus-visible) {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+.header-search-wrap :deep(.catalog-demo-label) {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.boundary-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.boundary-icon {
+  flex-shrink: 0;
+}
+.boundary-banner code {
+  font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(146, 64, 14, 0.08);
+}
+
+.canvas-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
+  font-size: 13px;
+}
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.skel-btn-outline,
+.skel-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.skel-btn-outline {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  font-weight: 500;
+}
+.skel-btn-outline:hover {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+}
+.skel-btn-primary {
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+}
+.skel-btn-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.empty-card {
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 56px 24px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #2563eb;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+.empty-card h2 {
+  margin: 0;
+  font-size: 17px;
+  color: #0f172a;
+}
+.empty-card p {
+  margin: 0 0 6px;
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #64748b;
+}
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@media (max-width: 1120px) {
+  .demo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .demo-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>
