@@ -16,9 +16,9 @@ def vendor_url(value: str | None) -> str | None:
     parsed = urlsplit(value)
     host = (parsed.hostname or "").lower()
     if len(value) > 2048 or re.search(r"[\s\x00-\x1f\x7f]", value) or parsed.scheme != "https" or parsed.username or parsed.password:
-        raise ValueError("资料链接必须为无凭据的厂商 HTTPS 地址")
-    if parsed.port not in (None, 443) or not any(host == domain or host.endswith("." + domain) for domain in VENDOR_HOSTS):
-        raise ValueError("资料链接不在已允许的厂商域名范围")
+        raise ValueError("资料链接必须为无凭据的 HTTPS 地址")
+    if parsed.port not in (None, 443) or not host or "." not in host or host in ("localhost", "127.0.0.1", "0.0.0.0"):
+        raise ValueError("资料链接必须为有效的公网 HTTPS 域名")
     return value
 
 
@@ -105,8 +105,8 @@ class ValueData(StrictModel):
     def check_evidence(self):
         populated = sum(value is not None for value in (self.numeric_value, self.text_value, self.boolean_value))
         if self.quality == "known":
-            if populated != 1 or not self.source_title or not (self.source_url or self.source_document_sha256) or not self.source_excerpt:
-                raise ValueError("已知规格必须有唯一类型值与可定位来源")
+            if populated != 1 or not self.source_title or not self.source_excerpt:
+                raise ValueError("已知规格必须有唯一类型值与来源说明")
         elif populated:
             raise ValueError("未知或不适用规格不能携带确定值")
         if self.page_end is not None and (self.page_start is None or self.page_end < self.page_start):
