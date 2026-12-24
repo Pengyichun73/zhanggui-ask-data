@@ -189,3 +189,138 @@ async def image(image_id: ImageId, request: Request, owner: str = Depends(get_ow
     async with gate:
         data = await write_operation(read())
     return Response(data, media_type="image/webp", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'"})
+
+
+@router.get("/admin/canonical-dictionary")
+async def get_canonical_dictionary(request: Request, owner: str = Depends(administrator)):
+    from zhanggui.catalog.canonical_dictionary import dictionary_summary
+    return dictionary_summary()
+
+
+@router.post("/admin/skus/{sku_id}/extract-specs")
+async def extract_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(administrator)):
+    from zhanggui.catalog.spec_extractor import extract_and_normalize_sku_specs
+    body = {}
+    try:
+        raw = await request.body()
+        if raw:
+            body = await request.json()
+    except Exception:
+        body = {}
+    extra_text = str(body.get("extra_text") or "")[:8000] if isinstance(body, dict) else ""
+
+    async def run():
+        async with manager(request, owner).sessions() as session:
+            result = await extract_and_normalize_sku_specs(session, sku_id, extra_text=extra_text)
+        if not result.get("found"):
+            raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在。", 404)
+        return result
+
+    return await write_operation(run())
+
+
+@router.post("/admin/skus/{sku_id}/apply-specs")
+async def apply_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(administrator)):
+    from sqlalchemy import text as sa_text
+    from zhanggui.catalog.canonical_dictionary import resolve_canonical_key, normalize_spec_value
+    import hashlib, json, uuid
+    from datetime import datetime, timezone
+
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        raise PlatformError("INVALID_PAYLOAD", "请提供有效的规格提案列表。", 422)
+    expected_version = body.get("expected_catalog_version")
+    items = body["items"][:50]
+
+    async def run():
+        async with manager(request, owner).sessions() as session, session.begin():
+            sku_row = (await session.execute(sa_text("""
+                SELECT s.id, s.catalog_version, p.category_id
+                FROM catalog_skus s
+                JOIN catalog_products p ON p.id = s.product_id
+                WHERE s.id = :id FOR UPDATE
+            """), {"id": sku_id})).mappings().first()
+            if not sku_row:
+                raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在。", 404)
+            if isinstance(expected_version, int) and sku_row["catalog_version"] != expected_version:
+                raise PlatformError("CATALOG_VERSION_CONFLICT", "商品目录版本已变化，请重新读取后再提交。", 409)
+
+            cat_id = sku_row["category_id"]
+            applied = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                raw_key = str(item.get("raw_key") or item.get("display_label") or "").strip()[:128]
+                raw_val = str(item.get("normalized_value") or item.get("raw_value") or "").strip()[:512]
+                if not raw_key or not raw_val:
+                    continue
+                ckey = str(item.get("canonical_key") or "").strip()[:64]
+                label = str(item.get("display_label") or raw_key).strip()[:128]
+                if not ckey:
+                    defn, _ = resolve_canonical_key(raw_key, cat_id)
+                    if defn:
+                        ckey = defn.canonical_key
+                        label = defn.display_label
+                if not ckey:
+                    continue
+                norm_val, unit = normalize_spec_value(ckey, raw_val)
+                attr_id = f"dyn-{cat_id[:20]}-{ckey[:36]}"
+                await session.execute(sa_text("""
+                    INSERT IGNORE INTO catalog_spec_attributes
+                    (id, category_id, `key`, label, value_type, canonical_unit, filterable, comparable, display_order)
+                    VALUES (:id, :cat, :key, :label, 'text', :unit, 1, 1, 90)
+                """), {"id": attr_id, "cat": cat_id, "key": ckey[:64], "label": label, "unit": unit})
+                await session.execute(sa_text("""
+                    INSERT INTO catalog_spec_values
+                    (sku_id, attribute_id, canonical_key, raw_key, match_method, confidence, quality,
+                     numeric_value, text_value, boolean_value, raw_value, raw_unit,
+                     source_title, source_url, source_document_sha256, source_excerpt, page_start, page_end)
+                    VALUES
+                    (:sid, :aid, :ckey, :rkey, :method, :conf, 'known',
+                     NULL, :tval, NULL, :rval, :unit,
+                     '动态语义归一核验', :surl, NULL, :excerpt, NULL, NULL)
+                    ON DUPLICATE KEY UPDATE
+                        canonical_key = VALUES(canonical_key),
+                        raw_key = VALUES(raw_key),
+                        match_method = VALUES(match_method),
+                        confidence = VALUES(confidence),
+                        quality = 'known',
+                        text_value = VALUES(text_value),
+                        raw_value = VALUES(raw_value),
+                        raw_unit = VALUES(raw_unit),
+                        source_excerpt = VALUES(source_excerpt)
+                """), {
+                    "sid": sku_id,
+                    "aid": attr_id,
+                    "ckey": ckey,
+                    "rkey": raw_key,
+                    "method": str(item.get("match_method") or "manual")[:32],
+                    "conf": float(item.get("confidence") or 1.0),
+                    "tval": norm_val[:255],
+                    "rval": raw_val[:512],
+                    "unit": unit,
+                    "surl": item.get("source_url") or None,
+                    "excerpt": str(item.get("source_excerpt") or "")[:2000] or None,
+                })
+                applied += 1
+
+            new_ver = sku_row["catalog_version"] + 1
+            await session.execute(sa_text("UPDATE catalog_skus SET catalog_version = :v WHERE id = :id"), {"v": new_ver, "id": sku_id})
+            audit_id = uuid.uuid4().hex
+            summary = json.dumps({"sku_id": sku_id, "applied_specs": applied, "catalog_version": new_ver}, ensure_ascii=False)
+            await session.execute(sa_text("""
+                INSERT INTO admin_audit_logs
+                (id, actor_owner_id, action, target_type, target_id, command_ref, request_hash, summary_json, created_at)
+                VALUES (:id, :actor, 'catalog.spec.review', 'catalog_sku', :sid, :cmd, :rhash, :summary, :now)
+            """), {
+                "id": audit_id,
+                "actor": owner,
+                "sid": sku_id,
+                "cmd": f"dyn-spec-{audit_id[:12]}",
+                "rhash": hashlib.sha256(summary.encode()).hexdigest(),
+                "summary": summary,
+                "now": datetime.now(timezone.utc).replace(tzinfo=None),
+            })
+            return {"sku_id": sku_id, "applied": applied, "catalog_version": new_ver}
+
+    return await write_operation(run(), invalidate_cache=getattr(request.app.state, "cache", None))
