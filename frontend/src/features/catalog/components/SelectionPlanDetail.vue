@@ -67,7 +67,7 @@ async function revise() {
         <label>选择理由<textarea v-model="reason" maxlength="2000" /></label><button class="btn-primary tactile" :disabled="pending || !reason.trim()" @click="revise">保存为新版方案</button>
       </fieldset></section>
     <section class="section-card"><h2>继续处理已购设备</h2><p>会新建独立服务会话并预填只读查询问题；你确认后再手动发送。系统会按本人可访问的客户和订单核验，不会根据演示 SKU 映射认定实物型号。</p>
-      <button class="btn-secondary tactile" type="button" :disabled="!chosenChangesConfirmed || busy || read.loading.value" @click="openPurchasedSupport">查询已购设备服务</button>
+      <button class="btn-secondary tactile" type="button" :disabled="!chosenChangesConfirmed || busy || read.loading.value" @click="openPurchasedSupport">查询已购商品服务</button>
       <p v-if="chosenRow?.changes.length && !chosenChangesConfirmed" class="catalog-reading-note">选定型号的依据发生变化，请先在上方逐项核对当前资料。</p>
       <p v-else-if="!read.data.value" class="catalog-reading-note">读取当前型号资料后可继续。历史方案仍保留，不会用旧资料替代当前信息。</p>
     </section>

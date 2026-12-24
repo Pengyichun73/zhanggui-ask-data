@@ -25,7 +25,7 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
     <section class="section-card"><h2>资料与支持</h2><p>{{ detail.data.value.brand }} · {{ detail.data.value.model_code }}</p>
       <div class="product-support-options">
         <div v-if="catalogCopilotEnabled"><h3>了解规格与用法</h3><p>以当前型号的已登记资料为依据，查看手册说明和引用。</p><button class="btn-secondary tactile" type="button" @click="$emit('manual')">咨询此型号手册</button></div>
-        <div><h3>查询已购设备</h3><p>新建独立会话，按本人授权订单核对设备与服务范围。</p><button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">我已购买，查询订单服务</button></div>
+        <div><h3>查询已购商品</h3><p>新建独立会话，按本人授权订单核对商品与服务范围。</p><button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">我已购买，查询订单服务</button></div>
       </div>
       <p class="catalog-reading-note">点击后打开独立会话并预填只读问题，由你手动发送。订单仅按本人可访问范围查找；历史 SKU 映射可能是演示关系，不代表已核验实物型号。无匹配订单时可继续查看下方厂商资料。</p>
     </section>

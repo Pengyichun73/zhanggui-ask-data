@@ -116,7 +116,7 @@ export function preparePurchasedSupport(skuId: string, model: string) {
   createSession()
   session.value.catalogSkuHint = skuId
   session.value.title = `${model} · 已购设备服务`
-  session.value.draft = '查询已购设备订单的物流和售后资格'
+  session.value.draft = '查询已购商品订单的物流和售后资格'
 }
 export async function askKnowledge(question: string) {
   if (!requireRecovered(state.sessionId)) return

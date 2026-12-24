@@ -10,8 +10,6 @@ import { specLabel, type CatalogDetail } from '../types'
 
 const exporting = ref(false)
 const error = ref('')
-const fingerprints = ref<Record<string, string>>({})
-const facts = ref<Record<string, DecisionFact[]>>({})
 const acknowledgements = ref<string[]>([])
 const accepting = ref(false)
 const askRemoveId = ref('')
@@ -21,19 +19,23 @@ onMounted(() => loadSelection())
 
 const key = computed(() => (selection.items.length && selection.persistence !== 'conflict' ? selection.items.map(item => item.skuId).join(',') : null))
 const read = useCatalogRead(async signal => {
-  const details = await readSelectionDetails(selection.items.map(item => item.skuId), signal)
-  const values = await Promise.all(details.map(async detail => {
+  const list = await readSelectionDetails(selection.items.map(item => item.skuId), signal)
+  const values = await Promise.all(list.map(async detail => {
     const items = await decisionFacts(detail)
     return { id: detail.sku_id, items, fingerprint: await factsFingerprint(items) }
   }))
   signal.throwIfAborted()
-  facts.value = Object.fromEntries(values.map(row => [row.id, row.items]))
-  fingerprints.value = Object.fromEntries(values.map(row => [row.id, row.fingerprint]))
-  acknowledgements.value = []
-  return details
+  return {
+    details: list,
+    facts: Object.fromEntries(values.map(row => [row.id, row.items])) as Record<string, DecisionFact[]>,
+    fingerprints: Object.fromEntries(values.map(row => [row.id, row.fingerprint])) as Record<string, string>,
+  }
 }, () => key.value)
 
-const details = computed(() => new Map((read.data.value ?? []).map(item => [item.sku_id, item])))
+const details = computed(() => new Map((read.data.value?.details ?? []).map(item => [item.sku_id, item])))
+const facts = computed(() => read.data.value?.facts ?? {})
+const fingerprints = computed(() => read.data.value?.fingerprints ?? {})
+watch(read.data, () => { acknowledgements.value = [] })
 const emit = defineEmits<{ consult: [ids: string[]] }>()
 const checked = ref<string[]>([])
 watch(key, () => { checked.value = checked.value.filter(id => selection.items.some(item => item.skuId === id)) })
@@ -81,6 +83,11 @@ async function accept(detail: CatalogDetail) {
   finally { accepting.value = false }
 }
 
+function toggleAllDrift() {
+  if (allDriftAcknowledged.value) acknowledgements.value = []
+  else acknowledgements.value = reviewItems.value.map(item => item.token)
+}
+
 async function acceptAllDrifted() {
   if (accepting.value || exporting.value || !allDriftAcknowledged.value) return
   const driftedDetails = selection.items
@@ -94,6 +101,7 @@ async function acceptAllDrifted() {
     for (const detail of driftedDetails) {
       await acceptCurrentDetail(detail)
     }
+    acknowledgements.value = []
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : '未更新清单。'
   } finally {
@@ -213,7 +221,12 @@ onBeforeUnmount(() => exportController?.abort())
           <strong>检测到目录资料已更新，请逐项勾选核对后再导出</strong>
           <p>系统保留了加入时的目录指纹快照，逐项勾选确认后即可同步至当前目录版本。</p>
         </div>
-        <span class="sel-badge warning mono">已核对 {{ acknowledgements.length }} / {{ reviewItems.length }} 项</span>
+        <div class="inline-actions">
+          <button type="button" class="sel-btn sel-btn-sm" @click="toggleAllDrift">
+            {{ allDriftAcknowledged ? '取消全选' : '全选核对' }}
+          </button>
+          <span class="sel-badge warning mono">已核对 {{ acknowledgements.length }} / {{ reviewItems.length }} 项</span>
+        </div>
       </div>
       <div class="drift-checks">
         <label v-for="item in reviewItems" :key="item.token" class="drift-check-row">
@@ -235,7 +248,7 @@ onBeforeUnmount(() => exportController?.abort())
     </section>
 
     <!-- Batch Select to Compare Bar -->
-    <section v-if="catalogCopilotEnabled && read.data.value && read.data.value.length >= 2" class="sel-panel consult-strip">
+    <section v-if="catalogCopilotEnabled && (read.data.value?.details.length ?? 0) >= 2" class="sel-panel consult-strip">
       <div class="consult-strip-left">
         <strong>快捷发起横向对比：</strong>
         <span class="muted-small">
@@ -252,7 +265,7 @@ onBeforeUnmount(() => exportController?.abort())
       </button>
     </section>
 
-    <SelectionPlans :details="read.data.value ?? []" />
+    <SelectionPlans :details="read.data.value?.details ?? []" />
 
     <section v-if="!selection.items.length" class="sel-panel state-panel">
       <h2>清单暂无型号</h2>
