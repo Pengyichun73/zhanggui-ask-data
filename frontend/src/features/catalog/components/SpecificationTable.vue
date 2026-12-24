@@ -1,17 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { specLabel, type CatalogSpecification } from '../types'
 import { storefrontUi } from '../ui-actions'
 const props = defineProps<{ specifications: CatalogSpecification[]; skuId?: string }>()
-const showAll = ref(false)
-const knownSpecs = computed(() => props.specifications.filter(item => item.quality === 'known'))
-const hiddenCount = computed(() => props.specifications.length - knownSpecs.value.length)
-const visibleSpecs = computed(() => (showAll.value ? props.specifications : knownSpecs.value))
+const visibleSpecs = computed(() => props.specifications.filter(item => item.quality === 'known'))
 
 watch(() => [storefrontUi.highlightedSpec, props.skuId, props.specifications], async () => {
   const spec = props.specifications.find(item => storefrontUi.highlightedSpec === `${props.skuId}:${item.id}`)
   if (!spec) return
-  if (spec.quality !== 'known') showAll.value = true
   await nextTick()
   const row = document.getElementById(`catalog-spec-${props.skuId}-${spec.id}`)
   row?.focus({ preventScroll: true })
@@ -23,16 +19,8 @@ watch(() => [storefrontUi.highlightedSpec, props.skuId, props.specifications], a
     <div class="spec-section-head">
       <div>
         <h2>规格及依据</h2>
-        <p class="catalog-reading-note">按商品实际已核实属性动态展示；未提供不等于不支持，资料差异不代表参数优劣。</p>
+        <p class="catalog-reading-note">按商品实际已核实与大模型抽取属性动态展示；未列出的参数不作推断。</p>
       </div>
-      <button
-        v-if="hiddenCount > 0"
-        type="button"
-        class="btn-secondary spec-toggle-btn"
-        @click="showAll = !showAll"
-      >
-        {{ showAll ? '仅看已核实属性' : `查看其余 ${hiddenCount} 项未提供/不适用` }}
-      </button>
     </div>
     <div v-if="visibleSpecs.length" class="table-wrap" tabindex="0" role="region" aria-label="商品规格及资料依据，可横向滚动">
       <table class="spec-table">
