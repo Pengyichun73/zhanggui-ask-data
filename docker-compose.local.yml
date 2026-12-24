@@ -109,6 +109,8 @@ services:
     image: zhanggui-ssh-tunnel:local
     build:
       context: ./deploy/ssh
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: "no"
     read_only: true
     tmpfs:
@@ -123,6 +125,10 @@ services:
       SERVER_ELASTICSEARCH_PORT: ${SERVER_ELASTICSEARCH_PORT:-19200}
       SERVER_REDIS_PORT: ${SERVER_REDIS_PORT:-6379}
       SERVER_MINIO_PORT: ${SERVER_MINIO_PORT:-9000}
+      SERVER_LLM_REVERSE_FORWARD_ENABLED: ${SERVER_LLM_REVERSE_FORWARD_ENABLED:-false}
+      SERVER_LLM_REVERSE_PORT: ${SERVER_LLM_REVERSE_PORT:-13425}
+      LOCAL_LLM_GATEWAY_HOST: ${LOCAL_LLM_GATEWAY_HOST:-host.docker.internal}
+      LOCAL_LLM_GATEWAY_PORT: ${LOCAL_LLM_GATEWAY_PORT:-3425}
     volumes:
       - type: bind
         source: ${SERVER_SSH_KEY_FILE:-./deploy/ssh/id_ed25519}

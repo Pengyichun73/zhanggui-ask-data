@@ -30,6 +30,8 @@ class AppLoginSession(Base):
     account_id: Mapped[str] = mapped_column(String(32), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    absolute_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class AppAuthLock(Base):

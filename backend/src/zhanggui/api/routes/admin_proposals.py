@@ -65,7 +65,11 @@ async def read(identifier: ProposalId, request: Request, owner: str = Depends(pr
 
 @router.post('/{identifier}/confirm', response_model=ProposalView)
 async def confirm(identifier: ProposalId, payload: ResolveProposal, request: Request, owner: str = Depends(proposer)):
-    return await operation(service(request, owner).resolve(identifier, payload, 'confirm'))
+    result = await operation(service(request, owner).resolve(identifier, payload, 'confirm'))
+    cache = getattr(request.app.state, 'cache', None)
+    if result['status'] == 'confirmed' and cache is not None:
+        await cache.delete_prefix('catalog:')
+    return result
 
 
 @router.post('/{identifier}/reject', response_model=ProposalView)

@@ -35,6 +35,7 @@ const routes = [
   ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
   ['GET', '/catalog/categories'], ['GET', '/catalog/skus'], ['POST', '/catalog/requirements/draft'],
+  ['POST', '/catalog/compare'], ['POST', '/catalog/compare/analyze'], ['POST', '/catalog/compare/metrics'],
   ['GET', '/catalog/access'], ['POST', '/catalog/admin/products'],
   ['GET', '/catalog/admin/governance'], ['PUT', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/(specifications|documents)/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'],
   ['GET', '/catalog/admin/commands/[A-Za-z0-9_-]{1,128}'],
@@ -61,7 +62,7 @@ export function classifyRequest(method, pathname, external = false) {
   if (method === 'POST' && upstreamPath === '/api/v1/admin/knowledge/uploads') return { upstreamPath, maximumRequestBytes: 32 * 1024 * 1024 };
   const upload = method === 'POST' && /^\/api\/v1\/catalog\/admin\/skus\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/images$/.test(upstreamPath);
   const avatarUpload = method === 'POST' && upstreamPath === '/api/v1/auth/avatar';
-  return { upstreamPath, maximumRequestBytes: upload || avatarUpload ? 2 * 1024 * 1024 : maximumRequestBytes };
+  return { upstreamPath, maximumRequestBytes: avatarUpload ? 2 * 1024 * 1024 + 64 * 1024 : upload ? 2 * 1024 * 1024 : maximumRequestBytes };
 }
 
 export function businessHeaders(incoming, upstreamPath) {

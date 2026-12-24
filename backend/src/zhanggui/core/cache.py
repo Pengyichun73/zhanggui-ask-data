@@ -69,6 +69,9 @@ class CacheService:
         self._inflight: dict[str, asyncio.Future[Any]] = {}
         self._redis: Any = None
         self._redis_disabled_until: float = 0.0
+        self._redis_needs_reset = False
+        self._redis_reset_lock = asyncio.Lock()
+        self._generation = 0
         if enabled and backend == "redis" and redis_url:
             try:
                 from redis.asyncio import Redis  # type: ignore[import-not-found]
@@ -99,12 +102,37 @@ class CacheService:
 
     def _mark_redis_degraded(self, error: Exception) -> None:
         self._redis_disabled_until = time.monotonic() + 30.0
+        self._redis_needs_reset = True
         logger.warning("cache.redis_degraded", extra={"error_type": type(error).__name__})
+
+    async def _clear_redis_prefix(self, prefix: str) -> int:
+        removed = 0
+        cursor: int | str = 0
+        while True:
+            cursor, keys = await self._redis.scan(cursor=cursor, match=f"{self._full_key(prefix)}*", count=100)
+            if keys:
+                removed += int(await self._redis.unlink(*keys))
+            if cursor == 0 or cursor == "0":
+                return removed
+
+    async def _prepare_redis(self) -> bool:
+        if self._redis is None or time.monotonic() < self._redis_disabled_until:
+            return False
+        try:
+            async with self._redis_reset_lock:
+                if self._redis_needs_reset:
+                    await self._clear_redis_prefix("")
+                    self._redis_needs_reset = False
+                    self._memory.clear()
+            return True
+        except Exception as error:
+            self._mark_redis_degraded(error)
+            return False
 
     async def get(self, key: str) -> tuple[bool, Any]:
         if not self.enabled:
             return False, None
-        if self._redis is not None and time.monotonic() >= self._redis_disabled_until:
+        if await self._prepare_redis():
             try:
                 raw = await self._redis.get(self._full_key(key))
                 if raw is not None:
@@ -117,41 +145,39 @@ class CacheService:
     async def set(self, key: str, value: Any, ttl_seconds: float) -> None:
         if not self.enabled or ttl_seconds <= 0:
             return
-        if self._redis is not None and time.monotonic() >= self._redis_disabled_until:
+        if await self._prepare_redis():
             try:
                 serialized = json.dumps(value, ensure_ascii=False, default=str)
                 await self._redis.set(self._full_key(key), serialized, ex=max(1, int(round(ttl_seconds))))
+                self._memory.delete(key)
                 return
             except Exception as error:
                 self._mark_redis_degraded(error)
         self._memory.set(key, value, ttl_seconds)
 
     async def delete(self, key: str) -> None:
+        self._generation += 1
+        self._inflight.pop(key, None)
         self._memory.delete(key)
-        if self._redis is not None and time.monotonic() >= self._redis_disabled_until:
+        if self._redis is not None:
+            self._redis_needs_reset = self._redis_needs_reset or time.monotonic() < self._redis_disabled_until
+        if await self._prepare_redis():
             try:
                 await self._redis.unlink(self._full_key(key))
             except Exception as error:
                 self._mark_redis_degraded(error)
 
     async def delete_prefix(self, prefix: str) -> int:
+        self._generation += 1
+        for key in list(self._inflight):
+            if key.startswith(prefix):
+                self._inflight.pop(key, None)
         removed = self._memory.delete_prefix(prefix)
-        if self._redis is not None and time.monotonic() >= self._redis_disabled_until:
+        if self._redis is not None:
+            self._redis_needs_reset = self._redis_needs_reset or time.monotonic() < self._redis_disabled_until
+        if await self._prepare_redis():
             try:
-                pattern = f"{self._full_key(prefix)}*"
-                cursor: int | str = 0
-                batch: list[str] = []
-                while True:
-                    cursor, keys = await self._redis.scan(cursor=cursor, match=pattern, count=100)
-                    if keys:
-                        batch.extend(keys)
-                        if len(batch) >= 100:
-                            removed += int(await self._redis.unlink(*batch))
-                            batch.clear()
-                    if cursor == 0 or cursor == "0":
-                        break
-                if batch:
-                    removed += int(await self._redis.unlink(*batch))
+                removed += await self._clear_redis_prefix(prefix)
             except Exception as error:
                 self._mark_redis_degraded(error)
         logger.info("cache.invalidated", extra={"prefix": prefix, "removed": removed})
@@ -169,10 +195,13 @@ class CacheService:
             return await asyncio.shield(existing)
         loop = asyncio.get_running_loop()
         future: asyncio.Future[Any] = loop.create_future()
+        future.add_done_callback(lambda completed: None if completed.cancelled() else completed.exception())
         self._inflight[key] = future
+        generation = self._generation
         try:
             value = await loader()
-            await self.set(key, value, ttl_seconds)
+            if generation == self._generation:
+                await self.set(key, value, ttl_seconds)
             if not future.done():
                 future.set_result(value)
             return value
@@ -181,7 +210,8 @@ class CacheService:
                 future.set_exception(error)
             raise
         finally:
-            self._inflight.pop(key, None)
+            if self._inflight.get(key) is future:
+                self._inflight.pop(key, None)
 
     async def close(self) -> None:
         self._memory.clear()

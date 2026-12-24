@@ -55,11 +55,18 @@ class UpdateAccount(AccountRoles):
 
 
 def service(request: Request):
-    if not request.app.state.settings.app_auth_enabled:
+    settings = request.app.state.settings
+    if not settings.app_auth_enabled:
         raise PlatformError("APP_AUTH_DISABLED", "应用账号模式尚未启用。", 404)
     if request.app.state.session_factory is None:
         raise PlatformError("AUTHENTICATION_UNAVAILABLE", "账号存储尚未准备。", 503)
-    return AuthService(request.app.state.session_factory)
+    return AuthService(
+        request.app.state.session_factory,
+        cache=getattr(request.app.state, "cache", None),
+        session_ttl_seconds=settings.app_auth_session_ttl_seconds,
+        session_max_lifetime_seconds=settings.app_auth_session_max_lifetime_seconds,
+        session_cache_ttl_seconds=settings.app_auth_session_cache_ttl_seconds,
+    )
 
 
 def current_account(request: Request):
@@ -89,7 +96,7 @@ async def status(request: Request, response: Response):
 async def login(payload: LoginInput, request: Request, response: Response):
     token, user = await service(request).login(payload.username, payload.password.get_secret_value(), request.client.host if request.client else "unknown")
     no_store(response)
-    response.set_cookie(COOKIE, token, max_age=8 * 3600, httponly=True,
+    response.set_cookie(COOKIE, token, max_age=request.app.state.settings.app_auth_session_ttl_seconds, httponly=True,
                         secure=request.app.state.settings.app_auth_cookie_secure, samesite="strict", path="/")
     return {"user": user}
 

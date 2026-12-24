@@ -14,6 +14,8 @@ from zhanggui.catalog.models import Category, Product, SpecAttribute
 from zhanggui.catalog.requirement_limits import consume_requirement_quota
 from zhanggui.catalog.schemas import Identifier, ShelfQuery
 from zhanggui.catalog.application import read_catalog
+from zhanggui.catalog.comparison import CompareAnalyzeRequest, CompareSkusRequest, load_and_compare_skus
+from zhanggui.catalog.comparison_analysis import analyze_comparison, read_comparison_metrics
 from zhanggui.catalog.service import translate_catalog_error
 from zhanggui.catalog.requirements import RequirementRequest, classify_requirement_category, extract_requirements
 from zhanggui.core.errors import PlatformError
@@ -146,3 +148,79 @@ async def documents(sku_id: SkuId, request: Request, owner: str = Depends(get_ow
     if cache is not None:
         return await cache.get_or_set(f"catalog:sku_docs:{sku_id}", 120, lambda: read_catalog(session, "documents", sku_id))
     return await read_catalog(session, "documents", sku_id)
+
+
+@router.post("/compare")
+async def compare_skus(
+    payload: CompareSkusRequest,
+    request: Request,
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    settings = request.app.state.settings
+    cache = getattr(request.app.state, "cache", None)
+    digest = hashlib.sha256("|".join(payload.sku_ids).encode()).hexdigest()[:24]
+
+    async def compute():
+        _, result = await load_and_compare_skus(
+            session,
+            payload.sku_ids,
+            governance_enabled=settings.knowledge_governance_read_enabled,
+            media_enabled=settings.catalog_media_enabled,
+        )
+        return result
+
+    if cache is not None:
+        return await cache.get_or_set(f"catalog:compare:{digest}", 120, compute)
+    return await compute()
+
+
+@router.post("/compare/analyze")
+async def compare_analyze(
+    payload: CompareAnalyzeRequest,
+    request: Request,
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    settings = request.app.state.settings
+    cache = getattr(request.app.state, "cache", None)
+    digest = hashlib.sha256(f"{'|'.join(payload.sku_ids)}|{payload.scenario}".encode()).hexdigest()[:24]
+
+    async def compute():
+        _, comparison = await load_and_compare_skus(
+            session,
+            payload.sku_ids,
+            governance_enabled=settings.knowledge_governance_read_enabled,
+            media_enabled=settings.catalog_media_enabled,
+        )
+        return await analyze_comparison(settings, comparison, payload.scenario)
+
+    if cache is not None:
+        return await cache.get_or_set(f"catalog:compare:analyze:{digest}", 300, compute)
+    return await compute()
+
+
+@router.post("/compare/metrics")
+async def compare_metrics(
+    payload: CompareSkusRequest,
+    request: Request,
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    settings = request.app.state.settings
+    cache = getattr(request.app.state, "cache", None)
+    digest = hashlib.sha256("|".join(payload.sku_ids).encode()).hexdigest()[:24]
+    customer_factory = getattr(request.app.state, "customer_session_factory", None)
+
+    async def compute():
+        details, _ = await load_and_compare_skus(
+            session,
+            payload.sku_ids,
+            governance_enabled=settings.knowledge_governance_read_enabled,
+            media_enabled=settings.catalog_media_enabled,
+        )
+        return await read_comparison_metrics(customer_factory, details)
+
+    if cache is not None:
+        return await cache.get_or_set(f"catalog:compare:metrics:{digest}", 120, compute)
+    return await compute()

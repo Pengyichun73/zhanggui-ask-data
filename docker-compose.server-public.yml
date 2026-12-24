@@ -1,0 +1,88 @@
+name: zhanggui-public
+
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    image: zhanggui-backend:${APP_REVISION:?Set APP_REVISION to the deployed commit}
+    container_name: zg-api
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - ${SERVER_APP_ENV_FILE:-/opt/zhanggui/app.env}
+    environment:
+      KNOWLEDGE_INGEST_ENABLED: "false"
+      AI_TRACING_ENABLED: "false"
+      LOG_FORMAT: json
+    mem_limit: 512m
+    cpus: 1.0
+    logging: *default-logging
+    command: ["uvicorn", "zhanggui.main:app", "--host", "127.0.0.1", "--port", "18010"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18010/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    image: zhanggui-backend:${APP_REVISION:?Set APP_REVISION to the deployed commit}
+    container_name: zg-worker
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - ${SERVER_APP_ENV_FILE:-/opt/zhanggui/app.env}
+    environment:
+      KNOWLEDGE_INGEST_ENABLED: "false"
+      AI_TRACING_ENABLED: "false"
+      LOG_FORMAT: json
+    mem_limit: 768m
+    cpus: 1.0
+    logging: *default-logging
+    command: ["python", "-m", "zhanggui.worker"]
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+
+  origin:
+    image: node:22-alpine
+    container_name: zg-origin
+    network_mode: host
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    logging: *default-logging
+    volumes:
+      - ${SERVER_PUBLIC_ACCESS_DIR:-/opt/zhanggui/public-access}:/app/public-access:ro
+      - ${SERVER_ORIGIN_CONFIG:-/opt/zhanggui/origin.json}:/run/origin.json:ro
+    command: ["node", "/app/public-access/origin.mjs", "--config", "/run/origin.json"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:19590/_ops/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      api:
+        condition: service_healthy
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: zg-cloudflared
+    network_mode: host
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    logging: *default-logging
+    volumes:
+      - ${SERVER_TUNNEL_TOKEN_FILE:-/opt/zhanggui/tunnel-token.txt}:/run/tunnel-token.txt:ro
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "--metrics", "127.0.0.1:19591", "run", "--token-file", "/run/tunnel-token.txt"]
+    depends_on:
+      origin:
+        condition: service_healthy

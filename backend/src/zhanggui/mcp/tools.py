@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from zhanggui.api.schemas import CreateRunRequest, CreateSessionRequest, SubmitInputRequest
 from zhanggui.capabilities.registry import RunMode
 from zhanggui.catalog.application import read_catalog
+from zhanggui.catalog.comparison import CompareSkusRequest, load_and_compare_skus
 from zhanggui.catalog.schemas import Identifier, ShelfQuery, StrictModel
 from zhanggui.core.config import load_settings
 from zhanggui.core.errors import PlatformError
@@ -99,6 +100,7 @@ TOOLS = (
     ToolDefinition("catalog_search", "按现有筛选规则分页查询商品。", "catalog.read", ShelfQuery),
     ToolDefinition("catalog_get_sku", "读取商品事实与规格，不提供知识原件。", "catalog.read", SkuInput),
     ToolDefinition("catalog_get_documents", "读取商品资料关联，不授予原件访问权限。", "catalog.read", SkuInput),
+    ToolDefinition("catalog_compare_skus", "对 2 至 4 个同类商品型号执行确定性规格差异比对与物理单位归一化。", "catalog.read", CompareSkusRequest),
     ToolDefinition("platform_list_sessions", "分页读取凭据所有者的会话标题和状态元数据。", "platform.self.read", SessionsInput),
     ToolDefinition("platform_get_run", "读取本人任务状态；本阶段不返回回答、错误详情或证据链接。", "platform.self.read", RunInput),
     ToolDefinition("ai_create_session", "为掌柜智元 AI 服务创建一个本人会话。", "ai.submit", CreateSessionRequest, False),
@@ -213,6 +215,8 @@ class ReadToolService:
                     result = await read_catalog(session, "list_skus", payload, payload.summary_attributes)
                 elif name == "catalog_get_sku":
                     result = await read_catalog(session, "get_sku", payload.sku_id)
+                elif name == "catalog_compare_skus":
+                    _, result = await load_and_compare_skus(session, payload.sku_ids)
                 else:
                     result = await read_catalog(session, "documents", payload.sku_id)
         elif name in {"platform_list_sessions", "platform_get_run"}:

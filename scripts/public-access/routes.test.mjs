@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { businessHeaders, classifyRequest } from './routes.mjs';
 
+test('avatar multipart budget reserves bounded overhead without changing other uploads', () => {
+  const avatar = classifyRequest('POST', '/backend/api/v1/auth/avatar', true);
+  assert.equal(avatar.maximumRequestBytes, 2 * 1024 * 1024 + 64 * 1024);
+  const image = classifyRequest('POST', '/backend/api/v1/catalog/admin/skus/demo/images', true);
+  assert.equal(image.maximumRequestBytes, 2 * 1024 * 1024);
+  assert.equal(classifyRequest('GET', '/backend/api/v1/auth/avatar', true), null);
+  assert.ok(classifyRequest('PATCH', '/backend/api/v1/auth/profile', true));
+  assert.ok(classifyRequest('GET', `/backend/api/v1/auth/avatars/${'a'.repeat(32)}`, true));
+});
+
 test('MCP management exposes only the implemented methods and paths', () => {
   for (const path of ['status', 'tools', 'keys']) {
     assert.equal(classifyRequest('GET', `/backend/api/v1/mcp/${path}`, true)?.upstreamPath, `/api/v1/mcp/${path}`);

@@ -53,6 +53,13 @@ def require_origin(request):
         raise PlatformError("AUTH_ORIGIN_DENIED", "请求来源不受信任。", 403)
 
 
+def format_session_cookie(token: str, max_age: int, *, secure: bool) -> bytes:
+    parts = [f"{COOKIE}={token}", f"Max-Age={max_age}", "Path=/", "HttpOnly", "SameSite=strict"]
+    if secure:
+        parts.append("Secure")
+    return "; ".join(parts).encode("latin-1")
+
+
 class ApplicationAuthMiddleware:
     def __init__(self, app):
         self.app = app
@@ -62,9 +69,11 @@ class ApplicationAuthMiddleware:
             await self.app(scope, receive, send)
             return
         request = Request(scope, receive)
-        if not request.app.state.settings.app_auth_enabled or not request.url.path.startswith(("/api/", "/media/")):
+        settings = request.app.state.settings
+        if not settings.app_auth_enabled or not request.url.path.startswith(("/api/", "/media/")):
             await self.app(scope, receive, send)
             return
+        renewed_cookie: bytes | None = None
         try:
             require_gateway(request)
             if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -74,10 +83,20 @@ class ApplicationAuthMiddleware:
                 raise PlatformError("AUTHENTICATION_UNAVAILABLE", "账号数据库尚未准备。", 503)
             anonymous_model_request = (request.method, request.url.path) in ANONYMOUS_MODEL_PATHS
             if request.url.path not in PUBLIC_PATHS and not anonymous_model_request:
-                account = await AuthService(factory).authenticate(request.cookies.get(COOKIE))
+                token = request.cookies.get(COOKIE)
+                auth_service = AuthService(
+                    factory,
+                    cache=getattr(request.app.state, "cache", None),
+                    session_ttl_seconds=settings.app_auth_session_ttl_seconds,
+                    session_max_lifetime_seconds=settings.app_auth_session_max_lifetime_seconds,
+                    session_cache_ttl_seconds=settings.app_auth_session_cache_ttl_seconds,
+                )
+                account, renewed_max_age = await auth_service.authenticate_session(token)
                 request.state.app_account = account
                 if account["must_change_password"] and request.url.path not in PASSWORD_PATHS:
                     raise PlatformError("PASSWORD_CHANGE_REQUIRED", "请先修改初始密码。", 403)
+                if renewed_max_age is not None and token and request.url.path not in {"/api/v1/auth/logout", "/api/v1/auth/password"}:
+                    renewed_cookie = format_session_cookie(token, renewed_max_age, secure=settings.app_auth_cookie_secure)
         except PlatformError as error:
             await JSONResponse({"error": {"code": error.code, "message": error.message}}, status_code=error.status_code,
                                headers={"Cache-Control": "private, no-store"})(scope, receive, send)
@@ -86,4 +105,15 @@ class ApplicationAuthMiddleware:
             await JSONResponse({"error": {"code": "AUTHENTICATION_UNAVAILABLE", "message": "账号存储暂不可用，请联系维护者。"}},
                                status_code=503, headers={"Cache-Control": "private, no-store"})(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+        if renewed_cookie is None:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_renewed_cookie(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.append((b"set-cookie", renewed_cookie))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_renewed_cookie)

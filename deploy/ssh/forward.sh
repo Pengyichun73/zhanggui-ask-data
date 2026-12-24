@@ -34,6 +34,11 @@ while :; do
   attempt=$((attempt + 1))
   printf '%s tunnel_connect attempt=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$attempt" >&2
   : > "$error_log"
+  reverse_args=""
+  if [ "${SERVER_LLM_REVERSE_FORWARD_ENABLED:-false}" = "true" ]; then
+    reverse_args="-R 127.0.0.1:${SERVER_LLM_REVERSE_PORT:-13425}:${LOCAL_LLM_GATEWAY_HOST:-host.docker.internal}:${LOCAL_LLM_GATEWAY_PORT:-3425}"
+  fi
+  # shellcheck disable=SC2086
   LC_ALL=C ssh -N -T -F /dev/null -M -S "$control_socket" \
     -o BatchMode=yes \
     -o StrictHostKeyChecking=yes \
@@ -54,6 +59,7 @@ while :; do
     -L "0.0.0.0:19200:127.0.0.1:${SERVER_ELASTICSEARCH_PORT:-19200}" \
     -L "0.0.0.0:19000:127.0.0.1:${SERVER_MINIO_PORT:-9000}" \
     -L "0.0.0.0:16379:127.0.0.1:${SERVER_REDIS_PORT:-6379}" \
+    $reverse_args \
     "$SERVER_SSH_HOST" 2> "$error_log" &
   ssh_pid=$!
   while kill -0 "$ssh_pid" 2>/dev/null; do

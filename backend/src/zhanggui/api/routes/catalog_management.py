@@ -113,17 +113,17 @@ async def governance(request: Request, offset: int = Query(0, ge=0, le=1000000),
 
 @router.put('/admin/skus/{sku_id}/specifications/{attribute_id}')
 async def review_specification(sku_id: SkuId, attribute_id: SkuId, payload: ReviewSpec, request: Request, owner: str = Depends(administrator)):
-    return await write_operation(manager(request, owner).review_spec(sku_id, attribute_id, payload))
+    return await write_operation(manager(request, owner).review_spec(sku_id, attribute_id, payload), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.put('/admin/skus/{sku_id}/documents/{link_id}')
 async def review_document(sku_id: SkuId, link_id: SkuId, payload: ReviewDocument, request: Request, owner: str = Depends(administrator)):
-    return await write_operation(manager(request, owner).review_document(sku_id, link_id, payload))
+    return await write_operation(manager(request, owner).review_document(sku_id, link_id, payload), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.put("/admin/skus/{sku_id}")
 async def update_product(sku_id: SkuId, payload: UpdateProduct, request: Request, owner: str = Depends(administrator)):
-    return await write_operation(manager(request, owner).update(sku_id, payload))
+    return await write_operation(manager(request, owner).update(sku_id, payload), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.get("/admin/skus/{sku_id}/gallery")
@@ -156,21 +156,21 @@ async def upload_image(sku_id: SkuId, request: Request, metadata: str = Header(.
             if len(data) + len(chunk) > MAX_IMAGE_BYTES:
                 raise PlatformError("CATALOG_IMAGE_TOO_LARGE", "每张图片不得超过2MiB。", 413)
             data.extend(chunk)
-        return await write_operation(manager(request, owner).upload(sku_id, payload, bytes(data), request.headers.get("content-type", "").split(";")[0]))
+        return await write_operation(manager(request, owner).upload(sku_id, payload, bytes(data), request.headers.get("content-type", "").split(";")[0]), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.put("/admin/skus/{sku_id}/gallery")
 async def update_gallery(sku_id: SkuId, payload: UpdateGallery, request: Request, owner: str = Depends(administrator)):
     if not request.app.state.settings.catalog_media_enabled:
         raise PlatformError("CATALOG_MEDIA_DISABLED", "图库尚未开放。", 503)
-    return await write_operation(manager(request, owner).reorder(sku_id, payload))
+    return await write_operation(manager(request, owner).reorder(sku_id, payload), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.delete("/admin/skus/{sku_id}/images/{image_id}")
 async def delete_image(sku_id: SkuId, image_id: ImageId, payload: VersionCommand, request: Request, owner: str = Depends(administrator)):
     if not request.app.state.settings.catalog_media_enabled:
         raise PlatformError("CATALOG_MEDIA_DISABLED", "图库尚未开放。", 503)
-    return await write_operation(manager(request, owner).delete(sku_id, image_id, payload))
+    return await write_operation(manager(request, owner).delete(sku_id, image_id, payload), invalidate_cache=getattr(request.app.state, "cache", None))
 
 
 @router.get("/images/{image_id}")
