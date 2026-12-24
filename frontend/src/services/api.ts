@@ -136,12 +136,13 @@ export class PlatformApi {
   getAdminAccess(signal?: AbortSignal) { return this.request<unknown>('/admin/access', { signal }) }
   getServiceReadiness(signal?: AbortSignal) { return this.request<unknown>('/admin/service-readiness', { signal }) }
   getProposalAccess(signal: AbortSignal) { return this.request<unknown>('/admin/ai/proposals/access', { signal }) }
+  getUnboundProposalDocuments(signal?: AbortSignal) { return this.request<unknown>('/admin/ai/proposals/unbound-documents', { signal }) }
   getAdminProposal(reference: string, byKey = false, signal?: AbortSignal) {
     return this.request<unknown>(`/admin/ai/proposals${byKey ? '?key=' : '/'}${encodeURIComponent(reference)}`, { signal })
   }
   createAdminProposal(input: Record<string, unknown>) {
     return this.request<unknown>('/admin/ai/proposals', { method: 'POST', headers: { 'X-Catalog-Intent': 'catalog-admin.v1' },
-      body: JSON.stringify(input), signal: AbortSignal.timeout(40_000) })
+      body: JSON.stringify(input), signal: AbortSignal.timeout(90_000) })
   }
   resolveAdminProposal(id: string, action: 'confirm' | 'reject', input: Record<string, unknown>) {
     return this.request<unknown>(`/admin/ai/proposals/${encodeURIComponent(id)}/${action}`, { method: 'POST',

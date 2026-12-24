@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy.exc import SQLAlchemyError
 
 from zhanggui.admin.authorization import request_access
-from zhanggui.admin.proposal_schemas import CreateProposal, ProposalAccess, ProposalReceipt, ProposalView, ResolveProposal
+from zhanggui.admin.proposal_schemas import (
+    CreateProposal,
+    ProposalAccess,
+    ProposalReceipt,
+    ProposalView,
+    ResolveProposal,
+    UnboundDocumentsView,
+)
 from zhanggui.admin.proposals import ProposalService
 from zhanggui.api.dependencies import get_owner_id, require_admin_permission
 from zhanggui.api.routes.catalog_management import check_admin_origin
@@ -19,9 +26,16 @@ async def access(request: Request, owner: str = Depends(get_owner_id)):
     permissions = (await request_access(request, owner))['permissions']
     settings = request.app.state.settings
     enabled = settings.admin_governance_enabled and settings.admin_ai_mutations_enabled and settings.catalog_management_enabled
-    return {'enabled': enabled, 'can_propose': enabled and 'ai.propose' in permissions,
-        'can_confirm': enabled and 'ai.confirm' in permissions and 'catalog.manage' in permissions,
-        'command_types': ['catalog.variant_label.set'] if enabled and 'ai.propose' in permissions else []}
+    can_propose = enabled and 'ai.propose' in permissions
+    can_confirm = enabled and 'ai.confirm' in permissions and 'catalog.manage' in permissions
+    can_confirm_document_bind = can_confirm and 'accounts.manage' in permissions and 'knowledge.manage' in permissions
+    return {
+        'enabled': enabled,
+        'can_propose': can_propose,
+        'can_confirm': can_confirm,
+        'can_confirm_document_bind': can_confirm_document_bind,
+        'command_types': ['catalog.variant_label.set', 'catalog.document_link.bind'] if can_propose else [],
+    }
 
 
 async def proposer(request: Request, owner: str = Depends(require_admin_permission('ai.propose'))):
@@ -41,6 +55,18 @@ async def operation(awaitable):
         return await awaitable
     except SQLAlchemyError:
         raise PlatformError('ADMIN_PROPOSAL_UNAVAILABLE', '提案状态暂不可确认，请用原请求键取回，不要换键重复提交。', 503) from None
+
+
+@router.get('/unbound-documents', response_model=UnboundDocumentsView)
+async def unbound_documents(
+    request: Request,
+    limit: int = Query(50, ge=1, le=100),
+    owner: str = Depends(require_admin_permission('ai.propose')),
+):
+    settings = request.app.state.settings
+    if not settings.admin_ai_mutations_enabled or not settings.catalog_management_enabled:
+        raise PlatformError('ADMIN_AI_DISABLED', 'AI 商品提案尚未开放。', 404)
+    return await operation(service(request, owner).list_unbound_documents(limit=limit))
 
 
 @router.get('', response_model=ProposalReceipt)
@@ -69,6 +95,8 @@ async def confirm(identifier: ProposalId, payload: ResolveProposal, request: Req
     cache = getattr(request.app.state, 'cache', None)
     if result['status'] == 'confirmed' and cache is not None:
         await cache.delete_prefix('catalog:')
+        if result['command_type'] == 'catalog.document_link.bind':
+            await cache.delete_prefix('knowledge:')
     return result
 
 

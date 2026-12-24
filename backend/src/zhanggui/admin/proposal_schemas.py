@@ -7,10 +7,11 @@ from zhanggui.catalog.admin_schemas import Command
 from zhanggui.catalog.schemas import Fingerprint, Identifier, StrictModel
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+CommandType = Literal['catalog.variant_label.set', 'catalog.document_link.bind']
 
 
 class LabelCommand(StrictModel):
-    command_type: Literal['catalog.variant_label.set']
+    command_type: Literal['catalog.variant_label.set'] = 'catalog.variant_label.set'
     variant_label: Label
 
     @field_validator('variant_label')
@@ -21,7 +22,7 @@ class LabelCommand(StrictModel):
         return value
 
 
-class CreateProposal(Command, LabelCommand):
+class CreateLabelProposal(Command, LabelCommand):
     sku_ids: list[Identifier] = Field(min_length=1, max_length=50)
 
     @field_validator('sku_ids')
@@ -30,6 +31,21 @@ class CreateProposal(Command, LabelCommand):
         if len(value) != len(set(value)):
             raise ValueError('目标型号不能重复')
         return sorted(value)
+
+
+class CreateDocumentBindingProposal(Command):
+    command_type: Literal['catalog.document_link.bind'] = 'catalog.document_link.bind'
+    document_ids: list[Fingerprint] = Field(min_length=1, max_length=20)
+
+    @field_validator('document_ids')
+    @classmethod
+    def unique_documents(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError('目标文档不能重复')
+        return sorted(value)
+
+
+CreateProposal = Annotated[CreateLabelProposal | CreateDocumentBindingProposal, Field(discriminator='command_type')]
 
 
 class ResolveProposal(Command):
@@ -53,6 +69,21 @@ class ProposalChange(StrictModel):
     expected_version: int
 
 
+class DocumentBindingChange(StrictModel):
+    document_id: Fingerprint
+    document_title: str
+    revision_id: Fingerprint
+    sku_id: Identifier | None
+    model_code: str | None
+    brand: str | None
+    product_name: str | None
+    confidence: Literal['high', 'medium', 'low', 'none']
+    evidence_excerpt: str
+    reason: str
+    already_linked: bool
+    expected_version: int | None
+
+
 class UpdatedSku(StrictModel):
     sku_id: Identifier
     catalog_version: int = Field(ge=1)
@@ -61,11 +92,13 @@ class UpdatedSku(StrictModel):
 class ProposalResult(StrictModel):
     changed: list[UpdatedSku] = Field(max_length=50)
     projection_status: Literal['not_required']
+    bound_count: int | None = None
+    skipped_count: int | None = None
 
 
 class ProposalView(StrictModel):
     id: str = Field(pattern=r'^[a-f0-9]{32}$')
-    command_type: Literal['catalog.variant_label.set']
+    command_type: CommandType
     status: Literal['pending', 'confirmed', 'rejected', 'expired', 'conflicted']
     version: int
     target_count: int
@@ -73,7 +106,7 @@ class ProposalView(StrictModel):
     created_at: str
     expires_at: str
     resolved_at: str | None
-    changes: list[ProposalChange]
+    changes: list[ProposalChange] | list[DocumentBindingChange]
     result: ProposalResult | None
 
 
@@ -86,6 +119,20 @@ class ProposalAccess(StrictModel):
     enabled: bool
     can_propose: bool
     can_confirm: bool
-    command_types: list[Literal['catalog.variant_label.set']]
+    can_confirm_document_bind: bool = False
+    command_types: list[CommandType]
     max_targets: Literal[50] = 50
     ttl_seconds: Literal[300] = 300
+    document_bind_ttl_seconds: Literal[1800] = 1800
+
+
+class UnboundDocumentItem(StrictModel):
+    document_id: Fingerprint
+    title: str
+    published_revision_id: Fingerprint
+    chunk_count: int
+    updated_at: str
+
+
+class UnboundDocumentsView(StrictModel):
+    items: list[UnboundDocumentItem]

@@ -4,7 +4,6 @@ import Icon from '../Icon.vue'
 import WorkbenchThemeMenu from './WorkbenchThemeMenu.vue'
 import CommandPalette from './CommandPalette.vue'
 import { comparisonHref, selection } from '../../features/catalog/selection-store'
-import { catalogHref, parseCatalogQuery } from '../../features/catalog/catalog-query'
 import { useCatalogRead } from '../../features/catalog/useCatalogRead'
 import { readCatalogAccess } from '../../services/catalog-management'
 import { readAdminAccess } from '../../services/admin'
@@ -19,12 +18,10 @@ const menu = ref<HTMLDetailsElement>()
 const mobileOverlay = Symbol('mobile-navigation')
 const accountOverlay = Symbol('account-menu')
 const route = ref(window.location.hash.slice(1))
-const query = ref('')
 const track = ref<HTMLElement>()
 const pill = ref({ width: '0px', transform: 'translate3d(0,0,0)' })
 const access = useCatalogRead(readCatalogAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-access')
 const admin = useCatalogRead(readAdminAccess, () => route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-admin')
-const workspaceRoute = computed(() => workbenchNavigation.find(item => item.path === '/workspace' && (route.value.startsWith(item.path) || ['/knowledge', '/analytics', '/service'].includes(route.value.split('?')[0] ?? '') || route.value.startsWith('/knowledge/documents/') || route.value.startsWith('/sessions/')))?.path ?? null)
 const active = computed(() => {
   const path = route.value.split('?')[0] ?? ''
   if (path === '/workspace' || path.startsWith('/sessions/') || path.startsWith('/knowledge') || path.startsWith('/analytics') || path.startsWith('/service')) return '/workspace'
@@ -56,14 +53,7 @@ function measure() {
 function syncRoute() {
   if (menu.value) menu.value.open = false
   route.value = window.location.hash.slice(1)
-  query.value = new URLSearchParams(route.value.split('?')[1] ?? '').get('q') ?? ''
   void nextTick(measure)
-}
-function search() {
-  let existing
-  try { existing = parseCatalogQuery(new URLSearchParams(route.value.split('?')[1] ?? '')) }
-  catch { existing = parseCatalogQuery(new URLSearchParams()) }
-  window.location.hash = catalogHref({ ...existing, q: query.value, offset: 0 }).slice(1)
 }
 watch(tabs, () => void nextTick(measure), { deep: true })
 function outsideMenu(event: PointerEvent) {
@@ -101,37 +91,38 @@ watch(() => props.modal, value => { if (value && menu.value) menu.value.open = f
       <slot name="leading" />
       <a class="brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录"><img src="/zhanggui-icon.png" width="28" height="28" alt="" /><span class="brand-title">掌柜智元</span><span class="brand-tag">V2.0</span></a>
     </div>
-    <nav ref="track" class="topbar-nav-row" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
-    <div class="topbar-right">
-      <form v-if="!workspaceRoute" class="search-box" role="search" @submit.prevent="search"><Icon name="search" :size="15" /><input v-model="query" type="search" maxlength="200" aria-label="确定性商品搜索" placeholder="搜索商品、品牌、型号…" /><button v-if="query" class="search-clear" type="button" aria-label="清空关键词并搜索" @click="query = ''; search()">×</button></form>
-      <slot name="session" />
-      <WorkbenchThemeMenu />
-      <CommandPalette :links="links" :disabled="modal" />
-      <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }">
-        <summary :aria-label="`当前用户：${auth.user.display_name}`">
-          <span class="account-avatar-wrap">
-            <img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" />
-            <span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span>
-            <span class="account-online-dot" aria-hidden="true"></span>
-          </span>
-          <span class="account-identity">
-            <span class="account-name">{{ auth.user.display_name }}</span>
-            <span :class="['account-role-pill', { 'is-admin': auth.user.permissions.includes('accounts.manage') }]">{{ auth.user.permissions.includes('accounts.manage') ? '超管' : '成员' }}</span>
-          </span>
-          <Icon class="account-chevron" name="chevron-down" :size="14" />
-        </summary>
-        <nav aria-label="用户账号菜单">
-          <div class="account-menu-header">
-            <strong>{{ auth.user.display_name }}</strong>
-            <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small>
-          </div>
-          <a href="#/account">账号中心</a>
-          <a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a>
-          <div class="account-menu-divider"></div>
-          <button type="button" class="account-logout-btn" @click="logout">退出应用登录</button>
-        </nav>
-      </details>
-      <slot name="actions" />
+    <div class="topbar-right-cluster">
+      <nav ref="track" class="topbar-nav-row" aria-label="工作台导航"><a v-for="tab in tabs" :key="tab.id" class="pill-btn tactile" :href="tab.href" :aria-current="active === tab.id ? 'page' : undefined">{{ tab.label }}<span v-if="tab.count !== null" class="badge-count">{{ tab.count }}</span></a></nav>
+      <div class="topbar-right">
+        <slot name="session" />
+        <WorkbenchThemeMenu />
+        <CommandPalette :links="links" :disabled="modal" />
+        <details v-if="auth.user" class="account-menu" @toggle="syncDetailsOverlay($event, accountOverlay)" @keydown.esc="event => { event.preventDefault(); (event.currentTarget as HTMLDetailsElement).open=false }">
+          <summary :aria-label="`当前用户：${auth.user.display_name}`">
+            <span class="account-avatar-wrap">
+              <img v-if="auth.user.avatar_url" class="account-avatar account-avatar-image" :src="auth.user.avatar_url" alt="" />
+              <span v-else class="account-avatar" aria-hidden="true">{{ auth.user.display_name.trim().slice(0, 1) || '用' }}</span>
+              <span class="account-online-dot" aria-hidden="true"></span>
+            </span>
+            <span class="account-identity">
+              <span class="account-name">{{ auth.user.display_name }}</span>
+              <span :class="['account-role-pill', { 'is-admin': auth.user.permissions.includes('accounts.manage') }]">{{ auth.user.permissions.includes('accounts.manage') ? '超管' : '成员' }}</span>
+            </span>
+            <Icon class="account-chevron" name="chevron-down" :size="14" />
+          </summary>
+          <nav aria-label="用户账号菜单">
+            <div class="account-menu-header">
+              <strong>{{ auth.user.display_name }}</strong>
+              <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通用户' }}</small>
+            </div>
+            <a href="#/account">账号中心</a>
+            <a v-if="auth.user.permissions.includes('accounts.manage')" href="#/admin/accounts">账号与角色管理</a>
+            <div class="account-menu-divider"></div>
+            <button type="button" class="account-logout-btn" @click="logout">退出应用登录</button>
+          </nav>
+        </details>
+        <slot name="actions" />
+      </div>
     </div>
   </header>
 </template>

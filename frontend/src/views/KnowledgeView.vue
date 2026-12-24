@@ -329,8 +329,15 @@ function ask() {
                     <span :class="['badge', docBadgeTone(doc.status)]">{{ knowledgeStatusLabel(doc.status) }}</span>
                   </td>
                   <td class="doc-desc">{{ knowledgeStatusDescription(doc) }}</td>
-                  <td>
+                  <td class="doc-actions-cell">
                     <button class="link-btn" type="button" @click="navigate(`/knowledge/documents/${doc.id}`)">查看溯源 →</button>
+                    <a
+                      v-if="doc.status === 'published'"
+                      class="link-btn"
+                      :href="`#/admin/proposals?tab=document-bind&doc=${encodeURIComponent(doc.id)}`"
+                    >
+                      AI 绑定提案
+                    </a>
                   </td>
                 </tr>
               </tbody>
@@ -777,6 +784,12 @@ table.doc-table {
   color: #475569;
   max-width: 280px;
 }
+.doc-actions-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .link-btn {
   border: 0;
   background: none;
@@ -784,6 +797,7 @@ table.doc-table {
   color: #2563eb;
   font-size: 12.5px;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
 }

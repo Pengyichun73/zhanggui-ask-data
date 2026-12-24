@@ -5,12 +5,38 @@ import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess } from '../services/admin'
 import { PlatformApiError } from '../services/api'
 import {
-  abandonDraftWait, createProposal, loadPendingProposal, pendingProposal, proposalWriting, readProposalAccess, recoverProposal,
-  resolveProposal, retryProposal, settleRecoveredProposal, type Proposal,
+  abandonDraftWait,
+  createDocumentBindingProposal,
+  createProposal,
+  loadPendingProposal,
+  pendingProposal,
+  proposalWriting,
+  readProposalAccess,
+  readUnboundDocuments,
+  recoverProposal,
+  resolveProposal,
+  retryProposal,
+  settleRecoveredProposal,
+  type Proposal,
 } from '../services/admin-proposals'
+
+function parseProposalHashParams(): { tab: 'label' | 'document-bind'; doc: string } {
+  const hash = typeof window !== 'undefined' ? window.location.hash : ''
+  const qIndex = hash.indexOf('?')
+  if (qIndex < 0) return { tab: 'document-bind', doc: '' }
+  const params = new URLSearchParams(hash.slice(qIndex + 1))
+  const tab = params.get('tab') === 'label' ? 'label' : 'document-bind'
+  const doc = (params.get('doc') ?? '').trim()
+  return { tab, doc: /^[a-f0-9]{64}$/.test(doc) ? doc : '' }
+}
+
+const initialHash = parseProposalHashParams()
+const activeTab = ref<'document-bind' | 'label'>(initialHash.tab)
+const selectedDocIds = ref<string[]>(initialHash.doc ? [initialHash.doc] : [])
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-proposals-access')
 const capability = useCatalogRead(readProposalAccess, () => access.data.value?.permissions.includes('ai.propose') ? 'admin-proposals-capability' : null)
+const unboundDocs = useCatalogRead(readUnboundDocuments, () => capability.data.value?.can_propose ? 'admin-proposals-unbound-docs' : null)
 const ids = ref('')
 const label = ref('')
 const reviewed = ref(false)
@@ -20,7 +46,19 @@ const reading = ref(false)
 const now = ref(Date.now())
 const busy = computed(() => proposalWriting.value || reading.value)
 const expired = computed(() => !!current.value && Date.parse(current.value.expires_at) <= now.value)
-const changedTargets = computed(() => current.value?.changes.filter(change => change.before !== change.after).length ?? 0)
+const isDocBindProposal = computed(() => current.value?.command_type === 'catalog.document_link.bind')
+const canConfirmCurrent = computed(() => {
+  if (!capability.data.value || !current.value) return false
+  if (current.value.command_type === 'catalog.document_link.bind') return capability.data.value.can_confirm_document_bind
+  return capability.data.value.can_confirm
+})
+const changedTargets = computed(() => {
+  if (!current.value) return 0
+  if (current.value.command_type === 'catalog.variant_label.set') {
+    return current.value.changes.filter(change => change.before !== change.after).length
+  }
+  return current.value.changes.filter(change => change.sku_id !== null && !change.already_linked).length
+})
 const activeStep = computed(() => {
   if (!current.value) return proposalWriting.value ? 1 : 0
   return current.value.status === 'pending' ? 2 : 3
@@ -36,27 +74,60 @@ const confirmationHint = computed(() => {
   if (pendingProposal.value) return '原请求回执待核对，请先取回原状态。'
   if (busy.value) return '正在等待服务端回执，请勿重复提交。'
   if (expired.value) return '提案已超过有效期，请先读取最新状态。'
-  if (!capability.data.value?.can_confirm) return '当前身份没有确认此提案的权限。'
-  if (!reviewed.value) return '请先核对下方全部目标与差异，再勾选确认。'
-  return '已勾选核对；点击确认才会提交整批变更。'
+  if (!canConfirmCurrent.value) {
+    return isDocBindProposal.value ? '此文档绑定提案仅限超级管理员审批确认。' : '当前身份没有确认此提案的权限。'
+  }
+  if (!reviewed.value) return '请先核对下方全部目标与依据，再勾选确认。'
+  return isDocBindProposal.value ? '已勾选核对；点击确认才会将推荐绑定正式写入目录。' : '已勾选核对；点击确认才会提交整批变更。'
 })
 const statuses: Record<Proposal['status'], string> = {
   pending: '等待人工确认',
-  confirmed: '已提交商品变更',
-  rejected: '已拒绝，未修改商品',
-  expired: '已到期，未修改商品',
+  confirmed: '已审批落库',
+  rejected: '已拒绝，未修改数据',
+  expired: '已到期，未修改数据',
   conflicted: '版本冲突，整批未修改',
+}
+const confidenceLabels: Record<'high' | 'medium' | 'low' | 'none', string> = {
+  high: '高置信',
+  medium: '中置信',
+  low: '低置信',
+  none: '无匹配',
+}
+const confidenceTones: Record<'high' | 'medium' | 'low' | 'none', string> = {
+  high: 'success',
+  medium: 'warning',
+  low: 'neutral',
+  none: 'neutral',
 }
 const flowSteps = [
   '指定目标',
-  '生成预览，不修改商品',
-  '人工核对差异',
-  '确认后读取执行回执',
+  'AI 生成预览，不修改数据',
+  '人工核对依据与差异',
+  '审批确认并记入审计',
 ]
 let active = true
 const clock = window.setInterval(() => { now.value = Date.now() }, 1000)
 onBeforeUnmount(() => { active = false; window.clearInterval(clock) })
 loadPendingProposal()
+
+function toggleDocSelection(docId: string) {
+  if (selectedDocIds.value.includes(docId)) {
+    selectedDocIds.value = selectedDocIds.value.filter(id => id !== docId)
+  } else if (selectedDocIds.value.length < 20) {
+    selectedDocIds.value = [...selectedDocIds.value, docId]
+  } else {
+    message.value = '单次最多选择 20 篇文档进行 AI 绑定识别。'
+  }
+}
+
+function selectAllUnbound() {
+  const list = unboundDocs.data.value ?? []
+  selectedDocIds.value = list.slice(0, 20).map(item => item.document_id)
+}
+
+function clearDocSelection() {
+  selectedDocIds.value = []
+}
 
 function failure(error: unknown) {
   if (!active) return
@@ -65,7 +136,17 @@ function failure(error: unknown) {
 }
 async function apply(task: () => Promise<Proposal>) {
   message.value = ''; reviewed.value = false
-  try { const value = await task(); if (active) { current.value = value; now.value = Date.now() } } catch (error) { failure(error) }
+  try {
+    const value = await task()
+    if (active) {
+      current.value = value
+      now.value = Date.now()
+      if (value.status === 'confirmed' && value.command_type === 'catalog.document_link.bind') {
+        unboundDocs.refresh()
+        selectedDocIds.value = []
+      }
+    }
+  } catch (error) { failure(error) }
 }
 function draft() {
   const values = ids.value.split(/[\s,，]+/).filter(Boolean)
@@ -76,6 +157,12 @@ function draft() {
     message.value = '请填写128字以内的型号标签，勿填写邮箱、电话或个人编号。'; return
   }
   void apply(() => createProposal(values, label.value.trim()))
+}
+function draftDocumentBinding() {
+  if (!selectedDocIds.value.length || selectedDocIds.value.length > 20) {
+    message.value = '请至少选择 1 篇（最多 20 篇）已发布文档。'; return
+  }
+  void apply(() => createDocumentBindingProposal(selectedDocIds.value))
 }
 async function recover() {
   if (busy.value) return
@@ -146,7 +233,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         </li>
       </ol>
 
-      <p class="muted-small">仅支持批量替换「型号标签」，不改变型号编号、规格、厂商证据或订单。每次最多 50 个目标，有效期 5 分钟；标签不经过知识或问数索引。</p>
+      <p class="muted-small">支持「AI 文档绑定提案（超管审批，30 分钟有效）」与「批量型号标签提案（5 分钟有效）」。确认前只保存提案，任一商品版本或文档修订变化，整批不执行。</p>
 
       <p v-if="message" class="prop-alert danger" role="alert">{{ message }}</p>
 
@@ -158,10 +245,103 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           <button type="button" class="prop-btn" :disabled="busy" @click="apply(retryProposal)">使用原请求重试</button>
           <button v-if="pendingProposal.createKey" type="button" class="prop-btn" :disabled="busy" @click="abandonDraftWait(); reset()">停止等待整理</button>
         </div>
-        <p v-if="pendingProposal.createKey" class="muted-small">停止等待只放弃本页追踪；迟到提案不会自动执行，并在 5 分钟后到期。</p>
+        <p v-if="pendingProposal.createKey" class="muted-small">停止等待只放弃本页追踪；迟到提案不会自动执行，并在到期后自动失效。</p>
       </section>
 
-      <form v-if="!current" class="prop-panel section-card" @submit.prevent="draft">
+      <div v-if="!current" class="prop-tabs" role="tablist" aria-label="提案类型">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'document-bind'"
+          :class="['prop-tab', { active: activeTab === 'document-bind' }]"
+          @click="activeTab = 'document-bind'"
+        >
+          AI 文档绑定提案（超管审批）
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'label'"
+          :class="['prop-tab', { active: activeTab === 'label' }]"
+          @click="activeTab = 'label'"
+        >
+          型号标签提案
+        </button>
+      </div>
+
+      <section v-if="!current && activeTab === 'document-bind'" class="prop-panel section-card">
+        <div class="section-head">
+          <div>
+            <h2>选择已发布未绑定文档</h2>
+            <p class="muted-small">系统先按型号/品牌做确定性初筛，再由大模型结合文档节选推荐适用 SKU 并附原文依据；仅在超级管理员审批确认后写入正式绑定。</p>
+          </div>
+          <div class="inline-actions">
+            <span class="prop-badge info">已选 {{ selectedDocIds.length }} / 20</span>
+            <button type="button" class="prop-btn prop-btn-sm" :disabled="busy || unboundDocs.loading.value" @click="unboundDocs.refresh()">刷新列表</button>
+          </div>
+        </div>
+
+        <p v-if="unboundDocs.loading.value" class="muted-small" role="status">正在读取未绑定的已发布知识文档…</p>
+        <p v-else-if="unboundDocs.error.value" class="prop-alert danger" role="alert">{{ unboundDocs.error.value.message }}</p>
+        <div v-else-if="!(unboundDocs.data.value?.length)" class="empty-bind-box">
+          <strong>当前没有待绑定的已发布文档</strong>
+          <p class="muted-small">所有已发布知识文档均已有正式商品绑定；您也可以前往知识库上传新文档后再回来发起 AI 绑定提案。</p>
+        </div>
+        <div v-else class="diff-table-scroll" tabindex="0" role="region" aria-label="未绑定已发布文档列表">
+          <table class="proposal-diff-table">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 44px;">选择</th>
+                <th scope="col">知识文档</th>
+                <th scope="col">当前发布修订</th>
+                <th scope="col">切片数</th>
+                <th scope="col">更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="doc in unboundDocs.data.value"
+                :key="doc.document_id"
+                :class="{ 'proposal-changed': selectedDocIds.includes(doc.document_id) }"
+              >
+                <td>
+                  <input
+                    type="checkbox"
+                    :checked="selectedDocIds.includes(doc.document_id)"
+                    :disabled="busy || !!pendingProposal"
+                    :aria-label="`选择 ${doc.title}`"
+                    @change="toggleDocSelection(doc.document_id)"
+                  />
+                </td>
+                <th scope="row">
+                  <div class="sku-title-row">
+                    <a class="sku-link" :href="`#/knowledge/documents/${encodeURIComponent(doc.document_id)}`">{{ doc.title }}</a>
+                  </div>
+                  <small class="sku-sub">{{ doc.document_id.slice(0, 16) }}…</small>
+                </th>
+                <td class="mono">{{ doc.published_revision_id.slice(0, 12) }}</td>
+                <td class="mono">{{ doc.chunk_count }}</td>
+                <td class="mono muted-small">{{ new Date(doc.updated_at).toLocaleString('zh-CN', { hour12: false }) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="inline-actions">
+          <button
+            type="button"
+            class="prop-btn prop-btn-primary"
+            :disabled="busy || !!pendingProposal || !selectedDocIds.length"
+            @click="draftDocumentBinding"
+          >
+            {{ proposalWriting ? '正在初筛并调用大模型识别…' : 'AI 智能识别候选商品' }}
+          </button>
+          <button type="button" class="prop-btn" :disabled="busy || !(unboundDocs.data.value?.length)" @click="selectAllUnbound">全选前 20 篇</button>
+          <button type="button" class="prop-btn" :disabled="busy || !selectedDocIds.length" @click="clearDocSelection">清空已选</button>
+        </div>
+      </section>
+
+      <form v-else-if="!current && activeTab === 'label'" class="prop-panel section-card" @submit.prevent="draft">
         <fieldset class="draft-fieldset" :disabled="busy || !!pendingProposal">
           <div class="section-head">
             <h2>指定商品与目标标签</h2>
@@ -186,11 +366,14 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         </fieldset>
       </form>
 
-      <section v-else class="prop-panel section-card" aria-labelledby="proposal-preview">
+      <section v-else-if="current" class="prop-panel section-card" aria-labelledby="proposal-preview">
         <div class="section-head">
           <div>
-            <h2 id="proposal-preview">商品标签变更预览</h2>
-            <p class="muted-small">{{ changedTargets }} 个目标的标签有变化，{{ current.target_count - changedTargets }} 个保持不变。以下为生成提案时的快照，当前版本仍由服务端在确认时核验。</p>
+            <h2 id="proposal-preview">{{ isDocBindProposal ? 'AI 文档绑定推荐预览（超管审批）' : '商品标签变更预览' }}</h2>
+            <p v-if="isDocBindProposal" class="muted-small">
+              共识别 {{ current.target_count }} 项，其中 <strong>{{ changedTargets }}</strong> 项可新增正式绑定，{{ current.target_count - changedTargets }} 项将自动跳过（无匹配或已绑定）。
+            </p>
+            <p v-else class="muted-small">{{ changedTargets }} 个目标的标签有变化，{{ current.target_count - changedTargets }} 个保持不变。以下为生成提案时的快照，当前版本仍由服务端在确认时核验。</p>
           </div>
           <span :class="['prop-badge', statusBadgeTone]" role="status">
             {{ statuses[current.status] }}<template v-if="current.status === 'pending' && expired"> · 已到期</template>
@@ -199,11 +382,57 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 
         <div class="meta-strip">
           <span>提案编号：<strong class="mono">{{ current.id }}</strong></span>
-          <span>目标数量：<strong class="mono">{{ current.target_count }} 个</strong></span>
+          <span>目标数量：<strong class="mono">{{ current.target_count }} 项</strong></span>
           <span>有效期截止：<strong class="mono">{{ new Date(current.expires_at).toLocaleString('zh-CN', { hour12: false }) }}</strong></span>
         </div>
 
-        <div class="diff-table-scroll" tabindex="0" role="region" aria-label="商品标签变更前后对比，可横向滚动">
+        <div v-if="current.command_type === 'catalog.document_link.bind'" class="diff-table-scroll" tabindex="0" role="region" aria-label="AI 文档绑定推荐与依据核对，可横向滚动">
+          <table class="proposal-diff-table">
+            <thead>
+              <tr>
+                <th scope="col">知识文档与修订</th>
+                <th scope="col">AI 推荐商品 (SKU)</th>
+                <th scope="col">置信度</th>
+                <th scope="col">原文依据与匹配理由</th>
+                <th scope="col">预期版本</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(change, idx) in current.changes"
+                :key="`${change.document_id}-${change.sku_id ?? 'none'}-${idx}`"
+                :class="{ 'proposal-changed': change.sku_id !== null && !change.already_linked }"
+              >
+                <th scope="row">
+                  <div class="sku-title-row">
+                    <a class="sku-link" :href="`#/knowledge/documents/${encodeURIComponent(change.document_id)}`">{{ change.document_title }}</a>
+                  </div>
+                  <small class="sku-sub">修订 {{ change.revision_id.slice(0, 12) }}</small>
+                </th>
+                <td>
+                  <template v-if="change.sku_id">
+                    <div class="sku-title-row">
+                      <a class="sku-link" :href="`#/catalog/sku/${encodeURIComponent(change.sku_id)}`">{{ change.brand }} {{ change.model_code }}</a>
+                      <span v-if="change.already_linked" class="prop-badge neutral">已绑定</span>
+                    </div>
+                    <small class="sku-sub">{{ change.product_name }} · {{ change.sku_id }}</small>
+                  </template>
+                  <span v-else class="muted-small">未找到可靠型号（跳过）</span>
+                </td>
+                <td>
+                  <span :class="['prop-badge', confidenceTones[change.confidence]]">{{ confidenceLabels[change.confidence] }}</span>
+                </td>
+                <td>
+                  <blockquote class="evidence-quote">{{ change.evidence_excerpt }}</blockquote>
+                  <p class="muted-small">{{ change.reason }}</p>
+                </td>
+                <td class="mono">{{ change.expected_version !== null ? `v${change.expected_version}` : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-else class="diff-table-scroll" tabindex="0" role="region" aria-label="商品标签变更前后对比，可横向滚动">
           <table class="proposal-diff-table">
             <caption class="sr-only">提案生成时的标签与拟变更值，不代表当前实时资料</caption>
             <thead>
@@ -233,18 +462,21 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           </table>
         </div>
 
-        <p class="muted-small">任一目标版本变化，整批不执行。服务端回执到达前不会显示成功。确认权限仅用于本人提案，不支持审批他人提案。</p>
+        <p class="muted-small">任一目标商品版本或文档发布修订发生变化，整批不执行。服务端回执到达前不会显示成功。</p>
 
         <div v-if="current.status === 'pending'" class="review-check-box">
           <label class="checkbox-label">
-            <input v-model="reviewed" type="checkbox" :disabled="busy || expired || !!pendingProposal" />
-            <span>我已核对全部目标与前后差异</span>
+            <input v-model="reviewed" type="checkbox" :disabled="busy || expired || !!pendingProposal || !canConfirmCurrent" />
+            <span>{{ isDocBindProposal ? '我已逐条核对文档原文摘录与推荐型号对应关系，确认写入正式绑定' : '我已核对全部目标与前后差异' }}</span>
           </label>
           <p class="muted-small" role="status">{{ confirmationHint }}</p>
         </div>
 
         <div v-if="current.status === 'confirmed'" class="confirmed-receipt">
-          <strong>已变更 {{ current.result?.changed.length ?? 0 }} 个型号；商品事实已提交，无向量或搜索投影更新。</strong>
+          <strong v-if="isDocBindProposal">
+            已完成审批落库：新增正式资料绑定 {{ current.result?.bound_count ?? 0 }} 条，跳过 {{ current.result?.skipped_count ?? 0 }} 条；涉及 {{ current.result?.changed.length ?? 0 }} 个商品并已自动刷新目录与知识缓存。
+          </strong>
+          <strong v-else>已变更 {{ current.result?.changed.length ?? 0 }} 个型号；商品事实已提交，无向量或搜索投影更新。</strong>
         </div>
 
         <div class="inline-actions">
@@ -252,10 +484,10 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
             v-if="current.status === 'pending'"
             type="button"
             class="prop-btn prop-btn-primary"
-            :disabled="!reviewed || busy || expired || !!pendingProposal || !capability.data.value.can_confirm"
+            :disabled="!reviewed || busy || expired || !!pendingProposal || !canConfirmCurrent"
             @click="settle('confirm')"
           >
-            确认整批修改
+            {{ isDocBindProposal ? '确认整批绑定（超管审批）' : '确认整批修改' }}
           </button>
           <button
             v-if="current.status === 'pending'"
@@ -333,6 +565,70 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .prop-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.prop-btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.prop-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+  width: fit-content;
+}
+
+.prop-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.prop-tab:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.prop-tab.active {
+  background: #eff6ff;
+  color: #2563eb;
+  border-color: #bfdbfe;
+  font-weight: 600;
+}
+
+.empty-bind-box {
+  padding: 24px 16px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  text-align: center;
+  display: grid;
+  gap: 6px;
+}
+
+.evidence-quote {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  background: #f8fafc;
+  border-left: 3px solid #2563eb;
+  border-radius: 0 6px 6px 0;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.45;
 }
 
 .prop-badge {

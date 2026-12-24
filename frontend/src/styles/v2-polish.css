@@ -89,7 +89,9 @@
 
 .workspace-split .resize-handle-full {
   width: 5px;
-  height: 100dvh;
+  height: calc(100dvh - 58px);
+  position: sticky;
+  top: 58px;
   flex-shrink: 0;
   background: transparent;
   cursor: col-resize;
@@ -98,7 +100,9 @@
 
 .workspace .copilot-panel.copilot-full-height {
   width: var(--copilot-w, 420px);
-  height: 100dvh;
+  height: calc(100dvh - 58px);
+  position: sticky;
+  top: 58px;
   flex-shrink: 0;
   margin: 0;
   border-radius: 0;
@@ -150,21 +154,26 @@
   }
 }
 
-/* ========== 3. 统一 64px 扁平通透顶栏与双壳对齐 ========== */
+/* ========== 3. 统一 58px 固定扁平通透顶栏与双壳对齐 ========== */
 .workspace .nav-wrap {
+  position: sticky;
+  top: 0;
   padding: 0;
   width: 100%;
   flex-shrink: 0;
-  z-index: 30;
+  z-index: 45;
 }
 
 .workspace .topbar {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 45;
   width: 100%;
+  height: 58px;
   min-height: 58px;
-  height: auto;
+  max-height: 58px;
   margin: 0;
-  padding: 8px var(--space-canvas);
+  padding: 0 var(--space-canvas);
   border: 0;
   border-bottom: 1px solid var(--color-border);
   border-radius: 0;
@@ -172,9 +181,19 @@
   color: var(--color-text);
   box-shadow: none;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px 16px;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.workspace .topbar .topbar-brand-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  margin-right: auto;
 }
 
 .workspace .topbar .brand {
@@ -183,6 +202,7 @@
   gap: 8px;
   flex-shrink: 0;
   color: var(--color-text);
+  white-space: nowrap;
 }
 .workspace .topbar .brand-title {
   font-size: 15px;
@@ -199,15 +219,33 @@
   border: 1px solid #bfdbfe;
 }
 
+.workspace .topbar .topbar-right-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 10px;
+  margin-left: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .workspace .topbar .topbar-nav-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.workspace .topbar .topbar-nav-row::-webkit-scrollbar {
+  display: none;
 }
 
 .workspace .topbar .pill-btn {
@@ -223,6 +261,7 @@
   color: #475569;
   background: transparent;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 .workspace .topbar .pill-btn:hover {
@@ -254,12 +293,12 @@
 }
 
 .workspace .topbar .topbar-right {
-  margin-left: auto;
+  margin-left: 0;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
+  flex-shrink: 0;
   gap: 8px;
-  min-width: 0;
 }
 
 /* 组合搜索框：外层单层焦点，内层零 outline */
@@ -323,13 +362,12 @@
 }
 
 @media (max-width: 760px) {
-  .workspace .topbar .topbar-right {
-    width: 100%;
-    flex-wrap: wrap;
+  .workspace .topbar {
+    padding: 0 12px;
+    gap: 8px;
   }
-  .workspace .topbar .search-box {
-    width: 100%;
-    flex: 1 1 180px;
+  .workspace .topbar .brand-tag {
+    display: none;
   }
 }
 

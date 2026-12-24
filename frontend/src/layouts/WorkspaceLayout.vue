@@ -69,17 +69,31 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="root" :class="['workspace', 'workspace-split', { 'is-dragging': dragging }]" :style="layoutStyle" @keydown="onKey">
+  <div ref="root" :class="['workspace', 'workspace-shell-unified', { 'is-dragging': dragging }]" :style="layoutStyle" @keydown="onKey">
     <button class="workbench-skip" type="button" :inert="modal" @click="main?.focus()">跳至主要内容</button>
     <button :class="['mobile-scrim', { 'is-open': modal }]" type="button" tabindex="-1" aria-label="关闭伴随助手覆层" :hidden="!modal" @click="close"></button>
-    <div class="workspace-primary-column" :inert="modal">
-      <TopNavigation :opened="assistantAvailable && opened" :modal="modal" :assistant-available="false" @toggle="toggle" />
-      <main id="catalog-main" ref="main" class="catalog-canvas" tabindex="-1"><div :class="['canvas-inner', { 'canvas-inner-fluid': contentWidth === 'fluid' }]"><slot /></div></main>
+    <TopNavigation :opened="assistantAvailable && opened" :modal="modal" :assistant-available="false" @toggle="toggle" />
+    <div class="workspace-split">
+      <div class="workspace-primary-column" :inert="modal">
+        <main id="catalog-main" ref="main" class="catalog-canvas" tabindex="-1"><div :class="['canvas-inner', { 'canvas-inner-fluid': contentWidth === 'fluid' }]"><slot /></div></main>
+      </div>
+      <ResizeHandle v-if="assistantAvailable && mode === 'docked' && opened" :class="['resize-handle-full', { 'is-dragging': dragging }]" :width="width" :minimum="minimum" :maximum="maximum" @resize="resize" @keyboard="keyboard" @reset="resetWidth" />
+      <aside v-if="assistantAvailable" id="catalog-copilot" ref="panelElement" :class="['copilot-panel', 'copilot-full-height', { 'is-collapsed': !opened, 'is-mobile-open': modal, 'is-dragging': dragging }]" :inert="mode !== 'docked' && !opened" :role="modal ? 'dialog' : 'complementary'" :aria-modal="modal ? true : undefined" aria-labelledby="catalog-copilot-heading" tabindex="-1">
+        <CopilotRail @open="toggle" />
+        <div class="copilot-full"><slot name="copilot" :close="close" /></div>
+      </aside>
     </div>
-    <ResizeHandle v-if="assistantAvailable && mode === 'docked' && opened" :class="['resize-handle-full', { 'is-dragging': dragging }]" :width="width" :minimum="minimum" :maximum="maximum" @resize="resize" @keyboard="keyboard" @reset="resetWidth" />
-    <aside v-if="assistantAvailable" id="catalog-copilot" ref="panelElement" :class="['copilot-panel', 'copilot-full-height', { 'is-collapsed': !opened, 'is-mobile-open': modal, 'is-dragging': dragging }]" :inert="mode !== 'docked' && !opened" :role="modal ? 'dialog' : 'complementary'" :aria-modal="modal ? true : undefined" aria-labelledby="catalog-copilot-heading" tabindex="-1">
-      <CopilotRail @open="toggle" />
-      <div class="copilot-full"><slot name="copilot" :close="close" /></div>
-    </aside>
   </div>
 </template>
+
+<style scoped>
+.workspace-shell-unified {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.workspace-shell-unified > .workspace-split {
+  flex: 1;
+  min-height: 0;
+}
+</style>
