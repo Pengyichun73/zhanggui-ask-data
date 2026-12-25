@@ -54,13 +54,8 @@ function onInputKeydown(event: KeyboardEvent) {
 <template>
   <div class="composer-dock">
     <div class="composer-inner">
-      <div v-if="!session.draft && !activeRun && !locked" class="quick-pills" aria-label="快捷追问">
-        <button v-for="prompt in quickPrompts" :key="prompt" type="button" class="quick-pill" @click="applyQuickPrompt(prompt)">{{ prompt }}</button>
-      </div>
-
-      <form class="composer-box" @submit.prevent="send()">
+      <div class="composer-top-bar">
         <div class="scope-chips-row" role="group" aria-label="检索范围边界">
-          <span class="scope-prefix">检索范围：</span>
           <button
             v-for="pill in scopePills"
             :key="pill.mode"
@@ -72,7 +67,26 @@ function onInputKeydown(event: KeyboardEvent) {
             {{ pill.label }}
           </button>
         </div>
+        <button class="tpl-toggle-btn" type="button" :disabled="locked" :aria-expanded="showTemplates" @click="showTemplates = !showTemplates">
+          <Icon name="book-open" :size="13" />
+          <span>快捷模板</span>
+        </button>
+      </div>
 
+      <div v-if="showTemplates && !locked" class="template-drawer" aria-label="快捷提问模板">
+        <button
+          v-for="tpl in templateGroups"
+          :key="tpl.tag"
+          type="button"
+          class="template-chip"
+          @click="applyQuickPrompt(tpl.text)"
+        >
+          <span class="tpl-tag">{{ tpl.tag }}</span>
+          <span class="tpl-text">{{ tpl.text }}</span>
+        </button>
+      </div>
+
+      <form class="composer-box" @submit.prevent="send()">
         <div v-if="session.attachments.length" class="attachments">
           <span v-for="file in session.attachments" :key="file.id" class="attachment">
             <Icon name="file-text" :size="15" />{{ file.name }}
@@ -87,34 +101,17 @@ function onInputKeydown(event: KeyboardEvent) {
           rows="2"
           :disabled="locked"
           aria-describedby="composer-note"
-          :placeholder="caseSessionReadOnly ? '当前问题已结束，新问题请新建会话' : pendingInput?.question ?? '输入问题，自动协同知识库、经营问数与只读订单服务…'"
+          :placeholder="caseSessionReadOnly ? '当前问题已结束，新问题请新建会话' : pendingInput?.question ?? '输入业务问题、SKU 型号、订单号或数据分析需求…（Enter 发送，Shift+Enter 换行）'"
           @keydown="onInputKeydown"
         ></textarea>
-
-        <div v-if="showTemplates && !locked" class="template-drawer" aria-label="快捷提问模板">
-          <button
-            v-for="tpl in templateGroups"
-            :key="tpl.tag"
-            type="button"
-            class="template-chip"
-            @click="applyQuickPrompt(tpl.text)"
-          >
-            <span class="tpl-tag">{{ tpl.tag }}</span>
-            <span class="tpl-text">{{ tpl.text }}</span>
-          </button>
-        </div>
 
         <div class="composer-bar">
           <div class="composer-tools">
             <button class="tool-btn" type="button" :disabled="locked" @click="picker?.click()">
-              <Icon name="paperclip" :size="15" />
+              <Icon name="paperclip" :size="14" />
               <span>登记附件</span>
             </button>
-            <button class="tool-btn" type="button" :disabled="locked" :aria-expanded="showTemplates" @click="showTemplates = !showTemplates">
-              <Icon name="book-open" :size="14" />
-              <span>快捷模板</span>
-            </button>
-            <span class="scope-hint">缺依据时明确边界 · 不编造参数</span>
+            <span class="scope-hint">当前自动路由 · 附带溯源与边界说明</span>
           </div>
 
           <button
@@ -130,20 +127,47 @@ function onInputKeydown(event: KeyboardEvent) {
             type="submit"
             :disabled="locked || (!!serviceCases[session.id] && caseActionsLocked) || !session.draft.trim()"
           >
-            <span>发送</span>
+            <span>发送提问</span>
             <Icon name="arrow-up" :size="14" />
           </button>
         </div>
       </form>
 
       <input ref="picker" class="sr-only" type="file" multiple accept=".pdf,.md,.txt,.docx,.xlsx,.xls" @change="onFiles" />
-      <p id="composer-note" class="composer-foot">Enter 发送 · Shift + Enter 换行 · 仅基于已授权资料与只读业务数据作答</p>
-      <p v-if="activeRun?.displayFrozen" class="composer-foot" role="status">{{ activeRun.note ?? '已停止本地显示，正在确认后端停止状态。' }}</p>
+      <p v-if="activeRun?.displayFrozen" id="composer-note" class="composer-foot" role="status">{{ activeRun.note ?? '已停止本地显示，正在确认后端停止状态。' }}</p>
+      <span v-else id="composer-note" class="sr-only">Enter 发送，Shift + Enter 换行</span>
     </div>
   </div>
 </template>
 
 <style scoped>
+.composer-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.tpl-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tpl-toggle-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
 .template-drawer {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -181,8 +205,9 @@ function onInputKeydown(event: KeyboardEvent) {
 
 .composer-dock {
   flex-shrink: 0;
-  padding: 8px 24px 16px;
-  background: #f8fafc;
+  padding: 12px 0 12px;
+  background: #ffffff;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
 }
 .composer-inner {
   width: 100%;
@@ -336,7 +361,34 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 @media (max-width: 720px) {
-  .template-drawer {
+  .composer-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.tpl-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tpl-toggle-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.template-drawer {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;

@@ -87,10 +87,10 @@ onBeforeUnmount(() => {
     <div class="context-head">
       <div class="seg-tabs" role="tablist">
         <button type="button" :class="['seg-tab', { 'is-active': tab === 'docs' }]" @click="tab = 'docs'">
-          资料 ({{ citationList.length + documents.length }})
+          溯源资料
         </button>
         <button type="button" :class="['seg-tab', { 'is-active': tab === 'context' }]" @click="tab = 'context'">
-          上下文
+          选型与订单
         </button>
         <button type="button" :class="['seg-tab', { 'is-active': tab === 'tasks' }]" @click="tab = 'tasks'">
           任务 ({{ recentRuns.length }})

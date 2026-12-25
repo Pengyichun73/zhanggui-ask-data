@@ -235,11 +235,12 @@ watch(() => props.analytics, value => {
 
         <template v-if="landing">
           <div class="welcome-head">
-            <div>
-              <h1>AI 工作台</h1>
-              <p>继续当前咨询，或新建会话处理另一个问题。点击示例只填入问题，确认后再发送。</p>
+            <span class="welcome-eyebrow">掌柜智元 · 多能力统一路由工作台</span>
+            <h1>一次提问，联动知识溯源、经营问数与订单核验</h1>
+            <p>系统自动识别意图并规划执行链路，所有技术规格、SQL 指标与售后规则均附带可核验的原始依据与只读边界。</p>
+            <div class="welcome-actions">
+              <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
             </div>
-            <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
           </div>
 
           <p v-if="capabilities.error.value" role="status">可用场景暂未取得，请重新读取。<button class="text-button" @click="capabilities.refresh">重新读取</button></p>
@@ -435,33 +436,40 @@ watch(() => props.analytics, value => {
 
 .welcome-head {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding-top: 8px;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 16px 0 8px;
 }
 .welcome-eyebrow {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
   font-size: 12px;
   font-weight: 600;
-  color: #2563eb;
-  margin-bottom: 8px;
+  color: #1d4ed8;
 }
-.welcome-head h2 {
-  margin: 0 0 6px;
-  font-size: 24px;
-  line-height: 1.3;
-  letter-spacing: -0.025em;
+.welcome-head h1 {
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 28px);
   font-weight: 700;
+  letter-spacing: -0.02em;
   color: #0f172a;
 }
 .welcome-head p {
   margin: 0;
+  max-width: 620px;
   font-size: 13.5px;
-  color: #64748b;
+  line-height: 1.65;
+  color: #475569;
+}
+.welcome-actions {
+  margin-top: 4px;
 }
 
 .feature-grid {
