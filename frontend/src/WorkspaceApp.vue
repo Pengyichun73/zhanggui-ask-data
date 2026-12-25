@@ -10,7 +10,7 @@ import Icon from './components/Icon.vue'
 import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
 import AsyncPage from './components/AsyncPage.vue'
-import WorkbenchFrame from './layouts/WorkbenchFrame.vue'
+import AppShell from './layouts/AppShell.vue'
 import WorkbenchContextPanel from './components/workspace/WorkbenchContextPanel.vue'
 import { catalogRoute } from './services/navigation'
 import { catalogEnabled } from './features/catalog/features'
@@ -292,7 +292,7 @@ function showContext() {
   </section>
   <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
   <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
-  <WorkbenchFrame v-else session-layout :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
+  <AppShell v-else variant="workbench" :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
     <template #header-actions>
       <button
         v-if="active === '/workspace' && serviceCases[session.id]"
@@ -502,7 +502,7 @@ function showContext() {
         </div>
       </Transition>
     </template>
-  </WorkbenchFrame>
+  </AppShell>
   <Transition name="toast">
     <div v-if="state.notice" :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]" role="status" aria-live="polite">
       {{ state.notice }}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import WorkspaceLayout from '../layouts/WorkspaceLayout.vue'
+import AppShell from '../layouts/AppShell.vue'
 import { catalogClient } from '../services/catalog'
 import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../features/catalog/catalog-query'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
@@ -28,7 +28,7 @@ import '../features/catalog/selection.css'
 import '../features/catalog/management.css'
 
 const props = defineProps<{ hashRoute: string }>()
-const workspace = ref<InstanceType<typeof WorkspaceLayout>>()
+const workspace = ref<InstanceType<typeof AppShell>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
 const previewId = ref<string | null>(null)
 const modelLabels = ref<Record<string, string>>({})
@@ -141,7 +141,11 @@ const search = computed(() => route.value.query ? catalogParams(route.value.quer
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 </script>
 <template>
-  <WorkspaceLayout ref="workspace" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
+  <AppShell
+    ref="workspace"
+    :variant="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'admin' : 'catalog'"
+    :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'"
+  >
     <template #copilot="{ close }">
       <section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form">
         <h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2>
@@ -268,7 +272,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
         />
       </div>
     </template>
-  </WorkspaceLayout>
+  </AppShell>
 </template>
 <style scoped>
 .catalog-page-main {

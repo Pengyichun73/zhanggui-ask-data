@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import WorkspaceLayout from '../layouts/WorkspaceLayout.vue'
+import AppShell from '../layouts/AppShell.vue'
 import DemoProductCard from '../components/workspace/DemoProductCard.vue'
 import GlobalSearch from '../components/workspace/GlobalSearch.vue'
 import Icon from '../components/Icon.vue'
@@ -18,7 +18,7 @@ function onPreviewEscape(event: KeyboardEvent) {
 </script>
 
 <template>
-  <WorkspaceLayout>
+  <AppShell variant="catalog">
     <template #copilot="{ close }">
       <div class="copilot-preview-content" @keydown.esc="onPreviewEscape">
         <CopilotPanel ref="previewAssistant" @close="close" />
@@ -73,7 +73,7 @@ function onPreviewEscape(event: KeyboardEvent) {
         <DemoProductCard v-for="number in 8" :key="number" :number="number" />
       </section>
     </div>
-  </WorkspaceLayout>
+  </AppShell>
 </template>
 
 <style scoped>

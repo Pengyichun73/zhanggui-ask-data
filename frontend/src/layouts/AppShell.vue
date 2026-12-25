@@ -1,0 +1,327 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
+import type { CSSProperties } from 'vue'
+import TopNavigation from '../components/workspace/TopNavigation.vue'
+import CopilotRail from '../components/workspace/CopilotRail.vue'
+import ResizeHandle from '../components/workspace/ResizeHandle.vue'
+import { useResizablePanel } from '../composables/useResizablePanel'
+import '../workspace.css'
+
+export type AppShellVariant = 'workbench' | 'catalog' | 'admin'
+export type AppShellContentWidth = 'standard' | 'fluid' | 'full'
+
+const props = withDefaults(defineProps<{
+  variant?: AppShellVariant
+  contentWidth?: AppShellContentWidth
+  contentInert?: boolean
+  assistantAvailable?: boolean
+  mainId?: string
+}>(), {
+  variant: 'catalog',
+  contentWidth: 'standard',
+  contentInert: false,
+  assistantAvailable: undefined,
+  mainId: undefined,
+})
+
+const emit = defineEmits<{
+  toggle: [event: MouseEvent]
+  root: [element: HTMLElement]
+}>()
+
+const slots = useSlots()
+const root = ref<HTMLElement>()
+const main = ref<HTMLElement>()
+const panelElement = ref<HTMLElement>()
+
+const hasCopilot = computed(() => !!slots.copilot)
+const navAssistantAvailable = computed(() => props.assistantAvailable ?? false)
+const resolvedMainId = computed(() => props.mainId ?? (props.variant === 'workbench' ? 'main-content' : 'catalog-main'))
+
+const {
+  mode,
+  width,
+  minimum,
+  maximum,
+  opened,
+  dragging,
+  setOpen,
+  resize,
+  keyboard,
+  resetWidth,
+} = useResizablePanel(root)
+
+const copilotModal = computed(() => hasCopilot.value && mode.value !== 'docked' && opened.value)
+const layoutStyle = computed(() => (hasCopilot.value ? { '--copilot-w': `${width.value}px` } : undefined) as CSSProperties | undefined)
+
+let trigger: HTMLElement | undefined
+
+onMounted(() => {
+  if (root.value) emit('root', root.value)
+})
+
+function focusMain() {
+  const target = main.value ?? document.getElementById(resolvedMainId.value)
+  target?.focus({ preventScroll: true })
+}
+
+function returnFocus() {
+  void nextTick(() => {
+    const target = trigger?.isConnected && !trigger.closest('[inert]')
+      ? trigger
+      : document.getElementById('catalog-copilot-trigger')
+    target?.focus({ preventScroll: true })
+  })
+}
+
+function closeCopilot() {
+  setOpen(false)
+  returnFocus()
+}
+
+function toggleCopilot(event: MouseEvent) {
+  emit('toggle', event)
+  if (!hasCopilot.value) return
+  if (opened.value) {
+    closeCopilot()
+    return
+  }
+  if (event.currentTarget instanceof HTMLElement) trigger = event.currentTarget
+  setOpen(true)
+  void nextTick(() => {
+    panelElement.value?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+  })
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (!hasCopilot.value || !opened.value || !panelElement.value?.contains(event.target as Node)) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeCopilot()
+    return
+  }
+  if (event.key !== 'Tab' || !copilotModal.value) return
+  const controls = Array.from(
+    panelElement.value.querySelectorAll<HTMLElement>(
+      'button:not(:disabled),a[href],textarea:not(:disabled),input:not(:disabled),[tabindex="0"]',
+    ),
+  ).filter(element => element.getClientRects().length > 0)
+  const first = controls[0]
+  const last = controls.at(-1)
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === panelElement.value)) {
+    event.preventDefault()
+    last?.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first?.focus()
+  }
+}
+
+watch(copilotModal, (isModal, _, onCleanup) => {
+  if (!isModal) return
+  const previousOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+  onCleanup(() => {
+    document.body.style.overflow = previousOverflow
+  })
+})
+
+watch(mode, (nextMode, prevMode) => {
+  if (prevMode === 'docked' && nextMode !== 'docked' && panelElement.value?.contains(document.activeElement)) {
+    returnFocus()
+  }
+})
+
+onBeforeUnmount(() => {
+  trigger = undefined
+})
+
+defineExpose({
+  focusMain,
+  revealMain() {
+    if (copilotModal.value) {
+      setOpen(false)
+      void nextTick(() => focusMain())
+    }
+  },
+  revealCopilot() {
+    if (!hasCopilot.value) return
+    if (document.activeElement instanceof HTMLElement) trigger = document.activeElement
+    setOpen(true)
+    void nextTick(() => {
+      const target = panelElement.value?.querySelector<HTMLElement>('textarea:not(:disabled)')
+        ?? panelElement.value?.querySelector<HTMLElement>('button:not(:disabled)')
+      target?.focus({ preventScroll: true })
+    })
+  },
+})
+</script>
+
+<template>
+  <div
+    ref="root"
+    :class="[
+      'workspace',
+      'app-shell-unified',
+      `app-shell-variant-${variant}`,
+      {
+        'app-shell': variant === 'workbench',
+        'is-dragging': dragging,
+      },
+    ]"
+    :style="layoutStyle"
+    @keydown="onKeydown"
+  >
+    <button
+      v-if="hasCopilot"
+      :class="['mobile-scrim', { 'is-open': copilotModal }]"
+      type="button"
+      tabindex="-1"
+      aria-label="关闭伴随助手覆层"
+      :hidden="!copilotModal"
+      @click="closeCopilot"
+    ></button>
+
+    <div class="app-shell-main-column" :class="{ 'main-shell': variant === 'workbench' }" :inert="contentInert">
+      <div class="app-shell-header-wrap" :inert="copilotModal">
+        <TopNavigation
+          :assistant-available="navAssistantAvailable"
+          :opened="hasCopilot && opened"
+          :modal="copilotModal"
+          @toggle="toggleCopilot"
+        >
+          <template v-if="$slots['header-leading']" #leading>
+            <slot name="header-leading" />
+          </template>
+          <template v-if="$slots.session" #session>
+            <slot name="session" />
+          </template>
+          <template v-if="$slots['header-actions']" #actions>
+            <slot name="header-actions" />
+          </template>
+        </TopNavigation>
+      </div>
+
+      <div v-if="$slots.toolbar" class="workbench-toolbar" :inert="copilotModal">
+        <slot name="toolbar" />
+      </div>
+
+      <div v-if="hasCopilot" class="workspace-split">
+        <div class="workspace-primary-column" :inert="copilotModal">
+          <main
+            :id="resolvedMainId"
+            ref="main"
+            class="catalog-canvas"
+            tabindex="-1"
+          >
+            <div
+              :class="[
+                'canvas-inner',
+                {
+                  'canvas-inner-fluid': contentWidth === 'fluid',
+                  'canvas-inner-full': contentWidth === 'full',
+                },
+              ]"
+            >
+              <slot />
+            </div>
+          </main>
+        </div>
+
+        <ResizeHandle
+          v-if="mode === 'docked' && opened"
+          :class="['resize-handle-full', { 'is-dragging': dragging }]"
+          :width="width"
+          :minimum="minimum"
+          :maximum="maximum"
+          @resize="resize"
+          @keyboard="keyboard"
+          @reset="resetWidth"
+        />
+
+        <aside
+          id="catalog-copilot"
+          ref="panelElement"
+          :class="[
+            'copilot-panel',
+            'copilot-full-height',
+            {
+              'is-collapsed': !opened,
+              'is-mobile-open': copilotModal,
+              'is-dragging': dragging,
+            },
+          ]"
+          :inert="mode !== 'docked' && !opened"
+          :role="copilotModal ? 'dialog' : 'complementary'"
+          :aria-modal="copilotModal ? true : undefined"
+          aria-labelledby="catalog-copilot-heading"
+          tabindex="-1"
+        >
+          <CopilotRail @open="toggleCopilot" />
+          <div class="copilot-full">
+            <slot name="copilot" :close="closeCopilot" />
+          </div>
+        </aside>
+      </div>
+
+      <template v-else-if="variant === 'workbench'">
+        <slot />
+      </template>
+
+      <main
+        v-else
+        :id="resolvedMainId"
+        ref="main"
+        class="catalog-canvas"
+        tabindex="-1"
+      >
+        <div
+          :class="[
+            'canvas-inner',
+            {
+              'canvas-inner-fluid': contentWidth === 'fluid',
+              'canvas-inner-full': contentWidth === 'full',
+            },
+          ]"
+        >
+          <slot />
+        </div>
+      </main>
+    </div>
+
+    <slot name="reference" />
+  </div>
+</template>
+
+<style scoped>
+.app-shell-unified {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell-main-column {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.app-shell-header-wrap {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.app-shell-unified .workspace-split {
+  flex: 1;
+  min-height: 0;
+}
+
+.canvas-inner-full {
+  max-width: none;
+  padding-inline: var(--space-16, 16px);
+}
+</style>
