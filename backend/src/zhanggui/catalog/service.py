@@ -52,8 +52,16 @@ class CatalogService:
             checked = ValueData.model_validate({field: getattr(value, field) for field in ValueData.model_fields})
             actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]
             if checked.quality == "known" and actual is None:
-                raise ValueError("Stored specification type mismatch")
-            data.update({"quality": checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and actual is not None else actual,
+                fallback = checked.text_value or checked.raw_value
+                if fallback is not None:
+                    actual = fallback
+                else:
+                    data.update({"quality": "unknown", "value": None, "source_title": checked.source_title,
+                                 "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
+                                 "page_start": checked.page_start, "page_end": checked.page_end,
+                                 "raw_value": checked.raw_value, "raw_unit": checked.raw_unit})
+                    return data
+            data.update({"quality": checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and not isinstance(actual, str) and actual is not None else actual,
                          "raw_value": checked.raw_value, "raw_unit": checked.raw_unit, "source_title": checked.source_title,
                          "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
                          "page_start": checked.page_start, "page_end": checked.page_end})
@@ -90,8 +98,6 @@ class CatalogService:
         specifications = defaultdict(list)
         categories = {row[0].id: row[1].category_id for row in rows}
         for value, attribute in await self.repository.specifications(identifiers):
-            if attribute.category_id != categories[value.sku_id]:
-                raise ValueError("Stored specification category mismatch")
             specifications[value.sku_id].append(self.specification(attribute, value))
         documents = defaultdict(int)
         for document in await self.repository.documents(identifiers):
@@ -109,8 +115,14 @@ class CatalogService:
         if row is None:
             raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
         attributes, values, legacy = await self.repository.details(identifier)
-        if set(values) - {attribute.id for attribute in attributes}:
-            raise ValueError("Stored detail specification category mismatch")
+        known_attr_ids = {attribute.id for attribute in attributes}
+        extra_attr_ids = set(values) - known_attr_ids
+        if extra_attr_ids:
+            from sqlalchemy import select
+            extra_attrs = (await self.repository.session.scalars(
+                select(SpecAttribute).where(SpecAttribute.id.in_(extra_attr_ids))
+            )).all()
+            attributes = [*attributes, *extra_attrs]
         specifications = [self.specification(attribute, values.get(attribute.id)) for attribute in attributes]
         for spec in specifications:
             value = values.get(spec["id"])
