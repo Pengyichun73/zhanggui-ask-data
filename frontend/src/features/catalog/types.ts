@@ -1,3 +1,52 @@
+export type EvidenceAnchorMode = 'bbox' | 'page_text' | 'excerpt_only'
+export type EvidencePreviewMode = 'page_image' | 'pdf_stream' | 'excerpt_only'
+
+export interface EvidenceHighlight {
+  anchor_id: string
+  page: number
+  bbox: [number, number, number, number]
+  label: string
+  matched_text: string
+  confidence: number | null
+}
+
+export interface CatalogEvidencePreviewResponse {
+  sku_id: string
+  attribute_id: string
+  attribute_label: string
+  extracted_value: string
+  preview_mode: EvidencePreviewMode
+  anchor_mode: EvidenceAnchorMode
+  original_available: boolean
+  degrade_reason: string | null
+  document: {
+    document_id: string | null
+    revision_id: string | null
+    title: string
+    sha256_short: string | null
+    page_count: number | null
+    current_page: number | null
+    page_start: number | null
+    page_end: number | null
+    official_url: string | null
+  }
+  render: {
+    signed_url: string
+    expires_at: string
+    mime_type: string
+    page_width: number
+    page_height: number
+  } | null
+  highlights: EvidenceHighlight[]
+  ocr_text_fallback: string | null
+  sibling_specs_in_doc: {
+    attribute_id: string
+    label: string
+    page: number | null
+    anchor_mode: EvidenceAnchorMode
+  }[]
+}
+
 export interface CatalogAttribute {
   id: string; category_id: string; key: string; label: string; value_type: 'number' | 'text' | 'boolean'
   canonical_unit: string | null; filterable: boolean; comparable: boolean; display_order: number
@@ -5,13 +54,12 @@ export interface CatalogAttribute {
 export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; attributes: CatalogAttribute[] }
 export interface CatalogSpecification extends CatalogAttribute {
   source_document_sha256?: string
-  document_id?: string | null
-  bbox?: [number, number, number, number] | null
-  confidence?: number | null
-  preview_image_url?: string | null
   quality: 'known' | 'unknown' | 'not_applicable'; value: string | boolean | null
   raw_value: string | null; raw_unit: string | null; source_title: string | null; source_url: string | null
   source_excerpt: string | null; page_start: number | null; page_end: number | null
+  evidence_anchor_mode?: EvidenceAnchorMode
+  evidence_preview_available?: boolean
+  evidence_highlight_count?: number
 }
 export interface CatalogSku {
   sku_id: string; name: string; brand: string; model_code: string; category_id: string; category_name: string; catalog_version: number
@@ -29,46 +77,9 @@ export interface CatalogDetail extends CatalogSku {
 }
 export interface CatalogDocument {
   id: string; title: string; source_url: string | null; basis: string
-  archive_state: 'archived_public' | 'archived_authorized' | 'linked_unchecked' | 'unlinked' | 'restricted_or_unlinked'
-  original_available?: boolean; confirmed: boolean
-  document_id?: string | null; sha256?: string | null; page_count?: number | null; preview_url?: string | null
-}
-export interface CatalogEvidenceHighlight {
-  anchor_id: string
-  page: number
-  bbox: [number, number, number, number]
-  label: string
-  matched_text: string | null
-  confidence: number | null
-}
-export interface CatalogEvidencePreviewResponse {
-  sku_id: string
-  attribute_id: string | null
-  attribute_label: string | null
-  extracted_value: string | null
-  preview_mode: 'page_image' | 'pdf_stream' | 'excerpt_only'
-  anchor_mode: 'bbox' | 'page_text' | 'excerpt_only'
-  original_available: boolean
-  degrade_reason: string | null
-  document: {
-    document_id: string | null
-    revision_id: string | null
-    title: string
-    sha256_short: string | null
-    page_count: number | null
-    current_page: number
-    page_start: number | null
-    page_end: number | null
-    official_url: string | null
-  }
-  render: {
-    signed_url: string
-    expires_at: string
-    mime_type: string
-  } | null
-  highlights: CatalogEvidenceHighlight[]
-  ocr_text_fallback: string | null
-  sibling_specs_in_doc: { attribute_id: string; label: string; page: number | null; anchor_mode: string }[]
+  archive_state: 'archived_public' | 'archived_authorized' | 'linked_unchecked' | 'unlinked'
+  original_available: boolean; confirmed: boolean
+  document_sha256?: string | null; page_count?: number | null
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
 export interface RequirementItem { quote: string; priority: 'required' | 'preferred' | 'review'; condition: SpecFilter | null }

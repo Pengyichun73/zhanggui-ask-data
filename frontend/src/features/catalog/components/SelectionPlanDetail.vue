@@ -8,68 +8,347 @@ import { preparePurchasedSupport } from '../../../platform'
 import AppSelect from '../../../components/AppSelect.vue'
 
 const props = defineProps<{ id: string }>()
-const plan = shallowRef<Plan | null>(null), error = ref('')
-try { plan.value = readPlan(props.id) } catch (failure) { error.value = failure instanceof Error ? failure.message : '读取本机方案失败。' }
-const reason = ref(plan.value?.reason ?? ''), chosen = ref(plan.value?.chosen ?? ''), busy = ref(false)
-const checked = ref<string[]>([]), controller = new AbortController()
+const plan = shallowRef<Plan | null>(null)
+const error = ref('')
+
+try {
+  plan.value = readPlan(props.id)
+} catch (failure) {
+  error.value = failure instanceof Error ? failure.message : '读取本机方案失败。'
+}
+
+const reason = ref(plan.value?.reason ?? '')
+const chosen = ref(plan.value?.chosen ?? '')
+const busy = ref(false)
+const checked = ref<string[]>([])
+const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
+
 async function inspect(signal: AbortSignal) {
   const original = plan.value!
   const details = await readSelectionDetails(original.candidates.map(item => item.skuId), signal)
   return Promise.all(details.map(async (detail, index) => {
     const old = original.candidates[index]!
     const current = await candidate(detail, old)
-    return { current, detail, changes: changedFacts(old.facts, current.facts).map(diff => ({ ...diff,
-      token: JSON.stringify([old.skuId, diff.key, diff.after?.digest ?? null]) })) }
+    return {
+      current,
+      detail,
+      changes: changedFacts(old.facts, current.facts).map(diff => ({
+        ...diff,
+        token: JSON.stringify([old.skuId, diff.key, diff.after?.digest ?? null]),
+      })),
+    }
   }))
 }
+
 const read = useCatalogRead(inspect, () => plan.value?.id ?? null)
 watch(read.data, () => { checked.value = [] }, { flush: 'sync' })
-const pending = computed(() => read.data.value?.some(row => row.changes.some(change => !checked.value.includes(change.token))))
+
+const pending = computed(() =>
+  read.data.value?.some(row => row.changes.some(change => !checked.value.includes(change.token))),
+)
 const chosenRow = computed(() => read.data.value?.find(row => row.current.skuId === chosen.value))
-const chosenChangesConfirmed = computed(() => !!chosenRow.value && chosenRow.value.changes.every(change => checked.value.includes(change.token)))
+const chosenChangesConfirmed = computed(
+  () => !!chosenRow.value && chosenRow.value.changes.every(change => checked.value.includes(change.token)),
+)
+const savedChosenCandidate = computed(() =>
+  plan.value?.candidates.find(item => item.skuId === plan.value?.chosen),
+)
+
 function openPurchasedSupport() {
   if (!chosenChangesConfirmed.value || !chosenRow.value) return
   preparePurchasedSupport(chosenRow.value.current.skuId, chosenRow.value.current.model)
 }
+
 async function revise() {
   const original = plan.value
   if (!original || busy.value || !read.data.value || pending.value) return
-  busy.value = true; error.value = ''
+  busy.value = true
+  error.value = ''
   try {
     const latest = await inspect(controller.signal)
     controller.signal.throwIfAborted()
     const latestChanges = new Set(latest.flatMap(row => row.changes.map(change => change.token)))
     if (latestChanges.size !== checked.value.length || checked.value.some(token => !latestChanges.has(token))) {
-      await read.refresh(); throw new Error('核对期间资料再次变化，请确认最新差异。')
+      await read.refresh()
+      throw new Error('核对期间资料再次变化，请确认最新差异。')
     }
-    const id = savePlan({ ...original, parent: original.id, chosen: chosen.value, reason: reason.value.trim(), candidates: latest.map(row => row.current), pending: pendingRequirements(original.requirements, latest.map(row => row.detail)) })
+    const id = savePlan({
+      ...original,
+      parent: original.id,
+      chosen: chosen.value,
+      reason: reason.value.trim(),
+      candidates: latest.map(row => row.current),
+      pending: pendingRequirements(original.requirements, latest.map(row => row.detail)),
+    })
     window.location.hash = `/catalog/selection?plan=${id}`
-  } catch (failure) { if (!controller.signal.aborted) error.value = failure instanceof Error ? failure.message : '无法保存新版。' }
-  finally { busy.value = false }
+  } catch (failure) {
+    if (!controller.signal.aborted) {
+      error.value = failure instanceof Error ? failure.message : '无法保存新版。'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+const priorityLabel: Record<string, string> = {
+  required: '必需',
+  preferred: '偏好',
+  review: '待核对',
 }
 </script>
-<template><a href="#/catalog/selection">← 返回清单和已保存方案</a><p v-if="error" role="alert">{{ error }}</p>
-  <template v-if="plan"><header class="view-header"><div><h1>{{ plan.purpose }}</h1><p>保存在本机 · {{ new Date(plan.date).toLocaleString() }}</p></div><a v-if="plan.parent" :href="`#/catalog/selection?plan=${plan.parent}`">查看上一版</a></header>
-    <section class="section-card"><h2>保存时的选择与依据</h2><p class="catalog-reading-note">以下为保存时的快照，不代表当前目录资料。重新核对不会覆盖旧方案，确认后另存新版。</p><p>{{ plan.candidates.find(item => item.skuId === plan?.chosen)?.model }} · {{ plan.reason }}</p>
-      <a :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">查看选定型号的资料与支持</a>
-      <div v-if="plan.pending.length" class="pending-business" role="status"><span>部分选型条件仍待核对</span><small>可以查看当前型号资料；订单服务查询会重新核验本人授权与订单对应关系。</small><a :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">查看选定型号资料</a></div>
-      <ul><li v-for="(row,index) in plan.requirements" :key="index">{{ {required:'必需',preferred:'偏好',review:'待核对'}[row.priority] }} · {{ row.text }}</li></ul>
-      <template v-if="plan.pending.length"><h3>保存时待核对</h3><ul><li v-for="(text,index) in plan.pending" :key="index">{{ text }}</li></ul></template>
-      <details v-for="item in plan.candidates" :key="item.skuId"><summary>{{ item.model }} · {{ item.quantity }} 件 · 目录版本 {{ item.version }}</summary><p v-if="item.note">{{ item.note }}</p><ul><li v-for="fact in item.facts" :key="fact.key">{{ fact.label }} · {{ fact.summary }}</li></ul></details>
-    </section>
-    <section class="section-card"><h2>按当前资料续办</h2><p v-if="read.loading.value" role="status">正在核对当前目录…</p><p v-if="read.error.value" role="alert">{{ read.error.value.message }}。上方保留保存时的记录。</p>
-      <button class="btn-secondary tactile" type="button" :disabled="busy || read.loading.value" @click="read.refresh">重新核对资料</button>
-      <fieldset v-if="read.data.value" class="plan-fields" :disabled="busy"><div v-for="row in read.data.value" :key="row.current.skuId"><strong>{{ row.current.model }}</strong><span v-if="!row.changes.length"> · 选型依据一致</span>
-        <label v-for="diff in row.changes" :key="diff.key"><input v-model="checked" type="checkbox" :value="diff.token" /> 已核对 {{ diff.after?.label ?? diff.before?.label }}：{{ diff.before?.summary ?? '未登记' }} → {{ diff.after?.summary ?? '已移除' }}<span v-if="diff.before && diff.after && diff.before.summary === diff.after.summary">（依据或定义有更新）</span></label>
-        <a v-if="row.changes.length" :href="`#/catalog/sku/${row.current.skuId}`">查看当前规格及出处</a></div>
-        <label>本次选择<AppSelect v-model="chosen" aria-label="续办方案的选定型号" :options="read.data.value.map(row => ({ value: row.current.skuId, label: row.current.model }))" /></label>
-        <label>选择理由<textarea v-model="reason" maxlength="2000" /></label><button class="btn-primary tactile" :disabled="pending || !reason.trim()" @click="revise">保存为新版方案</button>
-      </fieldset></section>
-    <section class="section-card"><h2>继续处理已购设备</h2><p>会新建独立服务会话并预填只读查询问题；你确认后再手动发送。系统会按本人可访问的客户和订单核验，不会根据演示 SKU 映射认定实物型号。</p>
-      <button class="btn-secondary tactile" type="button" :disabled="!chosenChangesConfirmed || busy || read.loading.value" @click="openPurchasedSupport">查询已购商品服务</button>
-      <p v-if="chosenRow?.changes.length && !chosenChangesConfirmed" class="catalog-reading-note">选定型号的依据发生变化，请先在上方逐项核对当前资料。</p>
-      <p v-else-if="!read.data.value" class="catalog-reading-note">读取当前型号资料后可继续。历史方案仍保留，不会用旧资料替代当前信息。</p>
-    </section>
-  </template>
+
+<template>
+  <div class="plan-page">
+    <div class="plan-topbar">
+      <a class="back-link" href="#/catalog/selection">← 返回清单和已保存方案</a>
+      <a v-if="plan?.parent" class="parent-link" :href="`#/catalog/selection?plan=${plan.parent}`">
+        查看上一版快照 ↗
+      </a>
+    </div>
+
+    <div v-if="error" class="alert-box" role="alert">{{ error }}</div>
+
+    <template v-if="plan">
+      <header class="plan-hero">
+        <div>
+          <span class="plan-eyebrow">SAVED SELECTION SNAPSHOT · LOCAL ARCHIVE</span>
+          <h1>{{ plan.purpose }}</h1>
+          <p class="plan-date">保存于本机 · {{ new Date(plan.date).toLocaleString() }}</p>
+        </div>
+        <a class="btn-outline" :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">
+          查看选定型号资料 ↗
+        </a>
+      </header>
+
+      <section class="plan-card">
+        <div class="card-head">
+          <div>
+            <h2>保存时的选择与依据</h2>
+            <p class="card-sub">以下为保存时的历史快照，不代表当前目录资料。重新核对不会覆盖旧方案，确认后将另存新版。</p>
+          </div>
+        </div>
+
+        <div class="chosen-highlight">
+          <div class="chosen-meta">
+            <span class="chosen-tag">当时选定型号</span>
+            <strong>{{ savedChosenCandidate?.model ?? plan.chosen }}</strong>
+          </div>
+          <p class="chosen-reason">{{ plan.reason }}</p>
+        </div>
+
+        <div v-if="plan.pending.length" class="pending-banner" role="status">
+          <strong>保存时仍有 {{ plan.pending.length }} 项选型条件待核对</strong>
+          <ul>
+            <li v-for="(text, index) in plan.pending" :key="index">{{ text }}</li>
+          </ul>
+        </div>
+
+        <div v-if="plan.requirements.length" class="req-block">
+          <h3>原始选型条件</h3>
+          <ul class="req-pills">
+            <li v-for="(row, index) in plan.requirements" :key="index" class="req-pill" :class="`p-${row.priority}`">
+              <span class="req-badge">{{ priorityLabel[row.priority] ?? row.priority }}</span>
+              <span>{{ row.text }}</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="candidate-snapshots">
+          <h3>候选型号快照（{{ plan.candidates.length }}）</h3>
+          <details v-for="item in plan.candidates" :key="item.skuId" class="snapshot-accordion">
+            <summary>
+              <strong>{{ item.model }}</strong>
+              <span>{{ item.quantity }} 件 · 目录 v{{ item.version }}</span>
+            </summary>
+            <div class="snapshot-body">
+              <p v-if="item.note" class="snapshot-note">备注：{{ item.note }}</p>
+              <ul class="fact-list">
+                <li v-for="fact in item.facts" :key="fact.key">
+                  <span>{{ fact.label }}</span>
+                  <strong>{{ fact.summary }}</strong>
+                </li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="plan-card">
+        <div class="card-head">
+          <div>
+            <h2>按当前目录资料续办</h2>
+            <p class="card-sub">将候选型号与当前最新目录逐项比对，确认差异后可另存为新版方案。</p>
+          </div>
+          <button class="btn-outline" type="button" :disabled="busy || read.loading.value" @click="read.refresh">
+            重新核对资料
+          </button>
+        </div>
+
+        <p v-if="read.loading.value" class="loading-note" role="status">正在核对当前目录…</p>
+        <p v-if="read.error.value" class="alert-box" role="alert">{{ read.error.value.message }}。上方仍完整保留历史快照。</p>
+
+        <fieldset v-if="read.data.value" class="revise-fieldset" :disabled="busy">
+          <div class="diff-models">
+            <div v-for="row in read.data.value" :key="row.current.skuId" class="diff-model-box">
+              <div class="diff-model-head">
+                <strong>{{ row.current.model }}</strong>
+                <span class="diff-status" :class="row.changes.length ? 'is-changed' : 'is-clean'">
+                  {{ row.changes.length ? `${row.changes.length} 项依据有变化` : '选型依据一致' }}
+                </span>
+              </div>
+
+              <div v-if="row.changes.length" class="diff-checks">
+                <label v-for="diff in row.changes" :key="diff.key" class="diff-check-item">
+                  <input v-model="checked" type="checkbox" :value="diff.token" />
+                  <span>
+                    已核对 <strong>{{ diff.after?.label ?? diff.before?.label }}</strong>：
+                    <del>{{ diff.before?.summary ?? '未登记' }}</del>
+                    →
+                    <ins>{{ diff.after?.summary ?? '已移除' }}</ins>
+                    <small v-if="diff.before && diff.after && diff.before.summary === diff.after.summary">（依据或定义有更新）</small>
+                  </span>
+                </label>
+                <a class="diff-sku-link" :href="`#/catalog/sku/${encodeURIComponent(row.current.skuId)}`">
+                  查看当前规格及出处 ↗
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div class="revise-form-grid">
+            <label class="form-field">
+              <span>新版选定型号</span>
+              <AppSelect
+                v-model="chosen"
+                aria-label="续办方案的选定型号"
+                :options="read.data.value.map(row => ({ value: row.current.skuId, label: row.current.model }))"
+              />
+            </label>
+            <label class="form-field">
+              <span>选择理由</span>
+              <textarea v-model="reason" maxlength="2000" rows="3" placeholder="记录本次续办的选型理由…" />
+            </label>
+          </div>
+
+          <div class="revise-actions">
+            <button class="btn-primary" type="button" :disabled="pending || !reason.trim()" @click="revise">
+              保存为新版方案
+            </button>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="plan-card support-card">
+        <div class="card-head">
+          <div>
+            <h2>继续处理已购设备</h2>
+            <p class="card-sub">
+              点击后将新建独立服务会话并预填只读查询问题，由你确认后手动发送。系统严格按本人授权客户与订单核验，不以演示 SKU 映射认定实物型号。
+            </p>
+          </div>
+          <button
+            class="btn-outline"
+            type="button"
+            :disabled="!chosenChangesConfirmed || busy || read.loading.value"
+            @click="openPurchasedSupport"
+          >
+            查询已购设备服务
+          </button>
+        </div>
+        <p v-if="chosenRow?.changes.length && !chosenChangesConfirmed" class="hint-warn">
+          选定型号的依据发生变化，请先在上方逐项勾选核对当前资料后再发起查询。
+        </p>
+        <p v-else-if="!read.data.value" class="hint-muted">
+          读取当前型号资料后即可继续。历史方案仍保留，不会用旧资料替代当前信息。
+        </p>
+      </section>
+    </template>
+  </div>
 </template>
+
+<style scoped>
+.plan-page { max-width: 1040px; width: 100%; margin: 0 auto; display: grid; gap: 16px; padding-bottom: 32px; }
+.plan-topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.back-link, .parent-link { font-size: 13px; font-weight: 600; color: #2563eb; text-decoration: none; }
+.back-link:hover, .parent-link:hover { text-decoration: underline; }
+
+.alert-box { padding: 12px 16px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 13px; margin: 0; }
+
+.plan-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background: linear-gradient(180deg, #fff 0%, #f8fafc 100%);
+}
+.plan-eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #2563eb; margin-bottom: 4px; }
+.plan-hero h1 { margin: 0 0 4px; font-size: 22px; color: #0f172a; }
+.plan-date { margin: 0; font-size: 12.5px; color: #64748b; font-variant-numeric: tabular-nums; }
+
+.plan-card { padding: 20px 22px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; display: grid; gap: 16px; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.card-head h2 { margin: 0 0 4px; font-size: 16.5px; font-weight: 700; color: #0f172a; }
+.card-sub { margin: 0; font-size: 12.5px; color: #64748b; line-height: 1.55; }
+
+.chosen-highlight { padding: 14px 16px; border-left: 4px solid #1e3a8a; border-radius: 0 10px 10px 0; background: #eff6ff; display: grid; gap: 6px; }
+.chosen-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chosen-tag { padding: 2px 8px; border-radius: 999px; background: #1e3a8a; color: #fff; font-size: 11px; font-weight: 600; }
+.chosen-meta strong { font-size: 15px; color: #0f172a; }
+.chosen-reason { margin: 0; font-size: 13.5px; color: #334155; line-height: 1.6; }
+
+.pending-banner { padding: 12px 14px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 13px; }
+.pending-banner ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
+.req-block h3, .candidate-snapshots h3 { margin: 0 0 8px; font-size: 13.5px; color: #334155; }
+.req-pills { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.req-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; }
+.req-badge { padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.req-pill.p-required .req-badge { background: #dbeafe; color: #1e3a8a; }
+.req-pill.p-preferred .req-badge { background: #dcfce7; color: #15803d; }
+.req-pill.p-review .req-badge { background: #fef3c7; color: #b45309; }
+
+.candidate-snapshots { display: grid; gap: 8px; }
+.snapshot-accordion { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+.snapshot-accordion summary { display: flex; justify-content: space-between; padding: 11px 14px; background: #f8fafc; font-size: 13px; cursor: pointer; }
+.snapshot-accordion summary span { color: #64748b; font-variant-numeric: tabular-nums; }
+.snapshot-body { padding: 12px 14px; display: grid; gap: 8px; }
+.snapshot-note { margin: 0; font-size: 12.5px; color: #475569; }
+.fact-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.fact-list li { padding: 6px 10px; border-radius: 8px; background: #f8fafc; font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
+.fact-list span { color: #64748b; }
+.fact-list strong { color: #0f172a; }
+
+.revise-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 16px; }
+.diff-models { display: grid; gap: 10px; }
+.diff-model-box { padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; display: grid; gap: 8px; }
+.diff-model-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.diff-status { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.diff-status.is-clean { background: #ecfdf5; color: #047857; }
+.diff-status.is-changed { background: #fffbeb; color: #b45309; }
+.diff-checks { display: grid; gap: 6px; }
+.diff-check-item { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: #334155; cursor: pointer; }
+.diff-check-item del { background: #fef2f2; color: #b91c1c; padding: 1px 5px; border-radius: 4px; }
+.diff-check-item ins { background: #ecfdf5; color: #047857; padding: 1px 5px; border-radius: 4px; text-decoration: none; font-weight: 600; }
+.diff-sku-link { font-size: 12px; font-weight: 600; color: #2563eb; text-decoration: none; justify-self: start; }
+
+.revise-form-grid { display: grid; gap: 12px; }
+.form-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #334155; }
+.form-field textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 13px; color: #0f172a; }
+.revise-actions { display: flex; justify-content: flex-end; }
+
+.btn-primary { padding: 9px 16px; border: 0; border-radius: 9px; background: #1e3a8a; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-outline { display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #334155; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn-outline:hover:not(:disabled) { border-color: #93c5fd; color: #1e3a8a; }
+.btn-outline:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.loading-note { margin: 0; font-size: 13px; color: #2563eb; }
+.hint-warn { margin: 0; font-size: 12.5px; color: #b45309; }
+.hint-muted { margin: 0; font-size: 12.5px; color: #64748b; }
+</style>

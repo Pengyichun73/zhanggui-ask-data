@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { navigate } from '../platform'
-import { knowledgeStatusDescription, knowledgeStatusLabel } from '../services/knowledge'
+import { createSession, navigate, prepare } from '../platform'
+import { knowledgePipelineStages, knowledgeStatusDescription, knowledgeStatusLabel } from '../services/knowledge'
 import { useKnowledgeDocument } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
-import StatusBadge from '../components/ui/StatusBadge.vue'
-import { knowledgeStatusTone } from '../utils/status-tone'
 
 const props = defineProps<{ documentId: string; page?: number }>()
 const read = useKnowledgeDocument(() => props.documentId)
@@ -57,6 +55,15 @@ function copySha() {
   copyText(doc.value.sha256, 'sha')
 }
 
+function askWithDocument() {
+  if (!doc.value) return
+  const title = doc.value.title || doc.value.name
+  const pageHint = props.page ? `第 ${props.page} 页` : ''
+  createSession()
+  prepare('knowledge', `请基于《${title}》${pageHint}回答我的问题：`)
+  navigate('/workspace')
+}
+
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -104,6 +111,25 @@ function statusBadgeTone(status: string): string {
   return 'neutral'
 }
 
+const currentStageIndex = computed(() => {
+  if (!doc.value) return -1
+  return knowledgePipelineStages.findIndex(stage => stage.key === doc.value?.status)
+})
+
+function stageState(index: number): 'done' | 'current' | 'error' | 'pending' {
+  if (!doc.value) return 'pending'
+  if (doc.value.status === 'published') return 'done'
+  if (doc.value.status === 'failed' || doc.value.status === 'needs_ocr') {
+    if (index === 0) return 'done'
+    if (index === 1) return 'error'
+    return 'pending'
+  }
+  if (currentStageIndex.value < 0) return 'pending'
+  if (index < currentStageIndex.value) return 'done'
+  if (index === currentStageIndex.value) return 'current'
+  return 'pending'
+}
+
 const progressPercent = computed(() => {
   if (!doc.value || !doc.value.chunk_count) return 0
   return Math.min(100, Math.round((doc.value.indexed_chunks / doc.value.chunk_count) * 100))
@@ -119,9 +145,14 @@ const progressPercent = computed(() => {
           <span>返回知识库</span>
         </button>
         <span class="breadcrumb-sep" aria-hidden="true">/</span>
-        <span class="doc-id-tag">{{ documentId }}</span>
+        <span class="doc-id-tag" :title="documentId">{{ documentId }}</span>
       </div>
-      <span v-if="doc" class="muted-note">最近更新：{{ formatTime(doc.updated_at) }}</span>
+      <div class="breadcrumb-right">
+        <span v-if="doc" class="muted-note">最近更新：{{ formatTime(doc.updated_at) }}</span>
+        <button v-if="doc" type="button" class="doc-btn doc-btn-sm" @click="copyCitationLink">
+          {{ copiedTarget === 'citation' ? '已复制链接' : '复制文档定位' }}
+        </button>
+      </div>
     </div>
 
     <section v-if="read.connection.value === 'unarchived'" class="doc-panel state-panel" role="status">
@@ -133,10 +164,26 @@ const progressPercent = computed(() => {
       </div>
     </section>
 
-    <section v-else-if="read.connection.value === 'loading'" class="doc-panel state-panel" role="status">
-      <div class="state-icon" aria-hidden="true"><Icon name="file-text" :size="22" /></div>
-      <h2>正在读取文档详情…</h2>
-      <p>正在同步文档元数据、切片进度与处理版本记录。</p>
+    <section v-else-if="read.connection.value === 'loading'" class="doc-skeleton" role="status" aria-label="正在读取文档详情">
+      <div class="doc-panel sk-hero">
+        <div class="sk-line sk-w24"></div>
+        <div class="sk-line sk-w56 sk-lg"></div>
+        <div class="sk-line sk-w40"></div>
+      </div>
+      <div class="doc-detail-grid">
+        <div class="doc-panel sk-card">
+          <div class="sk-line sk-w48"></div>
+          <div class="sk-line sk-w100"></div>
+          <div class="sk-line sk-w80"></div>
+          <div class="sk-line sk-w64"></div>
+        </div>
+        <div class="doc-panel sk-card">
+          <div class="sk-line sk-w36"></div>
+          <div class="sk-line sk-w100"></div>
+          <div class="sk-line sk-w100"></div>
+          <div class="sk-line sk-w80"></div>
+        </div>
+      </div>
     </section>
 
     <section v-else-if="read.connection.value === 'not_found'" class="doc-panel state-panel" role="status">
@@ -161,7 +208,7 @@ const progressPercent = computed(() => {
     <template v-else-if="doc">
       <div v-if="page" class="doc-page-hit" role="status">
         <div class="doc-page-hit-main">
-          <Icon name="file-text" :size="16" class="hit-icon" />
+          <span class="hit-badge">第 {{ page }} 页</span>
           <strong>命中来源定位：物理第 {{ page }} 页</strong>
           <span class="doc-page-hit-desc">由 AI 问答引用溯源进入，请结合下方已发布版本与内容指纹核对条款原文。</span>
         </div>
@@ -170,29 +217,73 @@ const progressPercent = computed(() => {
         </button>
       </div>
 
-      <section class="doc-panel doc-header-panel">
-        <div class="doc-header-info">
-          <span class="doc-eyebrow">文档资料与原件溯源</span>
-          <h1 class="doc-title">{{ doc.title || doc.name }}</h1>
-          <p class="doc-desc">{{ knowledgeStatusDescription(doc) }}</p>
+      <section :class="['doc-panel', 'doc-header-panel', `accent-${statusBadgeTone(doc.status)}`]">
+        <div class="doc-header-top">
+          <div class="doc-header-info">
+            <span class="doc-eyebrow">
+              <Icon name="book-open" :size="13" />
+              <span>文档资料与原件溯源</span>
+            </span>
+            <h1 class="doc-title">{{ doc.title || doc.name }}</h1>
+            <p v-if="doc.name && doc.title && doc.name !== doc.title" class="doc-filename">{{ doc.name }}</p>
+            <p class="doc-desc">{{ knowledgeStatusDescription(doc) }}</p>
+          </div>
+          <div class="doc-header-actions">
+            <span :class="['doc-badge', statusBadgeTone(doc.status)]">
+              <span class="badge-dot" aria-hidden="true"></span>
+              <span>{{ knowledgeStatusLabel(doc.status) }}</span>
+            </span>
+            <button
+              v-if="doc.status === 'published'"
+              class="doc-btn doc-btn-primary"
+              type="button"
+              @click="askWithDocument"
+            >
+              <Icon name="search" :size="14" />
+              <span>带入工作台提问</span>
+            </button>
+            <a
+              v-if="doc.status === 'published'"
+              class="doc-btn"
+              :href="`#/admin/proposals?tab=document-bind&doc=${encodeURIComponent(doc.id)}`"
+            >
+              AI 绑定提案
+            </a>
+            <button
+              class="doc-btn"
+              :class="{ 'is-spinning': read.loading.value }"
+              type="button"
+              :disabled="read.loading.value"
+              @click="read.refresh()"
+            >
+              <svg class="refresh-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                <path d="M16 16h5v5" />
+              </svg>
+              <span>{{ read.loading.value ? '刷新中…' : '刷新状态' }}</span>
+            </button>
+          </div>
         </div>
-        <div class="doc-header-actions">
-          <StatusBadge :tone="knowledgeStatusTone(doc.status)" dot>{{ knowledgeStatusLabel(doc.status) }}</StatusBadge>
-          <button
-            class="doc-btn"
-            :class="{ 'is-spinning': read.loading.value }"
-            type="button"
-            :disabled="read.loading.value"
-            @click="read.refresh()"
-          >
-            <svg class="refresh-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-              <path d="M3 3v5h5" />
-              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-              <path d="M16 16h5v5" />
-            </svg>
-            <span>{{ read.loading.value ? '刷新中…' : '刷新状态' }}</span>
-          </button>
+
+        <div class="doc-kpi-row">
+          <div class="doc-kpi">
+            <span>文件大小</span>
+            <strong>{{ formatSize(doc.size_bytes) }}</strong>
+          </div>
+          <div class="doc-kpi">
+            <span>物理页数</span>
+            <strong>{{ doc.page_count }} 页</strong>
+          </div>
+          <div class="doc-kpi">
+            <span>索引完成度</span>
+            <strong>{{ progressPercent }}% <small>({{ doc.indexed_chunks }}/{{ doc.chunk_count }})</small></strong>
+          </div>
+          <div class="doc-kpi">
+            <span>关联来源 / 版本</span>
+            <strong>{{ doc.sources.length }} 来源 · {{ doc.revisions.length }} 版本</strong>
+          </div>
         </div>
       </section>
 
@@ -231,6 +322,20 @@ const progressPercent = computed(() => {
         <aside class="doc-panel doc-meta-sidebar" aria-label="文档概览与索引状态">
           <h2 class="sidebar-title">文档概览与索引状态</h2>
 
+          <div class="pipeline-box" aria-label="入库管线阶段">
+            <div class="pipeline-label">入库处理阶段</div>
+            <div class="pipeline-pills">
+              <span
+                v-for="(stage, idx) in knowledgePipelineStages"
+                :key="stage.key"
+                :class="['pipe-step', `is-${stageState(idx)}`]"
+              >
+                <Icon v-if="stageState(idx) === 'done'" name="check" :size="11" />
+                <span>{{ stage.label }}</span>
+              </span>
+            </div>
+          </div>
+
           <div class="doc-progress-block">
             <div class="doc-progress-head">
               <span>切片索引进度</span>
@@ -239,7 +344,7 @@ const progressPercent = computed(() => {
             <div class="doc-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="progressPercent">
               <div
                 class="doc-progress-fill"
-                :class="{ 'is-danger': doc.status === 'failed' }"
+                :class="{ 'is-danger': doc.status === 'failed', 'is-done': doc.status === 'published' }"
                 :style="{ width: `${progressPercent}%` }"
               ></div>
             </div>
@@ -303,14 +408,18 @@ const progressPercent = computed(() => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="rev in doc.revisions" :key="rev.revision_id">
+                  <tr
+                    v-for="rev in doc.revisions"
+                    :key="rev.revision_id"
+                    :class="{ 'is-live-rev': rev.revision_id === doc.published_revision_id }"
+                  >
                     <td>
                       <span class="rev-cell">
-                        <span class="mono-text">{{ shortHash(rev.revision_id) }}</span>
+                        <span class="mono-text" :title="rev.revision_id">{{ shortHash(rev.revision_id) }}</span>
                         <span v-if="rev.revision_id === doc.published_revision_id" class="doc-badge published">已发布</span>
                       </span>
                     </td>
-                    <td><StatusBadge :tone="knowledgeStatusTone(rev.status)">{{ knowledgeStatusLabel(rev.status) }}</StatusBadge></td>
+                    <td><span :class="['doc-badge', statusBadgeTone(rev.status)]">{{ knowledgeStatusLabel(rev.status) }}</span></td>
                     <td class="mono-text">{{ rev.indexed_chunks }} / {{ rev.chunk_count }}</td>
                     <td class="mono-text">{{ rev.attempts }}</td>
                     <td class="muted-note">{{ formatTime(rev.updated_at) }}</td>
@@ -346,9 +455,9 @@ const progressPercent = computed(() => {
                     <td colspan="6" class="empty-cell">暂无来源记录。</td>
                   </tr>
                   <tr v-for="(item, index) in doc.sources" :key="index">
-                    <td>来源 #{{ index + 1 }}</td>
+                    <td><strong>来源 #{{ index + 1 }}</strong></td>
                     <td><span :class="['doc-badge', item.ready ? 'published' : 'indexing']">{{ item.ready ? '已就绪' : '待稳定' }}</span></td>
-                    <td class="mono-text">{{ item.published_sha256 ? shortHash(item.published_sha256) : '未发布' }}</td>
+                    <td class="mono-text" :title="item.published_sha256 || ''">{{ item.published_sha256 ? shortHash(item.published_sha256) : '未发布' }}</td>
                     <td class="muted-note">{{ formatTime(item.last_seen_at) }}</td>
                     <td class="muted-note">{{ item.missing_since ? formatTime(item.missing_since) : '正常' }}</td>
                     <td class="document-desc-cell">{{ item.error ? item.error.message : '—' }}</td>
@@ -375,10 +484,9 @@ const progressPercent = computed(() => {
 }
 
 .doc-panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  box-shadow: none;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: var(--radius-panel, 12px);
 }
 
 .doc-btn {
@@ -388,45 +496,46 @@ const progressPercent = computed(() => {
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #0f172a);
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .doc-btn:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: var(--color-surface-subtle, #f1f5f9);
   border-color: #94a3b8;
 }
 .doc-btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--color-primary, #2563eb);
+  border-color: var(--color-primary, #2563eb);
+  color: var(--color-on-primary, #ffffff);
   font-weight: 600;
 }
 .doc-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover, #1d4ed8);
+  border-color: var(--color-primary-hover, #1d4ed8);
 }
 .doc-btn-ghost {
   border-color: transparent;
   background: transparent;
-  color: #475569;
+  color: var(--color-secondary, #475569);
   padding: 0 8px;
 }
 .doc-btn-ghost:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-text, #0f172a);
 }
 .doc-btn-sm {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip, 6px);
 }
 .doc-btn:disabled {
   opacity: 0.55;
@@ -444,8 +553,8 @@ const progressPercent = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
@@ -459,31 +568,32 @@ const progressPercent = computed(() => {
   background: currentColor;
 }
 .doc-badge.published {
-  background: #ecfdf5;
-  color: #047857;
-  border-color: #a7f3d0;
+  background: var(--color-success-bg, #ecfdf5);
+  color: var(--color-success, #047857);
+  border-color: var(--color-success-border, #a7f3d0);
 }
 .doc-badge.indexing {
-  background: #eff6ff;
-  color: #2563eb;
-  border-color: #bfdbfe;
+  background: var(--color-info-bg, #eff6ff);
+  color: var(--color-primary, #2563eb);
+  border-color: var(--color-info-border, #bfdbfe);
 }
 .doc-badge.warning {
-  background: #fffbeb;
-  color: #b45309;
-  border-color: #fde68a;
+  background: var(--color-warning-bg, #fffbeb);
+  color: var(--color-warning, #b45309);
+  border-color: var(--color-warning-border, #fde68a);
 }
 .doc-badge.failed {
-  background: #fef2f2;
-  color: #b91c1c;
-  border-color: #fecaca;
+  background: var(--color-danger-bg, #fef2f2);
+  color: var(--color-danger, #b91c1c);
+  border-color: var(--color-danger-border, #fecaca);
 }
 .doc-badge.neutral {
-  background: #f1f5f9;
-  color: #475569;
-  border-color: rgba(15, 23, 42, 0.09);
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-secondary, #475569);
+  border-color: var(--color-border, rgba(15, 23, 42, 0.09));
 }
 
+/* 面包屑 */
 .breadcrumb-row {
   display: flex;
   align-items: center;
@@ -491,124 +601,223 @@ const progressPercent = computed(() => {
   gap: 12px;
   flex-wrap: wrap;
 }
-.breadcrumb-left {
+.breadcrumb-left,
+.breadcrumb-right {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 .breadcrumb-sep {
   color: #cbd5e1;
   font-size: 12px;
 }
 .doc-id-tag {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: #64748b;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  padding: 2px 8px;
+  color: var(--color-muted, #64748b);
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  padding: 3px 9px;
   border-radius: 6px;
 }
 .muted-note {
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   font-variant-numeric: tabular-nums;
 }
 
+/* 骨架态 */
+.doc-skeleton {
+  display: grid;
+  gap: 16px;
+}
+.sk-hero,
+.sk-card {
+  padding: 20px;
+  display: grid;
+  gap: 10px;
+}
+.sk-line {
+  height: 13px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: doc-shimmer 1.4s infinite;
+}
+.sk-lg { height: 22px; }
+.sk-w24 { width: 24%; }
+.sk-w36 { width: 36%; }
+.sk-w40 { width: 40%; }
+.sk-w48 { width: 48%; }
+.sk-w56 { width: 56%; }
+.sk-w64 { width: 64%; }
+.sk-w80 { width: 80%; }
+.sk-w100 { width: 100%; }
+@keyframes doc-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* 命中页码定位条 */
 .doc-page-hit {
   padding: 12px 16px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-left: 4px solid #2563eb;
-  border-radius: 8px;
+  background: var(--color-selected, #eff6ff);
+  border: 1px solid var(--color-primary-border, #bfdbfe);
+  border-left: 4px solid var(--color-primary, #2563eb);
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 16px;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .doc-page-hit-main {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 8px 10px;
 }
-.hit-icon {
-  color: #2563eb;
-  flex-shrink: 0;
+.hit-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-primary, #2563eb);
+  color: var(--color-on-primary, #ffffff);
+  font-size: 11.5px;
+  font-weight: 700;
 }
 .doc-page-hit strong {
-  color: #1d4ed8;
+  color: var(--color-info, #1d4ed8);
   font-weight: 600;
 }
 .doc-page-hit-desc {
-  color: #475569;
+  color: var(--color-secondary, #475569);
   font-size: 12.5px;
 }
 
+/* 头部 Hero 卡 */
 .doc-header-panel {
-  padding: 20px 22px;
+  padding: 20px 22px 18px;
+  display: grid;
+  gap: 16px;
+  position: relative;
+  overflow: hidden;
+}
+.doc-header-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--color-primary, #2563eb);
+}
+.doc-header-panel.accent-published::before { background: #16a34a; }
+.doc-header-panel.accent-warning::before { background: #d97706; }
+.doc-header-panel.accent-failed::before { background: #dc2626; }
+
+.doc-header-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: 18px;
   flex-wrap: wrap;
 }
 .doc-header-info {
   min-width: 0;
-  flex: 1 1 420px;
+  flex: 1 1 400px;
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
 .doc-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #2563eb;
-  letter-spacing: 0.02em;
+  color: var(--color-primary, #2563eb);
 }
 .doc-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.015em;
+  color: var(--color-text, #0f172a);
+  letter-spacing: -0.02em;
   line-height: 1.3;
   word-break: break-word;
 }
-.doc-desc {
+.doc-filename {
   margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #94a3b8;
+}
+.doc-desc {
+  margin: 2px 0 0;
   font-size: 13.5px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
 }
 .doc-header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   flex-shrink: 0;
 }
 
+.doc-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+}
+.doc-kpi {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.06));
+  display: grid;
+  gap: 3px;
+}
+.doc-kpi span {
+  font-size: 11.5px;
+  color: var(--color-muted, #64748b);
+}
+.doc-kpi strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+.doc-kpi small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-muted, #64748b);
+}
+
+/* 告警条 */
 .alert-banner {
   padding: 13px 16px;
-  border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 10px;
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
   display: flex;
   align-items: flex-start;
   gap: 12px;
   font-size: 13px;
 }
 .alert-banner.danger {
-  background: #fef2f2;
-  border-color: #fecaca;
+  background: var(--color-danger-bg, #fef2f2);
+  border-color: var(--color-danger-border, #fecaca);
   border-left: 4px solid #dc2626;
   color: #7f1d1d;
 }
 .alert-banner.warning {
-  background: #fffbeb;
-  border-color: #fde68a;
+  background: var(--color-warning-bg, #fffbeb);
+  border-color: var(--color-warning-border, #fde68a);
   border-left: 4px solid #d97706;
   color: #78350f;
 }
@@ -629,22 +838,23 @@ const progressPercent = computed(() => {
   flex-wrap: wrap;
 }
 .alert-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   padding: 1px 6px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.78);
   border: 1px solid currentColor;
-  opacity: 0.88;
+  opacity: 0.9;
 }
 .alert-text {
   font-size: 12.5px;
   opacity: 0.92;
 }
 
+/* 主体双栏 */
 .doc-detail-grid {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: 328px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -659,48 +869,95 @@ const progressPercent = computed(() => {
 .sidebar-title {
   margin: 0;
   font-size: 14.5px;
-  font-weight: 600;
-  color: #0f172a;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
 }
 
+/* 管线阶段胶囊 */
+.pipeline-box {
+  display: grid;
+  gap: 8px;
+}
+.pipeline-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted, #64748b);
+}
+.pipeline-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pipe-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill, 999px);
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-canvas, #f8fafc);
+  color: #94a3b8;
+}
+.pipe-step.is-done {
+  background: var(--color-success-bg, #f0fdf4);
+  border-color: var(--color-success-border, #bbf7d0);
+  color: var(--color-success, #15803d);
+}
+.pipe-step.is-current {
+  background: var(--color-selected, #eff6ff);
+  border-color: var(--color-primary-border, #bfdbfe);
+  color: var(--color-primary, #2563eb);
+}
+.pipe-step.is-error {
+  background: var(--color-danger-bg, #fef2f2);
+  border-color: var(--color-danger-border, #fecaca);
+  color: var(--color-danger, #b91c1c);
+}
+
+/* 索引进度条 */
 .doc-progress-block {
   display: grid;
   gap: 8px;
   padding: 13px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  border-radius: 10px;
 }
 .doc-progress-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   font-size: 12.5px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
 }
 .doc-progress-head strong {
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
 .doc-progress-track {
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
   background: #e2e8f0;
   overflow: hidden;
 }
 .doc-progress-fill {
   height: 100%;
-  background: #2563eb;
+  background: var(--color-primary, #2563eb);
   border-radius: 999px;
   transition: width 240ms ease;
+}
+.doc-progress-fill.is-done {
+  background: #16a34a;
 }
 .doc-progress-fill.is-danger {
   background: #dc2626;
 }
 .doc-progress-sub {
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -709,12 +966,12 @@ const progressPercent = computed(() => {
 
 .doc-meta-list {
   display: grid;
-  gap: 12px;
+  gap: 11px;
   margin: 0;
 }
 .meta-item {
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
 }
 .meta-item:last-child {
   padding-bottom: 0;
@@ -722,12 +979,12 @@ const progressPercent = computed(() => {
 }
 .doc-meta-list dt {
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
 }
 .doc-meta-list dd {
   margin: 3px 0 0;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   overflow-wrap: anywhere;
   display: flex;
   align-items: center;
@@ -735,11 +992,12 @@ const progressPercent = computed(() => {
   gap: 8px;
 }
 .mono-text {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
+/* 右侧记录表 */
 .doc-detail-main {
   min-width: 0;
   display: grid;
@@ -760,8 +1018,8 @@ const progressPercent = computed(() => {
 .doc-section-heading h2 {
   margin: 0;
   font-size: 15px;
-  font-weight: 600;
-  color: #0f172a;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -769,19 +1027,19 @@ const progressPercent = computed(() => {
 .count-pill {
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  color: var(--color-secondary, #475569);
+  background: var(--color-surface-subtle, #f1f5f9);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   font-variant-numeric: tabular-nums;
 }
 
 .doc-table-scroll {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: 9px;
 }
 .doc-table {
   width: 100%;
@@ -792,25 +1050,32 @@ const progressPercent = computed(() => {
 .doc-table thead th {
   text-align: left;
   padding: 10px 12px;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-canvas, #f8fafc);
+  color: var(--color-secondary, #475569);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
   white-space: nowrap;
 }
 .doc-table tbody td {
   padding: 11px 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
-  color: #0f172a;
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  color: var(--color-text, #0f172a);
   vertical-align: middle;
 }
 .doc-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .doc-table tbody tr:hover td {
-  background: #f8fafc;
+  background: #fafcff;
 }
+.doc-table tbody tr.is-live-rev td {
+  background: #f6fef9;
+}
+.doc-table tbody tr.is-live-rev td:first-child {
+  box-shadow: inset 3px 0 0 #16a34a;
+}
+
 .rev-cell {
   display: inline-flex;
   align-items: center;
@@ -818,15 +1083,16 @@ const progressPercent = computed(() => {
   white-space: nowrap;
 }
 .document-desc-cell {
-  color: #475569;
+  color: var(--color-secondary, #475569);
   max-width: 260px;
 }
 .empty-cell {
   text-align: center;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   padding: 24px 12px;
 }
 
+/* 异常状态卡 */
 .state-panel {
   padding: 40px 24px;
   text-align: center;
@@ -838,9 +1104,9 @@ const progressPercent = computed(() => {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  color: #475569;
+  background: var(--color-surface-subtle, #f1f5f9);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  color: var(--color-secondary, #475569);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -849,13 +1115,13 @@ const progressPercent = computed(() => {
   margin: 4px 0 0;
   font-size: 16px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .state-panel p {
   margin: 0;
   max-width: 460px;
   font-size: 13px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
 }
 .state-actions {
   margin-top: 6px;
@@ -872,6 +1138,14 @@ const progressPercent = computed(() => {
   }
   .doc-meta-sidebar {
     position: static;
+  }
+  .doc-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .doc-kpi-row {
+    grid-template-columns: 1fr;
   }
 }
 </style>

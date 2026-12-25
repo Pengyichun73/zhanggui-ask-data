@@ -5,29 +5,65 @@ import { specLabel } from '../types'
 import { selection } from '../selection-store'
 import ProductGallery from './ProductGallery.vue'
 import SelectionButtons from './SelectionButtons.vue'
+
 const props = defineProps<{ sku: CatalogSku; search: string; priority?: CatalogAttribute[] }>()
 const compared = computed(() => selection.compareIds.includes(props.sku.sku_id))
 const detailHref = computed(() => `#/catalog/sku/${encodeURIComponent(props.sku.sku_id)}${props.search ? '?' + props.search : ''}`)
+
 const summary = computed(() => {
   const specs = props.sku.specifications
   const priority = (props.priority ?? []).filter(attribute => attribute.category_id === props.sku.category_id)
   return [...priority, ...specs.filter(spec => !priority.some(attribute => attribute.id === spec.id))].slice(0, 3).map(attribute => {
     const spec = specs.find(item => item.id === attribute.id)
-    return { id: attribute.id, label: attribute.label, text: spec ? specLabel(spec) : '未提供', unknown: !spec || spec.quality === 'unknown' }
+    return {
+      id: attribute.id,
+      label: attribute.label,
+      text: spec ? specLabel(spec) : '未提供',
+      unknown: !spec || spec.quality === 'unknown',
+    }
   })
 })
+
+const completeness = computed(() => {
+  const applicable = props.sku.specifications.filter(item => item.quality !== 'not_applicable')
+  if (!applicable.length) return null
+  const known = applicable.filter(item => item.quality === 'known').length
+  return {
+    known,
+    total: applicable.length,
+    percent: Math.round((known / applicable.length) * 100),
+  }
+})
+
 defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 </script>
+
 <template>
   <article :class="['product-card', { 'is-compared': compared }]">
     <div class="card-stage">
-      <ProductGallery :path="sku.image_path" :images="sku.images" :name="sku.name" :category-id="sku.category_id" :category-name="sku.category_name">
+      <ProductGallery
+        :path="sku.image_path"
+        :images="sku.images"
+        :name="sku.name"
+        :category-id="sku.category_id"
+        :category-name="sku.category_name"
+      >
         <div class="stage-badges">
           <span class="stage-badge">{{ sku.category_name }}</span>
-          <span :class="['stage-badge', { 'is-success': sku.document_count > 0 }]">{{ sku.document_count }} 份资料</span>
+          <span :class="['stage-badge', { 'is-success': sku.document_count > 0 }]">
+            {{ sku.document_count > 0 ? `${sku.document_count} 份归档资料` : '仅基础参数' }}
+          </span>
         </div>
       </ProductGallery>
-      <button type="button" class="card-preview-hit" :aria-label="`快速预览 ${sku.name}`" @click="$emit('preview', sku.sku_id)"></button>
+
+      <span v-if="compared" class="compared-ribbon">已加入对比</span>
+      <span class="quick-preview-pill" aria-hidden="true">快速预览</span>
+      <button
+        type="button"
+        class="card-preview-hit"
+        :aria-label="`快速预览 ${sku.name}`"
+        @click="$emit('preview', sku.sku_id)"
+      ></button>
     </div>
 
     <div class="card-body">
@@ -35,60 +71,79 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
         <span class="card-brand">{{ sku.brand }}</span>
         <span class="card-model">{{ sku.model_code }}</span>
       </div>
+
       <h2 class="card-title">
         <button type="button" @click="$emit('preview', sku.sku_id)">{{ sku.name }}</button>
       </h2>
+
       <dl class="spec-list">
         <div v-for="item in summary" :key="item.id" class="spec-row">
           <dt>{{ item.label }}</dt>
           <dd :class="{ 'is-unknown': item.unknown }" :title="item.text">{{ item.text }}</dd>
         </div>
       </dl>
+
+      <div v-if="completeness" class="completeness-bar" :title="`已核验 ${completeness.known} / ${completeness.total} 项适用参数`">
+        <div class="completeness-head">
+          <span>参数核验完整度</span>
+          <strong>{{ completeness.known }}/{{ completeness.total }}</strong>
+        </div>
+        <div class="completeness-track" aria-hidden="true">
+          <span class="completeness-fill" :style="{ width: `${completeness.percent}%` }"></span>
+        </div>
+      </div>
     </div>
 
     <div class="card-footer">
       <SelectionButtons :sku-id="sku.sku_id" :detail-href="detailHref" @ask="$emit('ask', sku.sku_id)" />
-      <a class="card-detail-link" :href="detailHref">详情 →</a>
+      <a class="card-detail-link" :href="detailHref">
+        <span>详情</span>
+        <span class="detail-arrow" aria-hidden="true">→</span>
+      </a>
     </div>
   </article>
 </template>
+
 <style scoped>
 .product-card {
+  position: relative;
   background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: none;
-  transition: border-color 150ms ease, background-color 150ms ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 .product-card:hover {
-  border-color: #bfdbfe;
-  box-shadow: none;
-  transform: none;
+  border-color: #93c5fd;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
+  transform: translateY(-2px);
 }
 .product-card.is-compared {
   border-color: #2563eb;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25), 0 8px 20px rgba(37, 99, 235, 0.08);
   background: #fcfdff;
 }
 
 .card-stage {
   position: relative;
-  height: 132px;
+  height: 176px;
   background:
+    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.9), rgba(241, 245, 249, 0.7) 75%),
     radial-gradient(rgba(37, 99, 235, 0.07) 1px, transparent 1px) 0 0 / 16px 16px,
     #f8fafc;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid #f1f5f9;
   overflow: hidden;
   cursor: pointer;
 }
 .card-stage :deep(.card-visual) {
-  height: 132px;
+  height: 176px;
   aspect-ratio: auto;
   background: transparent;
   border: 0;
-  padding: 12px;
+  padding: 16px;
 }
 .card-stage :deep(.card-visual::after) {
   display: none;
@@ -97,7 +152,12 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   width: 100%;
   height: 100%;
   object-fit: contain;
+  transition: transform 240ms ease;
 }
+.product-card:hover .card-stage :deep(.card-photo) {
+  transform: scale(1.04);
+}
+
 .stage-badges {
   position: absolute;
   top: 10px;
@@ -113,20 +173,57 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 .stage-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f1f5f9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(6px);
   color: #475569;
   white-space: nowrap;
 }
 .stage-badge.is-success {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #15803d;
+  background: rgba(236, 253, 245, 0.94);
+  border-color: #a7f3d0;
+  color: #047857;
 }
+
+.compared-ribbon {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.quick-preview-pill {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 160ms ease, transform 160ms ease;
+  pointer-events: none;
+}
+.product-card:hover .quick-preview-pill {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .card-preview-hit {
   position: absolute;
   inset: 0;
@@ -144,7 +241,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 
 .card-body {
   flex: 1;
-  padding: 14px 16px;
+  padding: 15px 16px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -157,24 +254,24 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   font-size: 11.5px;
 }
 .card-brand {
-  color: #64748b;
-  font-weight: 500;
+  color: #475569;
+  font-weight: 600;
 }
 .card-model {
-  font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
-  font-size: 11.5px;
-  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #334155;
   background: #f1f5f9;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
   font-variant-numeric: tabular-nums;
 }
 .card-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 700;
   color: #0f172a;
-  line-height: 1.35;
+  line-height: 1.38;
 }
 .card-title button {
   border: 0;
@@ -196,10 +293,8 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 .spec-list {
   margin: 0;
   display: grid;
-  gap: 5px;
-  padding: 4px 0 0;
-  border: 0;
-  background: transparent;
+  gap: 4px;
+  padding-top: 2px;
 }
 .spec-row {
   display: flex;
@@ -207,8 +302,8 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   align-items: center;
   gap: 10px;
   font-size: 12.5px;
-  padding: 3px 0;
-  border-bottom: 1px dashed rgba(15, 23, 42, 0.06);
+  padding: 4px 0;
+  border-bottom: 1px dashed #e2e8f0;
 }
 .spec-row:last-child {
   border-bottom: 0;
@@ -232,10 +327,39 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   font-weight: 400;
 }
 
-.card-footer {
+.completeness-bar {
   margin-top: auto;
-  padding: 10px 16px 12px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.completeness-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #64748b;
+}
+.completeness-head strong {
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+.completeness-track {
+  height: 4px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.completeness-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #10b981);
+}
+
+.card-footer {
+  padding: 10px 14px 12px;
+  border-top: 1px solid #f1f5f9;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -243,13 +367,26 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   background: #f8fafc;
 }
 .card-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #2563eb;
+  color: #1e3a8a;
+  background: #eff6ff;
   text-decoration: none;
   white-space: nowrap;
+  transition: background-color 150ms ease;
 }
 .card-detail-link:hover {
-  color: #1d4ed8;
+  background: #dbeafe;
+}
+.detail-arrow {
+  transition: transform 150ms ease;
+}
+.card-detail-link:hover .detail-arrow {
+  transform: translateX(2px);
 }
 </style>

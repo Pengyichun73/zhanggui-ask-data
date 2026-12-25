@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
+import Icon from '../components/Icon.vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess } from '../services/admin'
 import { PlatformApiError } from '../services/api'
@@ -33,6 +34,7 @@ function parseProposalHashParams(): { tab: 'label' | 'document-bind'; doc: strin
 const initialHash = parseProposalHashParams()
 const activeTab = ref<'document-bind' | 'label'>(initialHash.tab)
 const selectedDocIds = ref<string[]>(initialHash.doc ? [initialHash.doc] : [])
+const docSearch = ref('')
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-proposals-access')
 const capability = useCatalogRead(readProposalAccess, () => access.data.value?.permissions.includes('ai.propose') ? 'admin-proposals-capability' : null)
@@ -45,7 +47,29 @@ const message = ref('')
 const reading = ref(false)
 const now = ref(Date.now())
 const busy = computed(() => proposalWriting.value || reading.value)
-const expired = computed(() => !!current.value && Date.parse(current.value.expires_at) <= now.value)
+const remainingMs = computed(() => {
+  if (!current.value) return 0
+  return Date.parse(current.value.expires_at) - now.value
+})
+const expired = computed(() => !!current.value && remainingMs.value <= 0)
+const remainingLabel = computed(() => {
+  if (!current.value) return ''
+  if (current.value.status !== 'pending') return statuses[current.value.status]
+  if (remainingMs.value <= 0) return '已到期'
+  const totalSeconds = Math.ceil(remainingMs.value / 1000)
+  const mins = Math.floor(totalSeconds / 60)
+  const secs = totalSeconds % 60
+  return `剩余 ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+})
+const filteredUnboundDocs = computed(() => {
+  const list = unboundDocs.data.value ?? []
+  const kw = docSearch.value.trim().toLowerCase()
+  if (!kw) return list
+  return list.filter(doc =>
+    doc.title.toLowerCase().includes(kw) || doc.document_id.toLowerCase().includes(kw),
+  )
+})
+const parsedSkuCount = computed(() => ids.value.split(/[\s,，]+/).filter(Boolean).length)
 const isDocBindProposal = computed(() => current.value?.command_type === 'catalog.document_link.bind')
 const canConfirmCurrent = computed(() => {
   if (!capability.data.value || !current.value) return false
@@ -111,6 +135,7 @@ onBeforeUnmount(() => { active = false; window.clearInterval(clock) })
 loadPendingProposal()
 
 function toggleDocSelection(docId: string) {
+  if (busy.value || pendingProposal.value) return
   if (selectedDocIds.value.includes(docId)) {
     selectedDocIds.value = selectedDocIds.value.filter(id => id !== docId)
   } else if (selectedDocIds.value.length < 20) {
@@ -121,7 +146,7 @@ function toggleDocSelection(docId: string) {
 }
 
 function selectAllUnbound() {
-  const list = unboundDocs.data.value ?? []
+  const list = filteredUnboundDocs.value
   selectedDocIds.value = list.slice(0, 20).map(item => item.document_id)
 }
 
@@ -190,21 +215,26 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   <div class="proposals-page">
     <AdminModuleNavigation v-if="access.data.value?.can_access_admin" :permissions="access.data.value.permissions" current="/admin/proposals" />
 
-    <div class="view-header">
+    <header class="view-header">
       <div>
-        <span class="prop-eyebrow">AI GOVERNANCE · HUMAN-IN-THE-LOOP</span>
+        <span class="prop-eyebrow">
+          <Icon name="list-checks" :size="13" />
+          <span>AI 治理 · 先审后写</span>
+        </span>
         <h1>AI 商品提案</h1>
         <p>先整理、再核对；确认前只保存提案，不修改商品。任一目标版本变化，整批不执行。</p>
       </div>
-      <button class="prop-btn" type="button" :disabled="busy" @click="access.refresh(); capability.refresh(); current = null">刷新权限</button>
-    </div>
+      <button class="prop-btn" type="button" :disabled="busy" @click="access.refresh(); capability.refresh(); current = null">
+        {{ access.loading.value || capability.loading.value ? '读取中…' : '刷新权限' }}
+      </button>
+    </header>
 
     <section v-if="access.loading.value || capability.loading.value" class="prop-panel state-panel" role="status">
       <h2>正在读取提案权限…</h2>
       <p>正在校验当前身份的 AI 商品提案与确认权限。</p>
     </section>
 
-    <section v-else-if="access.error.value || capability.error.value" class="prop-panel state-panel" role="alert">
+    <section v-else-if="access.error.value || capability.error.value" class="prop-panel state-panel state-danger" role="alert">
       <h2>权限读取失败</h2>
       <p>{{ access.error.value?.message ?? capability.error.value?.message }}</p>
       <button class="prop-btn" type="button" @click="access.refresh(); capability.refresh()">重新读取</button>
@@ -228,14 +258,22 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           :key="stepLabel"
           :class="['flow-step', { done: idx < activeStep, active: idx === activeStep }]"
         >
-          <span class="step-num">{{ idx + 1 }}</span>
+          <span class="step-num">
+            <Icon v-if="idx < activeStep" name="check" :size="12" />
+            <template v-else>{{ idx + 1 }}</template>
+          </span>
           <span>{{ stepLabel }}</span>
         </li>
       </ol>
 
       <p class="muted-small">支持「AI 文档绑定提案（超管审批，30 分钟有效）」与「批量型号标签提案（5 分钟有效）」。确认前只保存提案，任一商品版本或文档修订变化，整批不执行。</p>
 
-      <p v-if="message" class="prop-alert danger" role="alert">{{ message }}</p>
+      <div v-if="message" class="prop-alert danger" role="alert">
+        <span>{{ message }}</span>
+        <button type="button" class="alert-close" aria-label="关闭提示" @click="message = ''">
+          <Icon name="x" :size="13" />
+        </button>
+      </div>
 
       <section v-if="pendingProposal" class="recovery-banner" aria-labelledby="proposal-recovery">
         <h2 id="proposal-recovery">原请求回执待核对</h2>
@@ -256,7 +294,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           :class="['prop-tab', { active: activeTab === 'document-bind' }]"
           @click="activeTab = 'document-bind'"
         >
-          AI 文档绑定提案（超管审批）
+          <Icon name="book-open" :size="14" />
+          <span>AI 文档绑定提案（超管审批）</span>
+          <span v-if="unboundDocs.data.value" class="tab-count">{{ unboundDocs.data.value.length }}</span>
         </button>
         <button
           type="button"
@@ -265,7 +305,8 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           :class="['prop-tab', { active: activeTab === 'label' }]"
           @click="activeTab = 'label'"
         >
-          型号标签提案
+          <Icon name="file-text" :size="14" />
+          <span>型号标签提案</span>
         </button>
       </div>
 
@@ -277,21 +318,44 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           </div>
           <div class="inline-actions">
             <span class="prop-badge info">已选 {{ selectedDocIds.length }} / 20</span>
-            <button type="button" class="prop-btn prop-btn-sm" :disabled="busy || unboundDocs.loading.value" @click="unboundDocs.refresh()">刷新列表</button>
+            <button type="button" class="prop-btn prop-btn-sm" :disabled="busy || unboundDocs.loading.value" @click="unboundDocs.refresh()">
+              {{ unboundDocs.loading.value ? '读取中…' : '刷新列表' }}
+            </button>
           </div>
         </div>
 
-        <p v-if="unboundDocs.loading.value" class="muted-small" role="status">正在读取未绑定的已发布知识文档…</p>
+        <div v-if="!unboundDocs.loading.value && (unboundDocs.data.value?.length ?? 0) > 1" class="doc-filter-row">
+          <div class="input-box doc-search-input">
+            <Icon name="search" :size="14" class="input-icon" />
+            <input v-model="docSearch" type="search" placeholder="按文档标题或编号筛选…" aria-label="按文档标题筛选" />
+            <button v-if="docSearch" type="button" class="input-clear" aria-label="清空筛选" @click="docSearch = ''">
+              <Icon name="x" :size="12" />
+            </button>
+          </div>
+        </div>
+
+        <div v-if="unboundDocs.loading.value" class="sk-table" role="status" aria-label="正在读取未绑定的已发布知识文档">
+          <div v-for="n in 4" :key="n" class="sk-row">
+            <span class="sk-line sk-w42"></span>
+            <span class="sk-line sk-w18"></span>
+            <span class="sk-line sk-w12"></span>
+            <span class="sk-line sk-w20"></span>
+          </div>
+        </div>
         <p v-else-if="unboundDocs.error.value" class="prop-alert danger" role="alert">{{ unboundDocs.error.value.message }}</p>
         <div v-else-if="!(unboundDocs.data.value?.length)" class="empty-bind-box">
           <strong>当前没有待绑定的已发布文档</strong>
           <p class="muted-small">所有已发布知识文档均已有正式商品绑定；您也可以前往知识库上传新文档后再回来发起 AI 绑定提案。</p>
         </div>
+        <div v-else-if="!filteredUnboundDocs.length" class="empty-bind-box">
+          <strong>没有匹配“{{ docSearch }}”的未绑定文档</strong>
+          <button type="button" class="prop-btn prop-btn-sm" @click="docSearch = ''">清空筛选</button>
+        </div>
         <div v-else class="diff-table-scroll" tabindex="0" role="region" aria-label="未绑定已发布文档列表">
           <table class="proposal-diff-table">
             <thead>
               <tr>
-                <th scope="col" style="width: 44px;">选择</th>
+                <th scope="col" style="width: 48px;">选择</th>
                 <th scope="col">知识文档</th>
                 <th scope="col">当前发布修订</th>
                 <th scope="col">切片数</th>
@@ -300,13 +364,15 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
             </thead>
             <tbody>
               <tr
-                v-for="doc in unboundDocs.data.value"
+                v-for="doc in filteredUnboundDocs"
                 :key="doc.document_id"
-                :class="{ 'proposal-changed': selectedDocIds.includes(doc.document_id) }"
+                :class="['selectable-row', { 'proposal-changed': selectedDocIds.includes(doc.document_id) }]"
+                @click="toggleDocSelection(doc.document_id)"
               >
-                <td>
+                <td @click.stop>
                   <input
                     type="checkbox"
+                    class="row-checkbox"
                     :checked="selectedDocIds.includes(doc.document_id)"
                     :disabled="busy || !!pendingProposal"
                     :aria-label="`选择 ${doc.title}`"
@@ -315,7 +381,13 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                 </td>
                 <th scope="row">
                   <div class="sku-title-row">
-                    <a class="sku-link" :href="`#/knowledge/documents/${encodeURIComponent(doc.document_id)}`">{{ doc.title }}</a>
+                    <a
+                      class="sku-link"
+                      :href="`#/knowledge/documents/${encodeURIComponent(doc.document_id)}`"
+                      @click.stop
+                    >
+                      {{ doc.title }}
+                    </a>
                   </div>
                   <small class="sku-sub">{{ doc.document_id.slice(0, 16) }}…</small>
                 </th>
@@ -336,7 +408,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           >
             {{ proposalWriting ? '正在初筛并调用大模型识别…' : 'AI 智能识别候选商品' }}
           </button>
-          <button type="button" class="prop-btn" :disabled="busy || !(unboundDocs.data.value?.length)" @click="selectAllUnbound">全选前 20 篇</button>
+          <button type="button" class="prop-btn" :disabled="busy || !filteredUnboundDocs.length" @click="selectAllUnbound">全选前 20 篇</button>
           <button type="button" class="prop-btn" :disabled="busy || !selectedDocIds.length" @click="clearDocSelection">清空已选</button>
         </div>
       </section>
@@ -344,8 +416,13 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
       <form v-else-if="!current && activeTab === 'label'" class="prop-panel section-card" @submit.prevent="draft">
         <fieldset class="draft-fieldset" :disabled="busy || !!pendingProposal">
           <div class="section-head">
-            <h2>指定商品与目标标签</h2>
-            <span class="prop-badge neutral">最多 50 个 SKU</span>
+            <div>
+              <h2>指定商品与目标标签</h2>
+              <p class="muted-small">只有标签送入模型整理；目标、当前资料和版本由服务器读取。</p>
+            </div>
+            <span :class="['prop-badge', parsedSkuCount > 50 ? 'danger' : parsedSkuCount > 0 ? 'info' : 'neutral']">
+              已填 {{ parsedSkuCount }} / 50 个 SKU
+            </span>
           </div>
           <div class="field">
             <label for="prop-sku-ids">完整 SKU 编号（换行或逗号分隔，最多 50 个）</label>
@@ -359,14 +436,14 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
               <input id="prop-target-label" v-model="label" type="text" maxlength="128" placeholder="输入统一整理后的型号标签" required />
             </div>
           </div>
-          <p class="muted-small">只有标签送入模型整理；目标、当前资料和版本由服务器读取。请勿填写邮箱、电话或个人编号。</p>
+          <p class="muted-small">请勿填写邮箱、电话或个人编号；生成预览后可逐条核对前后差异。</p>
           <div class="inline-actions">
             <button class="prop-btn prop-btn-primary" type="submit">{{ proposalWriting ? '正在整理…' : '生成待确认提案' }}</button>
           </div>
         </fieldset>
       </form>
 
-      <section v-else-if="current" class="prop-panel section-card" aria-labelledby="proposal-preview">
+      <section v-else-if="current" class="prop-panel section-card preview-card" aria-labelledby="proposal-preview">
         <div class="section-head">
           <div>
             <h2 id="proposal-preview">{{ isDocBindProposal ? 'AI 文档绑定推荐预览（超管审批）' : '商品标签变更预览' }}</h2>
@@ -376,14 +453,27 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
             <p v-else class="muted-small">{{ changedTargets }} 个目标的标签有变化，{{ current.target_count - changedTargets }} 个保持不变。以下为生成提案时的快照，当前版本仍由服务端在确认时核验。</p>
           </div>
           <span :class="['prop-badge', statusBadgeTone]" role="status">
-            {{ statuses[current.status] }}<template v-if="current.status === 'pending' && expired"> · 已到期</template>
+            <span class="badge-dot" aria-hidden="true"></span>
+            <span>{{ statuses[current.status] }}<template v-if="current.status === 'pending' && expired"> · 已到期</template></span>
           </span>
         </div>
 
-        <div class="meta-strip">
-          <span>提案编号：<strong class="mono">{{ current.id }}</strong></span>
-          <span>目标数量：<strong class="mono">{{ current.target_count }} 项</strong></span>
-          <span>有效期截止：<strong class="mono">{{ new Date(current.expires_at).toLocaleString('zh-CN', { hour12: false }) }}</strong></span>
+        <div class="meta-kpi-strip">
+          <div class="meta-kpi">
+            <span>提案编号</span>
+            <strong class="mono">{{ current.id }}</strong>
+          </div>
+          <div class="meta-kpi">
+            <span>有效变更 / 总目标</span>
+            <strong class="mono">{{ changedTargets }} / {{ current.target_count }} 项</strong>
+          </div>
+          <div class="meta-kpi">
+            <span>有效期状态</span>
+            <strong :class="['mono', current.status === 'pending' ? (expired ? 'is-danger' : remainingMs < 120_000 ? 'is-warn' : 'is-info') : '']">
+              {{ remainingLabel }}
+            </strong>
+            <small class="mono">{{ new Date(current.expires_at).toLocaleString('zh-CN', { hour12: false }) }}</small>
+          </div>
         </div>
 
         <div v-if="current.command_type === 'catalog.document_link.bind'" class="diff-table-scroll" tabindex="0" role="region" aria-label="AI 文档绑定推荐与依据核对，可横向滚动">
@@ -464,7 +554,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 
         <p class="muted-small">任一目标商品版本或文档发布修订发生变化，整批不执行。服务端回执到达前不会显示成功。</p>
 
-        <div v-if="current.status === 'pending'" class="review-check-box">
+        <div v-if="current.status === 'pending'" :class="['review-check-box', { 'is-checked': reviewed }]">
           <label class="checkbox-label">
             <input v-model="reviewed" type="checkbox" :disabled="busy || expired || !!pendingProposal || !canConfirmCurrent" />
             <span>{{ isDocBindProposal ? '我已逐条核对文档原文摘录与推荐型号对应关系，确认写入正式绑定' : '我已核对全部目标与前后差异' }}</span>
@@ -473,6 +563,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         </div>
 
         <div v-if="current.status === 'confirmed'" class="confirmed-receipt">
+          <Icon name="check" :size="15" />
           <strong v-if="isDocBindProposal">
             已完成审批落库：新增正式资料绑定 {{ current.result?.bound_count ?? 0 }} 条，跳过 {{ current.result?.skipped_count ?? 0 }} 条；涉及 {{ current.result?.changed.length ?? 0 }} 个商品并已自动刷新目录与知识缓存。
           </strong>
@@ -516,10 +607,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 }
 
 .prop-panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  box-shadow: none;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: var(--radius-panel, 12px);
 }
 
 .prop-btn {
@@ -529,10 +619,10 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #0f172a);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
@@ -541,23 +631,24 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 .prop-btn:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: var(--color-surface-subtle, #f1f5f9);
   border-color: #94a3b8;
 }
 .prop-btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--color-primary, #2563eb);
+  border-color: var(--color-primary, #2563eb);
+  color: var(--color-on-primary, #ffffff);
   font-weight: 600;
 }
 .prop-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover, #1d4ed8);
+  border-color: var(--color-primary-hover, #1d4ed8);
 }
 .prop-btn-danger {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b91c1c;
+  background: var(--color-danger-bg, #fef2f2);
+  border-color: var(--color-danger-border, #fecaca);
+  color: var(--color-danger, #b91c1c);
+  font-weight: 600;
 }
 .prop-btn-danger:hover:not(:disabled) {
   background: #fee2e2;
@@ -566,88 +657,81 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   opacity: 0.45;
   cursor: not-allowed;
 }
-
 .prop-btn-sm {
-  height: 28px;
+  height: 29px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip, 6px);
 }
 
 .prop-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  gap: 4px;
+  padding: 4px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
   border-radius: 10px;
   width: fit-content;
+  flex-wrap: wrap;
 }
-
 .prop-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   border: 1px solid transparent;
   background: transparent;
-  color: #475569;
+  color: var(--color-secondary, #475569);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   padding: 6px 14px;
   border-radius: 7px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
-
-.prop-tab:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+.prop-tab:hover:not(.active) {
+  color: var(--color-text, #0f172a);
 }
-
 .prop-tab.active {
-  background: #eff6ff;
-  color: #2563eb;
-  border-color: #bfdbfe;
+  background: var(--color-surface, #ffffff);
+  color: var(--color-primary, #2563eb);
+  border-color: var(--color-border, rgba(15, 23, 42, 0.08));
   font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
-
-.empty-bind-box {
-  padding: 24px 16px;
-  border: 1px dashed #cbd5e1;
-  border-radius: 8px;
-  background: #f8fafc;
-  text-align: center;
-  display: grid;
-  gap: 6px;
-}
-
-.evidence-quote {
-  margin: 0 0 6px;
-  padding: 6px 10px;
-  background: #f8fafc;
-  border-left: 3px solid #2563eb;
-  border-radius: 0 6px 6px 0;
-  font-size: 12px;
-  color: #334155;
-  line-height: 1.45;
+.tab-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-selected, #eff6ff);
+  color: var(--color-primary, #2563eb);
 }
 
 .prop-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.4;
   border: 1px solid transparent;
   white-space: nowrap;
 }
-.prop-badge.info { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
-.prop-badge.success { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.prop-badge.warning { background: #fffbeb; color: #92400e; border-color: #fde68a; }
-.prop-badge.danger { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
-.prop-badge.neutral { background: #f1f5f9; color: #475569; border-color: rgba(15, 23, 42, 0.09); }
+.badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.prop-badge.info { background: var(--color-info-bg, #eff6ff); color: var(--color-primary, #2563eb); border-color: var(--color-info-border, #bfdbfe); }
+.prop-badge.success { background: var(--color-success-bg, #ecfdf5); color: var(--color-success, #047857); border-color: var(--color-success-border, #a7f3d0); }
+.prop-badge.warning { background: var(--color-warning-bg, #fffbeb); color: var(--color-warning, #92400e); border-color: var(--color-warning-border, #fde68a); }
+.prop-badge.danger { background: var(--color-danger-bg, #fef2f2); color: var(--color-danger, #b91c1c); border-color: var(--color-danger-border, #fecaca); }
+.prop-badge.neutral { background: var(--color-surface-subtle, #f1f5f9); color: var(--color-secondary, #475569); border-color: var(--color-border, rgba(15, 23, 42, 0.09)); }
 
 .view-header {
   display: flex;
@@ -657,60 +741,63 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   flex-wrap: wrap;
 }
 .prop-eyebrow {
-  display: inline-block;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #2563eb;
-  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary, #2563eb);
 }
 .view-header h1 {
-  margin: 3px 0 4px;
-  font-size: 21px;
+  margin: 4px 0 4px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  color: #0f172a;
+  letter-spacing: -0.02em;
+  color: var(--color-text, #0f172a);
 }
 .view-header p {
   margin: 0;
-  font-size: 13.5px;
-  color: #475569;
+  font-size: 13px;
+  color: var(--color-muted, #64748b);
 }
 
+/* 4 步流程条 */
 .proposal-flow {
   list-style: none;
   margin: 0;
-  padding: 14px 18px;
+  padding: 13px 16px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: var(--radius-panel, 12px);
 }
 .flow-step {
   display: flex;
   align-items: center;
   gap: 9px;
   font-size: 13px;
-  color: #475569;
-  padding: 6px 10px;
+  color: var(--color-muted, #64748b);
+  padding: 7px 10px;
   border-radius: 8px;
 }
 .flow-step.active {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--color-selected, #eff6ff);
+  color: var(--color-info, #1d4ed8);
   font-weight: 600;
 }
 .flow-step.done {
-  color: #047857;
+  color: var(--color-success, #047857);
+  font-weight: 500;
 }
 .step-num {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #475569;
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-canvas, #f8fafc);
+  color: var(--color-secondary, #475569);
   font-size: 11.5px;
   font-weight: 700;
   display: inline-flex;
@@ -719,32 +806,44 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   flex-shrink: 0;
 }
 .flow-step.active .step-num {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: var(--color-primary, #2563eb);
+  border-color: var(--color-primary, #2563eb);
   color: #ffffff;
 }
 .flow-step.done .step-num {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #047857;
+  background: var(--color-success-bg, #ecfdf5);
+  border-color: var(--color-success-border, #a7f3d0);
+  color: var(--color-success, #047857);
 }
 
 .prop-alert.danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0;
   padding: 12px 14px;
-  border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  border-radius: 9px;
+  background: var(--color-danger-bg, #fef2f2);
+  border: 1px solid var(--color-danger-border, #fecaca);
   border-left: 4px solid #dc2626;
-  color: #b91c1c;
+  color: var(--color-danger, #b91c1c);
   font-size: 13px;
+}
+.alert-close {
+  border: 0;
+  background: transparent;
+  color: currentColor;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
 }
 
 .recovery-banner {
   padding: 15px 18px;
   border-radius: 12px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
+  background: var(--color-warning-bg, #fffbeb);
+  border: 1px solid var(--color-warning-border, #fde68a);
   border-left: 4px solid #d97706;
   display: grid;
   gap: 8px;
@@ -752,7 +851,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .recovery-banner h2 {
   margin: 0;
   font-size: 14.5px;
-  color: #92400e;
+  color: var(--color-warning, #92400e);
 }
 .recovery-banner p {
   margin: 0;
@@ -764,6 +863,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   padding: 20px 22px;
   display: grid;
   gap: 15px;
+}
+.preview-card {
+  border-top: 3px solid var(--color-primary, #2563eb);
 }
 .draft-fieldset {
   border: 0;
@@ -780,33 +882,46 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   flex-wrap: wrap;
 }
 .section-head h2 {
-  margin: 0;
+  margin: 0 0 3px;
   font-size: 16px;
-  font-weight: 600;
-  color: #0f172a;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
 }
 
+/* 搜索与输入 */
+.doc-filter-row {
+  display: flex;
+  align-items: center;
+}
+.doc-search-input {
+  width: min(100%, 340px);
+}
 .field {
   display: grid;
   gap: 6px;
 }
 .field label {
   font-size: 13px;
-  font-weight: 500;
-  color: #475569;
+  font-weight: 600;
+  color: var(--color-secondary, #475569);
 }
 .input-box {
   display: flex;
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 0 12px;
+  gap: 8px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border-radius: var(--radius-control, 8px);
+  padding: 0 11px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input-box:focus-within {
-  border-color: #2563eb;
+  border-color: var(--color-primary, #2563eb);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.input-icon {
+  color: #94a3b8;
+  flex-shrink: 0;
 }
 .input-box input,
 .input-box textarea {
@@ -817,8 +932,8 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   box-shadow: none;
   background: transparent;
   font-size: 13.5px;
-  color: #0f172a;
-  padding: 9px 0;
+  color: var(--color-text, #0f172a);
+  padding: 8px 0;
 }
 .input-box input:focus,
 .input-box input:focus-visible,
@@ -829,33 +944,98 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   box-shadow: none;
 }
 .input-box textarea {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   resize: vertical;
   line-height: 1.55;
 }
+.input-clear {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-muted, #64748b);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
 
-.meta-strip {
+/* 骨架态 */
+.sk-table {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0;
+}
+.sk-row {
   display: flex;
-  align-items: center;
-  gap: 10px 18px;
-  flex-wrap: wrap;
-  padding: 11px 14px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  font-size: 13px;
-  color: #475569;
+  gap: 14px;
 }
-.meta-strip strong {
-  color: #0f172a;
+.sk-line {
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: prop-shimmer 1.4s infinite;
+}
+.sk-w12 { width: 12%; }
+.sk-w18 { width: 18%; }
+.sk-w20 { width: 20%; }
+.sk-w42 { width: 42%; }
+@keyframes prop-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
+.empty-bind-box {
+  padding: 28px 16px;
+  border: 1px dashed var(--color-border-strong, #cbd5e1);
+  border-radius: 10px;
+  background: var(--color-canvas, #f8fafc);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+/* 预览 KPI 条 */
+.meta-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.meta-kpi {
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  display: grid;
+  gap: 3px;
+}
+.meta-kpi span {
+  font-size: 11.5px;
+  color: var(--color-muted, #64748b);
+}
+.meta-kpi strong {
+  font-size: 14px;
+  color: var(--color-text, #0f172a);
+  word-break: break-all;
+}
+.meta-kpi strong.is-info { color: var(--color-primary, #2563eb); }
+.meta-kpi strong.is-warn { color: var(--color-warning, #92400e); }
+.meta-kpi strong.is-danger { color: var(--color-danger, #b91c1c); }
+.meta-kpi small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+/* 对比表 */
 .diff-table-scroll {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: 9px;
 }
 .proposal-diff-table {
   width: 100%;
@@ -866,24 +1046,46 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .proposal-diff-table thead th {
   text-align: left;
   padding: 10px 14px;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-canvas, #f8fafc);
+  color: var(--color-secondary, #475569);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
 }
 .proposal-diff-table tbody th,
 .proposal-diff-table tbody td {
   padding: 12px 14px;
-  background: transparent;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
   text-align: left;
   vertical-align: middle;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .proposal-diff-table tbody tr:last-child th,
 .proposal-diff-table tbody tr:last-child td {
   border-bottom: 0;
+}
+.selectable-row {
+  cursor: pointer;
+}
+.selectable-row:hover th,
+.selectable-row:hover td {
+  background: #fafcff;
+}
+.row-checkbox {
+  accent-color: var(--color-primary, #2563eb);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+.proposal-diff-table tr.proposal-changed th:first-child,
+.proposal-diff-table tr.proposal-changed td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-primary, #2563eb);
+}
+.proposal-diff-table tr.proposal-changed td.after-cell {
+  background: var(--color-selected, #eff6ff);
+  border-left: 2px solid var(--color-primary, #2563eb);
+  color: var(--color-info, #1d4ed8);
+  font-weight: 600;
 }
 .sku-title-row {
   display: flex;
@@ -892,58 +1094,71 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   flex-wrap: wrap;
 }
 .sku-link {
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   font-weight: 600;
   text-decoration: none;
 }
 .sku-link:hover {
-  color: #2563eb;
+  color: var(--color-primary, #2563eb);
   text-decoration: underline;
 }
 .sku-sub {
   display: block;
   margin-top: 2px;
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #64748b;
+  font-family: var(--font-mono);
+  color: var(--color-muted, #64748b);
   font-weight: 400;
 }
-.proposal-diff-table tr.proposal-changed td.after-cell {
-  background: #eff6ff;
-  border-left: 2px solid #2563eb;
-  color: #1d4ed8;
-  font-weight: 600;
+.evidence-quote {
+  margin: 0 0 6px;
+  padding: 7px 10px;
+  background: var(--color-canvas, #f8fafc);
+  border-left: 3px solid var(--color-primary, #2563eb);
+  border-radius: 0 6px 6px 0;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.5;
 }
 
+/* 人工核对勾选框 */
 .review-check-box {
-  padding: 13px 15px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #fffdf7;
+  border: 1px solid var(--color-warning-border, #fde68a);
   display: grid;
   gap: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.review-check-box.is-checked {
+  background: var(--color-success-bg, #f0fdf4);
+  border-color: var(--color-success-border, #bbf7d0);
 }
 .checkbox-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   font-size: 13.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   cursor: pointer;
 }
 .checkbox-label input {
-  accent-color: #2563eb;
-  width: 15px;
-  height: 15px;
+  accent-color: var(--color-primary, #2563eb);
+  width: 16px;
+  height: 16px;
 }
 
 .confirmed-receipt {
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #047857;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--color-success-bg, #ecfdf5);
+  border: 1px solid var(--color-success-border, #a7f3d0);
+  color: var(--color-success, #047857);
   font-size: 13px;
 }
 
@@ -957,13 +1172,21 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .state-panel h2 {
   margin: 0;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .state-panel p {
   margin: 0;
   max-width: 440px;
   font-size: 13px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
+}
+.state-danger {
+  border-color: var(--color-danger-border, #fecaca);
+  background: var(--color-danger-bg, #fef2f2);
+}
+.state-danger h2,
+.state-danger p {
+  color: var(--color-danger, #b91c1c);
 }
 
 .inline-actions {
@@ -974,11 +1197,11 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 }
 .muted-small {
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   margin: 0;
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -986,6 +1209,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 @media (max-width: 900px) {
   .proposal-flow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .meta-kpi-strip {
+    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 720px) {

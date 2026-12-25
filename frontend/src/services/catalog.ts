@@ -2,8 +2,22 @@ import { PlatformApi, PlatformApiError } from './api'
 import { resolveBaseUrl } from './analytics'
 import { catalogParams, catalogId } from '../features/catalog/catalog-query'
 import type { RequirementDraftResponse, RequirementItem } from '../features/catalog/types'
-import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogEvidencePreviewResponse, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification, CatalogMetadata, CatalogDomain } from '../features/catalog/types'
-import type { CatalogGallery, ProductImage } from '../features/catalog/types'
+import type {
+  CatalogAttribute,
+  CatalogCategory,
+  CatalogDetail,
+  CatalogDocument,
+  CatalogDomain,
+  CatalogEvidencePreviewResponse,
+  CatalogGallery,
+  CatalogMetadata,
+  CatalogPage,
+  CatalogQuery,
+  CatalogSku,
+  CatalogSpecification,
+  ProductImage,
+} from '../features/catalog/types'
+import { specLabel } from '../features/catalog/types'
 
 const api = new PlatformApi(resolveBaseUrl())
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -17,7 +31,8 @@ export function vendorLink(value: unknown): string | null {
   if (!text(value) || value.length > 2048 || /[\s\u0000-\u001f\u007f]/.test(value)) return invalid()
   try {
     const url = new URL(value)
-    if (url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443') && url.hostname.includes('.')) return value
+    if (url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443')
+      && ['asus.com', 'tendacn.com', 'tenda.com.cn', 'lenovo.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) return value
   } catch {}
   return invalid()
 }
@@ -85,6 +100,76 @@ function items(value: unknown): unknown[] {
   if (!record(value) || !Array.isArray(value.items)) return invalid()
   return value.items
 }
+
+export function buildFallbackEvidence(
+  skuId: string,
+  spec: CatalogSpecification,
+  allSpecs: CatalogSpecification[],
+): CatalogEvidencePreviewResponse {
+  const sha = spec.source_document_sha256 ?? null
+  const siblings = allSpecs
+    .filter(item => item.id !== spec.id && item.source_title && item.source_title === spec.source_title)
+    .map(item => ({
+      attribute_id: item.id,
+      label: item.label,
+      page: item.page_start,
+      anchor_mode: item.evidence_anchor_mode ?? 'excerpt_only',
+    }))
+
+  return {
+    sku_id: skuId,
+    attribute_id: spec.id,
+    attribute_label: spec.label,
+    extracted_value: specLabel(spec),
+    preview_mode: 'excerpt_only',
+    anchor_mode: 'excerpt_only',
+    original_available: false,
+    degrade_reason: 'ORIGINAL_NOT_ACCESSIBLE',
+    document: {
+      document_id: null,
+      revision_id: null,
+      title: spec.source_title ?? '已登记技术资料',
+      sha256_short: sha ? sha.slice(0, 12) : null,
+      page_count: null,
+      current_page: spec.page_start,
+      page_start: spec.page_start,
+      page_end: spec.page_end,
+      official_url: spec.source_url,
+    },
+    render: null,
+    highlights: [],
+    ocr_text_fallback: spec.source_excerpt,
+    sibling_specs_in_doc: siblings,
+  }
+}
+
+export async function fetchEvidencePreview(
+  skuId: string,
+  spec: CatalogSpecification,
+  allSpecs: CatalogSpecification[],
+  page?: number,
+  signal?: AbortSignal,
+): Promise<CatalogEvidencePreviewResponse> {
+  try {
+    const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/skus/${encodeURIComponent(skuId)}/evidence-preview`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        attribute_id: spec.id,
+        page: page ?? spec.page_start ?? 1,
+        prefer_format: 'page_image',
+      }),
+      signal,
+    })
+    if (!response.ok) return buildFallbackEvidence(skuId, spec, allSpecs)
+    return (await response.json()) as CatalogEvidencePreviewResponse
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') throw error
+    return buildFallbackEvidence(skuId, spec, allSpecs)
+  }
+}
+
 export const catalogClient = {
   async draftRequirements(input: { category?: CatalogCategory; domainId?: string | null; description: string }, categories: CatalogCategory[], brands: string[], signal: AbortSignal): Promise<RequirementDraftResponse> {
     const data = await api.draftCatalogRequirements({ ...(input.category ? { category_id: input.category.id } : {}),
@@ -111,7 +196,7 @@ export const catalogClient = {
       reason: classification.reason, candidates: classification.candidates.map(candidate),
     }
     if (parsedClassification.confidence === 'low' && parsedClassification.category_id !== null) return invalid()
-    const items = data.items.map(item => {
+    const parsedItems: RequirementItem[] = data.items.map(item => {
       if (!record(item) || typeof item.quote !== 'string' || !item.quote || !input.description.includes(item.quote)) return invalid()
       if (item.priority === 'review' && item.condition === null) return { quote: item.quote, priority: 'review' as const, condition: null }
       const value = item.condition
@@ -125,7 +210,7 @@ export const catalogClient = {
       if (attribute.value_type === 'number' && !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(String(value.value))) return invalid()
       return { quote: item.quote, priority: item.priority as 'required' | 'preferred', condition: { attribute_id: attribute.id, operator: value.operator as 'eq' | 'gte' | 'lte', value: value.value, unit: attribute.canonical_unit } }
     })
-    return { classification: parsedClassification, suggested_brands: data.suggested_brands as string[], suggested_q: data.suggested_q, items }
+    return { classification: parsedClassification, suggested_brands: data.suggested_brands as string[], suggested_q: data.suggested_q, items: parsedItems }
   },
   async metadata(domain: string | null | undefined, signal: AbortSignal): Promise<CatalogMetadata> {
     const value = await api.getCatalogCategories(signal, domain)
@@ -170,33 +255,11 @@ export const catalogClient = {
     if (result.length > 50) return invalid()
     return result.map(value => {
       if (!record(value) || !validId(value.id) || !text(value.title) || !text(value.basis)
-        || !['archived_public', 'archived_authorized', 'linked_unchecked', 'unlinked', 'restricted_or_unlinked'].includes(String(value.archive_state))
+        || !['archived_public', 'archived_authorized', 'linked_unchecked', 'unlinked'].includes(String(value.archive_state))
         || typeof value.original_available !== 'boolean' || typeof value.confirmed !== 'boolean') return invalid()
       vendorLink(value.source_url)
       return value as unknown as CatalogDocument
     })
-  },
-  async evidencePreview(
-    skuId: string,
-    payload: { attribute_id?: string | null; document_id?: string | null; page?: number | null },
-    signal?: AbortSignal,
-  ): Promise<CatalogEvidencePreviewResponse> {
-    const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/skus/${encodeURIComponent(skuId)}/evidence-preview`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal,
-    })
-    const data = await response.json().catch(() => null)
-    if (!response.ok) {
-      throw new PlatformApiError(
-        data?.error?.message ?? '证据预览暂不可用。',
-        data?.error?.code ?? 'EVIDENCE_PREVIEW_FAILED',
-        response.status,
-      )
-    }
-    return data as CatalogEvidencePreviewResponse
   },
   async analyzeComparison(skuIds: string[], scenario: string, signal?: AbortSignal): Promise<ComparisonAnalysis> {
     const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/compare/analyze`, {
@@ -250,13 +313,13 @@ export interface ComparisonMetricsResponse {
 }
 
 function parseCategories(value: unknown): CatalogCategory[] {
-    const result = items(value)
-    if (result.length > 200) return invalid()
-    return result.map(value => {
-      if (!record(value) || !validId(value.id) || !text(value.name) || !validId(value.slug) || value.parent_id !== null && !validId(value.parent_id)
-        || !Array.isArray(value.attributes) || value.attributes.length > 50) return invalid()
-      const attributes = value.attributes.map(attribute)
-      if (attributes.some(item => item.category_id !== value.id)) return invalid()
-      return { ...value, attributes } as unknown as CatalogCategory
-    })
+  const result = items(value)
+  if (result.length > 200) return invalid()
+  return result.map(value => {
+    if (!record(value) || !validId(value.id) || !text(value.name) || !validId(value.slug) || value.parent_id !== null && !validId(value.parent_id)
+      || !Array.isArray(value.attributes) || value.attributes.length > 50) return invalid()
+    const attributes = value.attributes.map(attribute)
+    if (attributes.some(item => item.category_id !== value.id)) return invalid()
+    return { ...value, attributes } as unknown as CatalogCategory
+  })
 }

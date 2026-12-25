@@ -10,65 +10,55 @@ import { specLabel, type CatalogDetail } from '../types'
 
 const exporting = ref(false)
 const error = ref('')
+const fingerprints = ref<Record<string, string>>({})
+const facts = ref<Record<string, DecisionFact[]>>({})
 const acknowledgements = ref<string[]>([])
 const accepting = ref(false)
-const askRemoveId = ref('')
 let exportController: AbortController | undefined
 
 onMounted(() => loadSelection())
 
-const key = computed(() => (selection.items.length && selection.persistence !== 'conflict' ? selection.items.map(item => item.skuId).join(',') : null))
+const key = computed(() =>
+  selection.items.length && selection.persistence !== 'conflict'
+    ? selection.items.map(item => item.skuId).join(',')
+    : null,
+)
+
 const read = useCatalogRead(async signal => {
-  const list = await readSelectionDetails(selection.items.map(item => item.skuId), signal)
-  const values = await Promise.all(list.map(async detail => {
+  const details = await readSelectionDetails(selection.items.map(item => item.skuId), signal)
+  const values = await Promise.all(details.map(async detail => {
     const items = await decisionFacts(detail)
     return { id: detail.sku_id, items, fingerprint: await factsFingerprint(items) }
   }))
   signal.throwIfAborted()
-  return {
-    details: list,
-    facts: Object.fromEntries(values.map(row => [row.id, row.items])) as Record<string, DecisionFact[]>,
-    fingerprints: Object.fromEntries(values.map(row => [row.id, row.fingerprint])) as Record<string, string>,
-  }
+  facts.value = Object.fromEntries(values.map(row => [row.id, row.items]))
+  fingerprints.value = Object.fromEntries(values.map(row => [row.id, row.fingerprint]))
+  acknowledgements.value = []
+  return details
 }, () => key.value)
 
-const details = computed(() => new Map((read.data.value?.details ?? []).map(item => [item.sku_id, item])))
-const facts = computed(() => read.data.value?.facts ?? {})
-const fingerprints = computed(() => read.data.value?.fingerprints ?? {})
-watch(read.data, () => { acknowledgements.value = [] })
+const details = computed(() => new Map((read.data.value ?? []).map(item => [item.sku_id, item])))
+const totalQuantity = computed(() => selection.items.reduce((sum, item) => sum + item.quantity, 0))
 const emit = defineEmits<{ consult: [ids: string[]] }>()
 const checked = ref<string[]>([])
-watch(key, () => { checked.value = checked.value.filter(id => selection.items.some(item => item.skuId === id)) })
+
+watch(key, () => {
+  checked.value = checked.value.filter(id => selection.items.some(item => item.skuId === id))
+})
 
 const checkedCategory = computed(() => details.value.get(checked.value[0] ?? '')?.category_id)
-const canConsult = computed(() => checked.value.length >= 2 && checked.value.length <= 4 && !!checkedCategory.value && checked.value.every(id => details.value.get(id)?.category_id === checkedCategory.value))
+const canConsult = computed(
+  () =>
+    checked.value.length >= 2 &&
+    checked.value.length <= 4 &&
+    !!checkedCategory.value &&
+    checked.value.every(id => details.value.get(id)?.category_id === checkedCategory.value),
+)
 
 function changed(id: string) {
   const item = selection.items.find(value => value.skuId === id)
   return !!item && !!details.value.get(id) && item.fingerprint !== fingerprints.value[id]
 }
-
-const readiness = computed(() => {
-  const total = selection.items.length
-  const capPct = Math.min(100, Math.max(total ? 4 : 0, Math.round((total / 50) * 100)))
-  const synced = selection.items.filter(item => !changed(item.skuId) && !!details.value.get(item.skuId)).length
-  const verifyPct = total ? Math.round((synced / total) * 100) : 100
-  const totalQty = selection.items.reduce((sum, item) => sum + item.quantity, 0)
-  return { total, capPct, synced, verifyPct, totalQty }
-})
-
-const reviewItems = computed(() => selection.items.flatMap(item => {
-  if (!item.factIndex || !changed(item.skuId)) return []
-  const prior = item.factIndex
-  const current = new Map(facts.value[item.skuId]?.map(fact => [fact.key, fact]))
-  return [...new Set([...Object.keys(prior), ...current.keys()])].flatMap(factKey => {
-    const fact = current.get(factKey)
-    if (fact?.digest === prior[factKey]) return []
-    return [{ id: item.skuId, token: JSON.stringify([item.skuId, factKey, fact?.digest]), label: `${item.model} · ${fact ? fact.label + ' · ' + fact.summary : '已移除：' + factKey}` }]
-  })
-}))
-
-const allDriftAcknowledged = computed(() => reviewItems.value.length > 0 && reviewItems.value.every(item => acknowledgements.value.includes(item.token)))
 
 async function accept(detail: CatalogDetail) {
   if (accepting.value || exporting.value) return
@@ -77,31 +67,8 @@ async function accept(detail: CatalogDetail) {
     return
   }
   accepting.value = true
-  error.value = ''
-  try { await acceptCurrentDetail(detail) }
-  catch (failure) { error.value = failure instanceof Error ? failure.message : '未更新清单。' }
-  finally { accepting.value = false }
-}
-
-function toggleAllDrift() {
-  if (allDriftAcknowledged.value) acknowledgements.value = []
-  else acknowledgements.value = reviewItems.value.map(item => item.token)
-}
-
-async function acceptAllDrifted() {
-  if (accepting.value || exporting.value || !allDriftAcknowledged.value) return
-  const driftedDetails = selection.items
-    .filter(item => changed(item.skuId))
-    .map(item => details.value.get(item.skuId))
-    .filter((d): d is CatalogDetail => !!d)
-  if (!driftedDetails.length) return
-  accepting.value = true
-  error.value = ''
   try {
-    for (const detail of driftedDetails) {
-      await acceptCurrentDetail(detail)
-    }
-    acknowledgements.value = []
+    await acceptCurrentDetail(detail)
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : '未更新清单。'
   } finally {
@@ -109,22 +76,37 @@ async function acceptAllDrifted() {
   }
 }
 
+const reviewItems = computed(() =>
+  selection.items.flatMap(item => {
+    if (!item.factIndex || !changed(item.skuId)) return []
+    const prior = item.factIndex
+    const current = new Map(facts.value[item.skuId]?.map(fact => [fact.key, fact]))
+    return [...new Set([...Object.keys(prior), ...current.keys()])].flatMap(k => {
+      const fact = current.get(k)
+      if (fact?.digest === prior[k]) return []
+      return [{
+        id: item.skuId,
+        token: JSON.stringify([item.skuId, k, fact?.digest]),
+        label: `${item.model} · ${fact ? `${fact.label} · ${fact.summary}` : `已移除：${k}`}`,
+      }]
+    })
+  }),
+)
+
 async function download() {
   if (exporting.value || accepting.value) return
-  if (selection.persistence === 'conflict') {
-    error.value = '检测到跨标签页清单冲突，请先重新载入本机记录。'
-    return
-  }
-  if (reviewItems.value.length > 0) {
-    error.value = '存在未核对的目录变更，请先完成上方指纹核对后再导出。'
-    return
-  }
   exporting.value = true
   error.value = ''
   exportController = new AbortController()
-  try { await exportSelection(selection.items, exportController.signal) }
-  catch (failure) { if (!exportController.signal.aborted) error.value = failure instanceof Error ? failure.message : '导出失败，未生成文件。' }
-  finally { exporting.value = false }
+  try {
+    await exportSelection(selection.items, exportController.signal)
+  } catch (failure) {
+    if (!exportController.signal.aborted) {
+      error.value = failure instanceof Error ? failure.message : '导出失败，未生成文件。'
+    }
+  } finally {
+    exporting.value = false
+  }
 }
 
 function quantity(id: string, event: Event) {
@@ -133,7 +115,7 @@ function quantity(id: string, event: Event) {
   const value = Number(event.target.value)
   if (!Number.isSafeInteger(value) || value < 1 || value > 999) {
     event.target.value = String(item.quantity)
-    error.value = '数量需为1至999的整数；无效修改未保存，已恢复原数量。'
+    error.value = '数量需为 1 至 999 的整数；无效修改未保存，已恢复原数量。'
     return
   }
   editSelection(id, value, item.note)
@@ -141,17 +123,16 @@ function quantity(id: string, event: Event) {
 
 function stepQuantity(id: string, step: number) {
   const item = selection.items.find(value => value.skuId === id)
-  if (item && item.quantity + step >= 1 && item.quantity + step <= 999) editSelection(id, item.quantity + step, item.note)
+  if (item && item.quantity + step >= 1 && item.quantity + step <= 999) {
+    editSelection(id, item.quantity + step, item.note)
+  }
 }
 
 function note(id: string, event: Event) {
   const item = selection.items.find(value => value.skuId === id)
-  if (item && event.target instanceof HTMLTextAreaElement) editSelection(id, item.quantity, event.target.value)
-}
-
-function confirmRemove(skuId: string) {
-  removeSelection(skuId)
-  askRemoveId.value = ''
+  if (item && event.target instanceof HTMLTextAreaElement) {
+    editSelection(id, item.quantity, event.target.value)
+  }
 }
 
 onBeforeUnmount(() => exportController?.abort())
@@ -159,604 +140,282 @@ onBeforeUnmount(() => exportController?.abort())
 
 <template>
   <div class="selection-page">
-    <header class="view-header">
-      <div>
-        <span class="sel-eyebrow">LOCAL SELECTION LIST · VERSION VERIFIED</span>
-        <h1>选型清单 · {{ selection.items.length }} / 50</h1>
-        <p class="view-subtitle">
-          {{ selection.persistence === 'saved' ? '保存在当前浏览器' : '当前为内存或待核对记录' }} · 导出 CSV 前自动核对目录指纹与资料依据（非正式订单）
-        </p>
+    <header class="selection-hero">
+      <div class="hero-copy">
+        <span class="hero-eyebrow">SELECTION BOM · LOCAL WORKSPACE</span>
+        <div class="hero-title-row">
+          <h1>选型清单</h1>
+          <span class="hero-count-pill">{{ selection.items.length }} / 50 款 · 共 {{ totalQuantity }} 件</span>
+          <span class="persist-badge" :class="selection.persistence === 'saved' ? 'is-ok' : 'is-warn'">
+            {{ selection.persistence === 'saved' ? '已保存在本机浏览器' : '内存或待核对记录' }}
+          </span>
+        </div>
+        <p class="hero-sub">本清单用于选型整理与导出核对，不是正式订单，也不会自动上传至服务端。导出前会自动核验型号与规格依据。</p>
       </div>
-      <div class="inline-actions">
-        <a class="sel-btn" href="#/catalog/compare">← 返回规格对比</a>
+      <div class="hero-actions">
+        <a class="btn-outline" href="#/catalog">继续挑选型号</a>
         <button
           type="button"
-          class="sel-btn sel-btn-primary"
+          class="btn-primary"
           :disabled="exporting || !selection.items.length || selection.persistence === 'conflict'"
           @click="download"
         >
-          <span v-if="exporting" class="spinner" aria-hidden="true"></span>
-          <span>{{ exporting ? '正在重新核对目录…' : '核对并导出 CSV' }}</span>
+          {{ exporting ? '正在重新核对目录…' : '核对并导出 CSV' }}
         </button>
       </div>
     </header>
 
-    <!-- Capacity & Fingerprint Verification Readiness Ribbon -->
-    <section class="sel-panel readiness-bar" aria-label="清单容量与核对进度">
-      <div class="readiness-stat">
-        <span>本机清单容量</span>
-        <strong class="mono">{{ readiness.total }} / 50 项</strong>
-        <div class="progress-track"><div class="progress-fill" :style="{ width: `${readiness.capPct}%` }"></div></div>
-      </div>
-      <div class="readiness-stat">
-        <span>目录指纹核对进度</span>
-        <strong class="mono">{{ readiness.synced }} / {{ readiness.total }} 已同步最新</strong>
-        <div class="progress-track">
-          <div
-            :class="['progress-fill', readiness.verifyPct === 100 ? 'is-green' : 'is-amber']"
-            :style="{ width: `${readiness.verifyPct}%` }"
-          ></div>
-        </div>
-      </div>
-      <div class="readiness-stat">
-        <span>拟采总数量</span>
-        <strong class="mono">{{ readiness.totalQty }} 件</strong>
-        <small class="muted-small">
-          {{ selection.persistence === 'conflict' ? '检测到跨标签页冲突，请重载' : '跨标签页冲突检测已启用' }}
-        </small>
-      </div>
-    </section>
-
-    <section v-if="selection.persistence === 'conflict' || selection.persistence === 'unavailable'" class="sel-alert warning" role="status">
+    <section
+      v-if="selection.persistence === 'conflict' || selection.persistence === 'unavailable'"
+      class="state-banner is-warn"
+      role="status"
+    >
       <p>{{ selection.notice }}</p>
-      <button type="button" class="sel-btn sel-btn-sm" @click="loadSelection(true)">重新载入本机记录</button>
+      <button type="button" class="btn-outline" @click="loadSelection(true)">重新载入本机记录</button>
     </section>
 
-    <p v-if="error" class="sel-alert danger" role="alert">{{ error }}</p>
+    <div v-if="error" class="state-banner is-error" role="alert">
+      <span>{{ error }}</span>
+    </div>
 
-    <!-- Fingerprint Drift Review Banner -->
-    <section v-if="reviewItems.length" class="drift-banner" aria-label="目录指纹变更核对">
-      <div class="drift-head">
-        <div>
-          <strong>检测到目录资料已更新，请逐项勾选核对后再导出</strong>
-          <p>系统保留了加入时的目录指纹快照，逐项勾选确认后即可同步至当前目录版本。</p>
-        </div>
-        <div class="inline-actions">
-          <button type="button" class="sel-btn sel-btn-sm" @click="toggleAllDrift">
-            {{ allDriftAcknowledged ? '取消全选' : '全选核对' }}
-          </button>
-          <span class="sel-badge warning mono">已核对 {{ acknowledgements.length }} / {{ reviewItems.length }} 项</span>
-        </div>
-      </div>
-      <div class="drift-checks">
-        <label v-for="item in reviewItems" :key="item.token" class="drift-check-row">
-          <input v-model="acknowledgements" type="checkbox" :value="item.token" />
-          <span>{{ item.label }}</span>
-        </label>
-      </div>
-      <div>
-        <button
-          type="button"
-          class="sel-btn sel-btn-primary sel-btn-sm"
-          :disabled="!allDriftAcknowledged || accepting || selection.persistence === 'conflict'"
-          @click="acceptAllDrifted"
-        >
-          <span v-if="accepting" class="spinner" aria-hidden="true"></span>
-          <span>{{ accepting ? '同步指纹中…' : '已核对，使用当前目录版本' }}</span>
-        </button>
-      </div>
-    </section>
+    <SelectionPlans :details="read.data.value ?? []" />
 
-    <!-- Batch Select to Compare Bar -->
-    <section v-if="catalogCopilotEnabled && (read.data.value?.details.length ?? 0) >= 2" class="sel-panel consult-strip">
-      <div class="consult-strip-left">
-        <strong>快捷发起横向对比：</strong>
-        <span class="muted-small">
-          已勾选 {{ checked.length }} / 4 个型号{{ canConsult ? '，可直接跳转规格对比' : '（需勾选 2 至 4 个同品类型号）' }}
-        </span>
-      </div>
-      <button
-        type="button"
-        class="sel-btn sel-btn-primary sel-btn-sm"
-        :disabled="!canConsult"
-        @click="canConsult && emit('consult', [...checked])"
-      >
-        打开规格对比并咨询 →
-      </button>
-    </section>
+    <fieldset v-if="reviewItems.length" class="review-alert-card">
+      <legend>检测到 {{ reviewItems.length }} 项选型依据变更，请逐项核对后再更新版本</legend>
+      <label v-for="item in reviewItems" :key="item.token" class="review-check-row">
+        <input v-model="acknowledgements" type="checkbox" :value="item.token" />
+        <span>{{ item.label }}</span>
+      </label>
+    </fieldset>
 
-    <SelectionPlans :details="read.data.value?.details ?? []" />
-
-    <section v-if="!selection.items.length" class="sel-panel state-panel">
-      <h2>清单暂无型号</h2>
-      <p>从商品目录或规格对比页添加型号，再调整采购数量与项目备注。</p>
-      <a class="sel-btn sel-btn-primary" href="#/catalog">前往商品目录</a>
-    </section>
-
-    <p v-else-if="read.loading.value" class="muted-small" role="status">正在读取当前目录资料，原清单数量和备注保持不变…</p>
-
-    <section v-if="read.error.value" class="sel-alert danger" role="alert">
-      <p>{{ read.error.value.message }}；未使用历史规格替代。</p>
-      <button type="button" class="sel-btn sel-btn-sm" @click="read.refresh">重新读取目录</button>
-    </section>
-
-    <!-- BOM Item Cards -->
-    <div v-if="selection.items.length" class="bom-list">
-      <article v-for="item in selection.items" :key="item.skuId" :class="['sel-panel', 'bom-card', { 'has-drift': changed(item.skuId) }]">
-        <div class="bom-info">
-          <div class="bom-title-row">
+    <details v-if="catalogCopilotEnabled && read.data.value && read.data.value.length >= 2" class="consult-card">
+      <summary>
+        <span>选择 2 至 4 个同类型号一起对比并咨询 AI</span>
+        <span class="summary-pill">已选 {{ checked.length }}</span>
+      </summary>
+      <div class="consult-body">
+        <div class="pick-pills">
+          <label
+            v-for="model in read.data.value"
+            :key="model.sku_id"
+            class="pick-pill"
+            :class="{
+              selected: checked.includes(model.sku_id),
+              disabled: !checked.includes(model.sku_id) && (checked.length >= 4 || (!!checkedCategory && checkedCategory !== model.category_id)),
+            }"
+          >
             <input
-              v-if="catalogCopilotEnabled && details.get(item.skuId)"
               v-model="checked"
               type="checkbox"
-              class="bom-pick-cb"
-              :value="item.skuId"
-              :disabled="!checked.includes(item.skuId) && (checked.length >= 4 || (!!checkedCategory && checkedCategory !== details.get(item.skuId)?.category_id))"
-              :aria-label="`勾选 ${item.name} 参与对比`"
+              :value="model.sku_id"
+              :disabled="!checked.includes(model.sku_id) && (checked.length >= 4 || (!!checkedCategory && checkedCategory !== model.category_id))"
             />
-            <a class="bom-name" :href="`#/catalog/sku/${item.skuId}`">{{ item.name }}</a>
-            <span v-if="changed(item.skuId)" class="sel-badge warning">
-              目录已更新 v{{ item.version }} → v{{ details.get(item.skuId)?.catalog_version }}
-            </span>
-            <span v-else-if="details.get(item.skuId)" class="sel-badge success">
-              版本已同步 v{{ details.get(item.skuId)!.catalog_version }}
-            </span>
-          </div>
+            <span>{{ model.brand }} · {{ model.model_code }}</span>
+          </label>
+        </div>
+        <button class="btn-primary" type="button" :disabled="!canConsult" @click="canConsult && emit('consult', [...checked])">
+          打开对比并咨询
+        </button>
+      </div>
+    </details>
 
-          <div class="mono muted-small bom-sub">
-            {{ item.model }} · 加入时目录版本 v{{ item.version }}
+    <section v-if="!selection.items.length" class="empty-card">
+      <h2>选型清单暂无型号</h2>
+      <p>从商品目录、详情页或横向对比区加入型号，即可在此统一管理数量、备注与方案快照。</p>
+      <a class="btn-primary" href="#/catalog">前往商品目录</a>
+    </section>
+
+    <div v-else-if="read.loading.value" class="loading-bar" role="status">
+      正在核对当前目录资料，原清单数量与备注保持不变…
+    </div>
+
+    <section v-if="read.error.value" class="state-banner is-error" role="alert">
+      <p>{{ read.error.value.message }}；未使用历史规格替代。</p>
+      <button type="button" class="btn-outline" @click="read.refresh">重新读取目录</button>
+    </section>
+
+    <section v-if="selection.items.length" class="bom-list" aria-label="选型清单明细">
+      <article
+        v-for="item in selection.items"
+        :key="item.skuId"
+        class="bom-item-card"
+        :class="{ 'has-change': changed(item.skuId) }"
+      >
+        <div class="bom-main">
+          <div class="bom-head">
+            <div class="bom-titles">
+              <h2>{{ item.name }}</h2>
+              <a class="bom-model-link" :href="`#/catalog/sku/${encodeURIComponent(item.skuId)}`">{{ item.model }}</a>
+            </div>
+            <div class="bom-badges">
+              <span class="ver-badge">
+                加入时 v{{ item.version }}
+                <template v-if="details.get(item.skuId)"> → 当前 v{{ details.get(item.skuId)!.catalog_version }}</template>
+              </span>
+              <span v-if="details.get(item.skuId)" class="meta-badge">
+                {{ details.get(item.skuId)!.legacy_links.some(link => link.demo_mapping) ? '历史 SKU 演示映射' : '厂商资料整理' }}
+              </span>
+            </div>
           </div>
 
           <template v-if="details.get(item.skuId)">
-            <details class="excerpt-fold bom-sub">
-              <summary>查看当前规格与依据（{{ details.get(item.skuId)!.specifications.length }} 项）</summary>
-              <div class="spec-mini-list">
-                <p v-for="spec in details.get(item.skuId)!.specifications" :key="spec.id">
-                  <strong>{{ spec.label }}：</strong>{{ specLabel(spec) }}
-                  <small class="muted-small"> {{ spec.source_title ?? '暂无确定来源' }}</small>
-                </p>
-                <p class="muted-small">{{ details.get(item.skuId)!.source_note }}</p>
-              </div>
-            </details>
-
-            <div v-if="changed(item.skuId)" class="bom-sub">
+            <div v-if="changed(item.skuId)" class="change-strip">
+              <span>目录资料已变化，核对后方可导出。</span>
               <button
                 type="button"
-                class="sel-btn sel-btn-sm"
+                class="btn-accept"
                 :disabled="selection.persistence === 'conflict' || accepting"
                 @click="accept(details.get(item.skuId)!)"
               >
-                单独接受当前版本
+                已核对，更新至当前目录版本
               </button>
             </div>
+
+            <details class="spec-drawer">
+              <summary>展开当前规格与资料依据（{{ details.get(item.skuId)!.specifications.length }} 项）</summary>
+              <div class="spec-mini-grid">
+                <div v-for="spec in details.get(item.skuId)!.specifications" :key="spec.id" class="spec-mini-row">
+                  <span class="spec-k">{{ spec.label }}</span>
+                  <strong class="spec-v">{{ specLabel(spec) }}</strong>
+                  <small class="spec-s">{{ spec.source_title ?? '暂无确定来源' }}</small>
+                </div>
+              </div>
+              <p class="spec-note">{{ details.get(item.skuId)!.source_note }}</p>
+            </details>
           </template>
-          <small v-else class="muted-small bom-sub">当前目录待核对，不以清单名称证明型号仍可读取。</small>
+          <p v-else class="pending-note">当前目录待核对，不以清单名称证明型号仍可读取。</p>
         </div>
 
-        <div class="bom-qty-col">
-          <span class="bom-col-label">采购数量</span>
+        <div class="bom-controls">
           <fieldset class="qty-stepper" :disabled="selection.persistence === 'conflict' || exporting">
-            <legend class="sr-only">{{ item.model }}数量</legend>
+            <legend class="sr-only">{{ item.model }} 数量</legend>
             <button type="button" :disabled="item.quantity <= 1" aria-label="减少数量" @click="stepQuantity(item.skuId, -1)">−</button>
-            <input type="number" :value="item.quantity" min="1" max="999" step="1" aria-label="数量，1至999" @change="quantity(item.skuId, $event)" />
+            <input
+              type="number"
+              :value="item.quantity"
+              min="1"
+              max="999"
+              step="1"
+              aria-label="数量，1 至 999"
+              @change="quantity(item.skuId, $event)"
+            />
             <button type="button" :disabled="item.quantity >= 999" aria-label="增加数量" @click="stepQuantity(item.skuId, 1)">+</button>
           </fieldset>
-        </div>
 
-        <div class="note-box">
-          <label class="sr-only" :for="`note-${item.skuId}`">{{ item.model }}备注</label>
-          <textarea
-            :id="`note-${item.skuId}`"
-            :value="item.note"
-            maxlength="500"
-            rows="2"
-            placeholder="填写项目或门店选型备注…"
-            :disabled="selection.persistence === 'conflict' || exporting"
-            @input="note(item.skuId, $event)"
-          ></textarea>
-          <span class="mono note-counter">{{ item.note.length }} / 500</span>
-        </div>
+          <label class="note-wrap">
+            <span class="sr-only">{{ item.model }} 备注</span>
+            <textarea
+              class="bom-note-input"
+              :value="item.note"
+              maxlength="500"
+              rows="2"
+              placeholder="添加选型备注（如安装环境、接口要求）…"
+              :disabled="selection.persistence === 'conflict' || exporting"
+              @change="note(item.skuId, $event)"
+            ></textarea>
+          </label>
 
-        <div class="bom-actions-col">
           <button
-            v-if="askRemoveId === item.skuId"
             type="button"
-            class="sel-btn sel-btn-sm sel-btn-danger"
+            class="btn-remove"
             :disabled="selection.persistence === 'conflict' || exporting"
-            @click="confirmRemove(item.skuId)"
-          >
-            确认移除
-          </button>
-          <button
-            v-else
-            type="button"
-            class="sel-btn sel-btn-sm"
-            :disabled="selection.persistence === 'conflict' || exporting"
-            @click="askRemoveId = item.skuId"
+            @click="removeSelection(item.skuId)"
           >
             移除
           </button>
         </div>
       </article>
-    </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.selection-page {
-  max-width: 1320px;
-  width: 100%;
-  margin: 0 auto;
-  display: grid;
-  gap: 18px;
-}
+.selection-page { max-width: 1120px; width: 100%; margin: 0 auto; display: grid; gap: 16px; padding-bottom: 32px; }
 
-.view-header {
+.selection-hero {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: flex-end;
-  justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
+  padding: 20px 24px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background: radial-gradient(circle at 92% 16%, rgba(37, 99, 235, 0.08), transparent 40%), linear-gradient(180deg, #fff 0%, #f8fafc 100%);
 }
-.sel-eyebrow {
-  display: inline-flex;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #2563eb;
-  margin-bottom: 4px;
-}
-.view-header h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: #0f172a;
-}
-.view-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #475569;
-}
-.inline-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+.hero-eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #2563eb; margin-bottom: 4px; }
+.hero-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.hero-title-row h1 { margin: 0; font-size: 22px; font-weight: 700; color: #0f172a; }
+.hero-count-pill { padding: 3px 10px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.persist-badge { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.persist-badge.is-ok { background: #ecfdf5; color: #047857; }
+.persist-badge.is-warn { background: #fffbeb; color: #b45309; }
+.hero-sub { margin: 6px 0 0; font-size: 13px; color: #475569; }
+.hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
-.sel-panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  box-shadow: none;
-}
+.btn-primary { display: inline-flex; align-items: center; justify-content: center; padding: 9px 16px; border: 0; border-radius: 9px; background: #1e3a8a; color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-outline { display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #334155; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn-outline:hover { border-color: #93c5fd; color: #1e3a8a; background: #f8fafc; }
 
-.sel-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 13px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 13px;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
-}
-.sel-btn:hover:not(:disabled) {
-  background: #f8fafc;
-  border-color: #94a3b8;
-}
-.sel-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-.sel-btn:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-.sel-btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
-  font-weight: 600;
-}
-.sel-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-}
-.sel-btn-danger {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b91c1c;
-  font-weight: 600;
-}
-.sel-btn-sm {
-  height: 29px;
-  padding: 0 10px;
-  font-size: 12px;
-}
+.state-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: 12px; font-size: 13px; }
+.state-banner p { margin: 0; }
+.state-banner.is-warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+.state-banner.is-error { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
 
-.sel-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f1f5f9;
-  color: #475569;
-  white-space: nowrap;
-}
-.sel-badge.success { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
-.sel-badge.warning { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.review-alert-card { margin: 0; padding: 14px 18px; border: 1px solid #fde68a; border-radius: 12px; background: #fffbeb; display: grid; gap: 8px; }
+.review-alert-card legend { font-size: 13px; font-weight: 700; color: #92400e; padding: 0 4px; }
+.review-check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #78350f; cursor: pointer; }
 
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-.muted-small {
-  font-size: 12px;
-  color: #64748b;
-}
+.consult-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; }
+.consult-card summary { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; font-size: 14px; font-weight: 600; color: #0f172a; cursor: pointer; background: #f8fafc; }
+.summary-pill { padding: 2px 9px; border-radius: 999px; background: #eff6ff; color: #1e3a8a; font-size: 12px; }
+.consult-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.pick-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; font-size: 12.5px; color: #334155; cursor: pointer; }
+.pick-pill.selected { border-color: #2563eb; background: #eff6ff; color: #1e3a8a; font-weight: 600; }
+.pick-pill.disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* Readiness Bar */
-.readiness-bar {
-  padding: 15px 18px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.readiness-stat {
-  display: grid;
-  gap: 6px;
-}
-.readiness-stat span {
-  font-size: 12px;
-  color: #64748b;
-  font-weight: 500;
-}
-.readiness-stat strong {
-  font-size: 18px;
-  color: #0f172a;
-}
-.progress-track {
-  height: 6px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: #2563eb;
-  transition: width 360ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.progress-fill.is-green { background: #16a34a; }
-.progress-fill.is-amber { background: #d97706; }
+.empty-card { padding: 48px 24px; text-align: center; background: #fff; border: 1px dashed #cbd5e1; border-radius: 16px; display: grid; justify-items: center; gap: 10px; }
+.empty-card h2 { margin: 0; font-size: 17px; color: #0f172a; }
+.empty-card p { margin: 0 0 6px; font-size: 13px; color: #64748b; }
+.loading-bar { padding: 12px 16px; border-radius: 10px; background: #eff6ff; color: #1e3a8a; font-size: 13px; }
 
-/* Alerts & Drift Banner */
-.sel-alert {
-  margin: 0;
-  padding: 12px 16px;
-  border-radius: 8px;
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.sel-alert p { margin: 0; }
-.sel-alert.warning { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
-.sel-alert.danger { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+.bom-list { display: grid; gap: 12px; }
+.bom-item-card { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; padding: 18px 20px; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; }
+.bom-item-card.has-change { border-color: #f59e0b; background: #fffdf7; }
+.bom-main { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.bom-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.bom-titles { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.bom-titles h2 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
+.bom-model-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 2px 7px; border-radius: 5px; background: #f1f5f9; color: #2563eb; text-decoration: none; }
+.bom-model-link:hover { background: #dbeafe; }
+.bom-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.ver-badge, .meta-badge { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; background: #f1f5f9; color: #475569; font-variant-numeric: tabular-nums; }
+.change-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; font-size: 12.5px; color: #92400e; }
+.btn-accept { padding: 5px 10px; border: 0; border-radius: 6px; background: #b45309; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.spec-drawer summary { font-size: 12.5px; font-weight: 600; color: #2563eb; cursor: pointer; }
+.spec-mini-grid { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.spec-mini-row { padding: 6px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #f1f5f9; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.spec-k { color: #64748b; }
+.spec-v { color: #0f172a; font-variant-numeric: tabular-nums; }
+.spec-s { color: #94a3b8; font-size: 11px; }
+.spec-note, .pending-note { margin: 6px 0 0; font-size: 12px; color: #64748b; }
 
-.drift-banner {
-  padding: 16px 18px;
-  border-radius: 12px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  display: grid;
-  gap: 12px;
-}
-.drift-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.drift-head strong { font-size: 14px; color: #92400e; }
-.drift-head p { margin: 3px 0 0; font-size: 12.5px; color: #92400e; }
-.drift-checks { display: grid; gap: 6px; }
-.drift-check-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid #fde68a;
-  font-size: 12.5px;
-  color: #0f172a;
-  cursor: pointer;
-}
-.drift-check-row input { accent-color: #2563eb; }
+.bom-controls { display: flex; flex-direction: column; gap: 10px; border-left: 1px solid #f1f5f9; padding-left: 18px; }
+.qty-stepper { display: inline-flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin: 0; padding: 0; align-self: flex-start; background: #fff; }
+.qty-stepper button { width: 32px; height: 32px; border: 0; background: #f8fafc; color: #0f172a; font-size: 16px; cursor: pointer; }
+.qty-stepper button:hover:not(:disabled) { background: #e2e8f0; }
+.qty-stepper input { width: 54px; height: 32px; border: 0; border-inline: 1px solid #e2e8f0; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: #0f172a; }
+.note-wrap { display: block; }
+.bom-note-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; color: #0f172a; resize: vertical; }
+.bom-note-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+.btn-remove { align-self: flex-end; border: 0; background: transparent; color: #64748b; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.btn-remove:hover:not(:disabled) { background: #fef2f2; color: #b91c1c; }
 
-/* Consult Strip */
-.consult-strip {
-  padding: 13px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.consult-strip-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-
-.state-panel {
-  padding: 32px 24px;
-  text-align: center;
-  display: grid;
-  gap: 8px;
-  justify-items: center;
-}
-.state-panel h2 { margin: 0; font-size: 16px; color: #0f172a; }
-.state-panel p { margin: 0; font-size: 13px; color: #64748b; }
-
-/* BOM List & Cards */
-.bom-list {
-  display: grid;
-  gap: 12px;
-}
-.bom-card {
-  padding: 16px 18px;
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) auto minmax(220px, 1fr) auto;
-  gap: 16px;
-  align-items: start;
-  transition: border-color 150ms ease;
-}
-.bom-card:hover { border-color: #bfdbfe; }
-.bom-card.has-drift { border-color: #f59e0b; }
-
-.bom-info { display: grid; gap: 6px; }
-.bom-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.bom-pick-cb {
-  accent-color: #2563eb;
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-}
-.bom-name {
-  font-size: 14.5px;
-  font-weight: 700;
-  color: #0f172a;
-  text-decoration: none;
-}
-.bom-name:hover { color: #2563eb; }
-.bom-sub { padding-left: 23px; }
-
-.excerpt-fold { font-size: 12px; color: #64748b; }
-.excerpt-fold summary { cursor: pointer; color: #2563eb; font-weight: 500; }
-.spec-mini-list {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-left: 2px solid #bfdbfe;
-  background: #f8fafc;
-  border-radius: 0 6px 6px 0;
-  display: grid;
-  gap: 4px;
-}
-.spec-mini-list p { margin: 0; font-size: 12px; color: #475569; }
-
-.bom-qty-col { display: grid; gap: 4px; }
-.bom-col-label { font-size: 11.5px; color: #64748b; font-weight: 600; }
-.qty-stepper {
-  margin: 0;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #ffffff;
-}
-.qty-stepper button {
-  width: 30px;
-  height: 32px;
-  border: 0;
-  background: #f8fafc;
-  color: #0f172a;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.qty-stepper button:hover:not(:disabled) { background: #f1f5f9; }
-.qty-stepper button:disabled { opacity: 0.4; cursor: not-allowed; }
-.qty-stepper input {
-  width: 48px;
-  height: 32px;
-  border: 0;
-  border-left: 1px solid rgba(15, 23, 42, 0.09);
-  border-right: 1px solid rgba(15, 23, 42, 0.09);
-  text-align: center;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
-  font-weight: 600;
-  outline: none;
-  box-shadow: none;
-}
-
-.note-box {
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #ffffff;
-  padding: 7px 10px;
-  display: grid;
-  gap: 4px;
-  transition: border-color 150ms ease, box-shadow 150ms ease;
-}
-.note-box:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-}
-.note-box textarea {
-  width: 100%;
-  border: 0;
-  outline: none;
-  box-shadow: none;
-  resize: none;
-  background: transparent;
-  font-size: 12.5px;
-  color: #0f172a;
-  line-height: 1.45;
-}
-.note-box textarea:focus,
-.note-box textarea:focus-visible {
-  border: 0;
-  outline: none;
-  box-shadow: none;
-}
-.note-counter {
-  font-size: 11px;
-  color: #64748b;
-  text-align: right;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-.spinner {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  animation: spin 0.7s linear infinite;
-  display: inline-block;
-}
-
-@media (max-width: 1020px) {
-  .bom-card,
-  .readiness-bar { grid-template-columns: 1fr; }
-  .bom-sub { padding-left: 0; }
+@media (max-width: 860px) {
+  .bom-item-card { grid-template-columns: 1fr; }
+  .bom-controls { border-left: 0; border-top: 1px solid #f1f5f9; padding-left: 0; padding-top: 12px; }
 }
 </style>

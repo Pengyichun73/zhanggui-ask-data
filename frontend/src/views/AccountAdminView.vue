@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { auth, authRequest, notifyAccountChange } from '../services/auth'
+import { permissionLabels } from '../services/admin'
 import AppSelect from '../components/AppSelect.vue'
 import Icon from '../components/Icon.vue'
 
@@ -44,6 +45,8 @@ const confirmation = ref('')
 const fileInput = ref<HTMLInputElement>()
 const modal = ref(false)
 const editing = ref<Account | null>(null)
+const showModalPwd = ref(false)
+const copiedPwd = ref(false)
 const form = reactive({ username: '', display_name: '', password: '', roles: ['customer_user'] as string[] })
 
 const isSuper = computed(() => auth.user?.permissions.includes('accounts.manage') ?? false)
@@ -62,6 +65,9 @@ const counts = computed(() => ({
   super: records.value.filter(i => i.roles.includes('super_admin')).length,
 }))
 
+const pwdLengthOk = computed(() => newPassword.value.length >= 12)
+const pwdMatchOk = computed(() => Boolean(confirmation.value) && newPassword.value === confirmation.value)
+
 function presetClass(value?: string | null): string {
   const match = value?.match(/^preset_([0-5])$/)
   return match ? `preset-${match[1]}` : 'preset-0'
@@ -69,6 +75,19 @@ function presetClass(value?: string | null): string {
 
 function message(v: unknown) {
   return v instanceof Error ? v.message : '账号请求未完成。'
+}
+
+function applyKpiFilter(mode: 'all' | 'active' | 'disabled' | 'super') {
+  if (mode === 'all') {
+    filter.value = 'all'
+    roleFilter.value = 'all'
+  } else if (mode === 'super') {
+    filter.value = 'all'
+    roleFilter.value = roleFilter.value === 'super_admin' ? 'all' : 'super_admin'
+  } else {
+    roleFilter.value = 'all'
+    filter.value = filter.value === mode ? 'all' : mode
+  }
 }
 
 async function load() {
@@ -168,12 +187,16 @@ async function changePassword() {
 
 function openCreate() {
   editing.value = null
+  showModalPwd.value = false
+  copiedPwd.value = false
   Object.assign(form, { username: '', display_name: '', password: '', roles: ['customer_user'] })
   modal.value = true
 }
 
 function openEdit(i: Account) {
   editing.value = i
+  showModalPwd.value = false
+  copiedPwd.value = false
   Object.assign(form, { username: i.username, display_name: i.display_name, password: '', roles: [...i.roles] })
   modal.value = true
 }
@@ -181,6 +204,19 @@ function openEdit(i: Account) {
 function generatedPassword() {
   const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'
   form.password = 'Zg#' + Array.from({ length: 14 }, () => c[Math.floor(Math.random() * c.length)]).join('')
+  showModalPwd.value = true
+  copiedPwd.value = false
+}
+
+async function copyModalPassword() {
+  if (!form.password) return
+  try {
+    await navigator.clipboard.writeText(form.password)
+    copiedPwd.value = true
+    window.setTimeout(() => { copiedPwd.value = false }, 1800)
+  } catch {
+    error.value = '复制密码未完成，请手动选中复制。'
+  }
 }
 
 async function saveAccount() {
@@ -242,8 +278,14 @@ async function toggle(i: Account) {
 
       <nav aria-label="账号中心导航">
         <p class="nav-group-label">个人账号</p>
-        <button type="button" :class="['side-nav-btn', { selected: section === 'profile' }]" @click="section = 'profile'">个人资料与头像</button>
-        <button type="button" :class="['side-nav-btn', { selected: section === 'security' }]" @click="section = 'security'">账号安全与密码</button>
+        <button type="button" :class="['side-nav-btn', { selected: section === 'profile' }]" @click="section = 'profile'">
+          <span>个人资料与头像</span>
+          <Icon name="chevron-right" :size="13" class="nav-arrow" />
+        </button>
+        <button type="button" :class="['side-nav-btn', { selected: section === 'security' }]" @click="section = 'security'">
+          <span>账号安全与密码</span>
+          <Icon name="chevron-right" :size="13" class="nav-arrow" />
+        </button>
         <template v-if="isSuper">
           <p class="nav-group-label">系统管理（超管专属）</p>
           <button type="button" :class="['side-nav-btn', { selected: section === 'accounts' }]" @click="section = 'accounts'">
@@ -256,22 +298,39 @@ async function toggle(i: Account) {
 
     <main class="account-main">
       <header class="account-header">
-        <span class="acct-eyebrow">ACCOUNT CENTER</span>
+        <span class="acct-eyebrow">
+          <Icon name="layout-dashboard" :size="13" />
+          <span>账号与权限中心</span>
+        </span>
         <h1>{{ section === 'accounts' ? '账号与角色管理' : section === 'security' ? '账号安全与密码' : '个人资料与头像' }}</h1>
         <p>管理当前账号资料与系统成员权限，所有变更均经后端严格校验。</p>
       </header>
 
-      <p v-if="error" class="acct-alert danger" role="alert">{{ error }}</p>
-      <p v-if="notice" class="acct-alert success" role="status">{{ notice }}</p>
+      <div v-if="error" class="acct-alert danger" role="alert">
+        <span>{{ error }}</span>
+        <button type="button" class="alert-close" aria-label="关闭提示" @click="error = ''">
+          <Icon name="x" :size="13" />
+        </button>
+      </div>
+      <div v-if="notice" class="acct-alert success" role="status">
+        <span>{{ notice }}</span>
+        <button type="button" class="alert-close" aria-label="关闭提示" @click="notice = ''">
+          <Icon name="x" :size="13" />
+        </button>
+      </div>
 
       <section v-if="section === 'profile'" class="acct-panel content-card">
-        <h2>个人资料与头像</h2>
+        <div class="card-head">
+          <h2>个人资料与头像</h2>
+          <span class="muted-small">更改显示名称或预设头像后需点击保存</span>
+        </div>
+
         <div class="avatar-workspace">
           <div :class="['large-avatar', presetClass(preset)]">
             <img v-if="auth.user?.avatar_url" :src="auth.user.avatar_url" alt="当前头像" />
             <span v-else>{{ auth.user?.display_name?.slice(0, 1) }}</span>
           </div>
-          <div>
+          <div class="avatar-controls">
             <div class="inline-actions">
               <button class="acct-btn acct-btn-primary" type="button" :disabled="busy" @click="fileInput?.click()">上传新头像</button>
               <input ref="fileInput" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="uploadAvatar" />
@@ -305,17 +364,26 @@ async function toggle(i: Account) {
             </div>
           </div>
           <div class="permissions-box">
-            <span>当前生效权限范围</span>
-            <span v-for="p in auth.user?.permissions" :key="p" class="acct-badge info">{{ p }}</span>
+            <span class="perm-box-title">当前生效权限范围（{{ auth.user?.permissions.length ?? 0 }} 项）</span>
+            <span v-for="p in auth.user?.permissions" :key="p" class="acct-badge info" :title="p">
+              <Icon name="check" :size="11" />
+              <span>{{ permissionLabels[p] ?? p }}</span>
+            </span>
           </div>
           <div class="card-footer">
-            <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">保存资料变更</button>
+            <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">
+              {{ busy ? '保存中…' : '保存资料变更' }}
+            </button>
           </div>
         </form>
       </section>
 
       <section v-else-if="section === 'security'" class="acct-panel content-card">
-        <h2>账号安全与密码</h2>
+        <div class="card-head">
+          <h2>账号安全与密码</h2>
+          <span class="muted-small">修改密码后当前会话将失效并需重新登录</span>
+        </div>
+
         <form class="form-grid" @submit.prevent="changePassword">
           <div class="field wide">
             <label for="acct-old-pwd">当前密码</label>
@@ -329,18 +397,58 @@ async function toggle(i: Account) {
             <label for="acct-confirm-pwd">再次输入新密码</label>
             <div class="input-box"><input id="acct-confirm-pwd" v-model="confirmation" type="password" minlength="12" placeholder="请再次输入新密码" required /></div>
           </div>
+          <div class="pwd-checklist wide">
+            <span :class="['check-pill', pwdLengthOk ? 'is-ok' : '']">
+              <Icon name="check" :size="11" />
+              <span>密码长度不少于 12 位</span>
+            </span>
+            <span :class="['check-pill', pwdMatchOk ? 'is-ok' : '']">
+              <Icon name="check" :size="11" />
+              <span>两次新密码输入一致</span>
+            </span>
+          </div>
           <div class="card-footer">
-            <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">修改密码并重新登录</button>
+            <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">
+              {{ busy ? '提交中…' : '修改密码并重新登录' }}
+            </button>
           </div>
         </form>
       </section>
 
       <div v-else class="account-management">
         <div class="kpis">
-          <div class="acct-panel kpi-card"><span>账号总数</span><strong>{{ counts.total }}</strong></div>
-          <div class="acct-panel kpi-card"><span>正常启用</span><strong>{{ counts.active }}</strong></div>
-          <div class="acct-panel kpi-card"><span>已停用</span><strong>{{ counts.disabled }}</strong></div>
-          <div class="acct-panel kpi-card"><span>超级管理员</span><strong>{{ counts.super }}</strong></div>
+          <button
+            type="button"
+            :class="['acct-panel', 'kpi-card', { active: filter === 'all' && roleFilter === 'all' }]"
+            @click="applyKpiFilter('all')"
+          >
+            <span>账号总数</span>
+            <strong>{{ counts.total }}</strong>
+          </button>
+          <button
+            type="button"
+            :class="['acct-panel', 'kpi-card', { active: filter === 'active' }]"
+            @click="applyKpiFilter('active')"
+          >
+            <span>正常启用</span>
+            <strong class="is-success">{{ counts.active }}</strong>
+          </button>
+          <button
+            type="button"
+            :class="['acct-panel', 'kpi-card', { active: filter === 'disabled' }]"
+            @click="applyKpiFilter('disabled')"
+          >
+            <span>已停用</span>
+            <strong :class="counts.disabled > 0 ? 'is-danger' : ''">{{ counts.disabled }}</strong>
+          </button>
+          <button
+            type="button"
+            :class="['acct-panel', 'kpi-card', { active: roleFilter === 'super_admin' }]"
+            @click="applyKpiFilter('super')"
+          >
+            <span>超级管理员</span>
+            <strong class="is-info">{{ counts.super }}</strong>
+          </button>
         </div>
 
         <section class="acct-panel content-card">
@@ -348,6 +456,9 @@ async function toggle(i: Account) {
             <div class="input-box">
               <Icon name="search" :size="14" class="search-icon" />
               <input v-model="search" type="search" placeholder="搜索用户名或显示名称…" aria-label="搜索成员" />
+              <button v-if="search" type="button" class="input-clear" aria-label="清空搜索" @click="search = ''">
+                <Icon name="x" :size="12" />
+              </button>
             </div>
             <AppSelect
               v-model="roleFilter"
@@ -364,7 +475,14 @@ async function toggle(i: Account) {
             <button class="acct-btn acct-btn-primary" type="button" @click="openCreate">+ 新建账号</button>
           </div>
 
-          <p v-if="loading" class="muted-small table-note">读取成员列表中…</p>
+          <div v-if="loading" class="sk-table" role="status" aria-label="读取成员列表中">
+            <div v-for="n in 4" :key="n" class="sk-row">
+              <span class="sk-line sk-w30"></span>
+              <span class="sk-line sk-w28"></span>
+              <span class="sk-line sk-w14"></span>
+              <span class="sk-line sk-w20"></span>
+            </div>
+          </div>
           <div v-else class="acct-table-scroll">
             <table class="acct-table">
               <thead>
@@ -395,12 +513,21 @@ async function toggle(i: Account) {
                     </div>
                   </td>
                   <td>
-                    <span :class="['acct-badge', i.active ? 'success' : 'danger']">{{ i.active ? '启用中' : '已停用' }}</span>
+                    <span :class="['acct-badge', i.active ? 'success' : 'danger']">
+                      <span class="badge-dot" aria-hidden="true"></span>
+                      <span>{{ i.active ? '启用中' : '已停用' }}</span>
+                    </span>
                   </td>
                   <td>
                     <div class="row-actions">
                       <button class="acct-btn acct-btn-sm" type="button" @click="openEdit(i)">编辑 / 重置密码</button>
-                      <button class="acct-btn acct-btn-sm" type="button" @click="toggle(i)">{{ i.active ? '停用' : '启用' }}</button>
+                      <button
+                        :class="['acct-btn', 'acct-btn-sm', i.active ? 'acct-btn-danger-ghost' : 'acct-btn-success-ghost']"
+                        type="button"
+                        @click="toggle(i)"
+                      >
+                        {{ i.active ? '停用' : '启用' }}
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -416,8 +543,13 @@ async function toggle(i: Account) {
 
     <div v-if="modal" class="modal-backdrop" @click.self="modal = false">
       <form class="modal" @submit.prevent="saveAccount">
-        <button type="button" class="modal-close" aria-label="关闭弹窗" @click="modal = false">×</button>
-        <h2>{{ editing ? '编辑账号与角色' : '新建业务账号' }}</h2>
+        <div class="modal-head">
+          <h2>{{ editing ? '编辑账号与角色' : '新建业务账号' }}</h2>
+          <button type="button" class="modal-close" aria-label="关闭弹窗" @click="modal = false">
+            <Icon name="x" :size="16" />
+          </button>
+        </div>
+
         <div class="form-grid">
           <div class="field">
             <label for="m-username">登录账号</label>
@@ -435,16 +567,34 @@ async function toggle(i: Account) {
             <label for="m-password">{{ editing ? '重置密码（留空则不修改）' : '初始密码（至少 12 位）' }}</label>
             <div class="password-inline">
               <div class="input-box">
-                <input id="m-password" v-model="form.password" type="password" :required="!editing" minlength="12" placeholder="输入或点击右侧生成强密码" />
+                <input
+                  id="m-password"
+                  v-model="form.password"
+                  :type="showModalPwd ? 'text' : 'password'"
+                  :required="!editing"
+                  minlength="12"
+                  placeholder="输入或点击右侧生成强密码"
+                />
+                <button
+                  v-if="form.password"
+                  type="button"
+                  class="pwd-toggle-btn"
+                  @click="showModalPwd = !showModalPwd"
+                >
+                  {{ showModalPwd ? '隐藏' : '显示' }}
+                </button>
               </div>
               <button class="acct-btn" type="button" @click="generatedPassword">生成强密码</button>
+              <button v-if="form.password" class="acct-btn" type="button" @click="copyModalPassword">
+                {{ copiedPwd ? '已复制' : '复制' }}
+              </button>
             </div>
           </div>
         </div>
 
         <fieldset class="role-fieldset">
-          <legend>角色分配</legend>
-          <label v-for="r in roles" :key="r" class="role-check">
+          <legend>角色分配（至少选 1 项）</legend>
+          <label v-for="r in roles" :key="r" :class="['role-check', { 'is-checked': form.roles.includes(r) }]">
             <input v-model="form.roles" type="checkbox" :value="r" />
             <span>{{ labels[r] }}</span>
           </label>
@@ -452,7 +602,9 @@ async function toggle(i: Account) {
 
         <div class="card-footer modal-footer">
           <button class="acct-btn" type="button" @click="modal = false">取消</button>
-          <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">保存账号变更</button>
+          <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">
+            {{ busy ? '保存中…' : '保存账号变更' }}
+          </button>
         </div>
       </form>
     </div>
@@ -465,16 +617,15 @@ async function toggle(i: Account) {
   width: 100%;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 268px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
 
 .acct-panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  box-shadow: none;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: var(--radius-panel, 12px);
 }
 
 .acct-btn {
@@ -484,35 +635,50 @@ async function toggle(i: Account) {
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #0f172a);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .acct-btn:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: var(--color-surface-subtle, #f1f5f9);
   border-color: #94a3b8;
 }
 .acct-btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--color-primary, #2563eb);
+  border-color: var(--color-primary, #2563eb);
+  color: var(--color-on-primary, #ffffff);
   font-weight: 600;
 }
 .acct-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover, #1d4ed8);
+  border-color: var(--color-primary-hover, #1d4ed8);
 }
 .acct-btn-sm {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip, 6px);
+}
+.acct-btn-danger-ghost {
+  border-color: var(--color-danger-border, #fecaca);
+  color: var(--color-danger, #b91c1c);
+}
+.acct-btn-danger-ghost:hover:not(:disabled) {
+  background: var(--color-danger-bg, #fef2f2);
+  border-color: #fca5a5;
+}
+.acct-btn-success-ghost {
+  border-color: var(--color-success-border, #a7f3d0);
+  color: var(--color-success, #047857);
+}
+.acct-btn-success-ghost:hover:not(:disabled) {
+  background: var(--color-success-bg, #ecfdf5);
 }
 .acct-btn:disabled {
   opacity: 0.5;
@@ -523,41 +689,62 @@ async function toggle(i: Account) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.45;
   border: 1px solid transparent;
   white-space: nowrap;
 }
-.acct-badge.info { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
-.acct-badge.success { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.acct-badge.danger { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.acct-badge.info {
+  background: var(--color-info-bg, #eff6ff);
+  color: var(--color-primary, #2563eb);
+  border-color: var(--color-info-border, #bfdbfe);
+}
+.acct-badge.success {
+  background: var(--color-success-bg, #ecfdf5);
+  color: var(--color-success, #047857);
+  border-color: var(--color-success-border, #a7f3d0);
+}
+.acct-badge.danger {
+  background: var(--color-danger-bg, #fef2f2);
+  color: var(--color-danger, #b91c1c);
+  border-color: var(--color-danger-border, #fecaca);
+}
 
+/* 左侧身份与导航 */
 .account-sidebar {
-  padding: 18px;
+  padding: 20px 16px 16px;
   position: sticky;
   top: 16px;
+  overflow: hidden;
 }
 .identity-card {
   text-align: center;
   display: grid;
   gap: 5px;
   padding-bottom: 16px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
 }
 .avatar-circle {
-  width: 60px;
-  height: 60px;
+  width: 64px;
+  height: 64px;
   margin: 0 auto 4px;
   border-radius: 50%;
   overflow: hidden;
   display: grid;
   place-items: center;
   color: #ffffff;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
 }
 .avatar-circle img,
 .large-avatar img,
@@ -575,13 +762,13 @@ async function toggle(i: Account) {
 .preset-5 { background: #334155; }
 
 .identity-card strong {
-  font-size: 15px;
-  color: #0f172a;
+  font-size: 15.5px;
+  color: var(--color-text, #0f172a);
 }
 .identity-card small {
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 .role-list {
   display: flex;
@@ -590,7 +777,7 @@ async function toggle(i: Account) {
 }
 .identity-card .role-list {
   justify-content: center;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 
 .account-sidebar nav {
@@ -599,7 +786,7 @@ async function toggle(i: Account) {
   margin-top: 14px;
 }
 .nav-group-label {
-  color: #64748b;
+  color: #94a3b8;
   font-size: 11px;
   font-weight: 600;
   margin: 10px 8px 3px;
@@ -617,76 +804,107 @@ async function toggle(i: Account) {
   padding: 8px 10px;
   text-align: left;
   border-radius: 8px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 .side-nav-btn:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-text, #0f172a);
 }
 .side-nav-btn.selected {
-  background: #eff6ff;
-  color: #2563eb;
-  border-color: #bfdbfe;
+  background: var(--color-selected, #eff6ff);
+  color: var(--color-primary, #2563eb);
+  border-color: var(--color-primary-border, #bfdbfe);
   font-weight: 600;
 }
+.nav-arrow {
+  opacity: 0.45;
+}
+.side-nav-btn.selected .nav-arrow {
+  opacity: 1;
+}
 
+/* 右侧主区 */
 .account-main {
   min-width: 0;
   display: grid;
   gap: 16px;
 }
 .acct-eyebrow {
-  display: inline-block;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #2563eb;
-  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary, #2563eb);
 }
 .account-header h1 {
-  margin: 3px 0 4px;
-  font-size: 21px;
+  margin: 4px 0 4px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  color: #0f172a;
+  letter-spacing: -0.02em;
+  color: var(--color-text, #0f172a);
 }
 .account-header p {
   margin: 0;
-  font-size: 13.5px;
-  color: #475569;
+  font-size: 13px;
+  color: var(--color-muted, #64748b);
 }
 
 .acct-alert {
-  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 11px 14px;
-  border-radius: 8px;
+  border-radius: 9px;
   font-size: 13px;
+  font-weight: 500;
 }
 .acct-alert.danger {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: var(--color-danger-bg, #fef2f2);
+  border: 1px solid var(--color-danger-border, #fecaca);
   border-left: 4px solid #dc2626;
-  color: #b91c1c;
+  color: var(--color-danger, #b91c1c);
 }
 .acct-alert.success {
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  background: var(--color-success-bg, #ecfdf5);
+  border: 1px solid var(--color-success-border, #a7f3d0);
   border-left: 4px solid #047857;
-  color: #047857;
+  color: var(--color-success, #047857);
 }
+.alert-close {
+  border: 0;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.7;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 3px;
+}
+.alert-close:hover { opacity: 1; }
 
 .content-card {
   padding: 22px;
   display: grid;
   gap: 16px;
 }
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .content-card h2 {
   margin: 0;
   font-size: 15.5px;
-  font-weight: 600;
-  color: #0f172a;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
 }
 
 .avatar-workspace {
@@ -694,26 +912,26 @@ async function toggle(i: Account) {
   gap: 18px;
   align-items: center;
   padding: 16px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  border-radius: 10px;
   flex-wrap: wrap;
 }
 .large-avatar {
-  width: 68px;
-  height: 68px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   overflow: hidden;
   flex-shrink: 0;
   display: grid;
   place-items: center;
   color: #ffffff;
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 700;
 }
 .preset-list {
   display: flex;
-  gap: 8px;
+  gap: 9px;
   margin: 10px 0 6px;
 }
 .preset-dot {
@@ -722,9 +940,11 @@ async function toggle(i: Account) {
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
+  transition: transform 140ms ease;
 }
+.preset-dot:hover { transform: scale(1.1); }
 .preset-dot.active {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--color-primary, #2563eb);
   outline-offset: 2px;
 }
 
@@ -737,35 +957,36 @@ async function toggle(i: Account) {
   display: grid;
   gap: 5px;
 }
-.field.wide {
+.field.wide,
+.wide {
   grid-column: 1 / -1;
 }
 .field label {
   font-size: 12.5px;
-  font-weight: 500;
-  color: #475569;
+  font-weight: 600;
+  color: var(--color-secondary, #475569);
 }
 
 .input-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border-radius: var(--radius-control, 8px);
   padding: 0 11px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input-box:focus-within {
-  border-color: #2563eb;
+  border-color: var(--color-primary, #2563eb);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 .input-box.disabled {
-  background: #f1f5f9;
-  border-color: rgba(15, 23, 42, 0.09);
+  background: var(--color-surface-subtle, #f1f5f9);
+  border-color: var(--color-border, rgba(15, 23, 42, 0.08));
 }
 .search-icon {
-  color: #64748b;
+  color: #94a3b8;
   flex-shrink: 0;
 }
 .input-box input {
@@ -776,7 +997,7 @@ async function toggle(i: Account) {
   box-shadow: none;
   background: transparent;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   padding: 8px 0;
 }
 .input-box input:focus,
@@ -786,8 +1007,52 @@ async function toggle(i: Account) {
   box-shadow: none;
 }
 .input-box input:disabled {
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   cursor: not-allowed;
+}
+.input-clear {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-muted, #64748b);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pwd-toggle-btn {
+  border: 0;
+  background: transparent;
+  color: var(--color-primary, #2563eb);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 2px 4px;
+}
+
+.pwd-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-muted, #64748b);
+  font-size: 12px;
+  font-weight: 500;
+}
+.check-pill.is-ok {
+  background: var(--color-success-bg, #ecfdf5);
+  color: var(--color-success, #047857);
+  font-weight: 600;
 }
 
 .permissions-box {
@@ -795,17 +1060,17 @@ async function toggle(i: Account) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 12px 14px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  padding: 13px 14px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  border-radius: 10px;
 }
-.permissions-box > span:first-child {
+.perm-box-title {
   width: 100%;
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
-  margin-bottom: 2px;
+  color: var(--color-secondary, #475569);
+  margin-bottom: 3px;
 }
 
 .card-footer {
@@ -814,9 +1079,10 @@ async function toggle(i: Account) {
   justify-content: flex-end;
   gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
 }
 
+/* 成员管理 */
 .account-management {
   display: grid;
   gap: 16px;
@@ -827,21 +1093,35 @@ async function toggle(i: Account) {
   gap: 12px;
 }
 .kpi-card {
+  text-align: left;
   padding: 14px 16px;
   display: grid;
   gap: 4px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.kpi-card:hover {
+  border-color: var(--color-primary-border, #bfdbfe);
+  box-shadow: var(--shadow-card-hover, 0 4px 12px rgba(15, 23, 42, 0.05));
+}
+.kpi-card.active {
+  border-color: var(--color-primary, #2563eb);
+  background: #fafcff;
 }
 .kpi-card span {
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   font-size: 12px;
   font-weight: 500;
 }
 .kpi-card strong {
   font-size: 22px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   font-variant-numeric: tabular-nums;
 }
+.kpi-card strong.is-success { color: var(--color-success, #047857); }
+.kpi-card strong.is-danger { color: var(--color-danger, #b91c1c); }
+.kpi-card strong.is-info { color: var(--color-primary, #2563eb); }
 
 .toolbar {
   display: grid;
@@ -849,15 +1129,37 @@ async function toggle(i: Account) {
   gap: 10px;
   align-items: center;
 }
-.table-note {
-  padding: 16px 0;
-  text-align: center;
+
+.sk-table {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0;
 }
+.sk-row {
+  display: flex;
+  gap: 14px;
+}
+.sk-line {
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: acct-shimmer 1.4s infinite;
+}
+.sk-w14 { width: 14%; }
+.sk-w20 { width: 20%; }
+.sk-w28 { width: 28%; }
+.sk-w30 { width: 30%; }
+@keyframes acct-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 .acct-table-scroll {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: 9px;
 }
 .acct-table {
   width: 100%;
@@ -868,23 +1170,23 @@ async function toggle(i: Account) {
 .acct-table thead th {
   text-align: left;
   padding: 10px 14px;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-canvas, #f8fafc);
+  color: var(--color-secondary, #475569);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
 }
 .acct-table tbody td {
   padding: 12px 14px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
   vertical-align: middle;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .acct-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .acct-table tbody tr:hover td {
-  background: #f8fafc;
+  background: #fafcff;
 }
 
 .member-cell {
@@ -907,13 +1209,13 @@ async function toggle(i: Account) {
 .member-cell strong {
   display: block;
   font-size: 13.5px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .member-cell small {
   display: block;
   font-size: 12px;
-  color: #64748b;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--color-muted, #64748b);
+  font-family: var(--font-mono);
 }
 .row-actions {
   display: flex;
@@ -922,10 +1224,11 @@ async function toggle(i: Account) {
 }
 .empty-row {
   text-align: center;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   padding: 24px;
 }
 
+/* 弹窗 */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -933,73 +1236,94 @@ async function toggle(i: Account) {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.42);
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(2px);
 }
 .modal {
   position: relative;
-  width: min(100%, 580px);
+  width: min(100%, 600px);
   padding: 22px 24px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 12px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border-radius: 14px;
+  box-shadow: var(--shadow-floating, 0 12px 32px rgba(15, 23, 42, 0.18));
   display: grid;
   gap: 16px;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .modal h2 {
   margin: 0;
   font-size: 17px;
-  font-weight: 600;
-  color: #0f172a;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
 }
 .modal-close {
-  position: absolute;
-  right: 16px;
-  top: 14px;
+  width: 30px;
+  height: 30px;
   border: 0;
   background: transparent;
-  font-size: 20px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
 }
 .modal-close:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-text, #0f172a);
 }
 .password-inline {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .password-inline .input-box {
-  flex: 1;
+  flex: 1 1 220px;
 }
 .role-fieldset {
   margin: 0;
   padding: 13px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
-  background: #f8fafc;
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: 10px;
+  background: var(--color-canvas, #f8fafc);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px 12px;
+  gap: 8px 12px;
 }
 .role-fieldset legend {
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
+  color: var(--color-secondary, #475569);
   padding: 0 6px;
 }
 .role-check {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.role-check:hover {
+  background: var(--color-surface, #ffffff);
+}
+.role-check.is-checked {
+  background: var(--color-selected, #eff6ff);
+  border-color: var(--color-primary-border, #bfdbfe);
+  color: var(--color-primary, #2563eb);
+  font-weight: 600;
 }
 .role-check input {
-  accent-color: #2563eb;
+  accent-color: var(--color-primary, #2563eb);
 }
 .modal-footer {
   margin-top: 0;
@@ -1013,7 +1337,7 @@ async function toggle(i: Account) {
 }
 .muted-small {
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   margin: 0;
 }
 

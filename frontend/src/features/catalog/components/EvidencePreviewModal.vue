@@ -1,194 +1,68 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { specLabel, type CatalogDocument, type CatalogEvidencePreviewResponse, type CatalogSpecification } from '../types'
-import { catalogClient } from '../../../services/catalog'
-import { resolveBaseUrl } from '../../../services/analytics'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { CatalogEvidencePreviewResponse, CatalogSpecification } from '../types'
+import { fetchEvidencePreview } from '../../../services/catalog'
 
 const props = defineProps<{
   open: boolean
-  skuId?: string
+  skuId: string
   spec: CatalogSpecification | null
-  document: CatalogDocument | null
   allSpecs: CatalogSpecification[]
-  skuName: string
-  modelCode: string
 }>()
 
 const emit = defineEmits<{
   close: []
-  'select-spec': [spec: CatalogSpecification]
-  'ask-manual': []
+  selectSpec: [attributeId: string]
+  consultManual: []
 }>()
 
-type ZoomMode = 'fit' | '75' | '100' | '125'
-type ViewMode = 'layout' | 'ocr'
-
-const zoom = ref<ZoomMode>('100')
-const viewMode = ref<ViewMode>('layout')
+const loading = ref(false)
+const data = ref<CatalogEvidencePreviewResponse | null>(null)
+const currentPage = ref<number>(1)
+const viewMode = ref<'layout' | 'ocr'>('layout')
 const showHighlight = ref(true)
-const currentPage = ref(1)
-const copiedSha = ref(false)
-const canvasRef = ref<HTMLElement | null>(null)
-const serverPreview = ref<CatalogEvidencePreviewResponse | null>(null)
-let previewAbort: AbortController | null = null
+const zoom = ref<number>(100)
+const imageFailed = ref(false)
+const canvasWrap = ref<HTMLElement>()
+let abortController: AbortController | null = null
 
-async function fetchServerPreview(pageOverride?: number) {
-  if (!props.open || !props.skuId) return
-  previewAbort?.abort()
-  previewAbort = new AbortController()
+const activeHighlights = computed(() =>
+  (data.value?.highlights ?? []).filter(item => item.page === currentPage.value),
+)
+
+const isVisualAvailable = computed(() =>
+  Boolean(data.value?.original_available && data.value?.render?.signed_url && !imageFailed.value),
+)
+
+async function loadPreview(spec: CatalogSpecification, page?: number) {
+  abortController?.abort()
+  abortController = new AbortController()
+  loading.value = true
+  imageFailed.value = false
   try {
-    serverPreview.value = await catalogClient.evidencePreview(
-      props.skuId,
-      {
-        attribute_id: props.spec?.id ?? null,
-        document_id: props.document?.document_id ?? props.document?.id ?? null,
-        page: pageOverride ?? props.spec?.page_start ?? null,
-      },
-      previewAbort.signal,
-    )
-  } catch {
-    serverPreview.value = null
+    const result = await fetchEvidencePreview(props.skuId, spec, props.allSpecs, page, abortController.signal)
+    data.value = result
+    currentPage.value = result.document.current_page ?? spec.page_start ?? 1
+    viewMode.value = result.original_available && result.render ? 'layout' : 'ocr'
+    await nextTick()
+    scrollHighlightIntoView()
+  } catch (error) {
+    if ((error as Error).name !== 'AbortError') imageFailed.value = true
+  } finally {
+    loading.value = false
   }
 }
 
-const docTitle = computed(() =>
-  props.document?.title || props.spec?.source_title || '关联技术手册'
-)
-
-const docSha256 = computed(() =>
-  props.document?.sha256 || props.spec?.source_document_sha256 || null
-)
-
-const shortSha256 = computed(() =>
-  docSha256.value ? `${docSha256.value.slice(0, 12)}…${docSha256.value.slice(-6)}` : null
-)
-
-const officialUrl = computed(() =>
-  props.spec?.source_url || props.document?.source_url || null
-)
-
-const relatedSpecs = computed(() => {
-  const docId = props.document?.document_id || props.document?.id || props.spec?.document_id
-  const docTitleMatch = props.document?.title || props.spec?.source_title
-  const docSha = docSha256.value
-  return props.allSpecs.filter((item) => {
-    if (item.quality !== 'known') return false
-    if (!item.source_title && !item.source_excerpt) return false
-    if (docSha && item.source_document_sha256 && item.source_document_sha256 === docSha) return true
-    if (docId && item.document_id && item.document_id === docId) return true
-    if (docTitleMatch && item.source_title === docTitleMatch) return true
-    return !props.document
-  })
-})
-
-const availablePages = computed(() => {
-  const pages = new Set<number>()
-  if (props.spec?.page_start) {
-    const start = props.spec.page_start
-    const end = props.spec.page_end && props.spec.page_end >= start ? props.spec.page_end : start
-    for (let p = start; p <= Math.min(end, start + 20); p += 1) pages.add(p)
-  }
-  for (const s of relatedSpecs.value) {
-    if (s.page_start) pages.add(s.page_start)
-  }
-  if (!pages.size) pages.add(1)
-  return [...pages].sort((a, b) => a - b)
-})
-
-const totalPages = computed(() => {
-  const maxListed = availablePages.value[availablePages.value.length - 1] ?? 1
-  return Math.max(props.document?.page_count ?? 0, maxListed)
-})
-
-const previewImageUrl = computed(() => {
-  if (serverPreview.value?.render?.signed_url) {
-    return `${resolveBaseUrl()}${serverPreview.value.render.signed_url}`
-  }
-  return props.spec?.preview_image_url || props.document?.preview_url || null
-})
-
-const isOriginalAvailable = computed(() =>
-  Boolean((serverPreview.value?.original_available || props.document?.original_available) && previewImageUrl.value)
-)
-
-const activeBbox = computed<[number, number, number, number] | null>(() => {
-  const fromServer = serverPreview.value?.highlights?.[0]?.bbox
-  if (fromServer && fromServer.length === 4) return fromServer
-  if (props.spec?.bbox && props.spec.bbox.length === 4) return props.spec.bbox
-  return null
-})
-
-const activeMode = computed<'A' | 'B' | 'C'>(() => {
-  if (!isOriginalAvailable.value) return 'C'
-  if (activeBbox.value) return 'A'
-  return 'B'
-})
-
-const bboxStyle = computed(() => {
-  const bbox = activeBbox.value
-  if (!bbox || bbox.length !== 4) return {}
-  const [x1, y1, x2, y2] = bbox
-  const isNormalized = x2 <= 1 && y2 <= 1
-  const left = isNormalized ? `${x1 * 100}%` : `${x1}px`
-  const top = isNormalized ? `${y1 * 100}%` : `${y1}px`
-  const width = isNormalized ? `${Math.max(2, (x2 - x1) * 100)}%` : `${Math.max(16, x2 - x1)}px`
-  const height = isNormalized ? `${Math.max(2, (y2 - y1) * 100)}%` : `${Math.max(16, y2 - y1)}px`
-  return { left, top, width, height }
-})
-
-const zoomScale = computed(() => {
-  if (zoom.value === '75') return 0.75
-  if (zoom.value === '125') return 1.25
-  return 1
-})
-
-const pageSpecs = computed(() =>
-  relatedSpecs.value.filter(s => (s.page_start ?? 1) === currentPage.value)
-)
-
-watch(() => [props.open, props.spec?.id, props.document?.id], () => {
-  if (!props.open) {
-    previewAbort?.abort()
-    return
-  }
-  currentPage.value = props.spec?.page_start ?? availablePages.value[0] ?? 1
-  copiedSha.value = false
-  void fetchServerPreview(currentPage.value)
-}, { immediate: true })
-
-watch(currentPage, (next, prev) => {
-  if (props.open && next !== prev) {
-    void fetchServerPreview(next)
-  }
-})
-
-function prevPage() {
-  const idx = availablePages.value.indexOf(currentPage.value)
-  if (idx > 0) {
-    currentPage.value = availablePages.value[idx - 1]
-  } else if (currentPage.value > 1) {
-    currentPage.value -= 1
-  }
+function scrollHighlightIntoView() {
+  const firstBox = canvasWrap.value?.querySelector<HTMLElement>('.evidence-bbox')
+  firstBox?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
 }
 
-function nextPage() {
-  const idx = availablePages.value.indexOf(currentPage.value)
-  if (idx >= 0 && idx < availablePages.value.length - 1) {
-    currentPage.value = availablePages.value[idx + 1]
-  } else if (currentPage.value < totalPages.value) {
-    currentPage.value += 1
-  }
-}
-
-async function copySha() {
-  if (!docSha256.value) return
-  try {
-    await navigator.clipboard.writeText(docSha256.value)
-    copiedSha.value = true
-    window.setTimeout(() => { copiedSha.value = false }, 1800)
-  } catch {
-    copiedSha.value = false
-  }
+function changePage(delta: number) {
+  if (!props.spec || !data.value) return
+  const maxPage = data.value.document.page_count ?? Math.max(currentPage.value + 1, 1)
+  const next = Math.min(Math.max(1, currentPage.value + delta), maxPage)
+  if (next !== currentPage.value) void loadPreview(props.spec, next)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -196,226 +70,176 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     emit('close')
-  } else if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    prevPage()
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    nextPage()
   }
 }
 
+watch(
+  () => [props.open, props.spec?.id] as const,
+  ([isOpen, specId]) => {
+    if (isOpen && props.spec && specId) {
+      zoom.value = 100
+      showHighlight.value = true
+      void loadPreview(props.spec, props.spec.page_start ?? 1)
+    } else if (!isOpen) {
+      abortController?.abort()
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  abortController?.abort()
+  window.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open"
-      class="epm-backdrop"
+      class="evidence-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="epm-title"
+      aria-labelledby="evidence-modal-title"
       @click.self="emit('close')"
     >
-      <div class="epm-shell">
-        <header class="epm-toolbar">
-          <div class="epm-title-wrap">
-            <span class="epm-badge">知识库溯源</span>
-            <h2 id="epm-title" class="epm-title" :title="docTitle">{{ docTitle }}</h2>
+      <div class="evidence-modal-shell">
+        <header class="evidence-modal-header">
+          <div class="evidence-header-meta">
+            <span class="evidence-pill" :class="data?.original_available ? 'is-ok' : 'is-degraded'">
+              {{ data?.original_available ? '本地知识库原件' : '受控摘录降级视图' }}
+            </span>
+            <h2 id="evidence-modal-title">{{ data?.document.title ?? spec?.source_title ?? '来源核验' }}</h2>
+            <code v-if="data?.document.sha256_short" class="evidence-sha">SHA-256: {{ data.document.sha256_short }}</code>
           </div>
-
-          <div class="epm-controls">
-            <div class="epm-group" role="group" aria-label="页码切换">
-              <button type="button" class="epm-ctrl-btn" :disabled="currentPage <= 1" aria-label="上一页" @click="prevPage">‹</button>
-              <span class="epm-page-ind">第 {{ currentPage }} / {{ totalPages }} 页</span>
-              <button type="button" class="epm-ctrl-btn" :disabled="currentPage >= totalPages" aria-label="下一页" @click="nextPage">›</button>
+          <div class="evidence-toolbar">
+            <div v-if="isVisualAvailable" class="evidence-seg">
+              <button type="button" :class="{ active: viewMode === 'layout' }" @click="viewMode = 'layout'">原件版面</button>
+              <button type="button" :class="{ active: viewMode === 'ocr' }" @click="viewMode = 'ocr'">OCR 文本</button>
             </div>
-
-            <div v-if="activeMode !== 'C'" class="epm-group" role="group" aria-label="缩放比例">
-              <button
-                v-for="mode in (['fit', '75', '100', '125'] as const)"
-                :key="mode"
-                type="button"
-                class="epm-ctrl-btn"
-                :class="{ 'is-active': zoom === mode }"
-                @click="zoom = mode"
-              >
-                {{ mode === 'fit' ? '适应' : `${mode}%` }}
-              </button>
+            <div v-if="isVisualAvailable && viewMode === 'layout'" class="evidence-zoom">
+              <button type="button" aria-label="缩小" @click="zoom = Math.max(75, zoom - 25)">−</button>
+              <span>{{ zoom }}%</span>
+              <button type="button" aria-label="放大" @click="zoom = Math.min(150, zoom + 25)">+</button>
             </div>
-
-            <div class="epm-group" role="group" aria-label="视图模式">
-              <button type="button" class="epm-ctrl-btn" :class="{ 'is-active': viewMode === 'layout' }" @click="viewMode = 'layout'">版面视图</button>
-              <button type="button" class="epm-ctrl-btn" :class="{ 'is-active': viewMode === 'ocr' }" @click="viewMode = 'ocr'">OCR 文本</button>
-            </div>
-
-            <button
-              v-if="activeMode === 'A'"
-              type="button"
-              class="epm-ctrl-btn epm-highlight-toggle"
-              :class="{ 'is-active': showHighlight }"
-              @click="showHighlight = !showHighlight"
-            >
-              {{ showHighlight ? '隐藏高亮框' : '显示高亮框' }}
-            </button>
-
-            <button type="button" class="epm-close-btn" aria-label="关闭溯源预览" @click="emit('close')">✕</button>
+            <label v-if="isVisualAvailable && activeHighlights.length" class="evidence-toggle">
+              <input v-model="showHighlight" type="checkbox" />
+              <span>高亮框选</span>
+            </label>
+            <button type="button" class="evidence-close" aria-label="关闭预览弹窗" @click="emit('close')">✕</button>
           </div>
         </header>
 
-        <div class="epm-body">
-          <div ref="canvasRef" class="epm-canvas">
-            <!-- Mode A / B: Authorized original page preview -->
-            <template v-if="activeMode !== 'C' && viewMode === 'layout'">
-              <div class="epm-page-sheet" :style="zoom === 'fit' ? { width: '100%' } : { transform: `scale(${zoomScale})`, transformOrigin: 'top center' }">
-                <img :src="previewImageUrl!" :alt="`${docTitle} 第 ${currentPage} 页`" class="epm-page-img" />
-                <div v-if="activeMode === 'A' && showHighlight && spec" class="epm-bbox" :style="bboxStyle">
-                  <span class="epm-bbox-tag">
-                    {{ spec.label }}: {{ specLabel(spec) }}
-                  </span>
-                </div>
-              </div>
-              <div v-if="activeMode === 'B' && spec?.source_excerpt" class="epm-mode-b-excerpt">
-                <span class="epm-excerpt-label">第 {{ currentPage }} 页命中摘录（无坐标框）</span>
-                <p>{{ spec.source_excerpt }}</p>
-              </div>
-            </template>
+        <div class="evidence-modal-body">
+          <section ref="canvasWrap" class="evidence-stage">
+            <div v-if="loading" class="evidence-loading" role="status">正在加载原件页与溯源坐标…</div>
 
-            <!-- OCR Text view (works for all modes) -->
-            <template v-else-if="viewMode === 'ocr'">
-              <div class="epm-ocr-sheet">
-                <div class="epm-ocr-head">
-                  <span>OCR 文本摘录 · 第 {{ currentPage }} 页</span>
-                  <span class="epm-mono">{{ skuName }} ({{ modelCode }})</span>
-                </div>
-                <div v-if="spec?.source_excerpt" class="epm-ocr-hit">
-                  <div class="epm-ocr-hit-meta">
-                    <strong>{{ spec.label }}</strong>
-                    <span class="epm-mono">{{ specLabel(spec) }}</span>
-                  </div>
-                  <p>{{ spec.source_excerpt }}</p>
-                </div>
-                <div v-if="pageSpecs.length" class="epm-ocr-list">
-                  <p class="epm-ocr-sub">本页其他已核验摘录</p>
-                  <article
-                    v-for="item in pageSpecs"
-                    :key="item.id"
-                    class="epm-ocr-item"
-                    :class="{ 'is-current': spec?.id === item.id }"
-                    @click="emit('select-spec', item)"
-                  >
-                    <strong>{{ item.label }} · {{ specLabel(item) }}</strong>
-                    <p>{{ item.source_excerpt || item.source_title }}</p>
-                  </article>
-                </div>
-                <p v-else-if="!spec?.source_excerpt" class="epm-empty-note">当前页暂无可展示的 OCR 摘录文本。</p>
-              </div>
-            </template>
-
-            <!-- Mode C: Controlled excerpt fallback when original_available is false -->
-            <template v-else>
-              <div class="epm-controlled-card">
-                <div class="epm-controlled-banner">
-                  <span class="epm-lock-badge">受控摘录模式</span>
-                  <span>目录关联不直接授予 PDF 原件整页预览权限；以下展示已登记的核验摘录与定位元数据。</span>
-                </div>
-
-                <div v-if="spec" class="epm-controlled-excerpt">
-                  <div class="epm-controlled-meta">
-                    <span class="epm-spec-pill">{{ spec.label }}</span>
-                    <span class="epm-val-mono">{{ specLabel(spec) }}</span>
-                    <span v-if="spec.page_start" class="epm-page-pill">
-                      PDF 第 {{ spec.page_start }}{{ spec.page_end && spec.page_end !== spec.page_start ? `–${spec.page_end}` : '' }} 页
-                    </span>
-                  </div>
-                  <blockquote class="epm-quote">
-                    {{ spec.source_excerpt || '该参数已登记来源标题，暂无展开摘录片段。' }}
-                  </blockquote>
-                </div>
-                <div v-else class="epm-controlled-excerpt">
-                  <p class="epm-doc-basis">{{ document?.basis || '已关联该技术资料，点击右侧任意参数项可查看具体摘录与页码定位。' }}</p>
-                </div>
-
-                <div class="epm-fingerprint-row">
-                  <div>
-                    <span class="epm-fp-label">文档来源</span>
-                    <span class="epm-fp-val">{{ docTitle }}</span>
-                  </div>
-                  <div v-if="shortSha256">
-                    <span class="epm-fp-label">SHA-256 指纹</span>
-                    <span class="epm-fp-val epm-mono">{{ shortSha256 }}</span>
-                    <button type="button" class="epm-mini-btn" @click="copySha">{{ copiedSha ? '已复制 ✓' : '复制' }}</button>
-                  </div>
-                </div>
-
-                <div class="epm-controlled-actions">
-                  <button type="button" class="epm-primary-btn" @click="emit('ask-manual'); emit('close')">
-                    发起 AI 手册核验
-                  </button>
-                  <a
-                    v-if="officialUrl"
-                    :href="officialUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="epm-secondary-btn"
-                  >
-                    访问官网原文 ↗
-                  </a>
-                </div>
-              </div>
-            </template>
-          </div>
-
-          <!-- Right Inspector Panel -->
-          <aside class="epm-inspector">
-            <div class="epm-insp-section">
-              <div class="epm-insp-head">
-                <h3>当前核验字段</h3>
-                <span v-if="spec?.confidence != null" class="epm-conf-badge">
-                  置信度 {{ Math.round(spec.confidence * 100) }}%
+            <template v-else-if="isVisualAvailable && viewMode === 'layout' && data?.render">
+              <div class="evidence-page-bar">
+                <button type="button" :disabled="currentPage <= 1" @click="changePage(-1)">上一页</button>
+                <span class="evidence-page-num">
+                  第 {{ currentPage }} 页{{ data.document.page_count ? ` / 共 ${data.document.page_count} 页` : '' }}
+                </span>
+                <button
+                  type="button"
+                  :disabled="!!data.document.page_count && currentPage >= data.document.page_count"
+                  @click="changePage(1)"
+                >
+                  下一页
+                </button>
+                <span v-if="data.anchor_mode === 'page_text'" class="evidence-hint">
+                  已定位至目标页（当前暂无框坐标，可切换 OCR 文本查看高亮片段）
                 </span>
               </div>
-              <div v-if="spec" class="epm-active-spec">
-                <div class="epm-active-row">
-                  <span class="epm-active-label">{{ spec.label }}</span>
-                  <span class="epm-status-ok">已核验</span>
-                </div>
-                <div class="epm-active-val">{{ specLabel(spec) }}</div>
-                <p v-if="spec.source_excerpt" class="epm-active-excerpt">{{ spec.source_excerpt }}</p>
-                <div class="epm-active-meta">
-                  <span v-if="spec.page_start" class="epm-mono">第 {{ spec.page_start }} 页</span>
-                  <a v-if="spec.source_url" :href="spec.source_url" target="_blank" rel="noopener noreferrer" class="epm-ext-link">
-                    官网核验 ↗
-                  </a>
-                </div>
+
+              <div class="evidence-canvas-frame" :style="{ width: `${zoom}%` }">
+                <img
+                  :src="data.render.signed_url"
+                  :alt="`${data.document.title} 第 ${currentPage} 页`"
+                  class="evidence-page-image"
+                  @error="imageFailed = true"
+                />
+                <template v-if="showHighlight">
+                  <div
+                    v-for="box in activeHighlights"
+                    :key="box.anchor_id"
+                    class="evidence-bbox"
+                    :style="{
+                      left: `${box.bbox[0] * 100}%`,
+                      top: `${box.bbox[1] * 100}%`,
+                      width: `${(box.bbox[2] - box.bbox[0]) * 100}%`,
+                      height: `${(box.bbox[3] - box.bbox[1]) * 100}%`,
+                    }"
+                  >
+                    <span class="evidence-bbox-tag">{{ box.label }}</span>
+                  </div>
+                </template>
               </div>
-              <p v-else class="epm-empty-note">请从下方选择一项规格参数查看对应摘录。</p>
+            </template>
+
+            <div v-else class="evidence-excerpt-card">
+              <div class="evidence-degrade-banner">
+                <strong>{{ data?.original_available ? 'OCR 文本层核验视图' : '目录关联不自动授予私有原件读取权限' }}</strong>
+                <p v-if="!data?.original_available">
+                  当前文档未开放原件直连预览或尚未完成本地归档，已为你展示受控原文摘录与校验指纹，也可直接跳转厂商官网核验。
+                </p>
+              </div>
+              <div class="evidence-excerpt-box">
+                <div class="evidence-excerpt-meta">
+                  <span>定位页码：{{ data?.document.page_start ? `第 ${data.document.page_start} 页` : '未标注页码' }}</span>
+                  <span v-if="data?.document.sha256_short">文档指纹：{{ data.document.sha256_short }}</span>
+                </div>
+                <mark class="evidence-text-mark">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无可展示的原文摘录。' }}</mark>
+              </div>
+              <div class="evidence-degrade-actions">
+                <a
+                  v-if="data?.document.official_url || spec?.source_url"
+                  class="evidence-btn-primary"
+                  :href="(data?.document.official_url || spec?.source_url) ?? '#'"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  前往厂商官网核验 ↗
+                </a>
+                <button type="button" class="evidence-btn-secondary" @click="emit('consultManual')">
+                  发起 AI 手册核验
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <aside class="evidence-inspector">
+            <div class="inspector-block">
+              <span class="inspector-label">当前核验参数</span>
+              <h3>{{ data?.attribute_label ?? spec?.label }}</h3>
+              <p class="inspector-value">{{ data?.extracted_value }}</p>
             </div>
 
-            <div class="epm-insp-section epm-insp-list-wrap">
-              <div class="epm-insp-head">
-                <h3>同文档已核验参数</h3>
-                <span class="epm-count-pill">{{ relatedSpecs.length }} 项</span>
-              </div>
-              <ul v-if="relatedSpecs.length" class="epm-spec-list">
-                <li v-for="item in relatedSpecs" :key="item.id">
-                  <button
-                    type="button"
-                    class="epm-spec-item"
-                    :class="{ 'is-active': spec?.id === item.id }"
-                    @click="emit('select-spec', item)"
-                  >
-                    <div class="epm-spec-item-top">
-                      <span class="epm-spec-item-name">{{ item.label }}</span>
-                      <span v-if="item.page_start" class="epm-spec-item-pg">P.{{ item.page_start }}</span>
-                    </div>
-                    <div class="epm-spec-item-val">{{ specLabel(item) }}</div>
+            <div class="inspector-block">
+              <span class="inspector-label">原文摘录依据</span>
+              <blockquote class="inspector-quote">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无摘录' }}</blockquote>
+              <a
+                v-if="data?.document.official_url || spec?.source_url"
+                class="inspector-ext-link"
+                :href="(data?.document.official_url || spec?.source_url) ?? '#'"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                厂商官方出处核验 ↗
+              </a>
+            </div>
+
+            <div v-if="data?.sibling_specs_in_doc.length" class="inspector-block">
+              <span class="inspector-label">同手册关联参数（点击切页）</span>
+              <ul class="inspector-siblings">
+                <li v-for="sib in data.sibling_specs_in_doc" :key="sib.attribute_id">
+                  <button type="button" @click="emit('selectSpec', sib.attribute_id)">
+                    <span>{{ sib.label }}</span>
+                    <small>{{ sib.page ? `P${sib.page}` : '摘录' }}</small>
                   </button>
                 </li>
               </ul>
-              <p v-else class="epm-empty-note">暂无同文档关联参数。</p>
             </div>
           </aside>
         </div>
@@ -425,666 +249,54 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </template>
 
 <style scoped>
-.epm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(15, 23, 42, 0.48);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.epm-shell {
-  width: min(100%, 1080px);
-  height: min(88vh, 760px);
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.epm-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-  flex-wrap: wrap;
-}
-
-.epm-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  flex: 1 1 240px;
-}
-
-.epm-badge {
-  flex-shrink: 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #1e3a8a;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-
-.epm-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #0f172a;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.epm-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.epm-group {
-  display: inline-flex;
-  align-items: center;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.epm-ctrl-btn {
-  border: 0;
-  background: transparent;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 5px 9px;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.epm-ctrl-btn:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
-.epm-ctrl-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.epm-ctrl-btn.is-active {
-  background: #eff6ff;
-  color: #2563eb;
-  font-weight: 600;
-}
-
-.epm-highlight-toggle {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #ffffff;
-}
-
-.epm-page-ind {
-  font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  color: #0f172a;
-  padding: 0 8px;
-}
-
-.epm-close-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #475569;
-  font-size: 14px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.epm-close-btn:hover {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
-.epm-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-}
-
-.epm-canvas {
-  background: #f8fafc;
-  padding: 20px;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.epm-page-sheet {
-  position: relative;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  overflow: hidden;
-  max-width: 100%;
-}
-
-.epm-page-img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-}
-
-.epm-bbox {
-  position: absolute;
-  border: 2px solid #f59e0b;
-  background: rgba(254, 243, 199, 0.32);
-  border-radius: 4px;
-  pointer-events: none;
-  animation: epmPulse 2s ease-in-out infinite;
-}
-
-.epm-bbox-tag {
-  position: absolute;
-  left: -2px;
-  bottom: calc(100% + 4px);
-  background: #f59e0b;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-@keyframes epmPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.35); }
-  50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
-}
-
-.epm-mode-b-excerpt {
-  width: 100%;
-  max-width: 680px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-left: 4px solid #f59e0b;
-  border-radius: 8px;
-  padding: 12px 14px;
-}
-
-.epm-excerpt-label {
-  display: block;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #b45309;
-  margin-bottom: 4px;
-}
-
-.epm-mode-b-excerpt p {
-  margin: 0;
-  font-size: 13px;
-  color: #0f172a;
-  line-height: 1.6;
-}
-
-.epm-controlled-card,
-.epm-ocr-sheet {
-  width: 100%;
-  max-width: 680px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.epm-controlled-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-radius: 8px;
-  font-size: 12.5px;
-  color: #92400e;
-  line-height: 1.5;
-}
-
-.epm-lock-badge {
-  flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 600;
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
-  padding: 1px 7px;
-  border-radius: 6px;
-}
-
-.epm-controlled-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.epm-spec-pill {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #0f172a;
-  background: #f1f5f9;
-  padding: 3px 10px;
-  border-radius: 6px;
-}
-
-.epm-val-mono {
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e3a8a;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-.epm-page-pill {
-  font-size: 11.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #475569;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-
-.epm-quote {
-  margin: 0;
-  padding: 14px 16px;
-  background: #fef3c7;
-  border-left: 4px solid #f59e0b;
-  border-radius: 0 8px 8px 0;
-  font-size: 13.5px;
-  color: #0f172a;
-  line-height: 1.7;
-}
-
-.epm-doc-basis {
-  margin: 0;
-  font-size: 13.5px;
-  color: #475569;
-  line-height: 1.65;
-}
-
-.epm-fingerprint-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 12.5px;
-}
-
-.epm-fingerprint-row > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.epm-fp-label {
-  color: #64748b;
-  min-width: 84px;
-}
-
-.epm-fp-val {
-  color: #0f172a;
-  font-weight: 500;
-}
-
-.epm-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-.epm-mini-btn {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
-  font-size: 11.5px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.epm-mini-btn:hover {
-  background: #f1f5f9;
-}
-
-.epm-controlled-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.epm-primary-btn {
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 8px 16px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.epm-primary-btn:hover {
-  background: #1d4ed8;
-}
-
-.epm-secondary-btn {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 8px 14px;
-  border-radius: 8px;
-  text-decoration: none;
-}
-
-.epm-secondary-btn:hover {
-  background: #f8fafc;
-  border-color: #94a3b8;
-}
-
-.epm-ocr-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
-  color: #64748b;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.epm-ocr-hit {
-  padding: 12px 14px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-left: 4px solid #f59e0b;
-  border-radius: 8px;
-}
-
-.epm-ocr-hit-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 13px;
-  color: #0f172a;
-}
-
-.epm-ocr-hit p {
-  margin: 0;
-  font-size: 13px;
-  color: #334155;
-  line-height: 1.65;
-}
-
-.epm-ocr-sub {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #64748b;
-}
-
-.epm-ocr-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.epm-ocr-item {
-  padding: 10px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.epm-ocr-item.is-current {
-  border-color: #2563eb;
-  background: #eff6ff;
-}
-
-.epm-ocr-item strong {
-  display: block;
-  font-size: 12.5px;
-  color: #0f172a;
-  margin-bottom: 4px;
-}
-
-.epm-ocr-item p {
-  margin: 0;
-  font-size: 12.5px;
-  color: #475569;
-  line-height: 1.5;
-}
-
-.epm-inspector {
-  border-left: 1px solid #e2e8f0;
-  background: #ffffff;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.epm-insp-section {
-  padding: 16px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.epm-insp-list-wrap {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-bottom: 0;
-}
-
-.epm-insp-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.epm-insp-head h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.epm-conf-badge,
-.epm-count-pill {
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #475569;
-  background: #f1f5f9;
-  padding: 2px 7px;
-  border-radius: 6px;
-}
-
-.epm-active-spec {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 12px;
-}
-
-.epm-active-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.epm-active-label {
-  font-size: 12px;
-  color: #64748b;
-  font-weight: 500;
-}
-
-.epm-status-ok {
-  font-size: 11px;
-  font-weight: 600;
-  color: #059669;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  padding: 1px 6px;
-  border-radius: 6px;
-}
-
-.epm-active-val {
-  font-size: 15px;
-  font-weight: 600;
-  color: #0f172a;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  margin-bottom: 8px;
-}
-
-.epm-active-excerpt {
-  margin: 0 0 10px;
-  font-size: 12.5px;
-  color: #475569;
-  line-height: 1.55;
-}
-
-.epm-active-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.epm-ext-link {
-  color: #2563eb;
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.epm-ext-link:hover {
-  text-decoration: underline;
-}
-
-.epm-spec-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.epm-spec-item {
-  width: 100%;
-  text-align: left;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  border-radius: 8px;
-  padding: 9px 11px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.epm-spec-item:hover {
-  border-color: #cbd5e1;
-  background: #f8fafc;
-}
-
-.epm-spec-item.is-active {
-  border-color: #2563eb;
-  background: #eff6ff;
-}
-
-.epm-spec-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 3px;
-}
-
-.epm-spec-item-name {
-  font-size: 12px;
-  color: #475569;
-  font-weight: 500;
-}
-
-.epm-spec-item-pg {
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color: #64748b;
-}
-
-.epm-spec-item-val {
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f172a;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-.epm-empty-note {
-  margin: 0;
-  font-size: 12.5px;
-  color: #64748b;
-}
-
+.evidence-modal-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px; background: rgba(15, 23, 42, 0.56); backdrop-filter: blur(4px); }
+.evidence-modal-shell { width: min(1120px, 100%); height: min(86vh, 780px); display: flex; flex-direction: column; overflow: hidden; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28); }
+.evidence-modal-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+.evidence-header-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.evidence-header-meta h2 { margin: 0; font-size: 15px; font-weight: 600; color: #0f172a; }
+.evidence-pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.evidence-pill.is-ok { background: #dbeafe; color: #1e3a8a; }
+.evidence-pill.is-degraded { background: #fef3c7; color: #92400e; }
+.evidence-sha { font-size: 12px; color: #64748b; background: #f1f5f9; padding: 2px 6px; border-radius: 6px; }
+.evidence-toolbar { display: flex; align-items: center; gap: 10px; }
+.evidence-seg, .evidence-zoom { display: inline-flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+.evidence-seg button, .evidence-zoom button { border: 0; background: transparent; padding: 5px 10px; font-size: 12px; color: #334155; cursor: pointer; }
+.evidence-seg button.active { background: #1e3a8a; color: #fff; font-weight: 600; }
+.evidence-zoom span { padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: #0f172a; }
+.evidence-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #334155; cursor: pointer; }
+.evidence-close { width: 30px; height: 30px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer; color: #334155; }
+.evidence-modal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 310px; }
+.evidence-stage { overflow: auto; padding: 16px; background: #f1f5f9; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.evidence-loading { margin: auto; font-size: 13px; color: #475569; }
+.evidence-page-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; width: 100%; justify-content: center; }
+.evidence-page-bar button { padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; cursor: pointer; }
+.evidence-page-num { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: #0f172a; }
+.evidence-hint { font-size: 12px; color: #475569; }
+.evidence-canvas-frame { position: relative; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08); transition: width 0.15s ease; }
+.evidence-page-image { display: block; width: 100%; height: auto; border-radius: 8px; }
+.evidence-bbox { position: absolute; border: 2px solid #f59e0b; background: rgba(245, 158, 11, 0.2); border-radius: 4px; box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18); pointer-events: none; }
+.evidence-bbox-tag { position: absolute; top: -24px; left: -2px; white-space: nowrap; padding: 2px 7px; border-radius: 4px; background: #b45309; color: #fff; font-size: 11px; font-weight: 600; }
+.evidence-excerpt-card { width: min(640px, 100%); margin: auto; padding: 20px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; display: flex; flex-direction: column; gap: 14px; }
+.evidence-degrade-banner strong { display: block; font-size: 14px; color: #0f172a; margin-bottom: 4px; }
+.evidence-degrade-banner p { margin: 0; font-size: 13px; color: #475569; line-height: 1.6; }
+.evidence-excerpt-box { padding: 14px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.evidence-excerpt-meta { display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-bottom: 8px; }
+.evidence-text-mark { display: block; padding: 6px 8px; border-radius: 6px; background: #fef3c7; color: #0f172a; font-size: 14px; line-height: 1.65; }
+.evidence-degrade-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.evidence-btn-primary { padding: 8px 14px; border-radius: 8px; background: #1e3a8a; color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }
+.evidence-btn-secondary { padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; cursor: pointer; }
+.evidence-inspector { overflow: auto; padding: 16px; border-left: 1px solid #e2e8f0; background: #fff; display: flex; flex-direction: column; gap: 16px; }
+.inspector-label { display: block; font-size: 11px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+.inspector-block h3 { margin: 0 0 6px; font-size: 15px; color: #0f172a; }
+.inspector-value { margin: 0; font-size: 14px; font-weight: 600; color: #1e3a8a; font-variant-numeric: tabular-nums; }
+.inspector-quote { margin: 0 0 10px; padding: 10px 12px; border-left: 3px solid #f59e0b; background: #fffbeb; color: #334155; font-size: 13px; line-height: 1.6; border-radius: 0 6px 6px 0; }
+.inspector-ext-link { font-size: 13px; font-weight: 600; color: #2563eb; text-decoration: none; }
+.inspector-siblings { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.inspector-siblings button { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; font-size: 13px; color: #0f172a; cursor: pointer; }
+.inspector-siblings button:hover { border-color: #93c5fd; background: #eff6ff; }
+.inspector-siblings small { font-variant-numeric: tabular-nums; color: #64748b; }
 @media (max-width: 860px) {
-  .epm-shell {
-    height: 92vh;
-  }
-  .epm-body {
-    grid-template-columns: 1fr;
-    overflow-y: auto;
-  }
-  .epm-inspector {
-    border-left: 0;
-    border-top: 1px solid #e2e8f0;
-  }
+  .evidence-modal-body { grid-template-columns: 1fr; }
+  .evidence-inspector { border-left: 0; border-top: 1px solid #e2e8f0; max-height: 220px; }
 }
 </style>

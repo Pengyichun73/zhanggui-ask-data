@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { PAGE_SIZE } from '../services/pagination'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { cancelRun, cancelLabel, modeLabels, navigate, runStatusClass, runStatusLabel, send, state } from '../platform'
 import { copilot, restoreCatalogThread, stopCatalogObservation } from '../features/catalog/copilot-store'
 import type { Citation, Run } from '../types'
@@ -9,25 +8,35 @@ import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
-import StatusBadge from '../components/ui/StatusBadge.vue'
-import { taskStatusTone } from '../utils/status-tone'
 
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
+
 const category = ref('all')
 const statusTab = ref<'all' | 'active' | 'completed' | 'attention'>('all')
 const keyword = ref('')
+
 const catalogRuns = computed(() => Object.values(copilot.runs))
 const allRuns = computed(() => {
   const known = new Set(state.runs.map(item => item.id))
   return [...state.runs, ...catalogRuns.value.filter(item => !known.has(item.id))]
 })
+
 const volumeStats = computed(() => ({
   total: allRuns.value.length,
   active: allRuns.value.filter(r => ['queued', 'running', 'waiting_input', 'cancelling'].includes(r.status)).length,
   completed: allRuns.value.filter(r => r.status === 'completed').length,
   attention: allRuns.value.filter(r => ['failed', 'interrupted', 'cancelled'].includes(r.status)).length,
 }))
+
+const categoryCounts = computed(() => ({
+  all: allRuns.value.length,
+  conversations: allRuns.value.filter(r => r.mode !== 'document').length,
+  documents: allRuns.value.filter(r => r.mode === 'document').length,
+}))
+
+const hasActiveFilter = computed(() => category.value !== 'all' || statusTab.value !== 'all' || Boolean(keyword.value.trim()))
+
 const runs = computed(() => allRuns.value.filter(run => {
   const catOk = category.value === 'all' || (category.value === 'documents' ? run.mode === 'document' : run.mode !== 'document')
   const stOk = statusTab.value === 'all'
@@ -37,22 +46,21 @@ const runs = computed(() => allRuns.value.filter(run => {
   const kwOk = !keyword.value.trim() || run.title.toLowerCase().includes(keyword.value.trim().toLowerCase())
   return catOk && stOk && kwOk
 }))
-const taskPage = ref(1)
-const taskPageSize = ref(PAGE_SIZE)
-const taskTotalPages = computed(() => Math.max(1, Math.ceil(runs.value.length / taskPageSize.value)))
-const pagedRuns = computed(() => {
-  const safePage = Math.min(taskPage.value, taskTotalPages.value)
-  const start = (safePage - 1) * taskPageSize.value
-  return runs.value.slice(start, start + taskPageSize.value)
-})
-watch([category, statusTab, keyword, taskPageSize], () => { taskPage.value = 1 })
-watch(taskTotalPages, max => { if (taskPage.value > max) taskPage.value = max })
+
 const run = computed(() => allRuns.value.find(item => item.id === props.runId))
+
+function resetFilters() {
+  category.value = 'all'
+  statusTab.value = 'all'
+  keyword.value = ''
+}
+
 function sourceLabel(source: string | undefined, detail = false): string {
   if (source === 'demo') return detail ? '演示内容' : '演示记录'
   if (source === 'backend') return detail ? '后端执行' : '后端任务'
   return '本地会话记录'
 }
+
 function statusBadgeTone(item: Run): string {
   const cls = runStatusClass(item)
   if (cls === 'completed') return 'completed'
@@ -61,6 +69,7 @@ function statusBadgeTone(item: Run): string {
   if (cls === 'failed') return 'failed'
   return 'neutral'
 }
+
 onMounted(() => { void restoreCatalogThread() })
 onBeforeUnmount(stopCatalogObservation)
 </script>
@@ -68,49 +77,75 @@ onBeforeUnmount(stopCatalogObservation)
 <template>
   <section class="page-view tasks-shell">
     <div v-if="!runId" class="list-stack">
-      <div class="page-heading">
+      <header class="page-heading">
         <div>
-          <span class="task-eyebrow">任务与结果</span>
+          <span class="task-eyebrow">
+            <Icon name="list-checks" :size="13" />
+            <span>任务与结果回溯</span>
+          </span>
           <h1>每一步执行，都可以回看</h1>
           <p>查看当前浏览器已记录的任务与结果，来源以各条记录标识为准。</p>
         </div>
         <span class="task-badge neutral">本地会话记录</span>
-      </div>
+      </header>
 
       <section class="v2-volume-grid" aria-label="任务总量概览">
         <button type="button" :class="['v2-volume-card', { active: statusTab === 'all' }]" @click="statusTab = 'all'">
-          <span>全部任务</span>
+          <span class="vol-label">全部任务</span>
           <strong>{{ volumeStats.total }}</strong>
+          <span class="vol-sub">当前浏览器已留存</span>
         </button>
         <button type="button" :class="['v2-volume-card', { active: statusTab === 'active' }]" @click="statusTab = 'active'">
-          <span>处理中 / 待补充</span>
-          <strong>{{ volumeStats.active }}</strong>
+          <span class="vol-label">处理中 / 待补充</span>
+          <strong class="is-info">{{ volumeStats.active }}</strong>
+          <span class="vol-sub">排队、运行或等待输入</span>
         </button>
         <button type="button" :class="['v2-volume-card', { active: statusTab === 'completed' }]" @click="statusTab = 'completed'">
-          <span>已完成</span>
-          <strong>{{ volumeStats.completed }}</strong>
+          <span class="vol-label">已完成</span>
+          <strong class="is-success">{{ volumeStats.completed }}</strong>
+          <span class="vol-sub">可查看完整结果与依据</span>
         </button>
         <button type="button" :class="['v2-volume-card', { active: statusTab === 'attention' }]" @click="statusTab = 'attention'">
-          <span>异常 / 已取消</span>
-          <strong>{{ volumeStats.attention }}</strong>
+          <span class="vol-label">异常 / 已取消</span>
+          <strong :class="volumeStats.attention > 0 ? 'is-warn' : ''">{{ volumeStats.attention }}</strong>
+          <span class="vol-sub">失败、中断或人工取消</span>
         </button>
       </section>
 
       <div class="v2-filter-bar">
         <div class="tabs" role="tablist" aria-label="任务类型筛选">
           <button
-            v-for="item in [{ id: 'all', label: '全部类型' }, { id: 'conversations', label: '对话任务' }, { id: 'documents', label: '文档处理' }]"
+            v-for="item in [
+              { id: 'all', label: '全部类型', count: categoryCounts.all },
+              { id: 'conversations', label: '对话任务', count: categoryCounts.conversations },
+              { id: 'documents', label: '文档处理', count: categoryCounts.documents },
+            ]"
             :key="item.id"
             type="button"
+            role="tab"
+            :aria-selected="category === item.id"
             :class="{ selected: category === item.id }"
             @click="category = item.id"
           >
-            {{ item.label }}
+            <span>{{ item.label }}</span>
+            <span class="tab-count">{{ item.count }}</span>
           </button>
         </div>
-        <div class="input-box">
-          <Icon name="search" :size="15" class="search-icon" />
-          <input v-model="keyword" type="search" placeholder="按任务标题筛选…" aria-label="按任务标题筛选" />
+        <div class="filter-right">
+          <div class="input-box">
+            <Icon name="search" :size="15" class="search-icon" />
+            <input v-model="keyword" type="search" placeholder="按任务标题筛选…" aria-label="按任务标题筛选" />
+            <button
+              v-if="keyword"
+              type="button"
+              class="input-clear"
+              aria-label="清空标题筛选"
+              @click="keyword = ''"
+            >
+              <Icon name="x" :size="12" />
+            </button>
+          </div>
+          <button v-if="hasActiveFilter" type="button" class="task-btn task-btn-sm" @click="resetFilters">重置筛选</button>
         </div>
       </div>
 
@@ -127,20 +162,32 @@ onBeforeUnmount(stopCatalogObservation)
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in pagedRuns" :key="item.id">
+              <tr v-for="item in runs" :key="item.id">
                 <td>
-                  <button type="button" class="task-title-btn" @click="navigate(`/tasks/${item.id}`)">{{ item.title }}</button>
-                  <small class="stage-label">
-                    {{ sourceLabel(item.source) }}<template v-if="!item.sessionId && item.source === 'demo'"> · {{ item.mode === 'document' ? '独立文档任务' : '状态展示示例' }}</template>
-                  </small>
+                  <button type="button" class="task-title-btn" @click="navigate(`/tasks/${item.id}`)">
+                    {{ item.title }}
+                  </button>
+                  <div class="stage-meta">
+                    <span :class="['source-chip', item.source === 'backend' ? 'is-backend' : '']">
+                      {{ sourceLabel(item.source) }}
+                    </span>
+                    <span v-if="!item.sessionId && item.source === 'demo'" class="stage-label">
+                      {{ item.mode === 'document' ? '独立文档任务' : '状态展示示例' }}
+                    </span>
+                  </div>
                 </td>
-                <td>{{ item.mode === 'document' ? '文档处理' : modeLabels[item.mode] }}</td>
                 <td>
-                  <StatusBadge :tone="taskStatusTone(item.status)" dot>{{ runStatusLabel(item) }}</StatusBadge>
+                  <span class="mode-pill">{{ item.mode === 'document' ? '文档处理' : modeLabels[item.mode] }}</span>
+                </td>
+                <td>
+                  <span :class="['task-badge', statusBadgeTone(item)]">
+                    <span :class="['status-dot', { 'is-pulse': statusBadgeTone(item) === 'running' }]" aria-hidden="true"></span>
+                    <span>{{ runStatusLabel(item) }}</span>
+                  </span>
                 </td>
                 <td class="mono muted-cell">{{ item.createdAt }}</td>
                 <td>
-                  <button type="button" class="task-btn task-btn-text" @click="navigate(`/tasks/${item.id}`)">
+                  <button type="button" class="action-pill" @click="navigate(`/tasks/${item.id}`)">
                     {{ item.status === 'interrupted' ? '核对指引 →' : '查看详情 →' }}
                   </button>
                 </td>
@@ -148,70 +195,95 @@ onBeforeUnmount(stopCatalogObservation)
             </tbody>
           </table>
         </div>
-        <nav class="task-pagination" aria-label="任务记录分页">
-          <span class="muted-small">共 {{ runs.length }} 条任务 · 第 {{ taskPage }} / {{ taskTotalPages }} 页</span>
-          <div class="task-page-controls">
-            <select v-model.number="taskPageSize" class="task-page-size" aria-label="每页显示条数">
-              <option :value="PAGE_SIZE">{{ PAGE_SIZE }} 条/页</option>
-            </select>
-            <button type="button" class="task-btn" :disabled="taskPage <= 1" @click="taskPage -= 1">上一页</button>
-            <button type="button" class="task-btn" :disabled="taskPage >= taskTotalPages" @click="taskPage += 1">下一页</button>
-          </div>
-        </nav>
       </div>
 
       <div v-else class="task-panel empty-panel">
         <WorkbenchEmptyState
           icon="list-checks"
-          title="当前分类还没有任务记录"
+          :title="hasActiveFilter ? '当前筛选条件下没有匹配的任务' : '当前分类还没有任务记录'"
           description="任务记录来自当前浏览器会话。完成一次知识问答、智能问数或客服只读查询后，结果会出现在这里。"
           action-label="回到工作台"
           action-href="#/workspace"
         />
+        <button v-if="hasActiveFilter" type="button" class="task-btn task-btn-sm" @click="resetFilters">清空筛选条件</button>
       </div>
 
       <p class="muted-small">本页不是全量服务端审计记录。业务结果不确定时先核对，不提供通用重跑；演示记录不代表真实业务执行。</p>
     </div>
 
     <div v-else-if="run" class="detail-stack">
-      <div>
+      <div class="detail-breadcrumb">
         <button type="button" class="task-btn" @click="navigate('/tasks')">
           <Icon name="arrow-left" :size="15" />
           <span>返回任务记录</span>
         </button>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <span class="run-id-tag">{{ run.id }}</span>
       </div>
 
-      <div class="page-heading">
-        <div>
-          <span class="task-eyebrow">任务详情 · {{ sourceLabel(run.source, true) }}</span>
-          <h1>{{ run.title }}</h1>
-          <p>{{ run.createdAt }} · {{ run.mode === 'document' ? '独立文档任务' : modeLabels[run.mode] }}</p>
+      <section :class="['task-panel', 'detail-hero', `accent-${statusBadgeTone(run)}`]">
+        <div class="page-heading">
+          <div class="detail-heading-copy">
+            <span class="task-eyebrow">任务详情 · {{ sourceLabel(run.source, true) }}</span>
+            <h1>{{ run.title }}</h1>
+            <p>{{ run.createdAt }} · {{ run.mode === 'document' ? '独立文档任务' : modeLabels[run.mode] }}</p>
+          </div>
+          <span :class="['task-badge', statusBadgeTone(run)]">
+            <span :class="['status-dot', { 'is-pulse': statusBadgeTone(run) === 'running' }]" aria-hidden="true"></span>
+            <span>{{ runStatusLabel(run) }}</span>
+          </span>
         </div>
-        <StatusBadge :tone="taskStatusTone(run.status)" dot>{{ runStatusLabel(run) }}</StatusBadge>
-      </div>
 
-      <div class="inline-actions">
-        <button v-if="run.sessionId" type="button" class="task-btn" @click="navigate(`/sessions/${run.sessionId}`)">查看关联会话</button>
-        <button
-          v-if="['queued', 'running', 'cancelling'].includes(run.status)"
-          type="button"
-          class="task-btn"
-          :disabled="['requesting', 'accepted'].includes(run.cancelControl ?? '')"
-          @click="cancelRun(run)"
-        >
-          {{ cancelLabel(run) }}
-        </button>
-        <button
-          v-if="run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode)"
-          type="button"
-          class="task-btn task-btn-primary"
-          @click="send(run.title, run.mode === 'document' ? 'auto' : run.mode)"
-        >
-          重新提交只读查询
-        </button>
-      </div>
+        <div class="detail-meta-strip">
+          <div class="meta-cell">
+            <span>执行来源</span>
+            <strong>{{ sourceLabel(run.source, true) }}</strong>
+          </div>
+          <div class="meta-cell">
+            <span>执行模式</span>
+            <strong>{{ run.mode === 'document' ? '独立文档任务' : modeLabels[run.mode] }}</strong>
+          </div>
+          <div class="meta-cell">
+            <span>执行步骤</span>
+            <strong>{{ run.steps.length }} 步</strong>
+          </div>
+          <div class="meta-cell">
+            <span>输出结果块</span>
+            <strong>{{ run.blocks.length }} 块</strong>
+          </div>
+        </div>
 
-      <p v-if="run.note" class="muted-small" role="status">{{ run.note }}</p>
+        <div
+          v-if="run.sessionId || ['queued', 'running', 'cancelling'].includes(run.status) || (run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode))"
+          class="inline-actions"
+        >
+          <button v-if="run.sessionId" type="button" class="task-btn" @click="navigate(`/sessions/${run.sessionId}`)">
+            <span>查看关联会话</span>
+            <Icon name="chevron-right" :size="14" />
+          </button>
+          <button
+            v-if="['queued', 'running', 'cancelling'].includes(run.status)"
+            type="button"
+            class="task-btn task-btn-danger"
+            :disabled="['requesting', 'accepted'].includes(run.cancelControl ?? '')"
+            @click="cancelRun(run)"
+          >
+            {{ cancelLabel(run) }}
+          </button>
+          <button
+            v-if="run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode)"
+            type="button"
+            class="task-btn task-btn-primary"
+            @click="send(run.title, run.mode === 'document' ? 'auto' : run.mode)"
+          >
+            重新提交只读查询
+          </button>
+        </div>
+      </section>
+
+      <div v-if="run.note && run.status !== 'interrupted'" class="note-banner" role="status">
+        <span>{{ run.note }}</span>
+      </div>
 
       <RunDecisionSummary :run="run" />
 
@@ -239,6 +311,10 @@ onBeforeUnmount(stopCatalogObservation)
       </div>
 
       <section v-if="run.blocks.length" class="task-panel result-panel">
+        <div class="section-head">
+          <h2>执行结果与依据</h2>
+          <span class="section-count">{{ run.blocks.length }} 块</span>
+        </div>
         <ResultBlocks
           :blocks="run.blocks"
           :origin-run-id="run.source === 'backend' ? run.backendRunId : undefined"
@@ -250,9 +326,9 @@ onBeforeUnmount(stopCatalogObservation)
         />
       </section>
 
-      <div v-if="run.steps.length || run.source === 'backend'" class="steps-wrap">
+      <section v-if="run.steps.length || run.source === 'backend'" class="steps-wrap">
         <RunSteps :run="run" :expanded="run.status === 'failed' || run.status === 'interrupted'" />
-      </div>
+      </section>
     </div>
 
     <div v-else class="task-panel empty-panel">
@@ -280,12 +356,12 @@ onBeforeUnmount(stopCatalogObservation)
 }
 
 .task-panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  box-shadow: none;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-radius: var(--radius-panel, 12px);
 }
 
+/* 按钮体系 */
 .task-btn {
   display: inline-flex;
   align-items: center;
@@ -293,10 +369,10 @@ onBeforeUnmount(stopCatalogObservation)
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #0f172a);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -304,43 +380,49 @@ onBeforeUnmount(stopCatalogObservation)
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .task-btn:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: var(--color-surface-subtle, #f1f5f9);
   border-color: #94a3b8;
 }
+.task-btn-sm {
+  height: 32px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
 .task-btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--color-primary, #2563eb);
+  border-color: var(--color-primary, #2563eb);
+  color: var(--color-on-primary, #ffffff);
   font-weight: 600;
 }
 .task-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover, #1d4ed8);
+  border-color: var(--color-primary-hover, #1d4ed8);
 }
-.task-btn-text {
-  border-color: transparent;
-  background: transparent;
-  color: #2563eb;
-  padding: 0 6px;
-  height: 28px;
+.task-btn-danger {
+  border-color: var(--color-danger-border, #fecaca);
+  background: var(--color-danger-bg, #fef2f2);
+  color: var(--color-danger, #b91c1c);
+  font-weight: 600;
 }
-.task-btn-text:hover:not(:disabled) {
-  background: #eff6ff;
+.task-btn-danger:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
 }
 .task-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
+/* 状态徽章 */
 .task-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.4;
   border: 1px solid transparent;
   white-space: nowrap;
 }
@@ -350,12 +432,36 @@ onBeforeUnmount(stopCatalogObservation)
   border-radius: 50%;
   background: currentColor;
 }
-.task-badge.completed { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.task-badge.running { background: #eff6ff; color: #2563eb; border-color: #bfdbfe; }
-.task-badge.warning { background: #fffbeb; color: #92400e; border-color: #fde68a; }
-.task-badge.failed { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
-.task-badge.neutral { background: #f1f5f9; color: #475569; border-color: rgba(15, 23, 42, 0.09); }
+.status-dot.is-pulse {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+.task-badge.completed {
+  background: var(--color-success-bg, #ecfdf5);
+  color: var(--color-success, #047857);
+  border-color: var(--color-success-border, #a7f3d0);
+}
+.task-badge.running {
+  background: var(--color-info-bg, #eff6ff);
+  color: var(--color-primary, #2563eb);
+  border-color: var(--color-info-border, #bfdbfe);
+}
+.task-badge.warning {
+  background: var(--color-warning-bg, #fffbeb);
+  color: var(--color-warning, #92400e);
+  border-color: var(--color-warning-border, #fde68a);
+}
+.task-badge.failed {
+  background: var(--color-danger-bg, #fef2f2);
+  color: var(--color-danger, #b91c1c);
+  border-color: var(--color-danger-border, #fecaca);
+}
+.task-badge.neutral {
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-secondary, #475569);
+  border-color: var(--color-border, rgba(15, 23, 42, 0.09));
+}
 
+/* 页头 */
 .page-heading {
   display: flex;
   align-items: flex-start;
@@ -364,24 +470,27 @@ onBeforeUnmount(stopCatalogObservation)
   flex-wrap: wrap;
 }
 .task-eyebrow {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #2563eb;
+  color: var(--color-primary, #2563eb);
 }
 .page-heading h1 {
   margin: 4px 0 4px;
   font-size: 21px;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  color: #0f172a;
+  letter-spacing: -0.02em;
+  color: var(--color-text, #0f172a);
 }
 .page-heading p {
   margin: 0;
   font-size: 13.5px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
 }
 
+/* 4 栏总量卡片 */
 .v2-volume-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -389,44 +498,48 @@ onBeforeUnmount(stopCatalogObservation)
 }
 .v2-volume-card {
   text-align: left;
-  padding: 15px 18px;
-  border-radius: 12px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  background: #ffffff;
+  padding: 15px 17px;
+  border-radius: var(--radius-panel, 12px);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface, #ffffff);
   display: grid;
-  gap: 6px;
-  box-shadow: none;
+  gap: 4px;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 .v2-volume-card:hover {
-  border-color: #cbd5e1;
-  background: #f8fafc;
-  box-shadow: none;
+  border-color: var(--color-primary-border, #bfdbfe);
+  box-shadow: var(--shadow-card-hover, 0 4px 12px rgba(15, 23, 42, 0.05));
 }
 .v2-volume-card.active {
-  border-color: #2563eb;
-  background: #eff6ff;
+  border-color: var(--color-primary, #2563eb);
+  background: #fafcff;
 }
-.v2-volume-card span {
-  font-size: 12.5px;
-  color: #475569;
+.vol-label {
+  font-size: 12px;
+  color: var(--color-muted, #64748b);
   font-weight: 500;
 }
-.v2-volume-card.active span {
-  color: #2563eb;
+.v2-volume-card.active .vol-label {
+  color: var(--color-primary, #2563eb);
+  font-weight: 600;
 }
 .v2-volume-card strong {
   font-size: 24px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  line-height: 1.2;
 }
-.v2-volume-card.active strong {
-  color: #1d4ed8;
+.v2-volume-card strong.is-info { color: var(--color-primary, #2563eb); }
+.v2-volume-card strong.is-success { color: var(--color-success, #15803d); }
+.v2-volume-card strong.is-warn { color: var(--color-warning, #92400e); }
+.vol-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
 }
 
+/* 筛选条 */
 .v2-filter-bar {
   display: flex;
   align-items: center;
@@ -439,47 +552,70 @@ onBeforeUnmount(stopCatalogObservation)
   align-items: center;
   gap: 4px;
   padding: 3px;
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 8px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  border-radius: var(--radius-control, 8px);
 }
 .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid transparent;
   background: transparent;
-  color: #475569;
+  color: var(--color-secondary, #475569);
   font-size: 13px;
   font-weight: 500;
   padding: 5px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip, 6px);
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 .tabs button:hover {
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .tabs button.selected {
-  background: #ffffff;
-  color: #2563eb;
-  border-color: rgba(15, 23, 42, 0.09);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-primary, #2563eb);
+  border-color: var(--color-border, rgba(15, 23, 42, 0.08));
   font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.tab-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill, 999px);
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--color-muted, #64748b);
+}
+.tabs button.selected .tab-count {
+  background: var(--color-selected, #eff6ff);
+  color: var(--color-primary, #2563eb);
 }
 
+.filter-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .input-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 0 11px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border-radius: var(--radius-control, 8px);
+  padding: 0 10px;
   min-width: 260px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input-box:focus-within {
-  border-color: #2563eb;
+  border-color: var(--color-primary, #2563eb);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 .search-icon {
-  color: #64748b;
+  color: #94a3b8;
   flex-shrink: 0;
 }
 .input-box input {
@@ -490,7 +626,7 @@ onBeforeUnmount(stopCatalogObservation)
   box-shadow: none;
   background: transparent;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   padding: 7px 0;
 }
 .input-box input:focus,
@@ -499,7 +635,23 @@ onBeforeUnmount(stopCatalogObservation)
   outline: none;
   box-shadow: none;
 }
+.input-clear {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-muted, #64748b);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.input-clear:hover {
+  color: var(--color-text, #0f172a);
+}
 
+/* 表格 */
 .table-card {
   overflow: hidden;
 }
@@ -516,24 +668,24 @@ onBeforeUnmount(stopCatalogObservation)
 .task-table thead th {
   text-align: left;
   padding: 11px 16px;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-canvas, #f8fafc);
+  color: var(--color-secondary, #475569);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
   white-space: nowrap;
 }
 .task-table tbody td {
   padding: 13px 16px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
   vertical-align: middle;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .task-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .task-table tbody tr:hover td {
-  background: #f8fafc;
+  background: #fafcff;
 }
 .task-title-btn {
   display: block;
@@ -543,58 +695,144 @@ onBeforeUnmount(stopCatalogObservation)
   padding: 0;
   font-size: 13.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
   cursor: pointer;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 .task-title-btn:hover {
-  color: #2563eb;
+  color: var(--color-primary, #2563eb);
+}
+.stage-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.source-chip {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-muted, #64748b);
+}
+.source-chip.is-backend {
+  background: var(--color-selected, #eff6ff);
+  color: var(--color-primary, #2563eb);
 }
 .stage-label {
-  display: block;
-  margin-top: 2px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+.mode-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-secondary, #475569);
   font-size: 12px;
-  color: #64748b;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 .muted-cell {
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   white-space: nowrap;
 }
-
-.empty-panel {
-  padding: 40px 24px;
-  text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-}
-.empty-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: #f1f5f9;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  color: #475569;
+.action-pill {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-}
-.empty-panel h2 {
-  margin: 4px 0 0;
-  font-size: 15.5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-chip, 6px);
+  border: 1px solid var(--color-primary-border, #bfdbfe);
+  background: var(--color-selected, #eff6ff);
+  color: var(--color-primary, #2563eb);
+  font-size: 12px;
   font-weight: 600;
-  color: #0f172a;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.empty-panel p {
-  margin: 0;
-  max-width: 440px;
-  font-size: 13px;
-  color: #475569;
+.action-pill:hover {
+  background: var(--color-primary, #2563eb);
+  color: var(--color-on-primary, #ffffff);
+}
+
+/* 详情页 */
+.detail-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.crumb-sep {
+  color: #cbd5e1;
+  font-size: 12px;
+}
+.run-id-tag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-muted, #64748b);
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+
+.detail-hero {
+  padding: 20px 22px 18px;
+  display: grid;
+  gap: 16px;
+  position: relative;
+  overflow: hidden;
+}
+.detail-hero::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--color-primary, #2563eb);
+}
+.detail-hero.accent-completed::before { background: #16a34a; }
+.detail-hero.accent-warning::before { background: #d97706; }
+.detail-hero.accent-failed::before { background: #dc2626; }
+
+.detail-heading-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.detail-meta-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+}
+.meta-cell {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.06));
+  display: grid;
+  gap: 3px;
+}
+.meta-cell span {
+  font-size: 11.5px;
+  color: var(--color-muted, #64748b);
+}
+.meta-cell strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text, #0f172a);
+  font-variant-numeric: tabular-nums;
 }
 
 .inline-actions {
@@ -602,6 +840,16 @@ onBeforeUnmount(stopCatalogObservation)
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.note-banner {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  font-size: 13px;
+  color: var(--color-secondary, #475569);
 }
 
 .alert-panel {
@@ -620,14 +868,14 @@ onBeforeUnmount(stopCatalogObservation)
   font-size: 13px;
 }
 .alert-panel.danger {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: var(--color-danger-bg, #fef2f2);
+  border: 1px solid var(--color-danger-border, #fecaca);
   border-left: 4px solid #dc2626;
   color: #7f1d1d;
 }
 .alert-panel.warning {
-  background: #fffbeb;
-  border: 1px solid #fde68a;
+  background: var(--color-warning-bg, #fffbeb);
+  border: 1px solid var(--color-warning-border, #fde68a);
   border-left: 4px solid #d97706;
   color: #78350f;
 }
@@ -641,30 +889,86 @@ onBeforeUnmount(stopCatalogObservation)
   margin: 0;
   font-size: 14.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
 .cancel-panel p {
   margin: 0;
   font-size: 13px;
-  color: #475569;
+  color: var(--color-secondary, #475569);
 }
 
 .result-panel {
   padding: 18px 20px;
   min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+}
+.section-head h2 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-text, #0f172a);
+}
+.section-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted, #64748b);
+  background: var(--color-surface-subtle, #f1f5f9);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
 }
 .steps-wrap {
   min-width: 0;
 }
 
+.empty-panel {
+  padding: 40px 24px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  color: var(--color-secondary, #475569);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.empty-panel h2 {
+  margin: 4px 0 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--color-text, #0f172a);
+}
+.empty-panel p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 13px;
+  color: var(--color-secondary, #475569);
+}
+
 .muted-small {
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-muted, #64748b);
   margin: 0;
 }
 
 @media (max-width: 900px) {
-  .v2-volume-grid {
+  .v2-volume-grid,
+  .detail-meta-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -672,29 +976,8 @@ onBeforeUnmount(stopCatalogObservation)
   .input-box {
     min-width: 100%;
   }
-}
-.task-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f8fafc;
-}
-.task-page-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.task-page-size {
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 12.5px;
+  .filter-right {
+    width: 100%;
+  }
 }
 </style>

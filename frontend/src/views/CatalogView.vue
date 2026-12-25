@@ -32,6 +32,7 @@ const workspace = ref<InstanceType<typeof AppShell>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
 const previewId = ref<string | null>(null)
 const modelLabels = ref<Record<string, string>>({})
+const gridDensity = ref<'comfortable' | 'compact'>('comfortable')
 
 let questionSku: string | undefined
 function openModelManual() {
@@ -140,12 +141,9 @@ watch(() => page.data.value, value => {
 const search = computed(() => route.value.query ? catalogParams(route.value.query).toString() : '')
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 </script>
+
 <template>
-  <AppShell
-    ref="workspace"
-    :variant="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'admin' : 'catalog'"
-    :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'"
-  >
+  <AppShell ref="workspace" :variant="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'admin' : 'catalog'" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
     <template #copilot="{ close }">
       <section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form">
         <h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2>
@@ -175,14 +173,19 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 
     <template v-else-if="route.query">
       <div class="catalog-page-main" :class="{ 'has-compare-dock': selection.compareIds.length > 0 }">
-        <header class="page-header">
-          <div>
+        <header class="catalog-hero-header">
+          <div class="hero-copy">
+            <span class="hero-eyebrow">MULTI-DOMAIN CATALOG · DETERMINISTIC SPEC ENGINE</span>
             <h1>多领域智能选型货架</h1>
-            <p>按业务领域、细分类目与厂商资料精准筛选 · 未登记参数保持未知不臆造</p>
+            <p>按业务领域、细分类目与厂商归档资料精准筛选 · 未登记参数保持未知不臆造</p>
           </div>
-          <span class="badge info">
-            确定性查询<template v-if="categories.data.value"> · {{ categories.data.value.total }} 款型号</template>
-          </span>
+          <div class="hero-metrics">
+            <div class="hero-stat-pill">
+              <span class="stat-dot" aria-hidden="true"></span>
+              <span>确定性查询</span>
+              <strong v-if="categories.data.value">{{ categories.data.value.total }} 款型号</strong>
+            </div>
+          </div>
         </header>
 
         <div v-if="categories.error.value" class="catalog-read-state" role="status">
@@ -197,8 +200,23 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
           :metadata-ready="categories.data.value !== null"
         />
 
-        <div v-if="page.loading.value" class="catalog-loading-grid" role="status" aria-label="正在读取商品目录">
-          <div v-for="number in 6" :key="number" class="catalog-read-skeleton"></div>
+        <div
+          v-if="page.loading.value"
+          class="catalog-loading-grid"
+          :class="{ 'is-compact': gridDensity === 'compact' }"
+          role="status"
+          aria-label="正在读取商品目录"
+        >
+          <div v-for="number in 6" :key="number" class="skeleton-card">
+            <div class="sk-stage shimmer"></div>
+            <div class="sk-body">
+              <div class="sk-line sk-short shimmer"></div>
+              <div class="sk-line sk-title shimmer"></div>
+              <div class="sk-line shimmer"></div>
+              <div class="sk-line shimmer"></div>
+            </div>
+            <div class="sk-footer shimmer"></div>
+          </div>
         </div>
 
         <section v-else-if="page.error.value" class="catalog-read-state" role="status">
@@ -210,14 +228,39 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 
         <template v-else-if="page.data.value">
           <div class="result-bar">
-            <span>共匹配 {{ page.data.value.total }} 个目录型号</span>
+            <div class="result-summary">
+              <span>共匹配</span>
+              <strong>{{ page.data.value.total }}</strong>
+              <span>个目录型号</span>
+            </div>
             <div class="result-bar-actions">
+              <div class="density-switch" role="group" aria-label="切换卡片排列密度">
+                <button
+                  type="button"
+                  :class="{ active: gridDensity === 'comfortable' }"
+                  @click="gridDensity = 'comfortable'"
+                >
+                  舒适 3 列
+                </button>
+                <button
+                  type="button"
+                  :class="{ active: gridDensity === 'compact' }"
+                  @click="gridDensity = 'compact'"
+                >
+                  紧凑 4 列
+                </button>
+              </div>
               <button type="button" class="text-link" @click="page.refresh">刷新结果</button>
               <a class="text-link" href="#/catalog">重置全部筛选</a>
             </div>
           </div>
 
-          <section v-if="page.data.value.items.length" class="catalog-product-grid" aria-label="商品目录列表">
+          <section
+            v-if="page.data.value.items.length"
+            class="catalog-product-grid"
+            :class="{ 'is-compact': gridDensity === 'compact' }"
+            aria-label="商品目录列表"
+          >
             <ProductCard
               v-for="sku in page.data.value.items"
               :key="sku.sku_id"
@@ -230,6 +273,9 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
           </section>
 
           <section v-else class="catalog-empty-card">
+            <div class="empty-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
+            </div>
             <h2>{{ page.data.value.total && route.query.offset >= page.data.value.total ? '当前页没有结果' : '没有符合当前条件的商品型号' }}</h2>
             <p>未知规格不会被当作确定值匹配；可清空或放宽筛选范围。</p>
             <div class="empty-actions">
@@ -243,7 +289,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 
         <Transition name="compare-dock">
           <aside v-if="selection.compareIds.length" class="compare-dock" aria-label="已选对比型号">
-            <span class="badge info dock-count">{{ selection.compareIds.length }}/4</span>
+            <span class="dock-count">已选对比 {{ selection.compareIds.length }}/4</span>
             <div class="dock-chips">
               <button
                 v-for="id in selection.compareIds"
@@ -253,12 +299,15 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
                 :aria-label="`移出对比：${modelLabels[id] ?? id}`"
                 @click="selection.compareIds = selection.compareIds.filter(value => value !== id)"
               >
-                {{ modelLabels[id] ?? id }} <span aria-hidden="true">×</span>
+                <span>{{ modelLabels[id] ?? id }}</span>
+                <span class="dock-chip-x" aria-hidden="true">×</span>
               </button>
             </div>
-            <button class="dock-clear" type="button" @click="selection.compareIds = []">清空</button>
-            <a v-if="selection.compareIds.length >= 2" class="dock-primary" :href="comparisonHref()">立即对比 →</a>
-            <button v-else class="dock-primary" type="button" disabled>再选一款</button>
+            <div class="dock-actions">
+              <button class="dock-clear" type="button" @click="selection.compareIds = []">清空</button>
+              <a v-if="selection.compareIds.length >= 2" class="dock-primary" :href="comparisonHref()">立即对比 →</a>
+              <button v-else class="dock-primary" type="button" disabled>再选一款</button>
+            </div>
           </aside>
         </Transition>
 
@@ -274,37 +323,79 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
     </template>
   </AppShell>
 </template>
+
 <style scoped>
 .catalog-page-main {
-  max-width: 1240px;
+  max-width: 1280px;
   width: 100%;
   margin: 0 auto;
-  padding: 6px 4px 28px;
+  padding: 8px 4px 32px;
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 .catalog-page-main.has-compare-dock {
-  padding-bottom: 96px;
+  padding-bottom: 104px;
 }
 
-.page-header {
+.catalog-hero-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  padding: 20px 24px;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background:
+    radial-gradient(circle at 92% 18%, rgba(37, 99, 235, 0.08), transparent 42%),
+    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
 }
-.page-header h1 {
-  margin: 0 0 4px;
-  font-size: 21px;
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hero-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #2563eb;
+  text-transform: uppercase;
+}
+.catalog-hero-header h1 {
+  margin: 0;
+  font-size: 23px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: #0f172a;
 }
-.page-header p {
+.catalog-hero-header p {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: #475569;
+}
+.hero-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 12.5px;
+  color: #334155;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+.hero-stat-pill strong {
+  color: #1e3a8a;
+  font-variant-numeric: tabular-nums;
+}
+.stat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px #d1fae5;
 }
 
 .result-bar {
@@ -313,20 +404,56 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
   font-size: 13px;
   color: #475569;
+}
+.result-summary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.result-summary strong {
+  font-size: 15px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
 }
 .result-bar-actions {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.density-switch {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+.density-switch button {
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #475569;
+  cursor: pointer;
+}
+.density-switch button.active {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 600;
 }
 .text-link {
   border: 0;
   background: none;
-  padding: 2px 6px;
-  color: #64748b;
-  font-size: 12px;
+  padding: 3px 6px;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 500;
   text-decoration: none;
   cursor: pointer;
 }
@@ -338,22 +465,60 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 .catalog-loading-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.catalog-product-grid.is-compact,
+.catalog-loading-grid.is-compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+
+.skeleton-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.sk-stage { height: 176px; }
+.sk-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sk-line { height: 12px; border-radius: 6px; }
+.sk-short { width: 42%; }
+.sk-title { height: 18px; width: 78%; }
+.sk-footer { height: 42px; margin-top: auto; border-top: 1px solid #f1f5f9; }
+.shimmer {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 .catalog-empty-card {
   background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-radius: 12px;
-  padding: 32px 24px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 16px;
+  padding: 44px 24px;
   text-align: center;
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+.empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: #f1f5f9;
+  color: #64748b;
 }
 .catalog-empty-card h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   color: #0f172a;
 }
 .catalog-empty-card p {
@@ -363,30 +528,35 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 }
 .empty-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   margin-top: 6px;
 }
 
 .compare-dock {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 20px;
   transform: translateX(-50%);
   z-index: 45;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
   max-width: calc(100vw - 24px);
-  padding: 8px 12px;
+  padding: 10px 14px 10px 16px;
   border-radius: 999px;
-  border: 1px solid #cbd5e1;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
 }
 .dock-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: #93c5fd;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .dock-chips {
   display: flex;
@@ -397,72 +567,93 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 .dock-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: 6px;
+  padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  background: rgba(30, 58, 138, 0.55);
+  color: #e0f2fe;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
 }
 .dock-chip:hover {
-  background: #dbeafe;
+  background: rgba(37, 99, 235, 0.72);
+}
+.dock-chip-x {
+  opacity: 0.75;
+}
+.dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .dock-clear {
   border: 0;
   background: none;
-  padding: 2px 6px;
-  color: #64748b;
+  padding: 4px 8px;
+  color: #cbd5e1;
   font-size: 12px;
   cursor: pointer;
 }
 .dock-clear:hover {
-  color: #2563eb;
+  color: #ffffff;
 }
 .dock-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid #2563eb;
-  background: #2563eb;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: #3b82f6;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
 }
 .dock-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: #2563eb;
 }
 .dock-primary:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
+@media (max-width: 1180px) {
+  .catalog-product-grid.is-compact,
+  .catalog-loading-grid.is-compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @media (max-width: 1020px) {
   .catalog-product-grid,
-  .catalog-loading-grid {
+  .catalog-loading-grid,
+  .catalog-product-grid.is-compact,
+  .catalog-loading-grid.is-compact {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .density-switch {
+    display: none;
   }
 }
 @media (max-width: 680px) {
   .catalog-product-grid,
-  .catalog-loading-grid {
+  .catalog-loading-grid,
+  .catalog-product-grid.is-compact,
+  .catalog-loading-grid.is-compact {
     grid-template-columns: 1fr;
   }
   .compare-dock {
-    border-radius: 14px;
+    border-radius: 16px;
     left: 12px;
     right: 12px;
     transform: none;
     max-width: none;
+    justify-content: space-between;
   }
 }
 </style>
