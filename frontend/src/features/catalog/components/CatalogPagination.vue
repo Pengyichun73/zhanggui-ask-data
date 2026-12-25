@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import type { CatalogQuery } from '../types'
 import { catalogHref } from '../catalog-query'
-import AppSelect from '../../../components/AppSelect.vue'
 const props = defineProps<{ query: CatalogQuery; total: number; returned: number }>()
 const current = computed(() => Math.floor(props.query.offset / props.query.limit) + 1)
 const maximum = computed(() => Math.max(1, Math.ceil(props.total / props.query.limit)))
@@ -16,8 +15,6 @@ function jump() {
   if (!Number.isSafeInteger(target.value) || target.value < 1 || target.value > maximum.value || (target.value - 1) * props.query.limit > 1000000) { error.value = '页码超出当前结果或可读取范围。'; return }
   window.location.hash = href((target.value - 1) * props.query.limit).slice(1)
 }
-const pageSizes = [9, 12, 18, 24, 36]
-function pageSize(value: string) { window.location.hash = catalogHref({ ...props.query, offset: 0, limit: Number(value) }).slice(1) }
 </script>
 <template>
   <nav class="pagination" aria-label="商品目录分页">
@@ -35,7 +32,7 @@ function pageSize(value: string) { window.location.hash = catalogHref({ ...props
       </div>
       <label class="page-size-wrap">
         <span>每页</span>
-        <AppSelect :model-value="String(query.limit)" :options="pageSizes.map(size => ({ value: String(size), label: `${size} 条` })).concat(!pageSizes.includes(query.limit) ? [{ value: String(query.limit), label: `${query.limit}（沿用）` }] : [])" aria-label="每页商品数量" size="sm" @update:model-value="pageSize" />
+        <span>{{ query.limit }} 条</span>
       </label>
       <form class="page-jump" @submit.prevent="jump">
         <label>第 <input v-model.number="target" type="number" min="1" :max="maximum" step="1" aria-label="目标页码" /> / {{ maximum }} 页</label>

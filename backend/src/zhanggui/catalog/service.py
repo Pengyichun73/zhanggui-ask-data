@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import SpecAttribute, SpecValue
+from zhanggui.catalog.quality import readable_specification
 from zhanggui.catalog.repository import CatalogRepository
 from zhanggui.catalog.schemas import AttributeData, CatalogQuery, SkuData, SpecFilter, ValueData, vendor_url
 from zhanggui.core.errors import PlatformError
@@ -49,7 +50,7 @@ class CatalogService:
     def specification(attribute: SpecAttribute, value: SpecValue | None):
         data = CatalogService.attribute(attribute)
         if value is not None:
-            checked = ValueData.model_validate({field: getattr(value, field) for field in ValueData.model_fields})
+            checked = ValueData.model_validate(readable_specification({field: getattr(value, field) for field in ValueData.model_fields}))
             actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]
             if checked.quality == "known" and actual is None:
                 fallback = checked.text_value or checked.raw_value

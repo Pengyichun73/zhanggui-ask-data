@@ -1,5 +1,6 @@
 import { PlatformApi, PlatformApiError } from './api'
 import { resolveBaseUrl } from './analytics'
+import { PAGE_SIZE } from './pagination'
 
 export const knowledgeStatuses = ['queued', 'parsing', 'chunking', 'embedding', 'indexing', 'published', 'failed', 'needs_ocr'] as const
 export type KnowledgeStatus = typeof knowledgeStatuses[number]
@@ -183,7 +184,7 @@ export class KnowledgeClient {
   constructor(baseUrl: string = resolveBaseUrl()) { this.api = new PlatformApi(baseUrl) }
 
   async listDocuments(query: KnowledgeDocumentQuery = {}, signal?: AbortSignal): Promise<KnowledgeDocumentPage> {
-    const parameters = new URLSearchParams({ limit: String(query.limit ?? 20), offset: String(query.offset ?? 0) })
+    const parameters = new URLSearchParams({ limit: String(query.limit ?? PAGE_SIZE), offset: String(query.offset ?? 0) })
     if (query.status) parameters.set('status', query.status)
     const data = record(await this.api.getKnowledgeDocuments(parameters, signal))
     return { items: array(data.items).map(documentItem), total: numeric(data.total), limit: numeric(data.limit), offset: numeric(data.offset) }

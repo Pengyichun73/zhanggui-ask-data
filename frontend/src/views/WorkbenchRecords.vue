@@ -4,6 +4,7 @@ import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/admin'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import { prepareOrderLookup } from '../platform'
+import { PAGE_SIZE } from '../services/pagination'
 
 const props = defineProps<{ kind: ReadKind; orderId?: string }>()
 const admin = computed(() => !['orders', 'logistics'].includes(props.kind))
@@ -14,6 +15,7 @@ const draft = ref(props.orderId ?? '')
 const exact = ref(props.orderId ?? '')
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
+const currentPage = computed(() => trail.value.length + 1)
 const notice = ref('')
 const orderFilter = ref<'all' | 'lines' | 'logistics' | 'signed'>('all')
 const copiedId = ref('')
@@ -92,7 +94,7 @@ const recordCountHint = computed(() => {
 })
 
 const orderPage = ref(1)
-const orderPageSize = ref(5)
+const orderPageSize = ref(PAGE_SIZE)
 const orderTotalPages = computed(() => Math.max(1, Math.ceil(filteredOrderGroups.value.length / orderPageSize.value)))
 const pagedOrderGroups = computed(() => {
   const safe = Math.min(orderPage.value, orderTotalPages.value)
@@ -204,6 +206,17 @@ function restart() {
   trail.value = []
   void page.refresh()
 }
+
+watch(() => [props.kind, props.orderId], () => {
+  draft.value = props.orderId ?? ''
+  exact.value = props.orderId ?? ''
+  cursor.value = null
+  trail.value = []
+  orderPage.value = 1
+  orderFilter.value = 'all'
+  expanded.value = ''
+  notice.value = ''
+}, { flush: 'sync' })
 
 onBeforeUnmount(() => {
   window.clearTimeout(copyTimer)
@@ -476,9 +489,7 @@ onBeforeUnmount(() => {
               <span class="muted-small">本批共 {{ filteredOrderGroups.length }} 笔订单 · 第 {{ orderPage }} / {{ orderTotalPages }} 页</span>
               <div class="orders-page-controls">
                 <select v-model.number="orderPageSize" class="orders-page-size" aria-label="每页订单数">
-                  <option :value="5">5 笔/页</option>
-                  <option :value="10">10 笔/页</option>
-                  <option :value="20">20 笔/页</option>
+                  <option :value="PAGE_SIZE">{{ PAGE_SIZE }} 笔/页</option>
                 </select>
                 <button type="button" class="rec-btn rec-btn-sm" :disabled="orderPage <= 1" @click="orderPage -= 1">上一页</button>
                 <button type="button" class="rec-btn rec-btn-sm" :disabled="orderPage >= orderTotalPages" @click="orderPage += 1">下一页</button>
@@ -530,6 +541,10 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="rec-panel pagination-bar">
+        <span class="muted-small" aria-live="polite">
+          第 {{ currentPage }} 页 · 每页 {{ PAGE_SIZE }} 条
+          <template v-if="page.data.value?.items.length"> · 第 {{ (currentPage - 1) * PAGE_SIZE + 1 }}–{{ (currentPage - 1) * PAGE_SIZE + page.data.value.items.length }} 条</template>
+        </span>
         <div class="inline-actions">
           <button type="button" class="rec-btn rec-btn-sm" :disabled="!trail.length || page.loading.value" @click="previous">
             上一页

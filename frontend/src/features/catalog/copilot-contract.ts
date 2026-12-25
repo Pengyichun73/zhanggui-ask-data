@@ -1,4 +1,5 @@
 import type { CatalogQuery, SpecFilter } from './types'
+import { PAGE_SIZE } from '../../services/pagination'
 import { catalogId, catalogParams, parseCatalogQuery } from './catalog-query'
 
 export interface CatalogContext {
@@ -43,7 +44,7 @@ export function readStorefrontAction(value: unknown): StorefrontAction | undefin
       if (candidate.domain !== undefined && candidate.domain !== null && !id(candidate.domain)
         || candidate.brand !== undefined && candidate.brand !== null && (typeof candidate.brand !== 'string' || !candidate.brand.length || candidate.brand.length > 128)
         || candidate.doc_status !== undefined && !['all', 'archived', 'kb_manual', 'source_only'].includes(String(candidate.doc_status))) return
-      const query = { ...candidate, limit: 20, offset: 0, sort: 'name_asc' } as CatalogQuery
+      const query = { ...candidate, limit: PAGE_SIZE, offset: 0, sort: 'name_asc' } as CatalogQuery
       const parsed = parseCatalogQuery(catalogParams(query))
       return { kind: 'apply_filters', filters: { category_id: parsed.category_id, q: parsed.q, filters: parsed.filters, domain: parsed.domain, brand: parsed.brand, doc_status: parsed.doc_status } }
     } catch { return }

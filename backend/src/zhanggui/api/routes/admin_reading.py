@@ -14,7 +14,7 @@ from zhanggui.unified.repository import ScopeRepository
 router = APIRouter(tags=["workbench-reading"])
 Exact = Query(None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 Cursor = Query(None, max_length=1024)
-Limit = Query(50, ge=1, le=100)
+Limit = Query(15, ge=1, le=100)
 
 
 async def management_page(request, owner, permission, reader, exact, cursor, limit, *, platform=False):

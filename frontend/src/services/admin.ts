@@ -1,4 +1,5 @@
 import { PlatformApi } from './api'
+import { PAGE_SIZE } from './pagination'
 import { resolveBaseUrl } from './analytics'
 
 const api = new PlatformApi(resolveBaseUrl())
@@ -29,7 +30,7 @@ export type ReadKind = 'express' | 'users' | 'products' | 'orders' | 'logistics'
 export type ReadPage = { items: { reference: string; values: (string | null)[] }[]; next_cursor: string | null }
 export async function readWorkbenchPage(kind: ReadKind, cursor: string | null, exact: string, signal: AbortSignal): Promise<ReadPage> {
   const value = object(await api.getWorkbenchPage(kind, cursor, exact, signal))
-  if (!Array.isArray(value.items) || value.items.length > 50 || !(value.next_cursor === null || typeof value.next_cursor === 'string' && /^[A-Za-z0-9_-]{1,1024}$/.test(value.next_cursor))) throw new Error('业务分页响应不可确认。')
+  if (!Array.isArray(value.items) || value.items.length > PAGE_SIZE || !(value.next_cursor === null || typeof value.next_cursor === 'string' && /^[A-Za-z0-9_-]{1,1024}$/.test(value.next_cursor))) throw new Error('业务分页响应不可确认。')
   const items = value.items.map(item => {
     const row = object(item)
     function string(key: string) { const field = row[key]; if (typeof field !== 'string' || !field) throw new Error('业务文本字段不可确认。'); return field }

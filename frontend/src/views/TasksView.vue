@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { PAGE_SIZE } from '../services/pagination'
 import { cancelRun, cancelLabel, modeLabels, navigate, runStatusClass, runStatusLabel, send, state } from '../platform'
 import { copilot, restoreCatalogThread, stopCatalogObservation } from '../features/catalog/copilot-store'
 import type { Citation, Run } from '../types'
@@ -37,7 +38,7 @@ const runs = computed(() => allRuns.value.filter(run => {
   return catOk && stOk && kwOk
 }))
 const taskPage = ref(1)
-const taskPageSize = ref(10)
+const taskPageSize = ref(PAGE_SIZE)
 const taskTotalPages = computed(() => Math.max(1, Math.ceil(runs.value.length / taskPageSize.value)))
 const pagedRuns = computed(() => {
   const safePage = Math.min(taskPage.value, taskTotalPages.value)
@@ -151,9 +152,7 @@ onBeforeUnmount(stopCatalogObservation)
           <span class="muted-small">共 {{ runs.length }} 条任务 · 第 {{ taskPage }} / {{ taskTotalPages }} 页</span>
           <div class="task-page-controls">
             <select v-model.number="taskPageSize" class="task-page-size" aria-label="每页显示条数">
-              <option :value="10">10 条/页</option>
-              <option :value="20">20 条/页</option>
-              <option :value="50">50 条/页</option>
+              <option :value="PAGE_SIZE">{{ PAGE_SIZE }} 条/页</option>
             </select>
             <button type="button" class="task-btn" :disabled="taskPage <= 1" @click="taskPage -= 1">上一页</button>
             <button type="button" class="task-btn" :disabled="taskPage >= taskTotalPages" @click="taskPage += 1">下一页</button>

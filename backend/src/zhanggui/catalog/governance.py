@@ -3,19 +3,23 @@ from collections import defaultdict
 from sqlalchemy import exists, select
 
 from zhanggui.catalog.models import DocumentLink, Product, Sku, SpecAttribute, SpecValue
+from zhanggui.catalog.quality import readable_specification
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.storage.models import PlatformRun
 
 
 async def governance_page(session, settings, offset):
     rows = (await session.execute(select(Sku, Product.category_id).join(Product, Sku.product_id == Product.id)
-        .order_by(Sku.id).offset(offset).limit(21))).all()
-    page = rows[:20]
+        .order_by(Sku.id).offset(offset).limit(16))).all()
+    page = rows[:15]
     ids = [sku.id for sku, _ in page]
     attributes = defaultdict(list)
     for attr in await session.scalars(select(SpecAttribute).where(SpecAttribute.category_id.in_({category for _, category in page})).order_by(SpecAttribute.display_order, SpecAttribute.id)):
         attributes[attr.category_id].append(attr)
-    values = {(row.sku_id, row.attribute_id): row.quality for row in await session.scalars(select(SpecValue).where(SpecValue.sku_id.in_(ids)))}
+    values = {(row.sku_id, row.attribute_id): readable_specification({"quality": row.quality,
+        "source_title": row.source_title, "source_excerpt": row.source_excerpt,
+        "source_url": row.source_url, "source_document_sha256": row.source_document_sha256})["quality"]
+        for row in await session.scalars(select(SpecValue).where(SpecValue.sku_id.in_(ids)))}
     documents = defaultdict(list)
     source_available = exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)
     statement = select(DocumentLink, KnowledgeDocument.published_revision_id, KnowledgeRevision.status,

@@ -105,8 +105,8 @@ class ValueData(StrictModel):
     def check_evidence(self):
         populated = sum(value is not None for value in (self.numeric_value, self.text_value, self.boolean_value))
         if self.quality == "known":
-            if populated != 1 or not self.source_title or not self.source_excerpt:
-                raise ValueError("已知规格必须有唯一类型值与来源说明")
+            if populated != 1 or not self.source_title or not (self.source_url or self.source_document_sha256) or not self.source_excerpt:
+                raise ValueError("已知规格必须有唯一类型值与可定位来源")
         elif populated:
             raise ValueError("未知或不适用规格不能携带确定值")
         if self.page_end is not None and (self.page_start is None or self.page_end < self.page_start):
@@ -214,7 +214,7 @@ class CatalogQuery(StrictModel):
     brand: str | None = Field(None, min_length=1, max_length=128)
     brands: list[str] = Field(default_factory=list, max_length=20)
     doc_status: Literal["all", "archived", "kb_manual", "source_only"] = "all"
-    limit: int = Field(20, ge=1, le=100)
+    limit: int = Field(15, ge=1, le=100)
     offset: int = Field(0, ge=0, le=1000000)
     sort: Literal["name_asc", "model_asc", "brand_asc", "completeness_desc"] = "name_asc"
     filters: str = Field("[]", max_length=8000)

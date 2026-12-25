@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { managementApi, runCatalogCommand } from '../../../services/catalog-management'
 import { useCatalogRead } from '../useCatalogRead'
+import { PAGE_SIZE } from '../../../services/pagination'
 
 const offset = ref(0)
 defineProps<{ blocked: boolean }>()
@@ -135,8 +136,8 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
       <p v-else class="gov-note">本页没有型号。</p>
 
       <div class="gov-pager">
-        <button type="button" class="gov-btn" :disabled="offset === 0" @click="offset -= 20">上一页</button>
-        <button type="button" class="gov-btn" :disabled="!read.data.value.more" @click="offset += 20">下一页</button>
+        <button type="button" class="gov-btn" :disabled="offset === 0" @click="offset -= PAGE_SIZE">上一页</button>
+        <button type="button" class="gov-btn" :disabled="!read.data.value.more" @click="offset += PAGE_SIZE">下一页</button>
       </div>
     </template>
 

@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { PAGE_SIZE } from '../../services/pagination'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
 import { normalizeResultBlocks } from '../../services/result-contract'
@@ -41,13 +42,13 @@ export async function applyStorefrontAction(block: UiActionBlock, runId?: string
       if (current.catalog_version !== expected.catalogVersion) throw new Error('目录版本已变化，请重新咨询。')
       return current
     }))
-    if (action.kind === 'apply_filters') await catalogClient.list({ ...action.filters, offset: 0, limit: 20, sort: 'name_asc' }, controller.signal)
+    if (action.kind === 'apply_filters') await catalogClient.list({ ...action.filters, offset: 0, limit: PAGE_SIZE, sort: 'name_asc' }, controller.signal)
     const currentRun = copilot.runs[runId!]
     if (catalogContext.state.context_version !== version || !currentRun || currentRun.readDenied || currentRun.displayFrozen
       || currentRun.status !== 'completed' || !currentRun.blocks.some(value => value.type === 'ui_action' && value.actionId === block.actionId)) throw new Error('当前页面或授权已变化，建议未执行。')
     if (action.kind === 'highlight_spec' && !details[0]?.specifications.some(spec => spec.id === action.attributeId)) throw new Error('该规格不属于当前商品。')
     if (action.kind === 'open_comparison') { selection.compareIds = [...action.skuIds]; window.location.hash = comparisonHref(action.skuIds).slice(1) }
-    else if (action.kind === 'apply_filters') window.location.hash = catalogHref({ ...action.filters, offset: 0, limit: 20, sort: 'name_asc' }).slice(1)
+    else if (action.kind === 'apply_filters') window.location.hash = catalogHref({ ...action.filters, offset: 0, limit: PAGE_SIZE, sort: 'name_asc' }).slice(1)
     else {
       storefrontUi.highlightedSpec = action.kind === 'highlight_spec' ? `${action.skuId}:${action.attributeId}` : ''
       window.location.hash = `/catalog/sku/${encodeURIComponent(action.skuId)}`

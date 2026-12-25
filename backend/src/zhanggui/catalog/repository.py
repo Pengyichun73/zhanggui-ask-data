@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import Category, DocumentLink, LegacySkuLink, Product, Sku, SpecAttribute, SpecValue
 from zhanggui.catalog.schemas import CatalogQuery, SpecFilter
+from zhanggui.catalog.quality import located_specification
 from zhanggui.core.errors import PlatformError
 from zhanggui.catalog.domains import catalog_domains
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
@@ -91,14 +92,14 @@ class CatalogRepository:
             comparison = column == value if item.operator == "eq" else column >= value if item.operator == "gte" else column <= value
             conditions.append(exists(select(SpecValue.sku_id).where(
                 SpecValue.sku_id == Sku.id, SpecValue.attribute_id == item.attribute_id,
-                SpecValue.quality == "known", comparison,
+                *located_specification(), comparison,
             )))
         statement = select(Sku, Product, Category).select_from(Sku).join(Product, Product.id == Sku.product_id).join(Category, Category.id == Product.category_id)
         total = await self.session.scalar(select(func.count()).select_from(Sku).join(Product).where(*conditions))
         if query.sort == "completeness_desc":
             known = select(func.count()).select_from(SpecValue).join(SpecAttribute).where(
                 SpecValue.sku_id == Sku.id, SpecAttribute.category_id == Product.category_id,
-                SpecValue.quality == "known").correlate(Sku, Product).scalar_subquery()
+                *located_specification()).correlate(Sku, Product).scalar_subquery()
             expected = select(func.count()).select_from(SpecAttribute).where(
                 SpecAttribute.category_id == Product.category_id).correlate(Product).scalar_subquery()
             completeness = func.coalesce(known / func.nullif(expected, 0), 0)

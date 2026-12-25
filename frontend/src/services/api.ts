@@ -1,4 +1,5 @@
 import type { Mode } from '../types'
+import { PAGE_SIZE } from './pagination'
 import { RunEventDecoder, RunEventError } from './run-events'
 import { markAcknowledged } from './performance'
 
@@ -108,7 +109,7 @@ export class PlatformApi {
     })
   }
   getMcpTools(signal?: AbortSignal) { return this.request<{ items: import('./mcp').McpTool[] }>('/mcp/tools', { signal }) }
-  getMcpAuditLogs(limit = 20, signal?: AbortSignal) {
+  getMcpAuditLogs(limit = PAGE_SIZE, signal?: AbortSignal) {
     return this.request<{ available: boolean; items: import('./mcp').McpAuditItem[]; message?: string }>(`/mcp/audit-logs?limit=${limit}`, { signal })
   }
   getMcpKeys(
@@ -172,14 +173,14 @@ export class PlatformApi {
       headers: { 'X-Catalog-Intent': 'catalog-admin.v1' }, body: JSON.stringify(input), signal: AbortSignal.timeout(40_000) })
   }
   getWorkbenchPage(kind: 'express' | 'users' | 'products' | 'orders' | 'logistics', cursor: string | null, exact: string, signal: AbortSignal) {
-    const query = new URLSearchParams({ limit: '50' })
+    const query = new URLSearchParams({ limit: String(PAGE_SIZE) })
     if (cursor) query.set('cursor', cursor)
     if (exact && kind !== 'logistics') query.set('exact', exact)
     const path = kind === 'orders' ? '/me/order-lines' : kind === 'logistics' ? `/me/orders/${encodeURIComponent(exact)}/logistics` : `/admin/${kind}`
     return this.request<unknown>(`${path}?${query}`, { signal })
   }
   getAdminAudit(cursor: string | null, signal: AbortSignal) {
-    const query = new URLSearchParams({ limit: '50' })
+    const query = new URLSearchParams({ limit: String(PAGE_SIZE) })
     if (cursor) query.set('cursor', cursor)
     return this.request<unknown>(`/admin/audit-logs?${query}`, { signal })
   }
@@ -216,7 +217,7 @@ export class PlatformApi {
     return this.request<import('./knowledge-management').Governance>(`/knowledge/documents/${encodeURIComponent(id)}/governance`, { signal })
   }
   knowledgeReceipts(signal: AbortSignal) { return this.request<{items: import('./knowledge-management').Receipt[]}>('/admin/knowledge/uploads', { signal }) }
-  knowledgeRecoveryInventory(signal: AbortSignal, offset = 0) { return this.request<unknown>(`/admin/knowledge/recovery?limit=20&offset=${offset}`, { signal }) }
+  knowledgeRecoveryInventory(signal: AbortSignal, offset = 0) { return this.request<unknown>(`/admin/knowledge/recovery?limit=${PAGE_SIZE}&offset=${offset}`, { signal }) }
   knowledgeRecoveryPreview(documentId: string, signal: AbortSignal) {
     return this.request<unknown>('/admin/knowledge/recovery/preview', { method: 'POST',
       body: JSON.stringify({document_id: documentId}), headers: {'X-Knowledge-Intent': 'knowledge-admin.v1'}, signal })

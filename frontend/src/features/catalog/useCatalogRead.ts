@@ -11,7 +11,13 @@ interface CacheEntry {
 }
 
 const memoryCache = new Map<string, CacheEntry>()
-const inflight = new Map<string, Promise<unknown>>()
+interface PendingRead {
+  promise: Promise<unknown>
+  controller: AbortController
+  readers: number
+}
+
+const inflight = new Map<string, PendingRead>()
 
 function scopedKey(rawKey: string): string {
   const scope = auth.enabled ? (auth.user?.id ?? 'anonymous') : 'local'
@@ -39,7 +45,43 @@ function writeCache(key: string, value: unknown): void {
 
 export function clearCatalogReadCache(): void {
   memoryCache.clear()
+  for (const entry of inflight.values()) entry.controller.abort()
   inflight.clear()
+}
+
+async function sharedRead<Value>(cacheKey: string, load: (signal: AbortSignal) => Promise<Value>, signal: AbortSignal, force: boolean): Promise<Value> {
+  signal.throwIfAborted()
+  let pending = force ? undefined : inflight.get(cacheKey)
+  if (!pending) {
+    const entry: PendingRead = { controller: new AbortController(), readers: 0, promise: Promise.resolve() }
+    entry.promise = Promise.resolve().then(() => load(entry.controller.signal)).then(value => {
+      if (inflight.get(cacheKey) === entry && !entry.controller.signal.aborted) writeCache(cacheKey, value)
+      return value
+    }).finally(() => {
+      if (inflight.get(cacheKey) === entry) inflight.delete(cacheKey)
+    })
+    inflight.set(cacheKey, entry)
+    pending = entry
+  }
+  const entry = pending
+  entry.readers += 1
+  let released = false
+  function release() {
+    if (released) return
+    released = true
+    signal.removeEventListener('abort', release)
+    entry.readers -= 1
+    if (!entry.readers) {
+      entry.controller.abort()
+      if (inflight.get(cacheKey) === entry) inflight.delete(cacheKey)
+    }
+  }
+  signal.addEventListener('abort', release, { once: true })
+  try {
+    return await entry.promise as Value
+  } finally {
+    release()
+  }
 }
 
 export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Value>, key: () => string | null) {
@@ -71,17 +113,7 @@ export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Val
     controller = current
     if (!cached.hit) loading.value = true
     try {
-      let pending = !force ? (inflight.get(cacheKey) as Promise<Value> | undefined) : undefined
-      if (!pending) {
-        pending = load(current.signal).then(value => {
-          writeCache(cacheKey, value)
-          return value
-        }).finally(() => {
-          inflight.delete(cacheKey)
-        })
-        inflight.set(cacheKey, pending)
-      }
-      const value = await pending
+      const value = await sharedRead(cacheKey, load, current.signal, force)
       if (controller === current && !current.signal.aborted) data.value = value
     } catch (failure) {
       if (controller === current && !current.signal.aborted && !cached.hit) {

@@ -4,6 +4,7 @@ import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
 import { resolveBaseUrl } from '../services/analytics'
+import { PAGE_SIZE } from '../services/pagination'
 import type { McpAuditItem, McpKey, McpKeyCounts, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
@@ -13,7 +14,7 @@ const keys = ref<McpKey[]>([])
 const counts = ref<McpKeyCounts>({ all: 0, active: 0, revoked: 0, expired: 0 })
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(10)
+const pageSize = ref(PAGE_SIZE)
 const totalPages = ref(1)
 const filterStatus = ref<'all' | 'active' | 'revoked' | 'expired'>('all')
 const searchKw = ref('')
@@ -220,7 +221,7 @@ async function refresh() {
       await readKeys()
     }
     try {
-      const logs = await api.getMcpAuditLogs(20, controller.signal)
+      const logs = await api.getMcpAuditLogs(PAGE_SIZE, controller.signal)
       if (!disposed) {
         auditLogs.value = logs.items
         auditNote.value = logs.available ? '' : (logs.message ?? '')
@@ -612,9 +613,7 @@ onScopeDispose(() => {
                 <label class="page-size-label">
                   <span>每页</span>
                   <select :value="pageSize" @change="onPageSizeChange">
-                    <option :value="10">10 条</option>
-                    <option :value="20">20 条</option>
-                    <option :value="50">50 条</option>
+                    <option :value="PAGE_SIZE">{{ PAGE_SIZE }} 条</option>
                   </select>
                 </label>
                 <div class="pager-nums">
