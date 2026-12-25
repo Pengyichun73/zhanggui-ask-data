@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { auth, authRequest, notifyAccountChange, readLogin, readTurnstileConfig, verifyEntry } from '../services/auth'
 import LoginPreview from '../components/LoginPreview.vue'
-import StatusBadge from '../components/ui/StatusBadge.vue'
 import { catalogEnabled } from '../features/catalog/features'
 import { catalogRoute } from '../services/navigation'
 
@@ -22,16 +21,9 @@ const password = ref('')
 const newPassword = ref('')
 const confirmation = ref('')
 const visible = ref(false)
-const capsLock = ref(false)
+const newPasswordVisible = ref(false)
+const capsLockOn = ref(false)
 const busy = ref(false)
-const newPwdLenOk = computed(() => newPassword.value.length >= 12)
-const newPwdMatchOk = computed(() => confirmation.value.length > 0 && newPassword.value === confirmation.value)
-
-function onPasswordKeyup(event: KeyboardEvent) {
-  if (typeof event.getModifierState === 'function') {
-    capsLock.value = event.getModifierState('CapsLock')
-  }
-}
 const error = ref('')
 const checking = ref(true)
 const enabled = ref(false)
@@ -40,6 +32,7 @@ const verification = ref<'loading' | 'pending' | 'passed' | 'expired' | 'failed'
 const slot = ref<HTMLElement>()
 const turnstileConfig = ref<{ enabled: boolean; siteKey: string; action: 'login' } | null>(null)
 const changing = computed(() => !!auth.user?.must_change_password)
+
 const verificationText = computed(
   () =>
     ({
@@ -50,6 +43,36 @@ const verificationText = computed(
       failed: '核验加载失败，请重试',
     })[verification.value],
 )
+
+const passwordChecks = computed(() => ({
+  length: newPassword.value.length >= 12,
+  matched: confirmation.value.length > 0 && newPassword.value === confirmation.value,
+  distinct: newPassword.value.length > 0 && newPassword.value !== password.value,
+}))
+
+const passwordStrength = computed(() => {
+  const value = newPassword.value
+  if (!value) return { level: 0, label: '未输入', tone: 'neutral' }
+  let score = 0
+  if (value.length >= 12) score += 1
+  if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1
+  if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score += 1
+  if (score <= 1) return { level: 1, label: '较弱', tone: 'weak' }
+  if (score === 2) return { level: 2, label: '中等', tone: 'medium' }
+  return { level: 3, label: '强', tone: 'strong' }
+})
+
+const submitDisabled = computed(() => {
+  if (busy.value) return true
+  if (changing.value) {
+    return !password.value || !passwordChecks.value.length || !passwordChecks.value.matched
+  }
+  return checking.value || (enabled.value && !token.value)
+})
+
+function updateCapsLock(event: KeyboardEvent) {
+  capsLockOn.value = event.getModifierState?.('CapsLock') ?? false
+}
 
 let widget: string | undefined
 let disposed = false
@@ -234,7 +257,6 @@ async function submit() {
         method: 'POST',
         body: JSON.stringify({ username: username.value, password: password.value }),
       })
-      window.location.hash = '/catalog'
       await readLogin()
       if (auth.error || !auth.user) throw new Error(auth.error || '登录状态尚未确认，请重新登录。')
       if (!auth.user.must_change_password) window.location.hash = catalogEnabled ? catalogRoute : '/workspace'
@@ -260,20 +282,29 @@ async function submit() {
 
       <section class="auth-pane">
         <a class="mobile-brand" href="#/login">
-          <img class="mobile-brand-logo" src="/zhanggui-icon.png" width="30" height="30" alt="" />
+          <img class="mobile-brand-logo" src="/zhanggui-icon.png" width="32" height="32" alt="" />
           <span class="mobile-brand-name">掌柜智元</span>
         </a>
 
-        <span class="auth-eyebrow">掌柜智元 · 统一服务入口</span>
-        <div class="auth-title-row">
+        <div class="auth-header">
+          <div class="auth-badge-row">
+            <span class="auth-eyebrow">掌柜智元 · 统一服务入口</span>
+            <span v-if="changing" class="auth-state-pill">首次登录安全加固</span>
+          </div>
           <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
-          <StatusBadge v-if="changing" tone="warning" dot>首次登录或管理员重置后需修改密码</StatusBadge>
+          <p class="auth-desc">
+            {{
+              changing
+                ? '首次登录或重置后需更新密码，完成后旧会话将自动退出，请使用新密码重新登录。'
+                : '使用应用账号，访问商品目录、双轨溯源知识库与经营数据分析。'
+            }}
+          </p>
         </div>
-        <p class="auth-desc">
-          {{ changing ? '首次登录需更新密码，修改完成后旧会话将退出，请使用新密码重新登录。' : '使用应用账号，访问商品目录、知识库与经营数据分析。' }}
-        </p>
 
-        <p v-if="!auth.checked" class="auth-status-note" role="status">正在读取登录配置…</p>
+        <div v-if="!auth.checked" class="auth-loading-card" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>正在读取登录配置…</span>
+        </div>
 
         <div v-else-if="auth.error" class="auth-error-state">
           <div class="alert-banner" role="alert">
@@ -285,8 +316,11 @@ async function submit() {
 
         <form v-else class="auth-form" @submit.prevent="submit">
           <div v-if="changing" class="account-chip">
-            <strong>{{ auth.user?.display_name }}</strong>
-            <span>{{ auth.user?.username }}</span>
+            <span class="account-avatar" aria-hidden="true">{{ (auth.user?.display_name || auth.user?.username || 'U').slice(0, 1).toUpperCase() }}</span>
+            <div class="account-meta">
+              <strong>{{ auth.user?.display_name }}</strong>
+              <span>{{ auth.user?.username }}</span>
+            </div>
           </div>
 
           <div v-if="!changing" class="field">
@@ -297,7 +331,7 @@ async function submit() {
               </span>
               <input
                 id="login-username"
-                v-model="username"
+                v-model.trim="username"
                 name="username"
                 type="text"
                 required
@@ -310,9 +344,9 @@ async function submit() {
           </div>
 
           <div class="field">
-            <div class="field-header">
+            <div class="field-label-row">
               <label class="field-label" for="login-password">{{ changing ? '当前密码' : '密码' }}</label>
-              <span v-if="capsLock" class="caps-hint" role="status">已开启大写锁定</span>
+              <span v-if="capsLockOn" class="caps-warning" role="status">Caps Lock 已开启</span>
             </div>
             <div class="input-box">
               <span class="input-icon" aria-hidden="true">
@@ -328,7 +362,8 @@ async function submit() {
                 maxlength="128"
                 :disabled="busy"
                 placeholder="请输入密码"
-                @keyup="onPasswordKeyup"
+                @keyup="updateCapsLock"
+                @keydown="updateCapsLock"
               />
               <button
                 type="button"
@@ -345,7 +380,12 @@ async function submit() {
 
           <template v-if="changing">
             <div class="field">
-              <label class="field-label" for="login-new-password">新密码（至少 12 位）</label>
+              <div class="field-label-row">
+                <label class="field-label" for="login-new-password">新密码（至少 12 位）</label>
+                <span v-if="newPassword" class="strength-label" :class="`tone-${passwordStrength.tone}`">
+                  强度：{{ passwordStrength.label }}
+                </span>
+              </div>
               <div class="input-box">
                 <span class="input-icon" aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
@@ -354,24 +394,31 @@ async function submit() {
                   id="login-new-password"
                   v-model="newPassword"
                   required
-                  type="password"
+                  :type="newPasswordVisible ? 'text' : 'password'"
                   autocomplete="new-password"
                   minlength="12"
                   maxlength="128"
                   :disabled="busy"
                   placeholder="请输入至少 12 位新密码"
-                  @keyup="onPasswordKeyup"
                 />
+                <button
+                  type="button"
+                  class="pwd-toggle"
+                  :aria-pressed="newPasswordVisible"
+                  aria-label="切换新密码可见性"
+                  @click="newPasswordVisible = !newPasswordVisible"
+                >
+                  <svg v-if="!newPasswordVisible" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+                </button>
               </div>
-              <div class="pwd-rules" aria-live="polite">
-                <span class="pwd-rule" :class="newPwdLenOk ? 'is-ok' : newPassword.length ? 'is-bad' : ''">
-                  {{ newPwdLenOk ? '✓' : '○' }} 长度 ≥ 12 位（当前 {{ newPassword.length }} 位）
-                </span>
-                <span class="pwd-rule" :class="newPwdMatchOk ? 'is-ok' : confirmation.length ? 'is-bad' : ''">
-                  {{ newPwdMatchOk ? '✓' : '○' }} 两次输入一致
-                </span>
+              <div class="strength-bars" aria-hidden="true">
+                <span :class="{ active: passwordStrength.level >= 1, [`tone-${passwordStrength.tone}`]: passwordStrength.level >= 1 }"></span>
+                <span :class="{ active: passwordStrength.level >= 2, [`tone-${passwordStrength.tone}`]: passwordStrength.level >= 2 }"></span>
+                <span :class="{ active: passwordStrength.level >= 3, [`tone-${passwordStrength.tone}`]: passwordStrength.level >= 3 }"></span>
               </div>
             </div>
+
             <div class="field">
               <label class="field-label" for="login-confirm-password">确认新密码</label>
               <div class="input-box">
@@ -382,15 +429,19 @@ async function submit() {
                   id="login-confirm-password"
                   v-model="confirmation"
                   required
-                  type="password"
+                  :type="newPasswordVisible ? 'text' : 'password'"
                   autocomplete="new-password"
                   minlength="12"
                   maxlength="128"
                   :disabled="busy"
                   placeholder="请再次输入新密码"
-                  @keyup="onPasswordKeyup"
                 />
               </div>
+              <ul class="pwd-checklist" aria-label="密码规则核对">
+                <li :class="{ ok: passwordChecks.length }">至少 12 位字符</li>
+                <li :class="{ ok: passwordChecks.matched }">两次输入一致</li>
+                <li :class="{ ok: passwordChecks.distinct }">与当前密码不同</li>
+              </ul>
             </div>
           </template>
 
@@ -402,8 +453,11 @@ async function submit() {
             :aria-busy="checking || verification === 'loading'"
           >
             <div class="turnstile-head">
-              <span role="status" aria-live="polite">{{ checking ? '正在读取安全核验配置…' : verificationText }}</span>
-              <span class="turnstile-tag">Cloudflare Turnstile</span>
+              <span class="turnstile-status" role="status" aria-live="polite">
+                <span class="status-dot" aria-hidden="true"></span>
+                {{ checking ? '正在读取安全核验配置…' : verificationText }}
+              </span>
+              <span class="turnstile-tag">Turnstile</span>
             </div>
             <div ref="slot" class="turnstile-mount" />
             <button
@@ -412,7 +466,9 @@ async function submit() {
               class="retry-link"
               :disabled="busy"
               @click="retryVerification"
-            >重新发起核验</button>
+            >
+              重新发起核验
+            </button>
           </section>
 
           <div v-if="error" class="alert-banner" role="alert">
@@ -420,12 +476,19 @@ async function submit() {
             <span>{{ error }}</span>
           </div>
 
-          <button
-            type="submit"
-            class="submit-btn"
-            :disabled="busy || (!changing && (checking || (enabled && !token)))"
-          >
-            {{ busy ? '正在处理…' : changing ? '修改密码并重新登录' : enabled && !token ? '请先完成上方安全核验' : '登录工作台' }}
+          <button type="submit" class="submit-btn" :disabled="submitDisabled">
+            <span v-if="busy" class="spinner is-light" aria-hidden="true"></span>
+            <span>
+              {{
+                busy
+                  ? '正在处理…'
+                  : changing
+                    ? '修改密码并重新登录'
+                    : enabled && !token
+                      ? '请先完成上方安全核验'
+                      : '登录工作台'
+              }}
+            </span>
           </button>
         </form>
 
@@ -440,359 +503,279 @@ async function submit() {
 
 <style scoped>
 .login-shell {
+  --auth-bg: #f8fafc;
+  --auth-surface: #ffffff;
+  --auth-subtle: #f1f5f9;
+  --auth-border: rgba(15, 23, 42, 0.1);
+  --auth-ink: #0f172a;
+  --auth-muted: #475569;
+  --auth-faint: #64748b;
+  --auth-accent: var(--color-primary, #1e3a8a);
+  --auth-accent-hover: #1d4ed8;
+  --auth-ring: rgba(37, 99, 235, 0.18);
+
   color-scheme: light;
   min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: clamp(20px, 3.5vw, 40px) clamp(16px, 3vw, 32px);
   box-sizing: border-box;
-  color: #0f172a;
+  color: var(--auth-ink);
   background:
-    radial-gradient(rgba(148, 163, 184, 0.24) 1px, transparent 1px) 0 0 / 22px 22px,
-    #f8fafc;
-  font-family: var(--font-sans);
+    radial-gradient(circle at 12% 10%, rgba(37, 99, 235, 0.06), transparent 36%),
+    radial-gradient(circle at 88% 88%, rgba(245, 158, 11, 0.06), transparent 34%),
+    radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--auth-bg);
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
 }
 
 .login-frame {
-  width: min(100%, 1180px);
-  min-height: 668px;
+  width: min(100%, 1088px);
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(380px, 444px);
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.11);
-  border-radius: 16px;
+  grid-template-columns: minmax(0, 1.22fr) minmax(380px, 444px);
+  background: var(--auth-surface);
+  border: 1px solid var(--auth-border);
+  border-radius: 18px;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.03);
 }
 
 .auth-pane {
   min-width: 0;
-  background: #ffffff;
-  padding: 40px 36px 28px;
+  padding: clamp(28px, 4vw, 44px) clamp(24px, 3.5vw, 40px);
   display: flex;
   flex-direction: column;
   justify-content: center;
+  gap: 20px;
+  border-left: 1px solid var(--auth-border);
+  background: var(--auth-surface);
 }
 
 .mobile-brand {
   display: none;
   align-items: center;
-  gap: 9px;
-  margin-bottom: 24px;
-  color: #0f172a;
+  gap: 10px;
   text-decoration: none;
-}
-.mobile-brand-logo {
-  display: block;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-}
-.mobile-brand-name {
-  font-size: 15px;
+  color: var(--auth-ink);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 16px;
 }
+.mobile-brand-logo { border-radius: 8px; }
 
-.auth-eyebrow {
-  display: inline-flex;
+.auth-header { display: flex; flex-direction: column; gap: 6px; }
+.auth-badge-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.auth-eyebrow { font-size: 12px; font-weight: 600; color: var(--auth-accent); letter-spacing: 0.04em; }
+.auth-state-pill { padding: 2px 8px; border-radius: 999px; background: #fffbeb; border: 1px solid #fde68a; color: #b45309; font-size: 11px; font-weight: 600; }
+.auth-title { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--auth-ink); }
+.auth-desc { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--auth-muted); }
+
+.auth-loading-card {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #2563eb;
-  letter-spacing: 0.02em;
-}
-.auth-title {
-  margin: 8px 0 6px;
-  font-size: 24px;
-  line-height: 1.3;
-  letter-spacing: -0.025em;
-  font-weight: 700;
-  color: #0f172a;
-}
-.auth-desc {
-  margin: 0 0 24px;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--auth-subtle);
+  color: var(--auth-muted);
   font-size: 13px;
-  line-height: 1.6;
-  color: #64748b;
 }
 
-.auth-status-note {
-  margin: 0;
-  font-size: 13px;
-  color: #64748b;
-}
-.auth-error-state {
-  display: grid;
-  gap: 12px;
-}
-
-.auth-form {
-  display: grid;
-  gap: 16px;
-}
+.auth-form { display: flex; flex-direction: column; gap: 16px; }
 
 .account-chip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  font-size: 13px;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
 }
-.account-chip strong {
-  color: #0f172a;
-}
-.account-chip span {
-  color: #64748b;
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.field {
+.account-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
   display: grid;
-  gap: 6px;
+  place-items: center;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-weight: 700;
+  font-size: 14px;
 }
-.field-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #475569;
-}
+.account-meta { display: flex; flex-direction: column; line-height: 1.35; }
+.account-meta strong { font-size: 13.5px; color: var(--auth-ink); }
+.account-meta span { font-size: 12px; color: var(--auth-faint); font-family: var(--font-mono, monospace); }
+
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.field-label { font-size: 13px; font-weight: 600; color: #1e293b; }
+.caps-warning { font-size: 11px; font-weight: 600; color: #b45309; background: #fffbeb; padding: 1px 7px; border-radius: 999px; border: 1px solid #fde68a; }
 
 .input-box {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 12px;
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #ffffff;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-.input-box:hover {
-  border-color: #94a3b8;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .input-box:focus-within {
   border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 3px var(--auth-ring);
 }
 .input-icon {
-  color: #94a3b8;
-  flex-shrink: 0;
   display: grid;
   place-items: center;
-}
-.input-box:focus-within .input-icon {
-  color: #2563eb;
+  padding-left: 12px;
+  color: #64748b;
+  flex-shrink: 0;
 }
 .input-box input {
   width: 100%;
   min-width: 0;
-  height: 100%;
   border: 0;
-  outline: none;
-  box-shadow: none;
+  outline: 0;
   background: transparent;
-  color: #0f172a;
+  padding: 11px 12px;
   font-size: 14px;
+  color: var(--auth-ink);
 }
-.input-box input:focus,
-.input-box input:focus-visible {
-  outline: none;
-  border: 0;
-  box-shadow: none;
-}
-.input-box input::placeholder {
-  color: #94a3b8;
-}
+.input-box input::placeholder { color: #94a3b8; }
+.input-box input:disabled { opacity: 0.6; cursor: not-allowed; }
+
 .pwd-toggle {
-  border: 0;
-  background: transparent;
-  color: #64748b;
-  padding: 4px;
-  border-radius: 6px;
-  cursor: pointer;
   display: grid;
   place-items: center;
-  flex-shrink: 0;
+  padding: 8px 11px;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  border-radius: 0 9px 9px 0;
 }
-.pwd-toggle:hover {
-  color: #0f172a;
-  background: #f1f5f9;
+.pwd-toggle:hover { color: var(--auth-ink); }
+.pwd-toggle:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+
+.strength-label { font-size: 11.5px; font-weight: 600; }
+.strength-label.tone-weak { color: #dc2626; }
+.strength-label.tone-medium { color: #d97706; }
+.strength-label.tone-strong { color: #059669; }
+.strength-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 2px; }
+.strength-bars span { height: 4px; border-radius: 999px; background: #e2e8f0; transition: background-color 0.2s ease; }
+.strength-bars span.tone-weak { background: #ef4444; }
+.strength-bars span.tone-medium { background: #f59e0b; }
+.strength-bars span.tone-strong { background: #10b981; }
+
+.pwd-checklist {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: #64748b;
 }
+.pwd-checklist li::before { content: '○ '; color: #94a3b8; }
+.pwd-checklist li.ok { color: #047857; font-weight: 500; }
+.pwd-checklist li.ok::before { content: '✓ '; color: #059669; font-weight: 700; }
 
 .turnstile-card {
-  padding: 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
   background: #f8fafc;
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  transition: background-color 160ms ease, border-color 160ms ease;
-}
-.turnstile-card[data-state='passed'] {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-}
-.turnstile-card[data-state='expired'],
-.turnstile-card[data-state='failed'] {
-  background: #fffbeb;
-  border-color: #fde68a;
-}
-.turnstile-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #475569;
+  flex-direction: column;
+  gap: 10px;
 }
-.turnstile-card[data-state='passed'] .turnstile-head {
-  color: #15803d;
-}
-.turnstile-card[data-state='expired'] .turnstile-head,
-.turnstile-card[data-state='failed'] .turnstile-head {
-  color: #92400e;
-}
-.turnstile-tag {
-  font-size: 11px;
-  color: #64748b;
-  white-space: nowrap;
-}
-.turnstile-mount {
-  min-width: 0;
-}
-
-.retry-link {
-  justify-self: start;
-  border: 0;
-  background: none;
-  padding: 0;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.retry-link:hover {
-  text-decoration: underline;
-}
+.turnstile-card[data-state='passed'] { border-color: #a7f3d0; background: #ecfdf5; }
+.turnstile-card[data-state='failed'],
+.turnstile-card[data-state='expired'] { border-color: #fecaca; background: #fef2f2; }
+.turnstile-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #334155; }
+.turnstile-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.turnstile-card[data-state='passed'] .status-dot { background: #059669; }
+.turnstile-card[data-state='failed'] .status-dot,
+.turnstile-card[data-state='expired'] .status-dot { background: #dc2626; }
+.turnstile-tag { font-size: 11px; color: #64748b; font-family: var(--font-mono, monospace); }
+.turnstile-mount { min-height: 65px; }
 
 .alert-banner {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid #fecaca;
   background: #fef2f2;
   color: #b91c1c;
-  font-size: 12.5px;
-  line-height: 1.55;
-}
-.alert-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.submit-btn {
-  height: 42px;
-  border-radius: 8px;
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
-}
-.submit-btn:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-}
-.submit-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.auth-footer {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
-  display: grid;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: #64748b;
-}
-.auth-footer small {
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-}
-
-.field-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.caps-hint {
-  font-size: 11px;
-  font-weight: 600;
-  color: #b45309;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-radius: 999px;
-  padding: 1px 8px;
+  font-size: 13px;
   line-height: 1.5;
 }
-.pwd-rules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  margin-top: 2px;
-}
-.pwd-rule {
-  font-size: 11.5px;
-  color: #64748b;
-  transition: color 120ms ease;
-}
-.pwd-rule.is-ok {
-  color: #15803d;
-  font-weight: 600;
-}
-.pwd-rule.is-bad {
-  color: #b91c1c;
-}
+.alert-icon { flex-shrink: 0; margin-top: 2px; }
 
-@media (max-width: 960px) {
-  .login-frame {
-    grid-template-columns: 1fr;
-    max-width: 460px;
-    min-height: auto;
-  }
-  .mobile-brand {
-    display: inline-flex;
-  }
-  .auth-pane {
-    padding: 32px 26px 24px;
-  }
+.retry-link {
+  align-self: flex-start;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #2563eb;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
 }
-@media (max-width: 420px) {
-  .auth-pane {
-    padding: 26px 18px 20px;
-  }
+.retry-link:hover { text-decoration: underline; }
+
+.submit-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--auth-accent);
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+.submit-btn:hover:not(:disabled) { background: var(--auth-accent-hover); transform: translateY(-1px); }
+.submit-btn:active:not(:disabled) { transform: translateY(0); }
+.submit-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.submit-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+.spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid #cbd5e1;
+  border-top-color: #2563eb;
+  animation: spin 0.75s linear infinite;
+}
+.spinner.is-light { border-color: rgba(255, 255, 255, 0.35); border-top-color: #ffffff; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.auth-footer {
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--auth-faint);
+}
+.auth-footer small { font-size: 11.5px; color: #94a3b8; }
+
+@media (max-width: 900px) {
+  .login-frame { grid-template-columns: 1fr; max-width: 460px; }
+  .auth-pane { border-left: 0; }
+  .mobile-brand { display: inline-flex; }
 }
 </style>
