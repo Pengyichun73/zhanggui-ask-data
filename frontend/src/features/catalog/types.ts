@@ -29,8 +29,46 @@ export interface CatalogDetail extends CatalogSku {
 }
 export interface CatalogDocument {
   id: string; title: string; source_url: string | null; basis: string
-  archive_state: 'linked_unchecked' | 'unlinked'; original_available?: boolean; confirmed: boolean
+  archive_state: 'archived_public' | 'archived_authorized' | 'linked_unchecked' | 'unlinked' | 'restricted_or_unlinked'
+  original_available?: boolean; confirmed: boolean
   document_id?: string | null; sha256?: string | null; page_count?: number | null; preview_url?: string | null
+}
+export interface CatalogEvidenceHighlight {
+  anchor_id: string
+  page: number
+  bbox: [number, number, number, number]
+  label: string
+  matched_text: string | null
+  confidence: number | null
+}
+export interface CatalogEvidencePreviewResponse {
+  sku_id: string
+  attribute_id: string | null
+  attribute_label: string | null
+  extracted_value: string | null
+  preview_mode: 'page_image' | 'pdf_stream' | 'excerpt_only'
+  anchor_mode: 'bbox' | 'page_text' | 'excerpt_only'
+  original_available: boolean
+  degrade_reason: string | null
+  document: {
+    document_id: string | null
+    revision_id: string | null
+    title: string
+    sha256_short: string | null
+    page_count: number | null
+    current_page: number
+    page_start: number | null
+    page_end: number | null
+    official_url: string | null
+  }
+  render: {
+    signed_url: string
+    expires_at: string
+    mime_type: string
+  } | null
+  highlights: CatalogEvidenceHighlight[]
+  ocr_text_fallback: string | null
+  sibling_specs_in_doc: { attribute_id: string; label: string; page: number | null; anchor_mode: string }[]
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
 export interface RequirementItem { quote: string; priority: 'required' | 'preferred' | 'review'; condition: SpecFilter | null }

@@ -2,7 +2,7 @@ import { PlatformApi, PlatformApiError } from './api'
 import { resolveBaseUrl } from './analytics'
 import { catalogParams, catalogId } from '../features/catalog/catalog-query'
 import type { RequirementDraftResponse, RequirementItem } from '../features/catalog/types'
-import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification, CatalogMetadata, CatalogDomain } from '../features/catalog/types'
+import type { CatalogAttribute, CatalogCategory, CatalogDetail, CatalogDocument, CatalogEvidencePreviewResponse, CatalogPage, CatalogQuery, CatalogSku, CatalogSpecification, CatalogMetadata, CatalogDomain } from '../features/catalog/types'
 import type { CatalogGallery, ProductImage } from '../features/catalog/types'
 
 const api = new PlatformApi(resolveBaseUrl())
@@ -169,11 +169,34 @@ export const catalogClient = {
     const result = items(await api.getCatalogDocuments(id, signal))
     if (result.length > 50) return invalid()
     return result.map(value => {
-      if (!record(value) || !validId(value.id) || !text(value.title) || !text(value.basis) || !['linked_unchecked', 'unlinked'].includes(String(value.archive_state))
-        || value.original_available !== false || typeof value.confirmed !== 'boolean') return invalid()
+      if (!record(value) || !validId(value.id) || !text(value.title) || !text(value.basis)
+        || !['archived_public', 'archived_authorized', 'linked_unchecked', 'unlinked', 'restricted_or_unlinked'].includes(String(value.archive_state))
+        || typeof value.original_available !== 'boolean' || typeof value.confirmed !== 'boolean') return invalid()
       vendorLink(value.source_url)
       return value as unknown as CatalogDocument
     })
+  },
+  async evidencePreview(
+    skuId: string,
+    payload: { attribute_id?: string | null; document_id?: string | null; page?: number | null },
+    signal?: AbortSignal,
+  ): Promise<CatalogEvidencePreviewResponse> {
+    const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/skus/${encodeURIComponent(skuId)}/evidence-preview`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      throw new PlatformApiError(
+        data?.error?.message ?? '证据预览暂不可用。',
+        data?.error?.code ?? 'EVIDENCE_PREVIEW_FAILED',
+        response.status,
+      )
+    }
+    return data as CatalogEvidencePreviewResponse
   },
   async analyzeComparison(skuIds: string[], scenario: string, signal?: AbortSignal): Promise<ComparisonAnalysis> {
     const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/compare/analyze`, {

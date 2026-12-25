@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { specLabel, type CatalogDocument, type CatalogSpecification } from '../types'
+import { specLabel, type CatalogDocument, type CatalogEvidencePreviewResponse, type CatalogSpecification } from '../types'
+import { catalogClient } from '../../../services/catalog'
+import { resolveBaseUrl } from '../../../services/analytics'
 
 const props = defineProps<{
   open: boolean
+  skuId?: string
   spec: CatalogSpecification | null
   document: CatalogDocument | null
   allSpecs: CatalogSpecification[]
@@ -26,6 +29,27 @@ const showHighlight = ref(true)
 const currentPage = ref(1)
 const copiedSha = ref(false)
 const canvasRef = ref<HTMLElement | null>(null)
+const serverPreview = ref<CatalogEvidencePreviewResponse | null>(null)
+let previewAbort: AbortController | null = null
+
+async function fetchServerPreview(pageOverride?: number) {
+  if (!props.open || !props.skuId) return
+  previewAbort?.abort()
+  previewAbort = new AbortController()
+  try {
+    serverPreview.value = await catalogClient.evidencePreview(
+      props.skuId,
+      {
+        attribute_id: props.spec?.id ?? null,
+        document_id: props.document?.document_id ?? props.document?.id ?? null,
+        page: pageOverride ?? props.spec?.page_start ?? null,
+      },
+      previewAbort.signal,
+    )
+  } catch {
+    serverPreview.value = null
+  }
+}
 
 const docTitle = computed(() =>
   props.document?.title || props.spec?.source_title || '关联技术手册'
@@ -76,20 +100,32 @@ const totalPages = computed(() => {
   return Math.max(props.document?.page_count ?? 0, maxListed)
 })
 
-const previewImageUrl = computed(() =>
-  props.spec?.preview_image_url || props.document?.preview_url || null
+const previewImageUrl = computed(() => {
+  if (serverPreview.value?.render?.signed_url) {
+    return `${resolveBaseUrl()}${serverPreview.value.render.signed_url}`
+  }
+  return props.spec?.preview_image_url || props.document?.preview_url || null
+})
+
+const isOriginalAvailable = computed(() =>
+  Boolean((serverPreview.value?.original_available || props.document?.original_available) && previewImageUrl.value)
 )
 
-const isOriginalAvailable = computed(() => Boolean(props.document?.original_available && previewImageUrl.value))
+const activeBbox = computed<[number, number, number, number] | null>(() => {
+  const fromServer = serverPreview.value?.highlights?.[0]?.bbox
+  if (fromServer && fromServer.length === 4) return fromServer
+  if (props.spec?.bbox && props.spec.bbox.length === 4) return props.spec.bbox
+  return null
+})
 
 const activeMode = computed<'A' | 'B' | 'C'>(() => {
   if (!isOriginalAvailable.value) return 'C'
-  if (props.spec?.bbox && props.spec.bbox.length === 4) return 'A'
+  if (activeBbox.value) return 'A'
   return 'B'
 })
 
 const bboxStyle = computed(() => {
-  const bbox = props.spec?.bbox
+  const bbox = activeBbox.value
   if (!bbox || bbox.length !== 4) return {}
   const [x1, y1, x2, y2] = bbox
   const isNormalized = x2 <= 1 && y2 <= 1
@@ -111,10 +147,20 @@ const pageSpecs = computed(() =>
 )
 
 watch(() => [props.open, props.spec?.id, props.document?.id], () => {
-  if (!props.open) return
+  if (!props.open) {
+    previewAbort?.abort()
+    return
+  }
   currentPage.value = props.spec?.page_start ?? availablePages.value[0] ?? 1
   copiedSha.value = false
+  void fetchServerPreview(currentPage.value)
 }, { immediate: true })
+
+watch(currentPage, (next, prev) => {
+  if (props.open && next !== prev) {
+    void fetchServerPreview(next)
+  }
+})
 
 function prevPage() {
   const idx = availablePages.value.indexOf(currentPage.value)

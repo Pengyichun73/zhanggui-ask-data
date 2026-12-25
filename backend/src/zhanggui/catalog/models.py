@@ -80,9 +80,30 @@ class DocumentLink(Base):
     document_id: Mapped[str | None] = mapped_column(String(64))
     revision_id: Mapped[str | None] = mapped_column(String(64))
     source_url: Mapped[str | None] = mapped_column(String(2048))
-    source_document_sha256: Mapped[str | None] = mapped_column(String(64))
+    source_document_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
     basis: Mapped[str] = mapped_column(String(1024))
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    access_scope: Mapped[str] = mapped_column(String(24), default="owner_scoped")
+
+
+class SpecEvidenceAnchor(Base):
+    __tablename__ = "catalog_spec_evidence_anchors"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sku_id: Mapped[str] = mapped_column(String(64), index=True)
+    attribute_id: Mapped[str] = mapped_column(String(64), index=True)
+    document_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    revision_id: Mapped[str | None] = mapped_column(String(64))
+    page_number: Mapped[int] = mapped_column(Integer)
+    anchor_mode: Mapped[str] = mapped_column(String(16), default="bbox")
+    bbox_x1: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
+    bbox_y1: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
+    bbox_x2: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
+    bbox_y2: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
+    matched_text: Mapped[str | None] = mapped_column(String(1024))
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
+    extractor_version: Mapped[str] = mapped_column(String(64), default="manual-v1")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
 
 class LegacySkuLink(Base):

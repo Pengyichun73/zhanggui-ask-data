@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,12 @@ from zhanggui.catalog.schemas import Identifier, ShelfQuery
 from zhanggui.catalog.application import read_catalog
 from zhanggui.catalog.comparison import CompareAnalyzeRequest, CompareSkusRequest, load_and_compare_skus
 from zhanggui.catalog.comparison_analysis import analyze_comparison, read_comparison_metrics
+from zhanggui.catalog.evidence import (
+    CatalogEvidencePreviewRequest,
+    build_evidence_preview,
+    list_sku_documents_with_access,
+    read_evidence_page_content,
+)
 from zhanggui.catalog.service import translate_catalog_error
 from zhanggui.catalog.requirements import RequirementRequest, classify_requirement_category, extract_requirements
 from zhanggui.core.errors import PlatformError
@@ -144,10 +150,50 @@ async def sku(sku_id: SkuId, request: Request, owner: str = Depends(get_owner_id
 
 @router.get("/skus/{sku_id}/documents")
 async def documents(sku_id: SkuId, request: Request, owner: str = Depends(get_owner_id), session: AsyncSession = Depends(get_database_session)):
-    cache = getattr(request.app.state, "cache", None)
-    if cache is not None:
-        return await cache.get_or_set(f"catalog:sku_docs:{sku_id}", 120, lambda: read_catalog(session, "documents", sku_id))
-    return await read_catalog(session, "documents", sku_id)
+    # Per-user dynamic access resolution: never share across users in cache
+    try:
+        async with session.begin():
+            return await list_sku_documents_with_access(session, request.app.state.settings, owner, sku_id)
+    except SQLAlchemyError as error:
+        raise translate_catalog_error(error) from None
+
+
+@router.post("/skus/{sku_id}/evidence-preview")
+async def evidence_preview(
+    sku_id: SkuId,
+    payload: CatalogEvidencePreviewRequest,
+    request: Request,
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    try:
+        async with session.begin():
+            return await build_evidence_preview(session, request.app.state.settings, owner, sku_id, payload)
+    except SQLAlchemyError as error:
+        raise translate_catalog_error(error) from None
+
+
+@router.get("/evidence-pages/{document_id}/{page}/content")
+async def evidence_page_content(
+    document_id: Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")],
+    page: Annotated[int, Path(ge=1, le=5000)],
+    request: Request,
+    rev: str = Query(..., min_length=1, max_length=64),
+    expires: int = Query(..., ge=1),
+    sig: str = Query(..., pattern=r"^[0-9a-f]{64}$"),
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    settings = request.app.state.settings
+    gate = getattr(request.app.state, "original_gate", None)
+    try:
+        async with session.begin():
+            data, headers = await read_evidence_page_content(
+                session, settings, owner, document_id, page, rev, expires, sig, original_gate=gate
+            )
+    except SQLAlchemyError as error:
+        raise translate_catalog_error(error) from None
+    return Response(content=data, media_type="image/webp", headers=headers)
 
 
 @router.post("/compare")

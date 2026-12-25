@@ -283,6 +283,7 @@ watch(() => detail.error.value, (err) => {
       <!-- Dual-Track Evidence Preview Modal -->
       <EvidencePreviewModal
         :open="evidenceOpen"
+        :sku-id="skuId"
         :spec="activeSpec"
         :document="activeDoc"
         :all-specs="detail.data.value.specifications"

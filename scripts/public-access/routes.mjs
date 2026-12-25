@@ -57,6 +57,8 @@ const routes = [
   ['DELETE', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/images/[0-9a-f]{32}'],
   ['GET', '/catalog/images/[0-9a-f]{32}'],
   ['GET', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'], ['GET', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/documents'],
+  ['POST', '/catalog/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/evidence-preview'],
+  ['GET', '/catalog/evidence-pages/[0-9a-f]{64}/[0-9]{1,4}/content'],
 ].map(([method, pattern]) => ({ method, pattern: new RegExp(`^/api/v1${pattern}$`) }));
 
 export function safePath(pathname) {
