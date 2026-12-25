@@ -125,3 +125,97 @@ async def feedback_summary(
             }
     except SQLAlchemyError:
         raise PlatformError("ADMIN_FEEDBACK_UNAVAILABLE", "反馈质量汇总暂不可读，请检查连接和迁移。", 503) from None
+
+
+@router.get("/observability/summary")
+async def observability_summary(
+    request: Request,
+    days: int = Query(7, ge=1, le=90),
+    owner: str = Depends(require_admin_permission("audit.read")),
+):
+    from datetime import timedelta
+    from sqlalchemy import text
+    from zhanggui.storage.models import utc_now_naive
+
+    cache = getattr(request.app.state, "cache", None)
+    cache_key = f"admin:observability:{days}"
+
+    async def compute():
+        now = utc_now_naive()
+        since = now - timedelta(days=days)
+        try:
+            async with request.app.state.session_factory() as session, session.begin():
+                await require_transaction_permission(session, request.app.state.settings, owner, "audit.read")
+
+                total_skus = int((await session.execute(text("SELECT COUNT(*) FROM catalog_skus"))).scalar() or 0)
+                known_specs = int((await session.execute(text("SELECT COUNT(*) FROM catalog_spec_values WHERE quality = 'known'"))).scalar() or 0)
+                zero_spec_skus = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM catalog_skus s WHERE NOT EXISTS ("
+                    "SELECT 1 FROM catalog_spec_values v WHERE v.sku_id = s.id AND v.quality = 'known')"
+                ))).scalar() or 0)
+                described_skus = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM catalog_products "
+                    "WHERE description IS NOT NULL AND CHAR_LENGTH(TRIM(description)) >= 50 "
+                    "AND description NOT LIKE '%本地知识库目录登记%'"
+                ))).scalar() or 0)
+
+                total_docs = int((await session.execute(text("SELECT COUNT(*) FROM knowledge_documents"))).scalar() or 0)
+                published_docs = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM knowledge_documents WHERE published_revision_id IS NOT NULL"
+                ))).scalar() or 0)
+
+                total_keys = int((await session.execute(text("SELECT COUNT(*) FROM mcp_api_credentials"))).scalar() or 0)
+                active_keys = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM mcp_api_credentials WHERE revoked_at IS NULL AND expires_at > :now"
+                ), {"now": now})).scalar() or 0)
+
+                runs_count = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM platform_runs WHERE created_at >= :since"
+                ), {"since": since})).scalar() or 0)
+                fb_total = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM platform_run_feedback WHERE created_at >= :since"
+                ), {"since": since})).scalar() or 0)
+                fb_down = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM platform_run_feedback WHERE created_at >= :since AND rating = 'down'"
+                ), {"since": since})).scalar() or 0)
+                fb_down_rate = round(fb_down / fb_total, 4) if fb_total else 0.0
+
+                proposals_total = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM admin_ai_proposals WHERE created_at >= :since"
+                ), {"since": since})).scalar() or 0)
+                proposals_applied = int((await session.execute(text(
+                    "SELECT COUNT(*) FROM admin_ai_proposals WHERE created_at >= :since AND status = 'applied'"
+                ), {"since": since})).scalar() or 0)
+
+                return {
+                    "days": days,
+                    "generated_at": now.isoformat(),
+                    "catalog": {
+                        "total_skus": total_skus,
+                        "known_specs": known_specs,
+                        "zero_spec_skus": zero_spec_skus,
+                        "described_skus": described_skus,
+                    },
+                    "knowledge": {
+                        "total_documents": total_docs,
+                        "published_documents": published_docs,
+                    },
+                    "mcp": {
+                        "total_keys": total_keys,
+                        "active_keys": active_keys,
+                    },
+                    "workspace": {
+                        "runs_count": runs_count,
+                        "feedback_total": fb_total,
+                        "feedback_down_count": fb_down,
+                        "feedback_down_rate": fb_down_rate,
+                        "proposals_total": proposals_total,
+                        "proposals_applied": proposals_applied,
+                    },
+                }
+        except SQLAlchemyError:
+            raise PlatformError("ADMIN_OBSERVABILITY_UNAVAILABLE", "可观测性统计暂不可读，请检查连接和迁移。", 503) from None
+
+    if cache is not None:
+        return await cache.get_or_set(cache_key, 60, compute)
+    return await compute()

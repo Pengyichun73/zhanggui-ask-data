@@ -224,3 +224,25 @@ async def compare_metrics(
     if cache is not None:
         return await cache.get_or_set(f"catalog:compare:metrics:{digest}", 120, compute)
     return await compute()
+
+
+class BatchSkuStatusRequest(BaseModel):
+    sku_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/skus/batch-status")
+async def batch_sku_status(
+    payload: BatchSkuStatusRequest,
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    from sqlalchemy import text
+
+    cleaned = [sid.strip() for sid in payload.sku_ids if isinstance(sid, str) and sid.strip()][:50]
+    if not cleaned:
+        return {"valid_ids": [], "missing_ids": []}
+    rows = (await session.execute(text("SELECT id FROM catalog_skus WHERE id IN :ids"), {"ids": tuple(cleaned)})).all()
+    found = {r[0] for r in rows}
+    valid_ids = [sid for sid in cleaned if sid in found]
+    missing_ids = [sid for sid in cleaned if sid not in found]
+    return {"valid_ids": valid_ids, "missing_ids": missing_ids}

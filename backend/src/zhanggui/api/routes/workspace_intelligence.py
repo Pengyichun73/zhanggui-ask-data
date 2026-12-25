@@ -228,3 +228,88 @@ async def workspace_autocomplete(
         last_run_id=payload.last_run_id,
         is_disconnected=request.is_disconnected,
     )
+
+
+@router.get("/workspace/search")
+async def workspace_global_search(
+    request: Request,
+    q: str = "",
+    limit: int = 5,
+    owner_id: str = Depends(get_owner_id),
+) -> dict[str, Any]:
+    import hashlib
+    from sqlalchemy import text as sa_text
+
+    keyword = q.strip()[:80]
+    safe_limit = max(1, min(limit, 10))
+    if not keyword:
+        return {"query": "", "products": [], "documents": [], "sessions": []}
+
+    cache = getattr(request.app.state, "cache", None)
+    digest = hashlib.sha256(f"{owner_id}:{keyword}:{safe_limit}".encode()).hexdigest()[:24]
+
+    async def compute() -> dict[str, Any]:
+        factory = _session_factory(request)
+        pattern = f"%{keyword}%"
+        async with factory() as session:
+            prod_rows = (await session.execute(sa_text("""
+                SELECT s.id AS sku_id, p.name, p.brand, s.model_code, c.name AS category_name
+                FROM catalog_skus s
+                JOIN catalog_products p ON p.id = s.product_id
+                JOIN catalog_categories c ON c.id = p.category_id
+                WHERE p.name LIKE :kw OR p.brand LIKE :kw OR s.model_code LIKE :kw OR p.description LIKE :kw
+                ORDER BY s.catalog_version DESC, s.id ASC
+                LIMIT :lim
+            """), {"kw": pattern, "lim": safe_limit})).mappings().all()
+
+            doc_rows = (await session.execute(sa_text("""
+                SELECT id, title, status
+                FROM knowledge_documents
+                WHERE published_revision_id IS NOT NULL
+                  AND (title LIKE :kw OR id LIKE :kw)
+                ORDER BY updated_at DESC
+                LIMIT :lim
+            """), {"kw": pattern, "lim": safe_limit})).mappings().all()
+
+            sess_rows = (await session.execute(sa_text("""
+                SELECT id, title, updated_at
+                FROM platform_sessions
+                WHERE owner_id = :owner AND deleted_at IS NULL AND title LIKE :kw
+                ORDER BY pinned DESC, updated_at DESC
+                LIMIT :lim
+            """), {"owner": owner_id, "kw": pattern, "lim": safe_limit})).mappings().all()
+
+        return {
+            "query": keyword,
+            "products": [
+                {
+                    "sku_id": r["sku_id"],
+                    "title": r["name"],
+                    "subtitle": f"{r['brand']} · {r['model_code']} · {r['category_name']}",
+                    "route": f"/catalog/products/{r['sku_id']}",
+                }
+                for r in prod_rows
+            ],
+            "documents": [
+                {
+                    "document_id": r["id"],
+                    "title": r["title"],
+                    "subtitle": "已发布知识文档",
+                    "route": f"/knowledge/documents/{r['id']}",
+                }
+                for r in doc_rows
+            ],
+            "sessions": [
+                {
+                    "session_id": r["id"],
+                    "title": r["title"],
+                    "subtitle": r["updated_at"].isoformat() if r["updated_at"] else "",
+                    "route": f"/workspace?session={r['id']}",
+                }
+                for r in sess_rows
+            ],
+        }
+
+    if cache is not None:
+        return await cache.get_or_set(f"workspace:search:{digest}", 30, compute)
+    return await compute()

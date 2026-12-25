@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { resolveBaseUrl } from '../../../services/analytics'
 import { catalogClient, catalogMediaUrl, readGallery } from '../../../services/catalog'
 import { catalogWriting, loadCatalogCommand, managementApi, pendingCatalogCommand, readCatalogAccess, recoverCatalogCommand, retryCatalogCommand, runCatalogCommand } from '../../../services/catalog-management'
 import { useCatalogRead } from '../useCatalogRead'
@@ -36,6 +37,7 @@ const imageLicense = ref('')
 const imageSource = ref('')
 const rights = ref(false)
 const uploading = ref(false)
+const enriching = ref(false)
 const deleting = ref('')
 const dragOver = ref(false)
 const galleryStale = ref(false)
@@ -201,6 +203,32 @@ async function remove() {
   } catch (failure) { error.value = failure instanceof Error ? failure.message : '删除未确认。' }
 }
 
+async function runAiEnrich() {
+  if (!props.skuId || blocked.value || enriching.value) return
+  enriching.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const resp = await fetch(`${resolveBaseUrl()}/api/v1/catalog/admin/skus/${encodeURIComponent(props.skuId)}/enrich`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-catalog-intent': 'catalog-admin.v1',
+      },
+      body: JSON.stringify({ overwrite_description: false }),
+    })
+    const data = await resp.json() as { description_updated?: boolean; specs_added?: number; catalog_version?: number; detail?: string; message?: string }
+    if (!resp.ok) throw new Error(data.message || data.detail || 'AI 补全失败')
+    notice.value = `AI 补全完成：${data.description_updated ? '已生成约100字商品简介，' : ''}新增 ${data.specs_added ?? 0} 条规格（当前目录版本 v${data.catalog_version ?? expectedVersion.value}）。`
+    await read.refresh()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : 'AI 补全失败，请稍后重试。'
+  } finally {
+    enriching.value = false
+  }
+}
+
 async function recover(retry = false) {
   error.value = ''
   try { const result = await (retry ? retryCatalogCommand() : recoverCatalogCommand()); queued.value = []; await saved(result) }
@@ -236,6 +264,9 @@ onBeforeUnmount(() => { active = false })
         </div>
         <div class="inline-actions">
           <span v-if="skuId" class="cm-badge info mono">目录版本 v{{ expectedVersion }} · 写保护就绪</span>
+          <button v-if="skuId" type="button" class="cm-btn cm-btn-primary" :disabled="blocked || enriching" @click="runAiEnrich">
+            {{ enriching ? 'AI 抽取中…' : 'AI 补全简介与规格' }}
+          </button>
           <a class="cm-btn" href="#/catalog/manage">返回待办与新建商品</a>
         </div>
       </header>

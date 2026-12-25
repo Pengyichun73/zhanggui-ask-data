@@ -1,12 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
+import { resolveBaseUrl } from '../services/analytics'
 import { readAdminAccess, readAdminAudit, readServiceReadiness, permissionLabels, roleLabels } from '../services/admin'
 import { readCatalogAccess } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 
+interface ObservabilitySummary {
+  days: number
+  generated_at: string
+  catalog: { total_skus: number; known_specs: number; zero_spec_skus: number; described_skus: number }
+  knowledge: { total_documents: number; published_documents: number }
+  mcp: { total_keys: number; active_keys: number }
+  workspace: { runs_count: number; feedback_total: number; feedback_down_count: number; feedback_down_rate: number; proposals_total: number; proposals_applied: number }
+}
+
+async function readObservability(signal?: AbortSignal): Promise<ObservabilitySummary> {
+  const resp = await fetch(`${resolveBaseUrl()}/api/v1/admin/observability/summary?days=7`, { credentials: 'include', signal })
+  if (!resp.ok) throw new Error('可观测性统计暂不可读')
+  return await resp.json() as ObservabilitySummary
+}
+
 const access = useCatalogRead(readAdminAccess, () => 'admin-overview-access')
 const readiness = useCatalogRead(readServiceReadiness, () => access.data.value?.permissions.includes('audit.read') ? 'admin-service-readiness' : null)
+const observability = useCatalogRead(readObservability, () => access.data.value?.permissions.includes('audit.read') ? 'admin-observability-7d' : null)
 const catalog = useCatalogRead(readCatalogAccess, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-overview-catalog' : null)
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
@@ -91,6 +108,38 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 
     <div v-else class="admin-body">
       <AdminModuleNavigation :permissions="access.data.value.permissions" current="/admin" />
+
+      <section v-if="access.data.value.permissions.includes('audit.read') && observability.data.value" class="adm-panel section-card" aria-labelledby="obs-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="obs-heading">可信运行与可观测性（近 {{ observability.data.value.days }} 天）</h2>
+            <p class="section-sub">聚合商品目录覆盖、知识发布、MCP 凭据与工作台反馈/提案闭环指标。</p>
+          </div>
+          <button type="button" class="adm-btn adm-btn-sm" :disabled="observability.loading.value" @click="observability.refresh">刷新看板</button>
+        </div>
+        <dl class="readiness-cards">
+          <div class="readiness-item">
+            <dt>商品简介与规格覆盖</dt>
+            <dd>{{ observability.data.value.catalog.described_skus }} / {{ observability.data.value.catalog.total_skus }}</dd>
+            <small>有效规格 {{ observability.data.value.catalog.known_specs }} 条 · 零规格 {{ observability.data.value.catalog.zero_spec_skus }} 个</small>
+          </div>
+          <div class="readiness-item">
+            <dt>知识库已发布文档</dt>
+            <dd>{{ observability.data.value.knowledge.published_documents }} / {{ observability.data.value.knowledge.total_documents }}</dd>
+            <small>可用于 RAG 原文页码溯源</small>
+          </div>
+          <div class="readiness-item">
+            <dt>MCP 活跃凭据</dt>
+            <dd>{{ observability.data.value.mcp.active_keys }} / {{ observability.data.value.mcp.total_keys }}</dd>
+            <small>最小权限只读接入</small>
+          </div>
+          <div class="readiness-item">
+            <dt>工作台运行与反馈</dt>
+            <dd>{{ observability.data.value.workspace.runs_count }} 次</dd>
+            <small>负向率 {{ (observability.data.value.workspace.feedback_down_rate * 100).toFixed(1) }}% · 提案通过 {{ observability.data.value.workspace.proposals_applied }}/{{ observability.data.value.workspace.proposals_total }}</small>
+          </div>
+        </dl>
+      </section>
 
       <section v-if="access.data.value.permissions.includes('audit.read')" class="adm-panel section-card" aria-labelledby="service-readiness-heading">
         <div class="section-head">

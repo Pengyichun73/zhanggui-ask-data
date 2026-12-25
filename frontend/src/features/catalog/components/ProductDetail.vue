@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import { catalogClient } from '../../../services/catalog'
-import { useCatalogRead } from '../useCatalogRead'
+import { clearCatalogReadCache, useCatalogRead } from '../useCatalogRead'
 import ProductGallery from './ProductGallery.vue'
 import SpecificationTable from './SpecificationTable.vue'
 import RelatedDocuments from './RelatedDocuments.vue'
@@ -14,11 +15,31 @@ defineEmits<{ manual: [] }>()
 const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => props.skuId)
 const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => props.skuId)
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
+
+function handleMissingBack() {
+  clearCatalogReadCache()
+  window.location.hash = props.backHref.replace(/^#/, '') || '/catalog'
+}
+
+watch(() => detail.error.value, (err) => {
+  if (err && err.status === 404) {
+    clearCatalogReadCache()
+  }
+})
 </script>
 <template>
   <a class="detail-back tactile" :href="backHref">← 返回商品目录</a>
   <div v-if="detail.loading.value" class="catalog-read-skeleton detail" role="status" aria-label="正在读取商品详情"></div>
-  <section v-else-if="detail.error.value" class="catalog-read-state" role="status"><h1>{{ detail.error.value.status === 404 ? '未找到该商品' : '商品详情暂不可读取' }}</h1><p>{{ detail.error.value.message }}</p><button type="button" class="button secondary" @click="detail.refresh">重新读取</button></section>
+  <div v-else-if="detail.error.value && detail.error.value.status === 404" class="missing-modal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="missing-sku-title">
+    <div class="missing-modal-card">
+      <h2 id="missing-sku-title">该商品已下架或不存在</h2>
+      <p>{{ detail.error.value.message || '当前商品可能已被管理员下架或编号已变更，已自动清理本地目录缓存。' }}</p>
+      <div class="missing-modal-actions">
+        <button type="button" class="btn-primary" @click="handleMissingBack">返回商品目录并刷新</button>
+      </div>
+    </div>
+  </div>
+  <section v-else-if="detail.error.value" class="catalog-read-state" role="status"><h1>商品详情暂不可读取</h1><p>{{ detail.error.value.message }}</p><button type="button" class="button secondary" @click="detail.refresh">重新读取</button></section>
   <template v-else-if="detail.data.value">
     <section class="detail-hero"><ProductGallery :path="detail.data.value.image_path" :images="detail.data.value.images" :name="detail.data.value.name" :category-id="detail.data.value.category_id" :category-name="detail.data.value.category_name" detail /><div class="detail-info"><div class="card-brand">{{ detail.data.value.category_name }} · {{ detail.data.value.brand }} · 厂商资料整理</div><h1>{{ detail.data.value.name }}</h1><p class="card-model">{{ detail.data.value.model_code }} · 目录版本 {{ detail.data.value.catalog_version }}</p><p class="detail-desc">{{ detail.data.value.description }}</p><p class="catalog-reading-note">{{ detail.data.value.source_note }}</p><a v-if="detail.data.value.source_url" :href="detail.data.value.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a><SelectionButtons :sku-id="skuId" /><a v-if="access.data.value?.can_manage" class="detail-back tactile" :href="`#/catalog/manage?sku_id=${encodeURIComponent(skuId)}`">维护此商品与图库</a></div></section>
     <SpecificationTable :specifications="detail.data.value.specifications" :sku-id="skuId" />
@@ -41,4 +62,9 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
 .product-support-options > div { min-width: 0; padding: var(--space-12); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-subtle); }
 .product-support-options h3 { font-size: var(--font-table); color: var(--ink-primary); }
 .product-support-options p { color: var(--ink-secondary); font-size: var(--font-auxiliary); line-height: var(--line-body); margin-block: var(--space-8); }
+.missing-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 80; }
+.missing-modal-card { width: min(100%, 420px); background: #fff; border: 1px solid rgba(15, 23, 42, 0.12); border-radius: 12px; padding: 20px 22px; }
+.missing-modal-card h2 { margin: 0 0 8px; font-size: 16px; color: #0f172a; }
+.missing-modal-card p { margin: 0 0 16px; font-size: 13.5px; color: #475569; line-height: 1.55; }
+.missing-modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 </style>
