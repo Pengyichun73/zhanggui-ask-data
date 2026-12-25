@@ -1198,12 +1198,13 @@ function restart() {
 .table-scroll {
   width: 100%;
   overflow-x: auto;
+  overflow-y: visible;
+  touch-action: pan-x pan-y;
 }
 
 .records-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 640px;
   font-size: 13px;
 }
 

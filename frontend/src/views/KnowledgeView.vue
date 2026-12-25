@@ -21,7 +21,7 @@ import AppSelect from '../components/AppSelect.vue'
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 
-const pageSize = 20
+const pageSize = 10
 const offset = ref(0)
 const statusFilter = ref<'' | KnowledgeStatus>('')
 const docKeyword = ref('')

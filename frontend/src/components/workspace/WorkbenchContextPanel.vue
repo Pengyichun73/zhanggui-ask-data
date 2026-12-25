@@ -237,6 +237,10 @@ onBeforeUnmount(() => {
   gap: 6px;
   font-size: 12.5px;
   cursor: pointer;
+  min-width: 0;
+  overflow-x: hidden;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .evidence-card:hover {

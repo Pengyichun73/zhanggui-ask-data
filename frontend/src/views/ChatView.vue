@@ -692,10 +692,16 @@ watch(() => props.analytics, value => {
 .composer-area-wrap {
   position: relative;
   flex-shrink: 0;
+  width: 100%;
+  max-width: 868px;
+  margin: 0 auto;
+  padding: 0 24px 8px;
+  box-sizing: border-box;
 }
 
 @media (max-width: 720px) {
   .feature-grid { grid-template-columns: 1fr; }
   .chat-scroll { padding: 16px; }
+  .composer-area-wrap { padding: 0 12px 8px; }
 }
 </style>

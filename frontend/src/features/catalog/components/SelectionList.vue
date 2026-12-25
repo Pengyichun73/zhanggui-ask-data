@@ -181,11 +181,25 @@ onBeforeUnmount(() => exportController?.abort())
     <SelectionPlans :details="read.data.value ?? []" />
 
     <fieldset v-if="reviewItems.length" class="review-alert-card">
-      <legend>检测到 {{ reviewItems.length }} 项选型依据变更，请逐项核对后再更新版本</legend>
-      <label v-for="item in reviewItems" :key="item.token" class="review-check-row">
-        <input v-model="acknowledgements" type="checkbox" :value="item.token" />
-        <span>{{ item.label }}</span>
-      </label>
+      <div class="review-alert-head">
+        <legend>检测到 {{ reviewItems.length }} 项选型依据变更，请核对后再更新版本</legend>
+        <div class="review-alert-actions">
+          <span class="review-progress-pill">已核对 {{ acknowledgements.length }} / {{ reviewItems.length }}</span>
+          <button
+            type="button"
+            class="review-select-all-btn"
+            @click="acknowledgements = acknowledgements.length === reviewItems.length ? [] : reviewItems.map(i => i.token)"
+          >
+            {{ acknowledgements.length === reviewItems.length ? '取消全选' : '一键全选核对' }}
+          </button>
+        </div>
+      </div>
+      <div class="review-check-grid">
+        <label v-for="item in reviewItems" :key="item.token" class="review-check-row" :class="{ checked: acknowledgements.includes(item.token) }">
+          <input v-model="acknowledgements" type="checkbox" :value="item.token" />
+          <span>{{ item.label }}</span>
+        </label>
+      </div>
     </fieldset>
 
     <details v-if="catalogCopilotEnabled && read.data.value && read.data.value.length >= 2" class="consult-card">
@@ -413,6 +427,88 @@ onBeforeUnmount(() => exportController?.abort())
 .bom-note-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
 .btn-remove { align-self: flex-end; border: 0; background: transparent; color: #64748b; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
 .btn-remove:hover:not(:disabled) { background: #fef2f2; color: #b91c1c; }
+
+.review-alert-card {
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.review-alert-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.review-alert-head legend {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #92400e;
+  padding: 0;
+}
+.review-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.review-progress-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.review-select-all-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid #f59e0b;
+  background: #ffffff;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.review-select-all-btn:hover {
+  background: #fef3c7;
+}
+.review-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.review-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #fde68a;
+  background: #ffffff;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.review-check-row.checked {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.review-check-row input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
 
 @media (max-width: 860px) {
   .bom-item-card { grid-template-columns: 1fr; }
