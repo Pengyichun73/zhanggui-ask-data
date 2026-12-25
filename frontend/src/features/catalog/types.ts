@@ -5,6 +5,10 @@ export interface CatalogAttribute {
 export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; attributes: CatalogAttribute[] }
 export interface CatalogSpecification extends CatalogAttribute {
   source_document_sha256?: string
+  document_id?: string | null
+  bbox?: [number, number, number, number] | null
+  confidence?: number | null
+  preview_image_url?: string | null
   quality: 'known' | 'unknown' | 'not_applicable'; value: string | boolean | null
   raw_value: string | null; raw_unit: string | null; source_title: string | null; source_url: string | null
   source_excerpt: string | null; page_start: number | null; page_end: number | null
@@ -25,7 +29,8 @@ export interface CatalogDetail extends CatalogSku {
 }
 export interface CatalogDocument {
   id: string; title: string; source_url: string | null; basis: string
-  archive_state: 'linked_unchecked' | 'unlinked'; original_available: false; confirmed: boolean
+  archive_state: 'linked_unchecked' | 'unlinked'; original_available?: boolean; confirmed: boolean
+  document_id?: string | null; sha256?: string | null; page_count?: number | null; preview_url?: string | null
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
 export interface RequirementItem { quote: string; priority: 'required' | 'preferred' | 'review'; condition: SpecFilter | null }
