@@ -7,8 +7,20 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'preview-doc': [doc: CatalogDocument]
+  'preview-doc': [doc: CatalogDocument, page?: number]
 }>()
+
+function matchedPages(doc: CatalogDocument): number[] {
+  if (!props.specifications?.length) return []
+  const pages = new Set<number>()
+  for (const s of props.specifications) {
+    if (s.quality !== 'known' || !s.page_start) continue
+    if ((doc.sha256 && s.source_document_sha256 === doc.sha256) || (doc.document_id && s.document_id === doc.document_id) || s.source_title === doc.title) {
+      pages.add(s.page_start)
+    }
+  }
+  return [...pages].sort((a, b) => a - b).slice(0, 5)
+}
 
 function matchedSpecCount(doc: CatalogDocument): number {
   if (!props.specifications?.length) return 0
@@ -53,6 +65,15 @@ function shortFingerprint(sha?: string | null): string | null {
         </div>
 
         <div class="doc-actions">
+          <button
+            v-for="pg in matchedPages(doc)"
+            :key="pg"
+            type="button"
+            class="doc-page-btn"
+            @click="emit('preview-doc', doc, pg)"
+          >
+            第 {{ pg }} 页
+          </button>
           <button type="button" class="doc-preview-btn" @click="emit('preview-doc', doc)">
             在知识库中预览
           </button>
@@ -197,6 +218,22 @@ function shortFingerprint(sha?: string | null): string | null {
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 2px;
+}
+
+.doc-page-btn {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.doc-page-btn:hover {
+  border-color: #818cf8;
+  color: #4338ca;
 }
 
 .doc-preview-btn {

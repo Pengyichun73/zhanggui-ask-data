@@ -6,6 +6,7 @@ import { storefrontUi } from '../ui-actions'
 const props = defineProps<{
   specifications: CatalogSpecification[]
   skuId?: string
+  activeSpecId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -110,7 +111,7 @@ watch(() => [storefrontUi.highlightedSpec, props.skuId, props.specifications], a
             :key="item.id"
             tabindex="-1"
             :class="{
-              'is-highlighted': storefrontUi.highlightedSpec === `${skuId}:${item.id}`,
+              'is-highlighted': storefrontUi.highlightedSpec === `${skuId}:${item.id}` || activeSpecId === item.id,
               'is-muted': item.quality !== 'known'
             }"
           >
