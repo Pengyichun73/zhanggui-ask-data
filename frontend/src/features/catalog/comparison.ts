@@ -39,28 +39,93 @@ function numeric(spec: CatalogSpecification): string | undefined {
   return `${unit.dimension}:${value}:${scale}`
 }
 export interface ComparisonRow {
-  id: string; label: string; status: 'same' | 'different' | 'incomplete' | 'incomparable'
-  statusLabel: string; values: { text: string; spec?: CatalogSpecification }[]
+  id: string
+  label: string
+  status: 'same' | 'different' | 'incomplete' | 'incomparable'
+  statusLabel: string
+  isCommon: boolean
+  knownCount: number
+  values: { text: string; missing?: boolean; spec?: CatalogSpecification }[]
 }
+
+function normalizeAttrKey(spec: CatalogSpecification): string {
+  // Align attributes across categories by canonical key or normalized label
+  const key = (spec.key || '').trim().toLowerCase()
+  const label = (spec.label || '').trim().toLowerCase()
+  return key || label || spec.id
+}
+
 export function compareSpecifications(details: CatalogDetail[]): { reason: string; rows: ComparisonRow[] } {
-  if (details.length < 2 || details.length > 4) return { reason: '请选择2至4个同类目录型号；不会自动补齐商品。', rows: [] }
-  if (new Set(details.map(item => item.sku_id)).size !== details.length) return { reason: '对比型号不能重复。', rows: [] }
-  if (new Set(details.map(item => item.category_id)).size !== 1) return { reason: '跨类目型号可以加入选型清单，但不进行规格对比或优劣排名。', rows: [] }
-  const attributes = new Map(details.flatMap(item => item.specifications.filter(spec => spec.comparable).map(spec => [spec.id, spec] as const)))
-  const rows = [...attributes.values()].sort((first, second) => first.display_order - second.display_order || first.id.localeCompare(second.id)).map(attribute => {
-    const specs = details.map(item => item.specifications.find(spec => spec.id === attribute.id))
+  if (details.length < 2 || details.length > 4) {
+    return { reason: '请选择 2 至 4 个目录型号进行对比；不会自动补齐商品。', rows: [] }
+  }
+  if (new Set(details.map(item => item.sku_id)).size !== details.length) {
+    return { reason: '对比型号不能重复。', rows: [] }
+  }
+
+  // Collect only attributes that at least ONE compared product actually has (quality === 'known')
+  const attrMap = new Map<string, { rep: CatalogSpecification; specsBySku: (CatalogSpecification | undefined)[] }>()
+  for (let i = 0; i < details.length; i++) {
+    for (const spec of details[i].specifications) {
+      if (spec.quality !== 'known') continue
+      const groupKey = normalizeAttrKey(spec)
+      let entry = attrMap.get(groupKey)
+      if (!entry) {
+        entry = { rep: spec, specsBySku: new Array(details.length).fill(undefined) }
+        attrMap.set(groupKey, entry)
+      }
+      if (!entry.specsBySku[i]) {
+        entry.specsBySku[i] = spec
+      }
+    }
+  }
+
+  const rows: ComparisonRow[] = [...attrMap.entries()].map(([groupKey, { rep, specsBySku }]) => {
+    const knownCount = specsBySku.filter(Boolean).length
+    const isCommon = knownCount === details.length
     let status: ComparisonRow['status'] = 'same'
-    if (specs.some(spec => !spec || spec.quality !== 'known')) status = 'incomplete'
-    else if (specs.some(spec => !spec!.comparable || spec!.value_type !== attribute.value_type || spec!.category_id !== attribute.category_id || spec!.key !== attribute.key)) status = 'incomparable'
-    else {
-      const values = specs.map(spec => spec!.value_type === 'number' ? numeric(spec!) : `${spec!.value_type}:${spec!.value}`)
+    if (!isCommon) {
+      status = 'incomplete'
+    } else if (specsBySku.some(spec => !spec || spec.value_type !== rep.value_type)) {
+      status = 'incomparable'
+    } else {
+      const values = specsBySku.map(spec =>
+        spec!.value_type === 'number' ? numeric(spec!) : `${spec!.value_type}:${spec!.value}`,
+      )
       if (values.some(value => value === undefined)) status = 'incomparable'
-      else if (attribute.value_type === 'number' && new Set(values.map(value => value!.split(':')[0])).size > 1) status = 'incomparable'
+      else if (rep.value_type === 'number' && new Set(values.map(value => value!.split(':')[0])).size > 1) status = 'incomparable'
       else if (new Set(values).size > 1) status = 'different'
     }
-    return { id: attribute.id, label: attribute.label, status,
-      statusLabel: { same: '相同', different: '不同（不代表更优）', incomplete: '资料未齐', incomparable: '定义或单位不可直接比较' }[status],
-      values: specs.map(spec => ({ text: spec ? specLabel(spec) : '未提供', spec })) }
+
+    return {
+      id: groupKey,
+      label: rep.label,
+      status,
+      statusLabel: {
+        same: '一致',
+        different: '差异',
+        incomplete: '部分商品拥有',
+        incomparable: '口径不同',
+      }[status],
+      isCommon,
+      knownCount,
+      values: specsBySku.map(spec =>
+        spec
+          ? { text: specLabel(spec), missing: false, spec }
+          : { text: '该商品没有此属性', missing: true, spec: undefined },
+      ),
+    }
   })
-  return { reason: rows.length ? '' : '这些型号没有已登记的可对齐规格，不能生成对比结论。', rows }
+
+  // Sort: common attributes (all compared products have it) FIRST, then by knownCount desc, then label
+  rows.sort((a, b) => {
+    if (a.isCommon !== b.isCommon) return a.isCommon ? -1 : 1
+    if (a.knownCount !== b.knownCount) return b.knownCount - a.knownCount
+    return a.label.localeCompare(b.label, 'zh-CN')
+  })
+
+  return {
+    reason: rows.length ? '' : '当前所选型号均暂无已核实或大模型识别的规格属性，无法生成对比表。',
+    rows,
+  }
 }

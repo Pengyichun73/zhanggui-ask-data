@@ -307,23 +307,29 @@ onBeforeUnmount(() => window.clearTimeout(exportTimer))
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in rows" :key="row.id" :class="{ 'is-diff': row.status !== 'same' }">
+              <tr v-for="row in rows" :key="row.id" :class="{ 'is-diff': row.status === 'different', 'is-partial': !row.isCommon }">
                 <th scope="row">
                   <div class="row-label-cell">
                     <span>{{ row.label }}</span>
-                    <span v-if="row.status === 'different'" class="cmp-badge info sm">差异</span>
-                    <span v-else-if="row.status !== 'same'" class="cmp-badge warning sm">{{ row.statusLabel }}</span>
-                    <span v-else class="cmp-badge sm">一致</span>
+                    <span v-if="row.isCommon && row.status === 'different'" class="cmp-badge info sm">共同 · 差异</span>
+                    <span v-else-if="row.isCommon && row.status === 'same'" class="cmp-badge success sm">共同 · 一致</span>
+                    <span v-else-if="!row.isCommon" class="cmp-badge warning sm">部分拥有</span>
+                    <span v-else class="cmp-badge sm">{{ row.statusLabel }}</span>
                   </div>
                 </th>
-                <td v-for="(value, index) in row.values" :key="index">
-                  <div class="cell-val">{{ value.text }}</div>
-                  <details v-if="value.spec?.source_title" class="excerpt-fold">
-                    <summary>资料依据 · {{ value.spec.source_title }}<template v-if="value.spec.page_start"> P.{{ value.spec.page_start }}<template v-if="value.spec.page_end && value.spec.page_end !== value.spec.page_start">–{{ value.spec.page_end }}</template></template></summary>
-                    <blockquote>{{ value.spec.source_excerpt }}</blockquote>
-                    <a v-if="value.spec.source_url" :href="value.spec.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a>
-                  </details>
-                  <small v-else class="muted-small">暂无确定来源</small>
+                <td v-for="(value, index) in row.values" :key="index" :class="{ 'is-missing-cell': value.missing }">
+                  <template v-if="value.missing">
+                    <span class="missing-attr-hint">{{ value.text }}</span>
+                  </template>
+                  <template v-else>
+                    <div class="cell-val">{{ value.text }}</div>
+                    <details v-if="value.spec?.source_title" class="excerpt-fold">
+                      <summary>资料依据 · {{ value.spec.source_title }}<template v-if="value.spec.page_start"> P.{{ value.spec.page_start }}<template v-if="value.spec.page_end && value.spec.page_end !== value.spec.page_start">–{{ value.spec.page_end }}</template></template></summary>
+                      <blockquote>{{ value.spec.source_excerpt }}</blockquote>
+                      <a v-if="value.spec.source_url" :href="value.spec.source_url" target="_blank" rel="noopener noreferrer">厂商出处 ↗</a>
+                    </details>
+                    <small v-else class="muted-small">AI 属性抽取</small>
+                  </template>
                 </td>
               </tr>
             </tbody>
@@ -805,6 +811,17 @@ onBeforeUnmount(() => window.clearTimeout(exportTimer))
 }
 .matrix-table tbody tr.is-diff td { background: #eff6ff; }
 .matrix-table tbody tr.is-diff th { background: #e8f1ff; }
+.matrix-table tbody tr.is-partial th { background: #f8fafc; }
+.matrix-table tbody td.is-missing-cell { background: #fafafa; }
+.missing-attr-hint {
+  display: inline-block;
+  font-size: 12px;
+  color: #94a3b8;
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
 .matrix-table tbody tr:last-child th,
 .matrix-table tbody tr:last-child td { border-bottom: 0; }
 

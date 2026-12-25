@@ -16,13 +16,22 @@ const emit = defineEmits<{
 const searchQuery = ref('')
 const qualityFilter = ref<'known' | 'all'>('known')
 
-const knownCount = computed(() => props.specifications.filter(item => item.quality === 'known').length)
-const otherCount = computed(() => props.specifications.length - knownCount.value)
+const relevantSpecs = computed(() =>
+  props.specifications.filter((item) => {
+    if (item.quality === 'known') return true
+    // Only keep non-known items if they have explicit evidence/source metadata;
+    // hide unverified category-template placeholders (e.g. watch specs on a yoga mat).
+    return Boolean(item.source_title || item.source_excerpt || item.source_url || item.raw_value)
+  }),
+)
+
+const knownCount = computed(() => relevantSpecs.value.filter(item => item.quality === 'known').length)
+const otherCount = computed(() => relevantSpecs.value.length - knownCount.value)
 
 const filteredSpecs = computed(() => {
   const base = qualityFilter.value === 'known'
-    ? props.specifications.filter(item => item.quality === 'known')
-    : props.specifications
+    ? relevantSpecs.value.filter(item => item.quality === 'known')
+    : relevantSpecs.value
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return base
   return base.filter((item) => {
@@ -81,7 +90,7 @@ watch(() => [storefrontUi.highlightedSpec, props.skuId, props.specifications], a
             :class="{ 'is-active': qualityFilter === 'all' }"
             @click="qualityFilter = 'all'"
           >
-            全部 ({{ specifications.length }})
+            全部 ({{ relevantSpecs.length }})
           </button>
         </div>
         <label class="spec-search-box">

@@ -875,6 +875,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .proposal-diff-table tbody th,
 .proposal-diff-table tbody td {
   padding: 12px 14px;
+  background: transparent;
   border-bottom: 1px solid rgba(15, 23, 42, 0.09);
   text-align: left;
   vertical-align: middle;

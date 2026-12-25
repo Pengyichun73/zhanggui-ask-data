@@ -153,7 +153,8 @@ strong { font-weight: 500; }
 .management-table-scroll .empty-cell { white-space: normal; }
 .queue-empty { padding: var(--space-48) var(--space-24); display: flex; flex-direction: column; gap: var(--space-16); align-items: center; text-align: center; color: var(--color-secondary); }
 table { border-collapse: collapse; width: 100%; font-size: var(--font-table); line-height: var(--line-table); text-align: left; }
-th { padding: 14px 20px; background: var(--color-muted); font-weight: 500; color: var(--color-secondary); border-bottom: 1px solid var(--color-border); font-size: var(--font-table); line-height: var(--line-table); white-space: nowrap; }
+th { padding: 14px 20px; background: var(--color-surface-subtle, #f8fafc); font-weight: 500; color: var(--color-secondary); border-bottom: 1px solid var(--color-border); font-size: var(--font-table); line-height: var(--line-table); white-space: nowrap; }
+tbody th { background: transparent; color: var(--color-text); font-weight: 600; }
 td { padding: 18px 20px; border-bottom: 1px solid var(--color-border); font-size: var(--font-table); line-height: var(--line-table); color: var(--color-text); vertical-align: middle; }
 tbody tr { min-height: 64px; }
 tbody tr:last-child td { border-bottom: 0; }
