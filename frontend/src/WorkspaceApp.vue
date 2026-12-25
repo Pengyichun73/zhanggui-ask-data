@@ -20,7 +20,6 @@ const pages = {
   chat: () => import('./views/ChatView.vue'),
   knowledge: () => import('./views/KnowledgeView.vue'),
   document: () => import('./views/DocumentView.vue'),
-  service: () => import('./views/ServiceView.vue'),
   tasks: () => import('./views/TasksView.vue'),
   mcp: () => import('./views/McpView.vue'),
   catalog: () => import('./views/CatalogView.vue'),
@@ -31,7 +30,7 @@ function readRoute() {
   return window.location.hash.slice(1) || (catalogEnabled ? catalogRoute : '/workspace')
 }
 const route = ref(readRoute())
-const catalogPreview = computed(() => route.value.split('?')[0] === '/catalog-preview')
+const catalogPreview = computed(() => import.meta.env.DEV && route.value.split('?')[0] === '/catalog-preview')
 const adminMode = computed(() => ['/admin', '/admin/accounts', '/admin/express', '/admin/users', '/admin/products', '/admin/proposals'].includes(route.value.split('?')[0]!))
 const catalogMode = computed(() => adminMode.value || catalogPreview.value || ['/orders', '/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
 

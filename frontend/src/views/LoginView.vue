@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { auth, authRequest, notifyAccountChange, readLogin, readTurnstileConfig, verifyEntry } from '../services/auth'
 import LoginPreview from '../components/LoginPreview.vue'
+import StatusBadge from '../components/ui/StatusBadge.vue'
 import { catalogEnabled } from '../features/catalog/features'
 import { catalogRoute } from '../services/navigation'
 
@@ -264,7 +265,10 @@ async function submit() {
         </a>
 
         <span class="auth-eyebrow">掌柜智元 · 统一服务入口</span>
-        <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
+        <div class="auth-title-row">
+          <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
+          <StatusBadge v-if="changing" tone="warning" dot>首次登录或管理员重置后需修改密码</StatusBadge>
+        </div>
         <p class="auth-desc">
           {{ changing ? '首次登录需更新密码，修改完成后旧会话将退出，请使用新密码重新登录。' : '使用应用账号，访问商品目录、知识库与经营数据分析。' }}
         </p>
