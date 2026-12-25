@@ -1,7 +1,8 @@
-from typing import Annotated, Literal
+import re
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
-from pydantic import Field, JsonValue, SecretStr
+from pydantic import BaseModel, Field, JsonValue, SecretStr
 from sqlalchemy import func, select
 
 from zhanggui.admin.authorization import request_access
@@ -73,6 +74,102 @@ def registry(request: Request):
     if request.app.state.session_factory is None:
         raise PlatformError('DEPENDENCY_UNAVAILABLE', '平台数据库未配置。', 503)
     return ExternalMcpRegistry(request.app.state.session_factory, request.app.state.settings)
+
+
+class ImportJsonRequest(BaseModel):
+    mcpServers: dict[str, dict[str, Any]] = Field(min_length=1, max_length=20)
+    auto_sync: bool = True
+    allowed_roles: list[Literal['super_admin', 'platform_admin', 'catalog_admin', 'knowledge_admin', 'auditor', 'operations_reader', 'customer_user']] = Field(
+        default_factory=lambda: ['super_admin', 'platform_admin', 'customer_user'],
+        min_length=1,
+        max_length=7,
+    )
+    readonly_only: bool = True
+
+
+_FORBIDDEN_STDIO_KEYS = {'command', 'args', 'env', 'cwd'}
+
+
+def _normalize_slug(raw_name: str) -> str:
+    slug = re.sub(r'[^a-z0-9_]+', '_', raw_name.strip().lower()).strip('_')
+    if not slug or not slug[0].isalpha():
+        slug = f'mcp_{slug}' if slug else 'mcp_server'
+    return slug[:47]
+
+
+@router.post('/import-json', status_code=201)
+async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+    reg = registry(request)
+    imported: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for raw_name, cfg in payload.mcpServers.items():
+        if not isinstance(cfg, dict):
+            raise PlatformError('MCP_EXTERNAL_INVALID_JSON', f'服务 "{raw_name}" 配置必须为 JSON 对象。', 422)
+        bad_keys = _FORBIDDEN_STDIO_KEYS.intersection(cfg.keys())
+        raw_type = str(cfg.get('type') or cfg.get('transport') or 'streamable_http').strip().lower()
+        if bad_keys or raw_type == 'stdio':
+            raise PlatformError(
+                'MCP_EXTERNAL_STDIO_FORBIDDEN',
+                f'服务 "{raw_name}" 包含本地进程字段 ({", ".join(sorted(bad_keys)) or "stdio"})。网页端外接 MCP 仅支持 HTTP/HTTPS 协议，本地 npx/uvx 服务请通过 supergateway 转为 HTTP 后接入。',
+                422,
+            )
+        if raw_type in {'streamable-http', 'streamable_http', 'http'}:
+            transport: Literal['streamable_http', 'sse'] = 'streamable_http'
+        elif raw_type == 'sse':
+            transport = 'sse'
+        else:
+            raise PlatformError('MCP_EXTERNAL_UNSUPPORTED_TRANSPORT', f'服务 "{raw_name}" 不支持传输协议 "{raw_type}"，仅支持 streamable-http 或 sse。', 422)
+
+        url = str(cfg.get('url') or '').strip()
+        if not url:
+            raise PlatformError('MCP_EXTERNAL_URL_REQUIRED', f'服务 "{raw_name}" 缺少有效的 HTTP/HTTPS url 字段。', 422)
+
+        headers = cfg.get('headers') if isinstance(cfg.get('headers'), dict) else {}
+        auth_type: Literal['none', 'bearer', 'api_key_header'] = 'none'
+        auth_header_name: str | None = None
+        secret: SecretStr | None = None
+        for hk, hv in headers.items():
+            if not isinstance(hk, str) or not isinstance(hv, str) or not hv.strip():
+                continue
+            if hk.lower() == 'authorization' and hv.strip().lower().startswith('bearer '):
+                auth_type = 'bearer'
+                secret = SecretStr(hv.strip()[7:].strip())
+                break
+            auth_type = 'api_key_header'
+            auth_header_name = hk.strip()
+            secret = SecretStr(hv.strip())
+            break
+
+        timeout_sec = cfg.get('timeout_sec') or cfg.get('timeout') or 15
+        try:
+            timeout_ms = max(1000, min(60000, int(float(timeout_sec) * 1000)))
+        except (TypeError, ValueError):
+            timeout_ms = 15000
+
+        create_req = CreateServer(
+            slug=_normalize_slug(raw_name),
+            display_name=raw_name.strip()[:120] or _normalize_slug(raw_name),
+            transport=transport,
+            endpoint_url=url,
+            auth_type=auth_type,
+            auth_header_name=auth_header_name,
+            secret=secret,
+            allowed_roles=payload.allowed_roles,
+            readonly_only=payload.readonly_only,
+            timeout_ms=timeout_ms,
+        )
+        try:
+            created = await reg.create(owner, create_req)
+            if payload.auto_sync and isinstance(created, dict) and created.get('id'):
+                try:
+                    created = await reg.sync(owner, str(created['id']))
+                except Exception as sync_err:
+                    errors.append({'name': raw_name, 'stage': 'sync', 'message': getattr(sync_err, 'message', str(sync_err))})
+            imported.append(created)
+        except Exception as err:
+            errors.append({'name': raw_name, 'stage': 'create', 'message': getattr(err, 'message', str(err))})
+
+    return {'imported': imported, 'errors': errors}
 
 
 @router.get('/servers')

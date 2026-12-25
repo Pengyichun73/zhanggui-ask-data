@@ -18,7 +18,7 @@ const routes = [
   ['POST', '/mcp/keys'], ['POST', '/mcp/keys/purge-revoked'],
   ['POST', '/mcp/keys/[0-9a-f]{32}/revoke'], ['DELETE', '/mcp/keys/[0-9a-f]{32}'],
   ['POST', '/mcp/call'],
-  ['GET', '/mcp/external/servers'], ['POST', '/mcp/external/servers'], ['PATCH', '/mcp/external/servers/[0-9a-f]{32}'],
+  ['GET', '/mcp/external/servers'], ['POST', '/mcp/external/servers'], ['POST', '/mcp/external/import-json'], ['PATCH', '/mcp/external/servers/[0-9a-f]{32}'],
   ['POST', '/mcp/external/servers/[0-9a-f]{32}/sync'], ['DELETE', '/mcp/external/servers/[0-9a-f]{32}'],
   ['GET', '/mcp/external/tools'], ['POST', '/mcp/external/tools/call'], ['GET', '/mcp/external/audit'],
   ['GET', '/sessions'], ['POST', '/sessions'],

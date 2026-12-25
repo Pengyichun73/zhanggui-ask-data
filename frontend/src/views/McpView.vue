@@ -4,6 +4,7 @@ import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
 import Icon from '../components/Icon.vue'
+import ExternalMcpPanel from '../components/mcp/ExternalMcpPanel.vue'
 import { resolveBaseUrl } from '../services/analytics'
 import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
 
@@ -424,7 +425,7 @@ onScopeDispose(() => {
       </button>
     </div>
 
-    <nav class="mcp-section-switch" aria-label="MCP 功能分组"><button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button></nav>
+    <nav class="mcp-section-switch" aria-label="MCP 功能分组"><button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'external', title: '外接 HTTP MCP'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button></nav>
     <p v-if="issuedKey && section !== 'connect'" role="status">有新签发的凭据尚在快速接入页展示，请确认保存后关闭。</p>
     <section v-show="section === 'connect'" class="mcp-stats-grid" aria-label="MCP 运行概览">
       <article class="mcp-panel mcp-stat-card">
@@ -844,6 +845,8 @@ onScopeDispose(() => {
         <pre v-if="callResult" class="code-block result-block" aria-label="工具返回结果">{{ callResult }}</pre>
       </section>
     </div>
+
+    <ExternalMcpPanel v-show="section === 'external'" />
 
     <section v-show="section === 'audit'" class="mcp-panel mcp-card" aria-labelledby="mcp-audit-heading">
       <div class="card-head">
