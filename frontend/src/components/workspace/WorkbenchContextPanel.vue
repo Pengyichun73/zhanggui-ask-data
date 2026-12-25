@@ -5,7 +5,7 @@ import { knowledgeClient, isArchivedDocumentId, type IngestedDocument } from '..
 import { citationDocumentHref, citationKey, citationPages } from '../../services/citations'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
-import { createSession, navigate, prepare } from '../../platform'
+import { createSession, navigate, prepare, runStatusLabel, state } from '../../platform'
 import Icon from '../Icon.vue'
 import OriginalAccess from '../OriginalAccess.vue'
 
@@ -18,7 +18,8 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const tab = ref<'citations' | 'docs'>('citations')
+const tab = ref<'docs' | 'context' | 'tasks'>('docs')
+const recentRuns = computed(() => state.runs.slice(0, 6))
 const documents = ref<IngestedDocument[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -37,7 +38,7 @@ const citationList = computed<Citation[]>(() => {
 watch(
   () => props.activeCitation,
   val => {
-    if (val) tab.value = 'citations'
+    if (val) tab.value = 'docs'
   },
 )
 
@@ -85,11 +86,14 @@ onBeforeUnmount(() => {
   <aside class="context-rail" aria-label="溯源证据与已发布资料">
     <div class="context-head">
       <div class="seg-tabs" role="tablist">
-        <button type="button" :class="['seg-tab', { 'is-active': tab === 'citations' }]" @click="tab = 'citations'">
-          引用溯源 ({{ citationList.length }})
-        </button>
         <button type="button" :class="['seg-tab', { 'is-active': tab === 'docs' }]" @click="tab = 'docs'">
-          已发布资料 ({{ documents.length }})
+          资料 ({{ citationList.length + documents.length }})
+        </button>
+        <button type="button" :class="['seg-tab', { 'is-active': tab === 'context' }]" @click="tab = 'context'">
+          上下文
+        </button>
+        <button type="button" :class="['seg-tab', { 'is-active': tab === 'tasks' }]" @click="tab = 'tasks'">
+          任务 ({{ recentRuns.length }})
         </button>
       </div>
       <div class="context-head-actions">
@@ -98,11 +102,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="tab === 'citations'" class="context-body">
-      <p v-if="!citationList.length" class="context-note">
-        点击对话正文中的任意 <span class="mono">[n]</span> 引用角标，即可在此处高亮查看原文段落、页码与原件入口。
-      </p>
-      <template v-else>
+    <div v-if="tab === 'docs'" class="context-body">
+      <template v-if="citationList.length">
         <article
           v-for="(item, idx) in citationList"
           :key="citationKey(item)"
@@ -122,12 +123,10 @@ onBeforeUnmount(() => {
           <OriginalAccess v-if="isHighlighted(item)" :key="`${citationKey(item)}:${item.originRunId ?? ''}`" :citation="item" />
         </article>
       </template>
-    </div>
 
-    <div v-else class="context-body">
       <p v-if="loading" class="context-note" role="status">正在读取已发布资料…</p>
       <p v-else-if="error" class="context-note" role="status">{{ error }}</p>
-      <p v-else-if="!documents.length" class="context-note">当前没有可列出的已发布资料。</p>
+      <p v-else-if="!documents.length && !citationList.length" class="context-note">当前没有可列出的已发布资料。</p>
       <template v-else>
         <article v-for="document in documents" :key="document.id" class="evidence-card">
           <div class="evidence-top">
@@ -146,6 +145,54 @@ onBeforeUnmount(() => {
         </article>
       </template>
       <a v-if="canManageKnowledge" class="ev-link" href="#/knowledge/governance">打开资料关系与恢复管理 →</a>
+    </div>
+
+    <div v-else-if="tab === 'context'" class="context-body">
+      <article class="evidence-card">
+        <div class="evidence-top">
+          <strong class="evidence-title">只读安全边界</strong>
+          <span class="ev-badge info">已启用</span>
+        </div>
+        <p class="context-note">工作台仅执行知识溯源、受控只读 SQL 问数与本人授权订单查询，所有写入与绑定变更均须人工审批确认。</p>
+      </article>
+      <article class="evidence-card">
+        <div class="evidence-top">
+          <strong class="evidence-title">本人授权订单核验</strong>
+          <Icon name="headset" :size="14" />
+        </div>
+        <p class="context-note">快速带入订单号核对签收时间、物流节点与售后资格。</p>
+        <div class="evidence-foot">
+          <a class="ev-link" href="#/orders">查看本人订单 →</a>
+          <button type="button" class="ev-link-btn" @click="carryToWorkspace('service', '查询我最近一笔订单的物流与售后资格')">带入核验 →</button>
+        </div>
+      </article>
+      <article class="evidence-card">
+        <div class="evidence-top">
+          <strong class="evidence-title">MCP 开放工具与凭据</strong>
+          <Icon name="layout-dashboard" :size="14" />
+        </div>
+        <p class="context-note">查看已开放的只读 MCP 工具、资源与个人 API Key 管理。</p>
+        <div class="evidence-foot">
+          <a class="ev-link" href="#/mcp">打开 MCP 控制台 →</a>
+        </div>
+      </article>
+    </div>
+
+    <div v-else class="context-body">
+      <p v-if="!recentRuns.length" class="context-note">当前会话暂无后台运行记录。发起一次提问后将实时展示执行状态。</p>
+      <template v-else>
+        <article v-for="run in recentRuns" :key="run.id" class="evidence-card" @click="navigate(`/tasks/${run.id}`)">
+          <div class="evidence-top">
+            <strong class="evidence-title">{{ run.title }}</strong>
+            <span class="ev-badge info">{{ runStatusLabel(run) }}</span>
+          </div>
+          <div class="evidence-foot">
+            <span class="muted-xs mono">{{ run.createdAt }}</span>
+            <span class="ev-link">查看详情 →</span>
+          </div>
+        </article>
+      </template>
+      <a class="ev-link" href="#/tasks">查看全部任务记录 →</a>
     </div>
   </aside>
 </template>

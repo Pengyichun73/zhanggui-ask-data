@@ -19,6 +19,13 @@ const quickPrompts = [
   '对比热门工控型号核心规格',
   '查询本人最近订单的物流状态',
 ]
+const showTemplates = ref(false)
+const templateGroups = [
+  { tag: '知识溯源', text: '根据已发布产品手册，列出关键供电与网络安装规范及页码出处' },
+  { tag: '经营问数', text: '统计近期各大区出货量与售后退货率趋势，并附只读 SQL 口径' },
+  { tag: '智能选型', text: '对比同品类核心型号的规格参数、适用场景与缺失资料风险' },
+  { tag: '订单售后', text: '查询本人最近一笔授权订单的签收时间、物流节点与售后资格' },
+]
 
 const locked = computed(() =>
   caseSessionReadOnly.value
@@ -29,6 +36,7 @@ const locked = computed(() =>
 function applyQuickPrompt(text: string) {
   if (locked.value || activeRun.value) return
   session.value.draft = text
+  showTemplates.value = false
   document.getElementById('task-input')?.focus()
 }
 function onFiles(event: Event) {
@@ -83,11 +91,28 @@ function onInputKeydown(event: KeyboardEvent) {
           @keydown="onInputKeydown"
         ></textarea>
 
+        <div v-if="showTemplates && !locked" class="template-drawer" aria-label="快捷提问模板">
+          <button
+            v-for="tpl in templateGroups"
+            :key="tpl.tag"
+            type="button"
+            class="template-chip"
+            @click="applyQuickPrompt(tpl.text)"
+          >
+            <span class="tpl-tag">{{ tpl.tag }}</span>
+            <span class="tpl-text">{{ tpl.text }}</span>
+          </button>
+        </div>
+
         <div class="composer-bar">
           <div class="composer-tools">
             <button class="tool-btn" type="button" :disabled="locked" @click="picker?.click()">
               <Icon name="paperclip" :size="15" />
               <span>登记附件</span>
+            </button>
+            <button class="tool-btn" type="button" :disabled="locked" :aria-expanded="showTemplates" @click="showTemplates = !showTemplates">
+              <Icon name="book-open" :size="14" />
+              <span>快捷模板</span>
             </button>
             <span class="scope-hint">缺依据时明确边界 · 不编造参数</span>
           </div>
@@ -119,6 +144,41 @@ function onInputKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+.template-drawer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  background: #f8fafc;
+}
+.template-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+.template-chip:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.tpl-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2563eb;
+}
+.tpl-text {
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.4;
+}
+
 .composer-dock {
   flex-shrink: 0;
   padding: 8px 24px 16px;
@@ -276,7 +336,42 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 @media (max-width: 720px) {
-  .composer-dock {
+  .template-drawer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  background: #f8fafc;
+}
+.template-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+}
+.template-chip:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.tpl-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2563eb;
+}
+.tpl-text {
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.4;
+}
+
+.composer-dock {
     padding: 8px 16px 12px;
   }
 }

@@ -11,9 +11,16 @@ import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import ServiceCaseCard from '../components/ServiceCaseCard.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import { runActivityLabel } from '../services/run-events'
+import { catalogClient } from '../services/catalog'
+import { useCatalogRead } from '../features/catalog/useCatalogRead'
+import { PlatformApi } from '../services/api'
+import { resolveBaseUrl } from '../services/analytics'
 
 const props = defineProps<{ analytics?: boolean; selectedCitationId?: string; selectedCitationKey?: string }>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
+const product = useCatalogRead(signal => catalogClient.detail(supportSku.value!, signal), () => supportSku.value ? `workspace-product:${supportSku.value}` : null)
+const capabilities = useCatalogRead(signal => new PlatformApi(resolveBaseUrl()).getCapabilities(signal), () => 'workspace-capabilities')
+const availableModes = computed(() => capabilities.data.value?.items.filter(item => item.available).map(item => item.mode) ?? [])
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 function messageRun(message: Message) { return message.runId ? runsById.value.get(message.runId) : undefined }
@@ -68,12 +75,11 @@ onBeforeUnmount(() => {
 })
 
 const landing = computed(() => !session.value.messages.length)
-const features: { badgeClass: 'info' | 'success' | 'warning'; tag: string; title: string; description: string; question: string; icon: string; number: string }[] = [
-  { badgeClass: 'info', tag: '资料与手册', title: '知识检索与图示溯源', description: '自动检索产品手册与企业文档，附带原文片段引用与原图证据。', question: '根据设备操作手册，说明启动前的检查事项', icon: 'book-open', number: '01' },
-  { badgeClass: 'info', tag: '数据与指标', title: '经营数据自然语言分析', description: '自动生成受控只读 SQL、明细表格与趋势图表，指标口径可回溯。', question: '统计去年各地区的销售总额', icon: 'chart-column', number: '02' },
-  { badgeClass: 'success', tag: '订单与售后', title: '订单、物流与资格查询', description: '在本人授权范围内查询订单状态、物流节点与售后办理条件。', question: '查询订单的物流信息', icon: 'headset', number: '03' },
-  { badgeClass: 'warning', tag: '跨能力协同', title: '多源综合问题排查', description: '单次提问自动联动资料、数据与订单规则，缺依据时明确边界。', question: '查询设备订单物流，提供联网故障排查依据，并检查售后资格', icon: 'list-checks', number: '04' },
-]
+const features = computed(() => [
+  { mode: 'knowledge', badgeClass: 'info', tag: '资料与手册', title: '咨询商品使用问题', description: '先明确品牌与完整型号；回答附资料引用，缺少证据时会说明。', question: '请先确认我想咨询的商品品牌与完整型号，再根据对应资料回答使用问题。', icon: 'book-open', number: '01' },
+  { mode: 'analytics', badgeClass: 'info', tag: '数据与指标', title: '查询支持的经营指标', description: '以当前开放口径进行只读查询；未支持的条件会明确提示。', question: '订单总数是多少？', icon: 'chart-column', number: '02' },
+  { mode: 'service', badgeClass: 'success', tag: '订单与售后', title: '查询本人订单与物流', description: '请准备订单号；缺少信息时可在当前咨询中补充。', question: '我想查询本人订单状态和物流，请先让我提供订单号。', icon: 'headset', number: '03' },
+].filter(item => availableModes.value.some(mode => mode === item.mode)))
 
 function choose(question: string) {
   prepare('auto', question)
@@ -83,7 +89,27 @@ function choose(question: string) {
 const copiedMsgId = ref('')
 const feedbackOpenId = ref('')
 const feedbackTick = ref(0)
+const outputStyle = ref<'structured' | 'compact' | 'deep'>('structured')
+const exportedSession = ref(false)
 let copyMsgTimer: number | undefined
+let exportTimer: number | undefined
+
+async function exportSessionMarkdown() {
+  const lines = [`# ${session.value.title || 'AI 工作台会话摘要'}`, '']
+  for (const msg of session.value.messages) {
+    const who = msg.role === 'user' ? '用户' : '掌柜智元 AI'
+    const text = msg.blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+    if (text) lines.push(`### ${who}`, text, '')
+  }
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    exportedSession.value = true
+    window.clearTimeout(exportTimer)
+    exportTimer = window.setTimeout(() => { exportedSession.value = false }, 1800)
+  } catch {
+    // ignore
+  }
+}
 
 function getFeedback(messageId: string): MessageFeedbackRecord | undefined {
   void feedbackTick.value
@@ -184,22 +210,39 @@ watch(() => props.analytics, value => {
 </script>
 
 <template>
-  <section :class="['chat-column', { 'is-landing': landing }]">
+  <section :class="['chat-column', { 'is-landing': landing, 'is-compact': outputStyle === 'compact', 'is-deep': outputStyle === 'deep' }]">
+    <header v-if="!landing" class="chat-view-toolbar" aria-label="AI 输出视图控制">
+      <div class="chat-view-title">
+        <strong>{{ session.title || '统一路由会话' }}</strong>
+        <span class="view-pill">只读安全边界</span>
+      </div>
+      <div class="chat-view-controls">
+        <div class="style-seg" role="tablist" aria-label="AI 输出视图">
+          <button type="button" :class="{ active: outputStyle === 'structured' }" @click="outputStyle = 'structured'">标准结构化</button>
+          <button type="button" :class="{ active: outputStyle === 'compact' }" @click="outputStyle = 'compact'">紧凑视图</button>
+          <button type="button" :class="{ active: outputStyle === 'deep' }" @click="outputStyle = 'deep'">深度溯源</button>
+        </div>
+        <button type="button" class="export-md-btn" @click="exportSessionMarkdown">
+          <Icon :name="exportedSession ? 'check' : 'download'" :size="13" />
+          <span>{{ exportedSession ? '已复制摘要' : '导出摘要' }}</span>
+        </button>
+      </div>
+    </header>
     <div ref="scrollRegion" class="chat-scroll" @scroll.passive="trackScroll">
       <div ref="scrollContent" class="chat-inner">
-        <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">← 返回此型号的资料与支持</a>
+        <section v-if="supportSku" class="consultation-context" aria-label="当前咨询商品"><strong>当前商品：{{ product.data.value ? `${product.data.value.brand} ${product.data.value.model_code}` : supportSku }}</strong><p>{{ product.data.value?.name ?? '商品详情尚未取得，当前咨询仍保留原商品标识。' }}</p><a class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">查看商品与资料</a><p>继续提问将沿用此商品。切换商品请从商品目录新建咨询，运行中的任务不会改变范围。</p></section>
         <ServiceCaseCard />
 
         <template v-if="landing">
           <div class="welcome-head">
             <div>
-              <div class="welcome-eyebrow">AI 统一工作台 · 4 合一智能路由</div>
-              <h2>一次提问，协同资料、数据与业务服务</h2>
-              <p>无需手动切换模式，自动路由至知识溯源、只读问数或订单服务，所有结果附可核对依据。</p>
+              <h1>AI 工作台</h1>
+              <p>继续当前咨询，或新建会话处理另一个问题。点击示例只填入问题，确认后再发送。</p>
             </div>
             <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
           </div>
 
+          <p v-if="capabilities.error.value" role="status">可用场景暂未取得，请重新读取。<button class="text-button" @click="capabilities.refresh">重新读取</button></p>
           <div class="feature-grid">
             <button v-for="feature in features" :key="feature.number" type="button" class="feature-card" @click="choose(feature.question)">
               <div class="feature-top">
@@ -338,6 +381,8 @@ watch(() => props.analytics, value => {
 </template>
 
 <style scoped>
+.consultation-context { padding: 16px; border: 1px solid var(--color-primary-border); border-radius: 12px; background: var(--color-selected); color: var(--color-text); }
+.consultation-context p { margin: 8px 0; color: var(--color-secondary); }
 .chat-column {
   flex: 1;
   min-width: 0;
@@ -689,6 +734,91 @@ watch(() => props.analytics, value => {
 }
 .followup-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.chat-view-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 24px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  flex-shrink: 0;
+}
+.chat-view-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-view-title strong {
+  font-size: 13px;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 360px;
+}
+.view-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-view-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.style-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+.style-seg button {
+  border: 0;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #475569;
+  cursor: pointer;
+}
+.style-seg button.active {
+  background: #ffffff;
+  color: #2563eb;
+  font-weight: 600;
+}
+.export-md-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.export-md-btn:hover {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.chat-column.is-compact .chat-inner {
+  gap: 12px;
+}
+
 .composer-area-wrap {
   position: relative;
   flex-shrink: 0;
@@ -702,6 +832,91 @@ watch(() => props.analytics, value => {
 @media (max-width: 720px) {
   .feature-grid { grid-template-columns: 1fr; }
   .chat-scroll { padding: 16px; }
-  .composer-area-wrap { padding: 0 12px 8px; }
+  .chat-view-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 24px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  flex-shrink: 0;
+}
+.chat-view-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-view-title strong {
+  font-size: 13px;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 360px;
+}
+.view-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chat-view-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.style-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+.style-seg button {
+  border: 0;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #475569;
+  cursor: pointer;
+}
+.style-seg button.active {
+  background: #ffffff;
+  color: #2563eb;
+  font-weight: 600;
+}
+.export-md-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.export-md-btn:hover {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.chat-column.is-compact .chat-inner {
+  gap: 12px;
+}
+
+.composer-area-wrap { padding: 0 12px 8px; }
 }
 </style>
