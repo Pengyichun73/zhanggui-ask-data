@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cancelRun, cancelLabel, modeLabels, navigate, runStatusClass, runStatusLabel, send, state } from '../platform'
 import { copilot, restoreCatalogThread, stopCatalogObservation } from '../features/catalog/copilot-store'
 import type { Citation, Run } from '../types'
@@ -8,6 +8,7 @@ import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
+import { PAGE_SIZE } from '../services/pagination'
 
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
@@ -15,6 +16,7 @@ defineEmits<{ citation: [citation: Citation] }>()
 const category = ref('all')
 const statusTab = ref<'all' | 'active' | 'completed' | 'attention'>('all')
 const keyword = ref('')
+const offset = ref(0)
 
 const catalogRuns = computed(() => Object.values(copilot.runs))
 const allRuns = computed(() => {
@@ -48,6 +50,9 @@ const runs = computed(() => allRuns.value.filter(run => {
 }))
 
 const run = computed(() => allRuns.value.find(item => item.id === props.runId))
+const pagedRuns = computed(() => runs.value.slice(offset.value, offset.value + PAGE_SIZE))
+watch([category, statusTab, keyword], () => { offset.value = 0 })
+watch(() => runs.value.length, length => { if (offset.value >= length) offset.value = Math.max(0, Math.ceil(length / PAGE_SIZE) - 1) * PAGE_SIZE })
 
 function resetFilters() {
   category.value = 'all'
@@ -83,7 +88,7 @@ onBeforeUnmount(stopCatalogObservation)
             <Icon name="list-checks" :size="13" />
             <span>任务与结果回溯</span>
           </span>
-          <h1>每一步执行，都可以回看</h1>
+          <h1>任务记录</h1>
           <p>查看当前浏览器已记录的任务与结果，来源以各条记录标识为准。</p>
         </div>
         <span class="task-badge neutral">本地会话记录</span>
@@ -162,7 +167,7 @@ onBeforeUnmount(stopCatalogObservation)
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in runs" :key="item.id">
+              <tr v-for="item in pagedRuns" :key="item.id">
                 <td>
                   <button type="button" class="task-title-btn" @click="navigate(`/tasks/${item.id}`)">
                     {{ item.title }}
@@ -208,6 +213,7 @@ onBeforeUnmount(stopCatalogObservation)
         <button v-if="hasActiveFilter" type="button" class="task-btn task-btn-sm" @click="resetFilters">清空筛选条件</button>
       </div>
 
+      <nav v-if="runs.length" class="inline-actions" aria-label="任务记录分页"><button class="button secondary" :disabled="offset === 0" @click="offset = Math.max(0, offset - PAGE_SIZE)">上一页</button><span>第 {{ Math.floor(offset / PAGE_SIZE) + 1 }} 页 · 每页 {{ PAGE_SIZE }} 条已加载记录</span><button class="button secondary" :disabled="offset + PAGE_SIZE >= runs.length" @click="offset += PAGE_SIZE">下一页</button></nav>
       <p class="muted-small">本页不是全量服务端审计记录。业务结果不确定时先核对，不提供通用重跑；演示记录不代表真实业务执行。</p>
     </div>
 

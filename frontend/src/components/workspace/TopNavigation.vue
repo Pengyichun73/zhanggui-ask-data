@@ -6,7 +6,7 @@ import { comparisonHref, selection } from '../../features/catalog/selection-stor
 import { useCatalogRead } from '../../features/catalog/useCatalogRead'
 import { readCatalogAccess } from '../../services/catalog-management'
 import { readAdminAccess } from '../../services/admin'
-import { catalogRoute } from '../../services/navigation'
+import { administrationLinks, catalogRoute } from '../../services/navigation'
 import { catalogEnabled } from '../../features/catalog/features'
 import { auth, logout } from '../../services/auth'
 import { claimOverlay, releaseOverlay } from '../../services/overlays'
@@ -20,15 +20,11 @@ defineEmits<{ toggle: [event: MouseEvent] }>()
 
 const root = ref<HTMLElement>()
 const selectionDetails = ref<HTMLDetailsElement>()
-const opsDetails = ref<HTMLDetailsElement>()
-const adminDetails = ref<HTMLDetailsElement>()
 const accountDetails = ref<HTMLDetailsElement>()
 const mobileOpen = ref(false)
 const mobileBtn = ref<HTMLButtonElement>()
 
 const selectionOverlay = Symbol('nav-selection')
-const opsOverlay = Symbol('nav-ops')
-const adminOverlay = Symbol('nav-admin')
 const accountOverlay = Symbol('nav-account')
 const mobileOverlay = Symbol('nav-mobile')
 
@@ -41,35 +37,12 @@ const currentPath = computed(() => route.value.split('?')[0] || '/workspace')
 const selectionTotal = computed(() => selection.compareIds.length + selection.items.length)
 const compareLink = computed(() => comparisonHref())
 
-const adminPermissions = computed(() => admin.data.value?.permissions ?? [])
-const hasPermission = (permission: string) => adminPermissions.value.includes(permission)
-
 const adminSubItems = computed(() => {
-  const items: { label: string; href: string; path: string; hint: string; group: 'governance' | 'records' }[] = []
-  if (admin.data.value?.can_access_admin) {
-    items.push({ label: '权限与审计总览', href: '#/admin', path: '/admin', hint: '#/admin', group: 'governance' })
-  }
-  if (access.data.value?.can_manage) {
-    items.push({ label: '商品目录管理', href: '#/catalog/manage', path: '/catalog/manage', hint: '#/catalog/manage', group: 'governance' })
-  }
-  if (hasPermission('ai.propose') || admin.data.value?.can_access_admin) {
-    items.push({ label: 'AI 商品提案审批', href: '#/admin/proposals', path: '/admin/proposals', hint: '#/admin/proposals', group: 'governance' })
-  }
-  if (hasPermission('logistics.read_all') || admin.data.value?.can_access_admin) {
-    items.push({ label: '快递关联台账', href: '#/admin/express', path: '/admin/express', hint: 'express', group: 'records' })
-  }
-  if (hasPermission('catalog.read_admin') || access.data.value?.can_manage || admin.data.value?.can_access_admin) {
-    items.push({ label: '商品主数据', href: '#/admin/products', path: '/admin/products', hint: 'products', group: 'records' })
-  }
-  if (hasPermission('users.read_all') || hasPermission('accounts.manage') || admin.data.value?.can_access_admin) {
-    items.push({ label: '业务客户', href: '#/admin/users', path: '/admin/users', hint: 'users', group: 'records' })
-  }
-  return items
+  return administrationLinks(admin.data.value?.permissions ?? auth.user?.permissions ?? [], access.data.value?.can_manage)
+    .map(link => ({ label: link.title, path: link.path, href: `#${link.path}`, hint: '', group: link.group === '业务台账（只读）' ? 'records' : 'governance' }))
 })
 
-const showAdminMenu = computed(() => Boolean(access.data.value?.can_manage || admin.data.value?.can_access_admin))
-const adminGovernanceItems = computed(() => adminSubItems.value.filter(item => item.group === 'governance'))
-const adminRecordItems = computed(() => adminSubItems.value.filter(item => item.group === 'records'))
+const showAdminMenu = computed(() => adminSubItems.value.length > 0)
 
 const activeGroup = computed(() => {
   const path = currentPath.value
@@ -102,21 +75,17 @@ const links = computed(() => [
     : []),
   { title: '任务记录', path: '/tasks' },
   { title: 'MCP 接入', path: '/mcp' },
-  { title: '知识库治理', path: '/knowledge/governance' },
-  { title: '本人订单', path: '/orders' },
+  { title: '我的订单', path: '/orders' },
+  { title: '个人资料', path: '/account' },
   ...adminSubItems.value.map(item => ({ title: item.label, path: item.path })),
   ...(auth.user?.permissions.includes('accounts.manage') ? [{ title: '账号与角色管理', path: '/admin/accounts' }] : []),
 ])
 
 function closeAllMenus() {
   if (selectionDetails.value) selectionDetails.value.open = false
-  if (opsDetails.value) opsDetails.value.open = false
-  if (adminDetails.value) adminDetails.value.open = false
   if (accountDetails.value) accountDetails.value.open = false
   mobileOpen.value = false
   releaseOverlay(selectionOverlay)
-  releaseOverlay(opsOverlay)
-  releaseOverlay(adminOverlay)
   releaseOverlay(accountOverlay)
   releaseOverlay(mobileOverlay)
 }
@@ -217,14 +186,6 @@ watch(() => props.modal, value => {
       <!-- Center: 6 Domain-Grouped Primary Items (Zero Wrap on >= 1024px) -->
       <nav class="v2-nav-center" aria-label="主导航">
         <a
-          :class="['v2-nav-item', 'tactile', { 'is-active': activeGroup === 'workspace' }]"
-          href="#/workspace"
-          :aria-current="activeGroup === 'workspace' ? 'page' : undefined"
-        >
-          AI 工作台
-        </a>
-
-        <a
           v-if="catalogEnabled"
           :class="['v2-nav-item', 'tactile', { 'is-active': activeGroup === 'catalog' }]"
           :href="`#${catalogRoute}`"
@@ -268,103 +229,22 @@ watch(() => props.modal, value => {
           </div>
         </details>
 
-        <details
-          ref="opsDetails"
-          :class="['v2-nav-dropdown', { 'is-active': activeGroup === 'ops' }]"
-          @toggle="syncDetailsOverlay($event, opsOverlay)"
-          @keydown.esc="closeDetailsOnEsc"
-        >
-          <summary>
-            <span>任务与扩展</span>
-            <svg class="v2-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </summary>
-          <div class="v2-dropdown-panel" role="menu">
-            <span class="v2-dropdown-group-label">工作台运维与资料</span>
-            <a
-              :class="['v2-dropdown-link', { 'is-active': isPathActive('/tasks') }]"
-              href="#/tasks"
-              @click="closeAllMenus"
-            >
-              <span>任务记录</span>
-              <small>#/tasks</small>
-            </a>
-            <a
-              :class="['v2-dropdown-link', { 'is-active': isPathActive('/mcp') }]"
-              href="#/mcp"
-              @click="closeAllMenus"
-            >
-              <span>MCP 接入</span>
-              <small>#/mcp</small>
-            </a>
-            <a
-              :class="['v2-dropdown-link', { 'is-active': isPathActive('/knowledge/governance') }]"
-              href="#/knowledge/governance"
-              @click="closeAllMenus"
-            >
-              <span>知识库治理</span>
-              <small>#/knowledge</small>
-            </a>
-          </div>
-        </details>
+        <a class="v2-nav-item tactile" href="#/workspace" :aria-current="activeGroup === 'workspace' ? 'page' : undefined">AI 工作台</a>
+        <a class="v2-nav-item tactile" href="#/tasks" :aria-current="isPathActive('/tasks') ? 'page' : undefined">任务记录</a>
+      </nav>
+      <div class="v2-topbar-right">
 
         <a
           :class="['v2-nav-item', 'tactile', { 'is-active': activeGroup === 'orders' }]"
           href="#/orders"
           :aria-current="activeGroup === 'orders' ? 'page' : undefined"
         >
-          本人订单
+          我的订单
         </a>
 
-        <details
-          v-if="showAdminMenu && adminSubItems.length"
-          ref="adminDetails"
-          :class="['v2-nav-dropdown', { 'is-active': activeGroup === 'admin' }]"
-          @toggle="syncDetailsOverlay($event, adminOverlay)"
-          @keydown.esc="closeDetailsOnEsc"
-        >
-          <summary>
-            <span>管理后台</span>
-            <svg class="v2-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </summary>
-          <div class="v2-dropdown-panel" role="menu">
-            <template v-if="adminGovernanceItems.length">
-              <span class="v2-dropdown-group-label">后台治理与目录</span>
-              <a
-                v-for="item in adminGovernanceItems"
-                :key="item.path"
-                :class="['v2-dropdown-link', { 'is-active': isPathActive(item.path) }]"
-                :href="item.href"
-                @click="closeAllMenus"
-              >
-                <span>{{ item.label }}</span>
-                <small>{{ item.hint }}</small>
-              </a>
-            </template>
-            <div v-if="adminGovernanceItems.length && adminRecordItems.length" class="v2-dropdown-divider"></div>
-            <template v-if="adminRecordItems.length">
-              <span class="v2-dropdown-group-label">只读业务台账</span>
-              <a
-                v-for="item in adminRecordItems"
-                :key="item.path"
-                :class="['v2-dropdown-link', { 'is-active': isPathActive(item.path) }]"
-                :href="item.href"
-                @click="closeAllMenus"
-              >
-                <span>{{ item.label }}</span>
-                <small>{{ item.hint }}</small>
-              </a>
-            </template>
-          </div>
-        </details>
-      </nav>
-
-      <!-- Right: Compact Utilities + Account Capsule + Narrow Trigger -->
-      <div class="v2-topbar-right">
+        <a v-if="showAdminMenu" :href="adminSubItems[0]?.href" :class="['v2-nav-item', { 'is-active': activeGroup === 'admin' }]">管理中心</a>
         <slot name="session" />
+        <a class="v2-nav-item" href="#/mcp">MCP 接入</a>
         <WorkbenchThemeMenu />
         <CommandPalette :links="links" :disabled="modal" />
 
@@ -394,6 +274,7 @@ watch(() => props.modal, value => {
               <strong>{{ auth.user.display_name }}</strong>
               <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通成员' }}</small>
             </div>
+            <a class="v2-dropdown-link" href="#/account" @click="closeAllMenus">个人资料与头像</a>
             <a
               v-if="auth.user.permissions.includes('accounts.manage')"
               :class="['v2-dropdown-link', { 'is-active': isPathActive('/admin/accounts') }]"
@@ -431,11 +312,11 @@ watch(() => props.modal, value => {
     <!-- Mobile / Narrow Screen Drawer (< 960px) -->
     <nav v-if="mobileOpen" id="v2-mobile-nav-drawer" class="v2-mobile-drawer" aria-label="窄屏导航抽屉">
       <button type="button" :class="['v2-dropdown-link', { 'is-active': activeGroup === 'workspace' }]" @click="navigateTo('#/workspace')">
-        <span>AI 工作台</span><small>#/workspace</small>
+          <span>AI 工作台</span>
       </button>
       <template v-if="catalogEnabled">
         <button type="button" :class="['v2-dropdown-link', { 'is-active': activeGroup === 'catalog' }]" @click="navigateTo(`#${catalogRoute}`)">
-          <span>商品目录</span><small>#/catalog</small>
+          <span>商品目录</span>
         </button>
         <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/catalog/compare') }]" @click="navigateTo(compareLink)">
           <span>规格对比</span><span class="v2-nav-badge">{{ selection.compareIds.length }}</span>
@@ -445,20 +326,17 @@ watch(() => props.modal, value => {
         </button>
       </template>
       <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/tasks') }]" @click="navigateTo('#/tasks')">
-        <span>任务记录</span><small>#/tasks</small>
+        <span>任务记录</span>
       </button>
       <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/mcp') }]" @click="navigateTo('#/mcp')">
-        <span>MCP 接入</span><small>#/mcp</small>
-      </button>
-      <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/knowledge/governance') }]" @click="navigateTo('#/knowledge/governance')">
-        <span>知识库治理</span><small>#/knowledge</small>
+        <span>MCP 接入</span>
       </button>
       <button type="button" :class="['v2-dropdown-link', { 'is-active': activeGroup === 'orders' }]" @click="navigateTo('#/orders')">
-        <span>本人订单</span><small>#/orders</small>
+        <span>我的订单</span>
       </button>
       <template v-if="showAdminMenu && adminSubItems.length">
         <div class="v2-dropdown-divider"></div>
-        <span class="v2-dropdown-group-label">管理后台</span>
+        <span class="v2-dropdown-group-label">管理中心</span>
         <button
           v-for="item in adminSubItems"
           :key="item.path"
@@ -485,9 +363,9 @@ watch(() => props.modal, value => {
 .v2-topbar {
   position: relative;
   width: 100%;
-  height: 58px;
-  min-height: 58px;
-  max-height: 58px;
+  height: 64px;
+  min-height: 64px;
+  max-height: 64px;
   padding: 0 20px;
   background: var(--color-surface, #ffffff);
   border: 0;
@@ -854,7 +732,7 @@ watch(() => props.modal, value => {
   box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
   display: grid;
   gap: 4px;
-  max-height: calc(100dvh - 58px);
+  max-height: calc(100dvh - 64px);
   overflow-y: auto;
 }
 
@@ -873,12 +751,16 @@ watch(() => props.modal, value => {
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1240px) {
   .v2-nav-center {
     display: none;
   }
   .v2-mobile-trigger {
     display: inline-flex;
   }
+}
+@media (max-width: 767px) {
+  .v2-topbar-right > .v2-nav-item, .v2-topbar-right > .v2-nav-dropdown { display: none; }
+  .v2-account-name, .v2-role-pill { display: none; }
 }
 </style>

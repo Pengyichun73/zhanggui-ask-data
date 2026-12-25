@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from zhanggui.capabilities.registry import RunMode
 from zhanggui.catalog.context import CatalogContext
@@ -20,6 +20,11 @@ class CreateSessionResponse(ApiModel):
     version: int
 
 
+class ExternalToolRequest(ApiModel):
+    name: str = Field(pattern=r'^ext__[a-z][a-z0-9_]{1,46}__[A-Za-z][A-Za-z0-9_.-]{0,127}$')
+    arguments: dict[str, JsonValue] = Field(default_factory=dict, max_length=30)
+
+
 class CreateRunRequest(ApiModel):
     query: str = Field(min_length=1, max_length=32000)
     mode: RunMode = RunMode.AUTO
@@ -28,9 +33,12 @@ class CreateRunRequest(ApiModel):
     case_id: str | None = Field(None, min_length=1, max_length=36)
     expected_case_version: int | None = Field(None, ge=1)
     catalog_context: CatalogContext | None = None
+    external_mcp: ExternalToolRequest | None = None
 
     @model_validator(mode="after")
     def check_case_version(self):
+        if self.external_mcp is not None and (self.mode != RunMode.AUTO or self.case_id or self.artifact_ids or self.catalog_context):
+            raise ValueError('外接工具仅用于独立auto任务，不能混用商品、客服或附件上下文')
         if self.catalog_context is not None and not self.query.strip():
             raise ValueError("商品咨询问题不能为空白")
         if self.catalog_context is not None and (self.mode != RunMode.AUTO or self.case_id is not None or self.artifact_ids):

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCatalogRead } from '../useCatalogRead'
 import { readSelectionDetails } from '../selection-export'
 import { compareSpecifications } from '../comparison'
@@ -15,6 +15,8 @@ const scenario = ref('')
 const analyzing = ref(false)
 const analysisError = ref('')
 const analysis = ref<ComparisonAnalysis | null>(null)
+let analysisRequest: AbortController | undefined
+onBeforeUnmount(() => analysisRequest?.abort())
 const exportNotice = ref('')
 
 const quickScenarios = [
@@ -58,6 +60,9 @@ function skuCompleteness(specs: { quality: string }[]) {
 watch(
   () => props.ids.join(','),
   () => {
+    analysisRequest?.abort()
+    analysisRequest = undefined
+    analyzing.value = false
     analysis.value = null
     analysisError.value = ''
     exportNotice.value = ''
@@ -76,12 +81,16 @@ async function runAnalysis(customScenario?: string) {
   scenario.value = text
   analyzing.value = true
   analysisError.value = ''
+  analysis.value = null
+  const request = new AbortController()
+  analysisRequest = request
   try {
-    analysis.value = await catalogClient.analyzeComparison(props.ids, text)
+    const result = await catalogClient.analyzeComparison([...props.ids], text, request.signal)
+    if (!request.signal.aborted) analysis.value = result
   } catch (failure) {
-    analysisError.value = failure instanceof Error ? failure.message : '受控选型解读请求未完成，请稍后重试。'
+    if (!request.signal.aborted) analysisError.value = failure instanceof Error ? failure.message : '受控选型解读请求未完成，请稍后重试。'
   } finally {
-    analyzing.value = false
+    if (analysisRequest === request) { analyzing.value = false; analysisRequest = undefined }
   }
 }
 
@@ -149,9 +158,8 @@ function exportMarkdown() {
   <div class="compare-page">
     <header class="compare-hero">
       <div class="hero-left">
-        <span class="hero-eyebrow">DECISION WORKBENCH · MULTI-SKU DIFF</span>
-        <h1>可信选型决策台 · 规格对比</h1>
-        <p class="hero-subtitle">确定性规格底座 + 受控 RAG 手册解读 + 只读经营参考 · 最多支持 4 个同类型号</p>
+        <h1>规格对比</h1>
+        <p class="hero-subtitle">先核对已登记的规格差异，再按需结合场景分析。最多比较 4 个同类商品。</p>
         <div v-if="read.data.value?.length && !comparison.reason" class="hero-kpis">
           <span class="kpi-chip">对比 <strong>{{ read.data.value.length }}</strong> 款型号</span>
           <span class="kpi-chip is-diff">差异项 <strong>{{ rowStats.diff }}</strong> 项</span>
@@ -196,7 +204,7 @@ function exportMarkdown() {
       <button type="button" class="btn-secondary" @click="read.refresh">重新读取</button>
     </section>
 
-    <template v-else-if="read.data.value">
+    <div v-else-if="read.data.value" class="comparison-sections">
       <section v-if="comparison.reason" class="compare-empty-state">
         <h2>暂不能生成规格对比</h2>
         <p>{{ comparison.reason }}</p>
@@ -236,82 +244,6 @@ function exportMarkdown() {
           </div>
         </article>
       </div>
-
-      <section v-if="!comparison.reason && comparison.rows.length" class="compare-card compare-ai-card" aria-labelledby="compare-ai-heading">
-        <div class="card-head">
-          <div>
-            <h2 id="compare-ai-heading">受控 AI 场景选型解读</h2>
-            <p class="card-sub">严格基于下方确定性差异项与已发布手册证据作答；缺失参数显式提示、绝不编造。</p>
-          </div>
-          <span v-if="analysis" class="mode-badge" :class="analysis.mode === 'grounded_llm' ? 'is-info' : 'is-warn'">
-            {{ analysis.mode === 'grounded_llm' ? 'RAG 溯源解读' : analysis.mode === 'deterministic_fallback' ? '确定性摘要兜底' : '无可用对齐项' }}
-          </span>
-        </div>
-
-        <div class="quick-pills">
-          <button
-            v-for="item in quickScenarios"
-            :key="item"
-            type="button"
-            class="quick-pill"
-            :disabled="analyzing"
-            @click="runAnalysis(item)"
-          >
-            {{ item }}
-          </button>
-        </div>
-
-        <form class="ai-form" @submit.prevent="runAnalysis()">
-          <input
-            v-model="scenario"
-            type="text"
-            maxlength="500"
-            :disabled="analyzing"
-            placeholder="输入使用场景或关注重点，例如：户外低温连续工作，优先看防护等级与功耗…"
-            aria-label="选型使用场景"
-          />
-          <button class="btn-primary" type="submit" :disabled="analyzing || scenario.trim().length < 2">
-            {{ analyzing ? '正在基于手册解读…' : '生成受控解读' }}
-          </button>
-        </form>
-
-        <p v-if="analysisError" class="ai-error" role="alert">{{ analysisError }}</p>
-
-        <div v-if="analysis" class="ai-result">
-          <div class="insight-box">
-            <span class="insight-eyebrow">场景选型结论</span>
-            <p class="insight-text">{{ analysis.summary }}</p>
-          </div>
-
-          <div v-if="analysis.key_differences.length" class="diff-cards">
-            <article v-for="(item, idx) in analysis.key_differences" :key="idx" class="diff-card-item">
-              <strong>{{ item.spec }}</strong>
-              <p>{{ item.explanation }}</p>
-            </article>
-          </div>
-
-          <div v-if="analysis.missing_gaps.length" class="gaps-box">
-            <strong>资料缺口与待核对项（模型未作推断）</strong>
-            <ul>
-              <li v-for="(gap, idx) in analysis.missing_gaps" :key="idx">{{ gap }}</li>
-            </ul>
-          </div>
-
-          <div v-if="analysis.citations.length" class="citations-bar">
-            <span class="citations-label">溯源依据：</span>
-            <span v-for="(c, idx) in analysis.citations" :key="idx" class="citation-pill">
-              {{ c.model_code }} · {{ c.source_title }}
-              <template v-if="c.page_start">
-                P.{{ c.page_start }}<template v-if="c.page_end && c.page_end !== c.page_start">–{{ c.page_end }}</template>
-              </template>
-            </span>
-          </div>
-
-          <p class="disclaimer-note">{{ analysis.disclaimer }}</p>
-        </div>
-      </section>
-
-      <RequirementComparison :models="read.data.value" />
 
       <section v-if="comparison.rows.length" class="compare-table-panel" aria-label="商品横向规格对比">
         <div class="table-head-bar">
@@ -399,6 +331,21 @@ function exportMarkdown() {
         <p v-if="!rows.length" class="compare-empty-note">当前过滤条件下没有可展示的规格项；未展示差异不代表产品完全等同或可互换。</p>
       </section>
 
+      <section v-if="!comparison.reason && comparison.rows.length" class="compare-card compare-ai-card" aria-labelledby="compare-ai-heading">
+        <div class="card-head"><div><h2 id="compare-ai-heading">结合场景分析</h2><p class="card-sub">在已登记规格差异的基础上，结合可取得的手册证据分析。未知参数保持未知，模型失败不会影响规格表。</p></div><span v-if="analysis" class="mode-badge" :class="analysis.mode === 'grounded_llm' ? 'is-info' : 'is-warn'">{{ analysis.mode === 'grounded_llm' ? 'RAG 溯源解读' : analysis.mode === 'deterministic_fallback' ? '确定性摘要' : '无可用对齐项' }}</span></div>
+        <div class="quick-pills"><button v-for="item in quickScenarios" :key="item" type="button" class="quick-pill" :disabled="analyzing" @click="scenario = item">{{ item }}</button></div>
+        <form class="ai-form" @submit.prevent="runAnalysis()"><input v-model="scenario" type="text" maxlength="500" :disabled="analyzing" placeholder="填写使用场景和关注的规格。示例按钮只填入场景。" aria-label="选型使用场景" /><button class="btn-primary" type="submit" :disabled="analyzing || scenario.trim().length < 2">{{ analyzing ? '正在基于手册分析…' : '结合场景分析' }}</button></form>
+        <p v-if="analysisError" class="ai-error" role="alert">{{ analysisError }}</p>
+        <div v-if="analysis" class="ai-result">
+          <div class="insight-box"><span class="insight-eyebrow">场景分析结论</span><p>本次分析场景：{{ analysis.scenario }}</p><p class="insight-text">{{ analysis.summary }}</p></div>
+          <div v-if="analysis.key_differences.length" class="diff-cards"><article v-for="(item, index) in analysis.key_differences" :key="index" class="diff-card-item"><strong>{{ item.spec }}</strong><p>{{ item.explanation }}</p></article></div>
+          <div v-if="analysis.missing_gaps.length" class="gaps-box"><strong>资料缺口与待核对项</strong><ul><li v-for="(gap, index) in analysis.missing_gaps" :key="index">{{ gap }}</li></ul></div>
+          <div v-if="analysis.citations.length" class="citations-bar"><span class="citations-label">资料依据：</span><span v-for="(citation, index) in analysis.citations" :key="index" class="citation-pill">{{ citation.model_code }} · {{ citation.source_title }}<template v-if="citation.page_start"> P.{{ citation.page_start }}<template v-if="citation.page_end && citation.page_end !== citation.page_start">–{{ citation.page_end }}</template></template></span></div>
+          <p class="disclaimer-note">{{ analysis.disclaimer }}</p>
+        </div>
+      </section>
+      <RequirementComparison :models="read.data.value" />
+
       <section v-if="!comparison.reason" class="compare-card compare-metrics-card" aria-labelledby="compare-metrics-heading">
         <div class="card-head">
           <div>
@@ -427,11 +374,12 @@ function exportMarkdown() {
           </article>
         </div>
       </section>
-    </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.comparison-sections { display: flex; flex-direction: column; gap: 24px; }
 .compare-page { max-width: 1280px; width: 100%; margin: 0 auto; display: grid; gap: 18px; padding-bottom: 32px; }
 
 .compare-hero {

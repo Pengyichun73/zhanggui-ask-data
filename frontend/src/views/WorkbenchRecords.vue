@@ -211,9 +211,9 @@ function restart() {
           <Icon name="arrow-left" :size="14" />
           <span>返回本人订单列表</span>
         </a>
-        <a class="rec-btn" :href="admin ? '#/admin' : '#/catalog'">
+        <a class="rec-btn" href="#/catalog">
           <Icon name="arrow-left" :size="14" />
-          <span>{{ admin ? '返回管理后台' : '返回货架' }}</span>
+          <span>返回商品目录</span>
         </a>
       </div>
     </header>

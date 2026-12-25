@@ -17,11 +17,12 @@ import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
+import { PAGE_SIZE } from '../services/pagination'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 
-const pageSize = 10
+const pageSize = PAGE_SIZE
 const offset = ref(0)
 const statusFilter = ref<'' | KnowledgeStatus>('')
 const docKeyword = ref('')

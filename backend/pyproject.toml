@@ -32,6 +32,8 @@ dependencies = [
 [project.optional-dependencies]
 mcp = [
     "mcp==2.3.0",
+    "cryptography>=46,<52",
+    "jsonschema>=4.23,<5",
 ]
 ingestion = [
     "pypdf>=6.0.0,<7",

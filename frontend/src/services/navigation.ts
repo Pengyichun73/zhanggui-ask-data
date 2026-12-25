@@ -1,5 +1,22 @@
 export const catalogRoute = '/catalog'
 
+export const administrationNavigation = [
+  { path: '/catalog/manage', title: '商品管理', group: '商品知识', permission: 'catalog.manage' },
+  { path: '/admin/knowledge', title: '已发布资料', group: '商品知识', permission: 'knowledge.manage' },
+  { path: '/admin/knowledge/uploads', title: '上传与处理记录', group: '商品知识', permission: 'knowledge.manage' },
+  { path: '/admin/express', title: '快递关联台账', group: '业务台账（只读）', permission: 'express.read' },
+  { path: '/admin/users', title: '业务客户', group: '业务台账（只读）', permission: 'customers.read' },
+  { path: '/admin/products', title: '商品主数据', group: '业务台账（只读）', permission: 'catalog.read' },
+  { path: '/admin', title: '权限与审计', group: '系统管理', permission: 'admin.access' },
+  { path: '/admin/accounts', title: '账号与角色', group: '系统管理', permission: 'accounts.manage' },
+  { path: '/admin/proposals', title: 'AI 商品提案', group: '系统管理', permission: 'ai.propose' },
+]
+
+export function administrationLinks(permissions: readonly string[], canManageCatalog = false) {
+  return administrationNavigation.filter(link => permissions.includes(link.permission)
+    || (link.permission === 'catalog.manage' && canManageCatalog))
+}
+
 export const workbenchNavigation = [
   { path: '/workspace', title: 'AI 工作台', icon: 'layout-dashboard' },
   { path: '/tasks', title: '任务记录', icon: 'list-checks' },

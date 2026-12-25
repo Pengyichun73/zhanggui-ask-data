@@ -34,11 +34,15 @@ def register_capabilities(
         from zhanggui.catalog.capability import AutoExecutor, CatalogExecutor
         from zhanggui.orchestration.auto_router import AutoRouter
 
+        external = None
+        if settings.mcp_external_enabled:
+            from zhanggui.mcp_client.executor import ExternalMcpExecutor
+            external = ExternalMcpExecutor(platform_sessions, settings)
         router = AutoRouter(settings, {
             "knowledge.query": registry.executor_for("knowledge.query"),
             "analytics.query": registry.executor_for("analytics.query"),
             "customer_service.turn": registry.executor_for("customer_service.turn"),
-        })
+        }, external)
         registry.register("orchestration.auto", AutoExecutor(CatalogExecutor(settings, platform_sessions),
                           UnifiedServiceExecutor(settings, platform_sessions, customer_sessions) if customer_sessions is not None else None,
                           router))

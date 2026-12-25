@@ -1,19 +1,35 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { navigate } from '../platform'
 import { PlatformApi, PlatformApiError } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
 import { knowledgeStatusLabel } from '../services/knowledge'
 import { contentFingerprint, receiptLabels, type Governance, type Receipt, type RecoveryApproval, type RecoveryInventory, type RecoveryPreview, type RecoveryReceipt } from '../services/knowledge-management'
 import AppSelect from './AppSelect.vue'
+import ProductPicker from './ProductPicker.vue'
+import KnowledgeUploadRecords from './KnowledgeUploadRecords.vue'
 
-const props = defineProps<{documentId?: string}>()
+const props = defineProps<{documentId?: string; linkedSkuId?: string; uploadOnly?: boolean}>()
 const api = new PlatformApi(resolveBaseUrl())
 const lifetime = new AbortController()
 const canManage = ref(false), visible = ref(false), busy = ref(false)
 const canRecover = ref(false)
 const detail = ref<Governance>(), receipts = ref<Receipt[]>([])
-const mode = ref(props.documentId ? 'supplement' : 'new'), relation = ref('supplements'), source = ref(''), sku = ref(''), scope = ref(''), summary = ref('')
+const mode = ref(props.documentId ? 'supplement' : 'new'), relation = ref('supplements'), source = ref(''), sku = ref(props.linkedSkuId ?? ''), scope = ref(''), summary = ref('')
+const step = ref(1)
+const submittedJob = ref('')
+const submittedSku = ref('')
+const submitted = ref(false)
+const submitting = ref(false)
+const dirty = computed(() => !submitted.value && Boolean(file.value || text.value || attachments.value.length || summary.value || scope.value))
+let acceptedHash = window.location.hash
+function beforeLeave(event: BeforeUnloadEvent) { if (dirty.value || submitting.value) { event.preventDefault(); event.returnValue = '' } }
+function routeLeave(event: HashChangeEvent) {
+  if ((dirty.value || submitting.value) && !window.confirm(submitting.value ? '请求仍在处理中，离开后请通过上传记录核对回执。确认离开？' : '尚未提交的资料将丢失，确认离开？')) {
+    event.stopImmediatePropagation()
+    history.replaceState(null, '', acceptedHash)
+  } else acceptedHash = window.location.hash
+}
 const file = ref<File>(), text = ref(''), attachments = ref<File[]>([]), pages = ref(''), embedded = ref('')
 const notice = ref(''), error = ref(''), review = ref(''), revokeId = ref('')
 const recovery = ref<RecoveryInventory>(), recoveryPreview = ref<RecoveryPreview>(), recoveryReceipt = ref<RecoveryReceipt>()
@@ -26,7 +42,8 @@ try {
 } catch { sessionStorage.removeItem('knowledge-recovery-pending-payload') }
 let pendingForm: FormData | undefined
 const writable = computed(() => canManage.value && (!props.documentId || !!detail.value?.published_source_ids?.length))
-function invalidate() { pendingForm = undefined; review.value = ''; notice.value = ''; error.value = '' }
+function invalidate() { pendingForm = undefined; review.value = ''; notice.value = ''; error.value = ''; submitted.value = false; if (step.value >= 3) step.value = 2 }
+watch([mode, relation, source, sku, scope, summary, file, text, attachments, pages, embedded], invalidate, { flush: 'sync' })
 function files(event: Event) { return Array.from((event.target as HTMLInputElement).files ?? []) }
 function tokens(value: string) { return value.trim().split(/[\s,，]+/u).filter(Boolean) }
 function problem(reason: unknown) {
@@ -44,8 +61,8 @@ async function refresh() {
   canRecover.value = access.can_recover === true
   visible.value = canManage.value || canRecover.value || Boolean(props.documentId && access.can_read_governance)
   detail.value = props.documentId && visible.value ? await api.knowledgeGovernance(props.documentId, signal) : undefined
-  receipts.value = canManage.value ? (await api.knowledgeReceipts(signal)).items : []
-  recovery.value = canRecover.value ? await api.knowledgeRecoveryInventory(signal) as RecoveryInventory : undefined
+  receipts.value = canManage.value && !props.uploadOnly ? (await api.knowledgeReceipts(signal)).items : []
+  recovery.value = canRecover.value && !props.uploadOnly ? await api.knowledgeRecoveryInventory(signal) as RecoveryInventory : undefined
 }
 async function act(operation: () => Promise<void>) {
   if (busy.value) return
@@ -53,8 +70,8 @@ async function act(operation: () => Promise<void>) {
   try { await operation() } catch (reason) { if (!lifetime.signal.aborted) problem(reason) }
   finally { busy.value = false }
 }
-onMounted(() => void act(refresh))
-onBeforeUnmount(() => lifetime.abort())
+onMounted(() => { void act(refresh); window.addEventListener('beforeunload', beforeLeave); window.addEventListener('hashchange', routeLeave, true) })
+onBeforeUnmount(() => { lifetime.abort(); window.removeEventListener('beforeunload', beforeLeave); window.removeEventListener('hashchange', routeLeave, true) })
 
 async function preflight() {
   invalidate()
@@ -86,13 +103,21 @@ async function preflight() {
   pendingForm = form
   review.value = (result.deduplicated ? '发现可复用的已发布修订。' : '此内容需要处理。') +
     (mode.value === 'supersede' ? '发布成功后将切换所选来源。' : '提交后可查询实际回执。')
+  step.value = 3
 }
 async function submit() {
   if (!pendingForm) return
   const form = pendingForm
+  submittedSku.value = sku.value
   invalidate()
+  step.value = 4
   notice.value = '若未收到确认，请先刷新最近回执，再决定是否重新提交。'
-  const result = await api.knowledgeUpload(form, AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000)]))
+  submitting.value = true
+  let result: Awaited<ReturnType<typeof api.knowledgeUpload>>
+  try { result = await api.knowledgeUpload(form, AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000)])) }
+  finally { submitting.value = false }
+  submitted.value = true
+  submittedJob.value = result.job_id
   notice.value = `${receiptLabels[result.status] ?? result.status} · ${result.job_id}`
   await refresh()
 }
@@ -202,7 +227,7 @@ async function retryOriginalApproval() {
 
 <template>
   <section v-if="visible || error" class="panel governance-panel" aria-label="知识资料治理">
-    <div class="section-heading"><h2>{{ documentId ? '资料关系与图示' : '知识库管理' }}</h2><button type="button" class="text-button" :disabled="busy" @click="act(refresh)">刷新</button></div>
+    <div class="section-heading"><h2>{{ documentId ? '资料关系与高级维护' : '上传资料' }}</h2><button type="button" class="text-button" :disabled="busy" @click="act(refresh)">刷新权限与状态</button></div>
     <template v-if="detail">
       <ul v-if="detail.relations.length"><li v-for="edge in detail.relations" :key="edge.id">
         {{ ({ supplements: '补充说明', errata: '参数勘误', supersedes: '版本替代' } as Record<string,string>)[edge.relation_type] }} ·
@@ -213,26 +238,41 @@ async function retryOriginalApproval() {
       <div v-if="revokeId" class="inline-actions"><span>确认撤销这条关联？</span><button class="button secondary" :disabled="busy" @click="act(revoke)">确认撤销</button><button class="text-button" :disabled="busy" @click="revokeId = ''">返回</button></div>
       <ul v-if="detail.figures.length"><li v-for="figure in detail.figures" :key="figure.id">第 {{ figure.page }} 页 · {{ figure.caption }}</li></ul>
     </template>
-    <details v-if="writable"><summary>{{ documentId ? '补充或替换这份资料' : '上传新资料' }}</summary>
+    <details v-if="writable" :open="uploadOnly || undefined"><summary>{{ documentId ? '补充或替换这份资料' : '上传新资料' }}</summary>
       <p class="muted small">先选择操作并准备内容，再检查重复与上传内容，核对后手动确认。提交回执不代表资料已经发布；后续状态以服务端记录为准。</p>
-      <form @input="invalidate" @change="invalidate" @submit.prevent="act(preflight)"><fieldset :disabled="busy">
+      <ol class="upload-steps" aria-label="上传步骤"><li v-for="(label, index) in ['用途与商品', '准备内容', '预检与确认', '处理状态']" :key="label" :aria-current="step === index + 1 ? 'step' : undefined">{{ index + 1 }}. {{ label }}</li></ol>
+      <form v-if="step < 4" @submit.prevent="act(preflight)"><fieldset :disabled="busy">
+        <div v-show="step === 1" class="upload-step-fields">
         <label v-if="documentId">操作<AppSelect v-model="mode" aria-label="资料治理操作" :options="[{ value: 'new', label: '登记新文档' }, { value: 'supplement', label: '挂载补充或勘误' }, { value: 'supersede', label: '整本换代' }]" /></label>
-        <label v-if="mode === 'supersede'">替换的发布来源<AppSelect v-model="source" aria-label="替换的发布来源" required :options="[{ value: '', label: '选择来源', disabled: true }, ...(detail?.published_source_ids ?? []).map(id => ({ value: id, label: id }))]" /></label>
+        <p v-else>用途：登记新资料</p>
+        <label v-if="mode === 'supersede'">替换的发布来源<AppSelect v-model="source" aria-label="替换的发布来源" :options="[{ value: '', label: '选择来源', disabled: true }, ...(detail?.published_source_ids ?? []).map(id => ({ value: id, label: id }))]" /></label>
+        <ProductPicker v-model="sku" :disabled="busy" />
+        <p v-if="!sku">未选择商品：本次只进入知识库，不构成商品资料关联。</p>
+        <p v-if="documentId">当前目标文档：{{ documentId }}。补充与替代仅作用于所选发布来源。</p>
+        <button class="button primary" type="button" @click="step = 2">下一步：准备内容</button>
+        </div>
+        <div v-show="step === 2" class="upload-step-fields">
         <template v-if="mode === 'supplement'"><label>关系<AppSelect v-model="relation" aria-label="补充关系类型" :options="[{ value: 'supplements', label: '补充说明' }, { value: 'errata', label: '参数勘误' }]" /></label><label>补充文字（与文件二选一）<textarea v-model="text" /></label></template>
         <label>资料文件（PDF / Markdown）<input type="file" accept=".pdf,.md" @change="file = files($event)[0]" /></label>
-        <label>关联 SKU（可选）<input v-model="sku" maxlength="64" /></label><label>适用范围（可选）<input v-model="scope" maxlength="255" /></label>
+        <label>适用范围（可选）<input v-model="scope" maxlength="255" /></label>
         <label>说明（可选）<input v-model="summary" maxlength="512" /></label>
         <details><summary>附加图示</summary><label>图片文件<input type="file" multiple accept="image/jpeg,image/png,image/webp" @change="attachments = files($event)" /></label>
           <label>各图片对应的物理页码，空格分隔<input v-model="pages" placeholder="4 7" /></label><label>PDF 内嵌图的页码:图号，空格分隔<input v-model="embedded" placeholder="4:1" /></label></details>
-        <button class="button secondary" type="submit">检查重复与上传内容</button>
-        <div v-if="review" class="inline-actions"><span>{{ review }}</span><button class="button primary" type="button" @click="act(submit)">确认提交</button></div>
+        <div class="inline-actions"><button class="button secondary" type="button" @click="step = 1">上一步</button><button class="button primary" type="button" @click="step = 3">下一步：预检与确认</button></div>
+        </div>
+        <div v-if="step === 3" class="upload-step-fields">
+          <h3>核对本次上传</h3><dl><dt>文件</dt><dd>{{ file?.name ?? (text ? '补充说明.md' : '未选择文件或文字') }}</dd><dt>用途</dt><dd>{{ ({new: '新资料', supplement: '补充或勘误', supersede: '替代发布来源'} as Record<string,string>)[mode] }}</dd><dt>关联商品</dt><dd><ProductPicker v-if="sku" v-model="sku" :disabled="busy" /><span v-else>不关联商品，仅进入知识库</span></dd><template v-if="documentId"><dt>目标文档</dt><dd>{{ documentId }}</dd></template><dt>适用范围</dt><dd>{{ scope || '未填写' }}</dd><dt>说明</dt><dd>{{ summary || '未填写' }}</dd></dl>
+          <p v-if="review" role="status">{{ review }}</p>
+          <div class="inline-actions"><button class="button secondary" type="button" @click="step = 2">返回修改</button><button v-if="!review" class="button primary" type="submit">预检文件与重复内容</button><button v-else class="button primary" type="button" @click="act(submit)">核对无误，确认提交</button></div>
+        </div>
       </fieldset></form>
+      <div v-else><p role="status">{{ notice || '正在核对提交结果…' }}</p><KnowledgeUploadRecords :key="submittedJob" :job-id="submittedJob || undefined" :linked-sku-id="submittedSku || undefined" :filename="file?.name ?? '补充说明.md'" /><a class="button secondary" href="#/admin/knowledge/uploads">返回上传与处理记录</a></div>
     </details>
-    <details v-if="canManage"><summary>我的最近上传回执</summary><p v-if="!receipts.length">暂无上传记录。</p><ul v-else><li v-for="job in receipts" :key="job.job_id">
+    <details v-if="canManage && !uploadOnly"><summary>我的最近上传回执</summary><p v-if="!receipts.length">暂无上传记录。</p><ul v-else><li v-for="job in receipts" :key="job.job_id">
       {{ job.filename }} · {{ receiptLabels[job.status] ?? job.status }} <small>{{ job.job_id }}</small> {{ job.error_code }}
       <button v-if="job.result_doc_id" class="text-button" @click="navigate(`/knowledge/documents/${job.result_doc_id}`)">文档详情</button>
     </li></ul></details>
-    <details v-if="canRecover"><summary>单份索引恢复（{{ recovery?.total ?? '…' }} 项待核对）</summary>
+    <details v-if="canRecover && !uploadOnly"><summary>单份索引恢复（{{ recovery?.total ?? '…' }} 项待核对）</summary>
       <p>仅处理当前最新未发布版本。预览并批准后，可显式重放单份既有索引缓存；不启动入库、OCR、PDF 解析或向量化。索引核对完成不等于资料已发布。</p>
       <p v-if="!recovery?.items.length">当前没有失败或待核对版本。</p>
       <ul v-else><li v-for="item in recovery.items" :key="item.document_id">
@@ -284,17 +324,23 @@ async function retryOriginalApproval() {
   padding: 14px 16px;
   border: 1px solid rgba(15, 23, 42, 0.09);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--color-surface);
   box-shadow: none;
   overflow-wrap: anywhere;
 }
+.upload-steps { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; padding: 0; gap: 8px; }
+.upload-steps li { padding: 12px; border-bottom: 2px solid var(--color-border); color: var(--color-muted); }
+.upload-steps li[aria-current] { color: var(--color-primary); border-color: var(--color-primary); font-weight: 600; }
+.upload-step-fields { display: grid; gap: 16px; grid-column: 1 / -1; }
+.upload-step-fields dd { margin: 8px 0 16px; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .upload-steps { grid-template-columns: repeat(2, 1fr); } }
 .recovery-preview {
   display: grid;
   gap: 8px;
   padding: 12px 14px;
   border: 1px solid rgba(15, 23, 42, 0.09);
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
   box-shadow: none;
 }
 fieldset {
@@ -317,7 +363,7 @@ label {
   min-width: 0;
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
+  color: var(--color-secondary);
 }
 input:not([type="file"]),
 textarea {
@@ -327,8 +373,8 @@ textarea {
   box-sizing: border-box;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 400;
   outline: none;
@@ -361,9 +407,9 @@ input[type="file"] {
   padding: 6px 8px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
   font-size: 12.5px;
-  color: #475569;
+  color: var(--color-secondary);
 }
 details {
   border-top: 1px solid rgba(15, 23, 42, 0.07);
@@ -374,7 +420,7 @@ summary {
   padding-block: 4px;
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
 }
 li {
   margin-block: 6px;

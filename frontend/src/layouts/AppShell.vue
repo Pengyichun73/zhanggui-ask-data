@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import TopNavigation from '../components/workspace/TopNavigation.vue'
+import AdministrationSidebar from '../components/workspace/AdministrationSidebar.vue'
+import { administrationNavigation } from '../services/navigation'
 import CopilotRail from '../components/workspace/CopilotRail.vue'
 import ResizeHandle from '../components/workspace/ResizeHandle.vue'
 import { useResizablePanel } from '../composables/useResizablePanel'
@@ -32,9 +34,12 @@ const emit = defineEmits<{
 const slots = useSlots()
 const root = ref<HTMLElement>()
 const main = ref<HTMLElement>()
+const administrationPath = ref(window.location.hash.slice(1).split('?')[0])
+const administrationPage = computed(() => administrationNavigation.find(item => item.path === administrationPath.value))
+function syncAdministrationPath() { administrationPath.value = window.location.hash.slice(1).split('?')[0] }
 const panelElement = ref<HTMLElement>()
 
-const hasCopilot = computed(() => !!slots.copilot)
+const hasCopilot = computed(() => props.variant !== 'admin' && !!slots.copilot)
 const navAssistantAvailable = computed(() => props.assistantAvailable ?? false)
 const resolvedMainId = computed(() => props.mainId ?? (props.variant === 'workbench' ? 'main-content' : 'catalog-main'))
 
@@ -57,6 +62,7 @@ const layoutStyle = computed(() => (hasCopilot.value ? { '--copilot-w': `${width
 let trigger: HTMLElement | undefined
 
 onMounted(() => {
+  window.addEventListener('hashchange', syncAdministrationPath)
   if (root.value) emit('root', root.value)
 })
 
@@ -134,6 +140,7 @@ watch(mode, (nextMode, prevMode) => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', syncAdministrationPath)
   trigger = undefined
 })
 
@@ -207,7 +214,14 @@ defineExpose({
         <slot name="toolbar" />
       </div>
 
-      <div v-if="hasCopilot" class="workspace-split">
+      <div v-if="variant === 'admin'" class="administration-layout">
+        <AdministrationSidebar />
+        <main :id="resolvedMainId" ref="main" class="catalog-canvas administration-canvas" tabindex="-1">
+          <div class="canvas-inner canvas-inner-fluid"><nav v-if="administrationPage" class="administration-breadcrumb" aria-label="面包屑">管理中心 → {{ administrationPage.group }} → {{ administrationPage.title }}</nav><slot /></div>
+        </main>
+      </div>
+
+      <div v-else-if="hasCopilot" class="workspace-split">
         <div class="workspace-primary-column" :inert="copilotModal">
           <main
             :id="resolvedMainId"
@@ -324,4 +338,10 @@ defineExpose({
   max-width: none;
   padding-inline: var(--space-16, 16px);
 }
+.administration-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.administration-canvas { flex: 1; min-width: 0; overflow: auto; background: var(--color-canvas); }
+.administration-breadcrumb { color: var(--color-muted); font-size: 13px; margin-bottom: 24px; }
+.administration-canvas :deep(.admin-subnav) { display: none; }
+.administration-canvas :deep(.catalog-management-form) { max-width: 960px; }
+@media (max-width: 1023px) { .administration-layout { flex-direction: column; } }
 </style>

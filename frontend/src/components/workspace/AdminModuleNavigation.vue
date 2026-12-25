@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { administrationLinks } from '../../services/navigation'
 const props = defineProps<{ permissions: string[]; current: string }>()
-const links = computed(() => [
-  { path: '/admin', title: '权限与审计', permission: 'admin.access' },
-  { path: '/admin/express', title: '快递关联台账', permission: 'express.read' },
-  { path: '/admin/users', title: '业务客户', permission: 'customers.read' },
-  { path: '/admin/products', title: '商品主数据', permission: 'catalog.read' },
-  { path: '/admin/proposals', title: 'AI 商品提案', permission: 'ai.propose' },
-].filter(link => props.permissions.includes(link.permission)))
+const links = computed(() => administrationLinks(props.permissions))
 </script>
 <template>
   <nav class="admin-subnav" aria-label="管理后台模块导航">

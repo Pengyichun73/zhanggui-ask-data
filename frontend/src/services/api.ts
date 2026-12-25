@@ -217,6 +217,7 @@ export class PlatformApi {
     return this.request<import('./knowledge-management').Governance>(`/knowledge/documents/${encodeURIComponent(id)}/governance`, { signal })
   }
   knowledgeReceipts(signal: AbortSignal) { return this.request<{items: import('./knowledge-management').Receipt[]}>('/admin/knowledge/uploads', { signal }) }
+  knowledgeReceipt(jobId: string, signal: AbortSignal) { return this.request<import('./knowledge-management').Receipt>(`/admin/knowledge/uploads/${encodeURIComponent(jobId)}`, { signal }) }
   knowledgeRecoveryInventory(signal: AbortSignal, offset = 0) { return this.request<unknown>(`/admin/knowledge/recovery?limit=${PAGE_SIZE}&offset=${offset}`, { signal }) }
   knowledgeRecoveryPreview(documentId: string, signal: AbortSignal) {
     return this.request<unknown>('/admin/knowledge/recovery/preview', { method: 'POST',

@@ -129,6 +129,7 @@ function openDocumentPreview(doc: CatalogDocument) {
         <p class="catalog-reading-note">{{ detail.data.value.source_note }}</p>
 
         <div class="hero-action-bar">
+          <button v-if="catalogCopilotEnabled" class="button primary" type="button" @click="emit('manual')">咨询该商品</button>
           <SelectionButtons :sku-id="skuId" />
           <a
             v-if="detail.data.value.source_url"

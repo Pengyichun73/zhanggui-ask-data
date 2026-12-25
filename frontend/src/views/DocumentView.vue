@@ -5,10 +5,12 @@ import { knowledgePipelineStages, knowledgeStatusDescription, knowledgeStatusLab
 import { useKnowledgeDocument } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
+import { auth } from '../services/auth'
 
 const props = defineProps<{ documentId: string; page?: number }>()
 const read = useKnowledgeDocument(() => props.documentId)
 const doc = computed(() => read.data.value)
+const libraryRoute = computed(() => auth.user?.permissions.includes('knowledge.manage') ? '/admin/knowledge' : '/catalog')
 
 const copiedTarget = ref<'citation' | 'sha' | ''>('')
 let copyTimer: number | undefined
@@ -140,9 +142,9 @@ const progressPercent = computed(() => {
   <section class="page-view doc-shell">
     <div class="breadcrumb-row">
       <div class="breadcrumb-left">
-        <button class="doc-btn" type="button" @click="navigate('/knowledge')">
+        <button class="doc-btn" type="button" @click="navigate(libraryRoute)">
           <Icon name="arrow-left" :size="15" />
-          <span>返回知识库</span>
+          <span>{{ libraryRoute === '/catalog' ? '返回商品目录' : '返回资料列表' }}</span>
         </button>
         <span class="breadcrumb-sep" aria-hidden="true">/</span>
         <span class="doc-id-tag" :title="documentId">{{ documentId }}</span>
@@ -160,7 +162,7 @@ const progressPercent = computed(() => {
       <h2>未归档文档引用</h2>
       <p>{{ read.error.value?.message || '该引用尚未关联已归档文档，暂不提供详情或正文预览。' }}</p>
       <div class="state-actions">
-        <button class="doc-btn" type="button" @click="navigate('/knowledge')">返回知识库</button>
+        <button class="doc-btn" type="button" @click="navigate(libraryRoute)">返回资料入口</button>
       </div>
     </section>
 
@@ -191,7 +193,7 @@ const progressPercent = computed(() => {
       <h2>未找到这份知识文档</h2>
       <p>该文档编号未在当前平台数据库中登记，请返回文档队列重新选择。</p>
       <div class="state-actions">
-        <button class="doc-btn" type="button" @click="navigate('/knowledge')">返回知识库</button>
+        <button class="doc-btn" type="button" @click="navigate(libraryRoute)">返回资料入口</button>
       </div>
     </section>
 
@@ -200,7 +202,7 @@ const progressPercent = computed(() => {
       <h2>知识库服务未连接</h2>
       <p>{{ read.error.value?.message || '暂无法读取文档详情，请确认后端 API 可达。' }}</p>
       <div class="state-actions">
-        <button class="doc-btn" type="button" @click="navigate('/knowledge')">返回知识库</button>
+        <button class="doc-btn" type="button" @click="navigate(libraryRoute)">返回资料入口</button>
         <button class="doc-btn doc-btn-primary" type="button" :disabled="read.loading.value" @click="read.refresh()">刷新状态</button>
       </div>
     </section>
@@ -467,7 +469,7 @@ const progressPercent = computed(() => {
             </div>
           </section>
 
-          <KnowledgeManagement :key="documentId" :document-id="documentId" />
+          <details class="document-advanced"><summary>关联及适用范围 / 高级维护</summary><p>日常阅读无需使用维护工具。资料补充、勘误、替代与恢复保留原有预览及确认步骤。</p><KnowledgeManagement :key="documentId" :document-id="documentId" /></details>
         </div>
       </div>
     </template>

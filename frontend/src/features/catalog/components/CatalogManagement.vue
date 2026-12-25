@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { catalogClient, catalogMediaUrl, readGallery } from '../../../services/catalog'
 import {
   catalogWriting,
@@ -18,9 +18,18 @@ import AppSelect from '../../../components/AppSelect.vue'
 import Icon from '../../../components/Icon.vue'
 import CatalogGovernance from './CatalogGovernance.vue'
 import SpecReview from './SpecReview.vue'
+import ManagedProductList from './ManagedProductList.vue'
+import KnowledgeManagement from '../../../components/KnowledgeManagement.vue'
+import { state } from '../../../platform'
 
 const props = defineProps<{ skuId: string | null }>()
+const creating = ref(false)
+const section = ref('basic')
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
+const documents = useCatalogRead(
+  signal => catalogClient.documents(props.skuId!, signal),
+  () => access.data.value?.can_manage && props.skuId && section.value === 'documents' ? `managed-documents:${props.skuId}` : null,
+)
 const metadata = useCatalogRead(
   signal => catalogClient.metadata(null, signal),
   () => (access.data.value?.can_manage ? 'admin-categories' : null),
@@ -135,7 +144,9 @@ function selectBlueprint(categoryId: string, label: string) {
   blueprintNotice.value = `已切换至${label}品类，蓝图仅作为无实拍图时的默认外观。`
 }
 
-function focusGallery() {
+async function focusGallery() {
+  section.value = 'gallery'
+  await nextTick()
   document.getElementById('product-gallery-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
@@ -226,6 +237,7 @@ async function saved(value: { sku_id: string; catalog_version: number }) {
   notice.value = `服务器已确认目录版本 ${value.catalog_version}；未写入订单或知识库。`
   review.value = null
   if (props.skuId !== value.sku_id) {
+    state.notice = '商品已创建。可继续完善信息、上传关联资料或查看前台。'
     window.location.hash = `/catalog/manage?sku_id=${encodeURIComponent(value.sku_id)}`
   } else {
     await read.refresh()
@@ -427,31 +439,29 @@ onBeforeUnmount(() => {
           <div class="eyebrow-row">
             <span class="cm-eyebrow">
               <Icon name="layout-dashboard" :size="13" />
-              <span>CATALOG MANAGEMENT</span>
+              <span>管理中心 → 商品管理</span>
             </span>
             <span :class="['cm-badge', skuId ? 'info' : 'neutral']">
-              {{ skuId ? '编辑 SKU' : '待办与新建' }}
-            </span>
-            <span v-if="skuId && read.data.value" class="cm-badge neutral mono">
-              v{{ expectedVersion }}
+              {{ skuId ? '维护当前商品' : creating ? '新建商品' : '商品列表' }}
             </span>
           </div>
-          <h1>{{ skuId ? '维护商品与图库' : '商品目录管理' }}</h1>
-          <p>管理员可维护目录、图库及有厂商依据的规格；所有写入均执行乐观锁版本校验。</p>
+          <h1>{{ skuId ? (read.data.value?.detail.name ?? '维护商品') : creating ? '新建商品' : '商品管理' }}</h1>
+          <p>{{ skuId ? '完善信息后上传关联资料，发布结果可从商品前台核对。' : '选择一个商品进行维护，或创建新的目录商品。' }}</p>
         </div>
 
         <div class="header-actions">
+          <button v-if="skuId" type="button" class="cm-btn" @click="section = 'documents'">上传资料</button>
           <a
             v-if="skuId"
             class="cm-btn"
             :href="`#/catalog/sku/${encodeURIComponent(skuId)}`"
           >
-            <span>查看货架详情</span>
+            <span>查看前台</span>
             <Icon name="chevron-right" :size="14" />
           </a>
           <a v-if="skuId" class="cm-btn" href="#/catalog/manage">
             <Icon name="arrow-left" :size="14" />
-            <span>返回待办与新建商品</span>
+            <span>返回商品管理</span>
           </a>
           <a v-else class="cm-btn" href="#/catalog">
             <Icon name="arrow-left" :size="14" />
@@ -460,8 +470,23 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <CatalogGovernance v-if="!skuId" :blocked="blocked" />
-      <SpecReview v-if="read.data.value" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
+      <ManagedProductList v-if="!skuId && !creating" @create="creating = true" />
+      <template v-if="skuId || creating">
+      <button v-if="creating && !skuId" class="text-button" type="button" :disabled="blocked" @click="creating = false">返回商品列表</button>
+      <nav v-if="skuId" class="maintenance-sections" aria-label="商品维护区域"><button v-for="item in [{id: 'basic', label: '基础信息'}, {id: 'specs', label: '规格与证据'}, {id: 'gallery', label: '商品图库'}, {id: 'documents', label: '关联资料'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.label }}</button></nav>
+      <SpecReview v-if="read.data.value" v-show="section === 'specs'" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
+      <section v-if="skuId" v-show="section === 'documents'" class="cm-panel section-card">
+        <h2>关联资料</h2>
+        <p>资料发布后请刷新核对关联。上传文档中的图示不会替代商品封面。</p>
+        <button type="button" class="cm-btn" :disabled="documents.loading.value" @click="documents.refresh()">刷新关联资料</button>
+        <p v-if="documents.loading.value" role="status">正在读取商品关联资料…</p>
+        <p v-if="documents.error.value" role="alert">{{ documents.error.value.message }}</p>
+        <ul v-if="documents.data.value?.length">
+          <li v-for="item in documents.data.value" :key="item.id"><a :href="`#/knowledge/documents/${encodeURIComponent(item.id)}`">{{ item.title }}</a> · {{ item.confirmed ? '关联已确认' : '关联待核对' }}</li>
+        </ul>
+        <p v-else-if="documents.data.value">当前未取得已关联资料，可从下方上传。</p>
+        <KnowledgeManagement :key="skuId" :linked-sku-id="skuId" upload-only />
+      </section>
 
       <section v-if="pendingCatalogCommand" class="cm-alert warning" role="status">
         <div class="alert-body">
@@ -523,7 +548,7 @@ onBeforeUnmount(() => {
       </section>
 
       <div class="admin-layout">
-        <section id="product-gallery-section" class="cm-panel section-card gallery-panel">
+        <section id="product-gallery-section" v-show="section === 'gallery'" class="cm-panel section-card gallery-panel">
           <div class="section-head">
             <div class="section-title-group">
               <h2>商品图库</h2>
@@ -753,14 +778,14 @@ onBeforeUnmount(() => {
 
         <form
           v-if="metadata.data.value && (!skuId || read.data.value)"
+          v-show="section === 'basic'"
           class="cm-panel section-card admin-product-form"
           @submit.prevent="prepare"
         >
           <div class="section-head">
             <h2>商品基本资料</h2>
-            <span class="cm-badge info mono">
-              {{ skuId ? `当前目录版本 v${expectedVersion}` : '在现有类目中创建独立商品' }}
-            </span>
+            <details v-if="skuId"><summary>诊断详情</summary><p>当前目录版本：{{ expectedVersion }}。保存仍使用版本冲突保护。</p></details>
+            <span v-else>在现有类目中创建独立商品</span>
           </div>
 
           <fieldset class="form-fieldset" :disabled="blocked || !!review">
@@ -922,6 +947,8 @@ onBeforeUnmount(() => {
           </section>
         </form>
       </div>
+      </template>
+      <details v-if="!skuId && !creating"><summary>资料与规格待核对项</summary><CatalogGovernance :blocked="blocked" /></details>
     </template>
   </div>
 </template>
@@ -934,6 +961,8 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 16px;
 }
+.maintenance-sections { display: flex; flex-wrap: wrap; gap: 8px; }
+.maintenance-sections button[aria-pressed="true"] { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-selected); }
 
 .cm-panel {
   background: var(--color-surface, #ffffff);
@@ -1173,7 +1202,7 @@ onBeforeUnmount(() => {
 
 .admin-layout {
   display: grid;
-  grid-template-columns: 408px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }

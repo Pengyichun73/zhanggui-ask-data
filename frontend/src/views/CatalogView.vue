@@ -143,7 +143,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 </script>
 
 <template>
-  <AppShell ref="workspace" :variant="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'admin' : 'catalog'" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
+  <AppShell ref="workspace" :variant="['management', 'administration', 'express', 'users', 'products', 'proposals'].includes(route.kind) || route.kind === 'accounts' && props.hashRoute.split('?')[0] === '/admin/accounts' ? 'admin' : 'catalog'" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
     <template #copilot="{ close }">
       <section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form">
         <h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2>
@@ -160,7 +160,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
       <a class="button secondary" href="#/catalog">清空地址条件</a>
     </section>
 
-    <AccountAdminView v-else-if="route.kind === 'accounts'" />
+    <AccountAdminView v-else-if="route.kind === 'accounts'" :administration="props.hashRoute.split('?')[0] === '/admin/accounts'" />
     <CatalogAdminView v-else-if="route.kind === 'management'" :key="route.id ?? 'create'" :sku-id="route.id" />
     <AdminOverview v-else-if="route.kind === 'administration'" />
     <AdminProposals v-else-if="route.kind === 'proposals'" />
@@ -175,9 +175,8 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
       <div class="catalog-page-main" :class="{ 'has-compare-dock': selection.compareIds.length > 0 }">
         <header class="catalog-hero-header">
           <div class="hero-copy">
-            <span class="hero-eyebrow">MULTI-DOMAIN CATALOG · DETERMINISTIC SPEC ENGINE</span>
-            <h1>多领域智能选型货架</h1>
-            <p>按业务领域、细分类目与厂商归档资料精准筛选 · 未登记参数保持未知不臆造</p>
+            <h1>商品目录</h1>
+            <p>查找商品、核对规格，再咨询使用问题或比较差异。未登记的参数会明确标注。</p>
           </div>
           <div class="hero-metrics">
             <div class="hero-stat-pill">

@@ -10,7 +10,7 @@ export interface Governance {
 
 export interface Receipt {
   job_id: string
-  filename: string
+  filename?: string
   status: string
   error_code?: string
   result_doc_id?: string

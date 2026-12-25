@@ -15,7 +15,7 @@ from zhanggui.core.errors import PlatformError
 from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive
 from zhanggui.unified.contracts import check_idempotency, request_hash
 from zhanggui.unified.repository import case_for_session, finish_case, prepare_case_run, transition
-from zhanggui.orchestration.delivery import apply_delivery
+from zhanggui.orchestration.delivery import apply_delivery, stable_blocks
 
 
 ACTIVE_RUN_STATUSES = ("queued", "running", "cancelling")
@@ -1110,7 +1110,27 @@ class PlatformRepository:
                                             for item in (pending_action or {}).get("options", [])
                                             if isinstance(item, dict) and isinstance(item.get("value"), str)]
                 interaction.pop("pending_action", None)
-            run.result_json = {"blocks": blocks or [], "interaction": interaction}
+            previous = getattr(run, "result_json", None) or {}
+            previous_delivery = previous.get("delivery") or {}
+            versions = previous_delivery.get("versions", {}) if previous_delivery.get("attempt") == attempt else {}
+            final_blocks = stable_blocks("input", blocks or [{"type": "text", "text": question}])
+            identifiers = {block["id"] for block in final_blocks}
+            delivery_events = [
+                ("block.invalidated", {"block_id": block["id"], "version": versions.get(block["id"], 0) + 1})
+                for block in previous.get("blocks", [])
+                if isinstance(block.get("id"), str) and block["id"] not in identifiers
+            ]
+            delivery_events.extend(
+                ("content.completed" if block["type"] == "text" else "block.upsert",
+                 {"block_id": block["id"], "version": versions.get(block["id"], 0) + 1,
+                  "order": block["order"], "block": block})
+                for block in final_blocks
+            )
+            from zhanggui.knowledge.media_resolver import stored_event
+            delivery_events = [(kind, stored_event(payload) if kind == "block.upsert" else payload)
+                               for kind, payload in delivery_events]
+            delivered = apply_delivery({"blocks": previous.get("blocks", []), "delivery": previous_delivery}, delivery_events, attempt)
+            run.result_json = {**delivered, "interaction": interaction}
             if decision_summary is not None:
                 run.result_json = {**run.result_json, 'decision_summary': decision_summary}
                 interaction = {**interaction, 'decision_summary': decision_summary}
@@ -1122,9 +1142,15 @@ class PlatformRepository:
                     session_id=run.session_id,
                     run_id=run.id,
                     role="assistant",
-                    blocks_json=blocks or [{"type": "text", "text": question}],
+                    blocks_json=delivered["blocks"],
                 )
             )
+            for event_type, payload in delivery_events:
+                event_payload = {**payload, "attempt": attempt}
+                if len(json.dumps(event_payload, ensure_ascii=False).encode("utf-8")) <= 256 * 1024:
+                    _append_event(session, run, event_type, event_payload)
+                else:
+                    logger.info("run.delivery.deferred", extra={"run_id": run.id, "reason": "large_block_waits_for_final_snapshot"})
             _append_event(
                 session,
                 run,

@@ -19,6 +19,7 @@ import { claimOverlay, releaseOverlay } from './services/overlays'
 const pages = {
   chat: () => import('./views/ChatView.vue'),
   knowledge: () => import('./views/KnowledgeView.vue'),
+  knowledgeAdmin: () => import('./views/KnowledgeAdminView.vue'),
   document: () => import('./views/DocumentView.vue'),
   tasks: () => import('./views/TasksView.vue'),
   mcp: () => import('./views/McpView.vue'),
@@ -31,8 +32,9 @@ function readRoute() {
 }
 const route = ref(readRoute())
 const catalogPreview = computed(() => import.meta.env.DEV && route.value.split('?')[0] === '/catalog-preview')
-const adminMode = computed(() => ['/admin', '/admin/accounts', '/admin/express', '/admin/users', '/admin/products', '/admin/proposals'].includes(route.value.split('?')[0]!))
-const catalogMode = computed(() => adminMode.value || catalogPreview.value || ['/orders', '/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
+const knowledgeAdminMode = computed(() => ['/admin/knowledge', '/admin/knowledge/uploads', '/knowledge/governance'].includes(route.value.split('?')[0]!))
+const adminMode = computed(() => knowledgeAdminMode.value || ['/admin', '/admin/accounts', '/admin/express', '/admin/users', '/admin/products', '/admin/proposals', '/catalog/manage'].includes(route.value.split('?')[0]!))
+const catalogMode = computed(() => adminMode.value || catalogPreview.value || ['/account', '/orders', '/catalog', '/catalog/compare', '/catalog/selection', '/catalog/manage'].includes(route.value.split('?')[0]!) || route.value.startsWith('/catalog/sku/'))
 
 const source = ref<Citation>()
 const contextOpen = ref(false)
@@ -284,12 +286,13 @@ function showContext() {
 </script>
 
 <template>
-  <section v-if="catalogMode && !catalogEnabled && !adminMode && route.split('?')[0] !== '/orders'" class="page-view empty-state" role="status">
+  <section v-if="catalogMode && !catalogEnabled && !adminMode && !['/orders', '/account'].includes(route.split('?')[0]!)" class="page-view empty-state" role="status">
     <h1>商品选型入口暂未开放</h1>
     <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p>
     <a class="button secondary" href="#/workspace">返回工作台</a>
   </section>
   <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
+  <AsyncPage v-else-if="knowledgeAdminMode" key="knowledge-admin" :loader="pages.knowledgeAdmin" :hash-route="route" />
   <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
   <AppShell v-else variant="workbench" :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
     <template #header-actions>

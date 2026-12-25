@@ -64,6 +64,21 @@ const denied = { ...frozen, readDenied: true, blocks: [] };
 assert.equal(mergeRunView(denied, won).blocks.length, 0);
 assert.equal(reduceRunEvent(initial(), { ...event(1, 'block.upsert', block), run_id: 'other' }).blocks.length, 0);
 
+let resetReplay = initial();
+for (const [position, identifier] of ['B1', 'B2', 'B3'].entries()) {
+  resetReplay = reduceRunEvent(resetReplay, event(position + 1, 'block.upsert', {
+    block_id: identifier, version: 1, order: position, block: { type: 'text', text: identifier },
+  }));
+}
+resetReplay = reduceRunEvent(resetReplay, event(4, 'block.invalidated', { block_id: 'B1', version: 2 }));
+assert.deepEqual(resetReplay.blocks.map(value => value.id), ['B2', 'B3']);
+resetReplay = reduceRunEvent(resetReplay, event(5, 'blocks.reset', {}, 2));
+resetReplay = reduceRunEvent(resetReplay, event(6, 'block.upsert', {
+  block_id: 'B4', version: 1, order: 0, block: { type: 'text', text: 'B4' },
+}, 2));
+assert.deepEqual(resetReplay.blocks.map(value => value.id), ['B4']);
+assert.equal(resetReplay.blocks[0].text, 'B4');
+
 const original = { document: globalThis.document, request: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame };
 const frames = new Map(); let frameId = 0; let renders = 0;
 globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };

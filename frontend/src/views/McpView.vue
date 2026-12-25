@@ -8,6 +8,7 @@ import { resolveBaseUrl } from '../services/analytics'
 import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
+const section = ref('connect')
 const status = ref<McpStatus | null>(null)
 const tools = ref<McpTool[]>([])
 const keys = ref<McpKey[]>([])
@@ -400,8 +401,8 @@ onScopeDispose(() => {
           <Icon name="layout-dashboard" :size="13" />
           <span>MCP 开放平台</span>
         </span>
-        <h1>MCP 服务与凭据控制台</h1>
-        <p>签发与管理个人 MCP API Key，接入外部 AI 客户端并在线调试受控业务工具。</p>
+        <h1>MCP 接入</h1>
+        <p>将本站能力连接到外部 AI 客户端。直接在网页中咨询商品无需配置 MCP。</p>
       </div>
       <div class="heading-actions">
         <span :class="['mcp-badge', status?.enabled ? 'completed' : !status && !loading ? 'failed' : 'neutral']">
@@ -423,7 +424,9 @@ onScopeDispose(() => {
       </button>
     </div>
 
-    <section class="mcp-stats-grid" aria-label="MCP 运行概览">
+    <nav class="mcp-section-switch" aria-label="MCP 功能分组"><button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button></nav>
+    <p v-if="issuedKey && section !== 'connect'" role="status">有新签发的凭据尚在快速接入页展示，请确认保存后关闭。</p>
+    <section v-show="section === 'connect'" class="mcp-stats-grid" aria-label="MCP 运行概览">
       <article class="mcp-panel mcp-stat-card">
         <span class="mcp-stat-label">服务状态</span>
         <strong :class="['mcp-stat-value', { 'is-live-text': status?.enabled }]">
@@ -460,7 +463,7 @@ onScopeDispose(() => {
       </article>
     </section>
 
-    <div class="mcp-main-grid">
+    <div v-show="section === 'connect'" class="mcp-main-grid">
       <section class="mcp-panel mcp-card" aria-labelledby="mcp-keys-heading">
         <div class="card-head">
           <div>
@@ -696,7 +699,7 @@ onScopeDispose(() => {
       </section>
     </div>
 
-    <div class="mcp-sections">
+    <div v-show="section === 'tools'" class="mcp-sections">
       <section class="mcp-panel mcp-card" aria-labelledby="mcp-tools-heading">
         <div class="card-head">
           <div>
@@ -842,7 +845,7 @@ onScopeDispose(() => {
       </section>
     </div>
 
-    <section class="mcp-panel mcp-card" aria-labelledby="mcp-audit-heading">
+    <section v-show="section === 'audit'" class="mcp-panel mcp-card" aria-labelledby="mcp-audit-heading">
       <div class="card-head">
         <div>
           <h2 id="mcp-audit-heading">本人 MCP 调用审计（最近 20 条）</h2>
@@ -887,6 +890,8 @@ onScopeDispose(() => {
 </template>
 
 <style scoped>
+.mcp-section-switch { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcp-section-switch button[aria-pressed="true"] { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-selected); }
 .mcp-page {
   max-width: 1260px;
   width: 100%;

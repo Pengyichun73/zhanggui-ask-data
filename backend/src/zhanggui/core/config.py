@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     mcp_key_management_enabled: bool = Field(False, validation_alias="MCP_KEY_MANAGEMENT_ENABLED")
     mcp_management_origins: str = Field("", validation_alias="MCP_MANAGEMENT_ORIGINS")
     mcp_container_gateway: IPv4Address | None = Field(None, validation_alias="MCP_CONTAINER_GATEWAY")
+    mcp_external_enabled: bool = Field(False, validation_alias="MCP_EXTERNAL_ENABLED")
+    mcp_external_kms_key: SecretStr | None = Field(None, validation_alias="MCP_EXTERNAL_KMS_KEY")
+    mcp_external_allow_cidrs: str = Field("", validation_alias="MCP_EXTERNAL_ALLOW_CIDRS")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
         "INFO", validation_alias="LOG_LEVEL"
     )

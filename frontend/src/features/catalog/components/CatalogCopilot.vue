@@ -10,6 +10,8 @@ import { citationDocumentHref } from '../../../services/citations'
 import { catalogContext } from '../context-store'
 import { cancelCatalogRun, catalogCopilotEnabled, copilot, newCatalogThread, restoreCatalogThread, sendCatalogQuestion, stopCatalogObservation } from '../copilot-store'
 import { storefrontUi } from '../ui-actions'
+import { useCatalogRead } from '../useCatalogRead'
+import { readSelectionDetails } from '../selection-export'
 import '../copilot.css'
 
 defineEmits<{ close: [] }>()
@@ -22,6 +24,8 @@ const scrollAbove = ref(false)
 const scrollBelow = ref(false)
 const currentRun = computed(() => copilot.runs[copilot.currentRunId])
 const outstanding = computed(() => !!currentRun.value && !currentRun.value.readDenied && ['queued', 'running', 'cancelling'].includes(currentRun.value.status))
+const products = useCatalogRead(signal => readSelectionDetails([...catalogContext.state.sku_ids], signal), () => catalogContext.state.sku_ids.length ? `consultation-context:${catalogContext.state.sku_ids.join(',')}` : null)
+const productLabel = computed(() => catalogContext.state.binding === 'unbound' ? '未绑定商品' : products.data.value?.map(item => `${item.brand} ${item.model_code}`).join('、') ?? (catalogContext.state.sku_ids.length ? '所选商品详情尚未取得' : '当前目录筛选范围'))
 function trackScroll() { const node = viewport.value; if (node) { atBottom.value = node.scrollHeight - node.scrollTop - node.clientHeight < 64; scrollAbove.value = node.scrollTop > 2; scrollBelow.value = node.scrollHeight - node.scrollTop - node.clientHeight > 2 } }
 function scrollBottom() { const node = viewport.value; if (node) { node.scrollTop = node.scrollHeight; trackScroll() } }
 watch(() => [viewport.value, copilot.messages.length] as const, ([node], _, onCleanup) => {
@@ -48,7 +52,7 @@ onBeforeUnmount(stopCatalogObservation)
 </script>
 <template>
   <div class="catalog-live-copilot" @keydown="onKey">
-    <header class="copilot-header"><div class="copilot-title-wrap"><span class="copilot-badge" aria-hidden="true"><Icon name="book-open" :size="16" /></span><div><h2 id="catalog-copilot-heading">{{ source ? '来源摘录' : 'Copilot · 伴随助手' }}</h2><small>商品与资料咨询 · 只读</small></div></div><button type="button" class="icon-btn tactile" aria-label="关闭伴随助手" @click="$emit('close')"><Icon name="x" :size="18" /></button></header>
+    <header class="copilot-header"><div class="copilot-title-wrap"><span class="copilot-badge" aria-hidden="true"><Icon name="book-open" :size="16" /></span><div><h2 id="catalog-copilot-heading">{{ source ? '来源摘录' : 'AI 商品咨询' }}</h2><small>商品与资料咨询 · 只读</small></div></div><button type="button" class="icon-btn tactile" aria-label="关闭商品咨询" @click="$emit('close')"><Icon name="x" :size="18" /></button></header>
     <template v-if="source">
       <div id="source-preview" class="copilot-messages" tabindex="0" role="region" aria-label="当前回答的来源摘录">
         <button ref="back" class="reset-link tactile" type="button" @click="hideSource">← 返回咨询</button>
@@ -61,7 +65,7 @@ onBeforeUnmount(stopCatalogObservation)
       </div>
     </template>
     <template v-else>
-      <section class="context-bar"><div class="context-top"><span class="context-state">{{ catalogContext.label.value }}</span></div><div class="context-controls"><button type="button" class="ctx-btn tactile" @click="catalogContext.follow">跟随页面</button><button type="button" class="ctx-btn tactile" :disabled="!catalogContext.state.sku_ids.length || catalogContext.state.stale" @click="catalogContext.pin">固定商品</button><button type="button" class="ctx-btn tactile" @click="catalogContext.unbind">解除绑定</button></div><small>提交时保存快照，切换页面不会改变已运行的问题。</small></section>
+      <section class="context-bar"><div class="context-top"><strong>下次提问范围：{{ productLabel }}</strong></div><p v-if="catalogContext.state.stale" role="status">范围需要重新核对，请跟随当前页面后再提交。</p><div class="context-controls"><button type="button" class="ctx-btn tactile" :disabled="outstanding || copilot.busy" @click="catalogContext.follow">使用当前页面</button><button type="button" class="ctx-btn tactile" :disabled="outstanding || copilot.busy || !catalogContext.state.sku_ids.length || catalogContext.state.stale" @click="catalogContext.pin">固定商品</button><button type="button" class="ctx-btn tactile" :disabled="outstanding || copilot.busy" @click="catalogContext.unbind">移除商品范围</button></div><small>{{ outstanding ? '正在执行的任务使用提交时保存的范围；浏览其他商品不会改变本次任务。' : '继续发送沿用当前咨询；处理另一个问题请新建独立咨询。' }}</small><details><summary>范围详情</summary>{{ catalogContext.label.value }}</details></section>
       <div ref="viewport" :class="['copilot-messages', { 'has-scroll-above': scrollAbove, 'has-scroll-below': scrollBelow }]" tabindex="0" role="region" aria-label="商品咨询消息，可滚动" @scroll.passive="trackScroll">
         <p v-if="!catalogCopilotEnabled" class="catalog-scope-note">商品咨询尚未启用。请先显式准备目录数据并配置前后端开关；不会自动启动或导入。</p>
         <p v-else-if="!copilot.messages.length" class="catalog-reading-note">可询问当前型号的规格与适用手册。未绑定具体型号时只列目录候选；本轮不会办理订单或推断兼容性。</p>

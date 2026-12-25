@@ -162,4 +162,6 @@ def create_app(
     app.include_router(admin_router, prefix="/api/v1")
     app.include_router(admin_reading_router, prefix="/api/v1")
     app.include_router(admin_proposals_router, prefix="/api/v1")
+    from zhanggui.api.routes.mcp_external import router as external_mcp_router
+    app.include_router(external_mcp_router, prefix="/api/v1")
     return app

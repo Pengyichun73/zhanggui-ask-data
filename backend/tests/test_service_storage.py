@@ -46,8 +46,82 @@ async def test_waiting_state_options_and_event_are_atomic() -> None:
     assert run.result_json["interaction"]["service_version"] == 4
     assert record.state_json["service"]["version"] == 4
     events = [item for item in session.added if getattr(item, "event_type", None)]
-    assert events[0].event_type == "run.waiting_input"
-    assert events[0].payload_json["pending_action"]["options"] == options
+    assert [item.event_type for item in events] == ["content.completed", "run.waiting_input"]
+    assert events[0].payload_json["block"]["text"] == "请选择"
+    assert events[-1].payload_json["pending_action"]["options"] == options
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode,terminal", [("auto", "run.waiting_input"), ("service", "run.waiting_input"),
+                                          ("knowledge", "input.required"), ("analytics", "input.required")])
+async def test_waiting_content_reconciles_stream_and_snapshot_for_all_modes(mode, terminal):
+    record = SimpleNamespace(id="session", version=1, state_json={})
+    run = SimpleNamespace(id="run", session_id="session", status="running", mode=mode, input_json={},
+                          lease_owner="worker", lease_expires_at=None, last_event_sequence=2,
+                          result_json={"blocks": [{"id": "answer", "type": "text", "text": "partial"},
+                                                  {"id": "obsolete", "type": "text", "text": "stale"}],
+                                       "delivery": {"attempt": 1, "versions": {"answer": 5, "obsolete": 2}}})
+    database = FakeSession([record])
+    repository = PlatformRepository(lambda: database, 60)
+    repository._owned_run = AsyncMock(return_value=run)
+    await repository.await_input("run", "worker", 1, interaction_id="input", question="choose", source=mode,
+                                 blocks=[{"id": "answer", "type": "text", "text": "finished question"}])
+    events = [item for item in database.added if getattr(item, "event_type", None)]
+    assert [item.event_type for item in events] == ["block.invalidated", "content.completed", terminal]
+    assert events[1].payload_json["version"] == 6
+    assert [block["id"] for block in run.result_json["blocks"]] == ["answer"]
+    assert run.result_json["blocks"][0]["text"] == "finished question"
+    assert run.result_json["blocks"][0]["deliveryState"] == "completed"
+    messages = [item for item in database.added if getattr(item, "role", None) == "assistant"]
+    assert messages[0].blocks_json == run.result_json["blocks"]
+
+
+@pytest.mark.asyncio
+async def test_waiting_large_content_defers_event_but_keeps_full_snapshot():
+    record = SimpleNamespace(id="session", version=1, state_json={})
+    run = SimpleNamespace(id="run", session_id="session", status="running", mode="knowledge", input_json={},
+                          lease_owner="worker", lease_expires_at=None, last_event_sequence=0, result_json=None)
+    database = FakeSession([record])
+    repository = PlatformRepository(lambda: database, 60)
+    repository._owned_run = AsyncMock(return_value=run)
+    text = "中" * 100000
+    await repository.await_input("run", "worker", 1, interaction_id="input", question="choose", source="knowledge",
+                                 blocks=[{"type": "text", "text": text}])
+    events = [item for item in database.added if getattr(item, "event_type", None)]
+    assert [item.event_type for item in events] == ["input.required"]
+    assert run.result_json["blocks"][0]["text"] == text
+
+
+@pytest.mark.asyncio
+async def test_waiting_after_cancellation_does_not_publish_question():
+    run = SimpleNamespace(status="cancelling")
+    database = FakeSession([])
+    repository = PlatformRepository(lambda: database, 60)
+    repository._owned_run = AsyncMock(return_value=run)
+    repository._finalize_cancelled = AsyncMock()
+    assert not await repository.await_input("run", "worker", 1, interaction_id="input", question="choose", source="service")
+    repository._finalize_cancelled.assert_awaited_once_with(database, run)
+    assert not database.added
+
+
+@pytest.mark.asyncio
+async def test_waiting_media_does_not_persist_transient_urls():
+    record = SimpleNamespace(id="session", version=1, state_json={})
+    run = SimpleNamespace(id="run", session_id="session", status="running", mode="knowledge", input_json={},
+                          lease_owner="worker", lease_expires_at=None, last_event_sequence=0, result_json=None)
+    database = FakeSession([record])
+    repository = PlatformRepository(lambda: database, 60)
+    repository._owned_run = AsyncMock(return_value=run)
+    await repository.await_input("run", "worker", 1, interaction_id="input", question="choose", source="knowledge",
+                                 blocks=[{"type": "product_cards", "items": [
+                                     {"skuId": "sku", "coverUrl": "/media/catalog/sku/cover?v=abcdef12",
+                                      "coverStatus": "ready"}]}])
+    events = [item for item in database.added if getattr(item, "event_type", None)]
+    assert events[0].event_type == "block.upsert"
+    persisted = events[0].payload_json["block"]["items"][0]
+    assert "coverUrl" not in persisted and "coverStatus" not in persisted
+    assert persisted["mediaVersion"] == "abcdef12"
+    assert run.result_json["blocks"][0]["items"][0] == persisted
 
 
 @pytest.mark.asyncio

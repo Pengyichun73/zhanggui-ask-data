@@ -1,25 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Citation } from '../../types'
-import { knowledgeClient, isArchivedDocumentId, type IngestedDocument } from '../../services/knowledge'
-import { citationDocumentHref, citationKey, citationPages } from '../../services/citations'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { knowledgeClient, type IngestedDocument } from '../../services/knowledge'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
-import { createSession, navigate, prepare, runStatusLabel, state } from '../../platform'
+import { createSession, currentServiceContext, modeLabels, navigate, prepare, state } from '../../platform'
 import Icon from '../Icon.vue'
-import OriginalAccess from '../OriginalAccess.vue'
 
-const props = defineProps<{
-  activeCitation?: Citation
-  citations?: Citation[]
-}>()
-const emit = defineEmits<{
-  selectCitation: [citation: Citation]
-  close: []
-}>()
-
-const tab = ref<'docs' | 'context' | 'tasks'>('docs')
-const recentRuns = computed(() => state.runs.slice(0, 6))
+const tab = ref<'evidence' | 'context' | 'runs'>('evidence')
 const documents = ref<IngestedDocument[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -27,24 +14,7 @@ const canManageKnowledge = ref(false)
 let controller: AbortController | undefined
 let requestId = 0
 
-const citationList = computed<Citation[]>(() => {
-  const list = props.citations ? [...props.citations] : []
-  if (props.activeCitation && !list.some(item => citationKey(item) === citationKey(props.activeCitation!))) {
-    list.unshift(props.activeCitation)
-  }
-  return list
-})
-
-watch(
-  () => props.activeCitation,
-  val => {
-    if (val) tab.value = 'docs'
-  },
-)
-
-function isHighlighted(item: Citation) {
-  return !!props.activeCitation && citationKey(item) === citationKey(props.activeCitation)
-}
+const recentRuns = computed(() => state.runs.slice(0, 6))
 
 function carryToWorkspace(mode: 'knowledge' | 'service', question: string) {
   createSession()
@@ -69,7 +39,9 @@ async function refresh() {
     documents.value = page.items
     canManageKnowledge.value = access.can_manage === true || access.can_recover === true
   } catch (reason) {
-    if (!signal.aborted && currentRequest === requestId) error.value = reason instanceof Error ? reason.message : '知识资料暂不可读。'
+    if (!signal.aborted && currentRequest === requestId) {
+      error.value = reason instanceof Error ? reason.message : '知识资料暂不可读。'
+    }
   } finally {
     if (!signal.aborted && currentRequest === requestId) loading.value = false
   }
@@ -83,238 +55,292 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="context-rail" aria-label="溯源证据与已发布资料">
+  <aside class="context-panel" aria-label="工作上下文与引用资料">
     <div class="context-head">
-      <div class="seg-tabs" role="tablist">
-        <button type="button" :class="['seg-tab', { 'is-active': tab === 'docs' }]" @click="tab = 'docs'">
-          溯源资料
+      <div class="context-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'evidence'"
+          :class="['context-tab', { 'is-active': tab === 'evidence' }]"
+          @click="tab = 'evidence'"
+        >
+          资料 ({{ documents.length }})
         </button>
-        <button type="button" :class="['seg-tab', { 'is-active': tab === 'context' }]" @click="tab = 'context'">
-          选型与订单
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'context'"
+          :class="['context-tab', { 'is-active': tab === 'context' }]"
+          @click="tab = 'context'"
+        >
+          上下文
         </button>
-        <button type="button" :class="['seg-tab', { 'is-active': tab === 'tasks' }]" @click="tab = 'tasks'">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'runs'"
+          :class="['context-tab', { 'is-active': tab === 'runs' }]"
+          @click="tab = 'runs'"
+        >
           任务 ({{ recentRuns.length }})
         </button>
       </div>
-      <div class="context-head-actions">
-        <button v-if="tab === 'docs'" type="button" class="icon-btn-sm" aria-label="刷新已发布资料" :disabled="loading" @click="refresh">↻</button>
-        <button type="button" class="icon-btn-sm" aria-label="收起溯源面板" @click="emit('close')">✕</button>
-      </div>
+      <button
+        type="button"
+        class="icon-refresh"
+        aria-label="重新读取知识资料"
+        :disabled="loading"
+        @click="refresh"
+      >
+        ↻
+      </button>
     </div>
 
-    <div v-if="tab === 'docs'" class="context-body">
-      <template v-if="citationList.length">
-        <article
-          v-for="(item, idx) in citationList"
-          :key="citationKey(item)"
-          :class="['evidence-card', { 'is-highlighted': isHighlighted(item) }]"
-          @click="emit('selectCitation', item)"
-        >
-          <div class="evidence-top">
-            <span class="ev-badge info mono">[{{ idx + 1 }}] {{ isArchivedDocumentId(item.documentId) ? '手册原文' : '引用来源' }}</span>
-            <span class="mono muted-xs">{{ citationPages(item) }}</span>
-          </div>
-          <strong class="evidence-title">{{ item.title }}</strong>
-          <span v-if="item.section" class="muted-xs">{{ item.section }}</span>
-          <blockquote class="evidence-quote">{{ item.text }}</blockquote>
-          <div class="evidence-foot">
-            <a class="ev-link" :href="citationDocumentHref(item)">查看文档详情 →</a>
-          </div>
-          <OriginalAccess v-if="isHighlighted(item)" :key="`${citationKey(item)}:${item.originRunId ?? ''}`" :citation="item" />
-        </article>
-      </template>
-
+    <div v-if="tab === 'evidence'" class="context-scroll">
       <p v-if="loading" class="context-note" role="status">正在读取已发布资料…</p>
-      <p v-else-if="error" class="context-note" role="status">{{ error }}</p>
-      <p v-else-if="!documents.length && !citationList.length" class="context-note">当前没有可列出的已发布资料。</p>
+      <p v-else-if="error" class="context-note is-error" role="status">{{ error }}</p>
+      <p v-else-if="!documents.length" class="context-note">当前没有可列出的已发布资料。</p>
       <template v-else>
         <article v-for="document in documents" :key="document.id" class="evidence-card">
-          <div class="evidence-top">
-            <a class="doc-link" :href="`#/knowledge/documents/${encodeURIComponent(document.id)}`">
-              <Icon name="file-text" :size="14" />
+          <div class="evidence-card-top">
+            <a :href="`#/knowledge/documents/${encodeURIComponent(document.id)}`">
+              <Icon name="file-text" :size="15" />
               <span>{{ document.title }}</span>
             </a>
-            <span class="ev-badge info">已发布</span>
+            <span class="badge info">已发布</span>
           </div>
           <div class="evidence-foot">
-            <span class="muted-xs">{{ document.page_count ? `${document.page_count} 页` : '归档文档' }}</span>
-            <button type="button" class="ev-link-btn" @click="carryToWorkspace('knowledge', `请基于《${document.title}》回答我的问题：`)">
+            <span>{{ document.page_count ? `${document.page_count} 页` : '归档文档' }}</span>
+            <button
+              type="button"
+              class="link-action"
+              @click="carryToWorkspace('knowledge', `请基于《${document.title}》回答我的问题：`)"
+            >
               带入提问 →
             </button>
           </div>
         </article>
       </template>
-      <a v-if="canManageKnowledge" class="ev-link" href="#/knowledge/governance">打开资料关系与恢复管理 →</a>
+      <a v-if="canManageKnowledge" class="link-action panel-footer-link" href="#/knowledge/governance">
+        打开资料关系与恢复管理 →
+      </a>
     </div>
 
-    <div v-else-if="tab === 'context'" class="context-body">
+    <div v-else-if="tab === 'context'" class="context-scroll">
       <article class="evidence-card">
-        <div class="evidence-top">
-          <strong class="evidence-title">只读安全边界</strong>
-          <span class="ev-badge info">已启用</span>
+        <div class="evidence-card-top">
+          <strong>本人授权订单</strong>
+          <span :class="['badge', currentServiceContext ? 'success' : 'neutral']">
+            {{ currentServiceContext ? '已核对' : '按需读取' }}
+          </span>
         </div>
-        <p class="context-note">工作台仅执行知识溯源、受控只读 SQL 问数与本人授权订单查询，所有写入与绑定变更均须人工审批确认。</p>
+        <template v-if="currentServiceContext">
+          <p class="context-body">
+            <strong class="mono">{{ currentServiceContext.order_id }}</strong> · {{ currentServiceContext.order_status }}
+          </p>
+          <div class="evidence-foot">
+            <span>当前服务问题已核对</span>
+            <button
+              type="button"
+              class="link-action"
+              @click="carryToWorkspace('service', `请查询订单 ${currentServiceContext.order_id} 的物流和售后资格。`)"
+            >
+              带入查询 →
+            </button>
+          </div>
+        </template>
+        <p v-else class="context-body">订单仅在打开只读订单页或发起客服查询时按需读取，不在此预载。</p>
+        <a class="link-action" href="#/orders">打开本人订单 →</a>
       </article>
+
       <article class="evidence-card">
-        <div class="evidence-top">
-          <strong class="evidence-title">本人授权订单核验</strong>
-          <Icon name="headset" :size="14" />
+        <div class="evidence-card-top">
+          <strong>执行安全策略</strong>
+          <span class="badge success">只读模式</span>
         </div>
-        <p class="context-note">快速带入订单号核对签收时间、物流节点与售后资格。</p>
-        <div class="evidence-foot">
-          <a class="ev-link" href="#/orders">查看本人订单 →</a>
-          <button type="button" class="ev-link-btn" @click="carryToWorkspace('service', '查询我最近一笔订单的物流与售后资格')">带入核验 →</button>
-        </div>
+        <p class="context-body">
+          当前会话启用严格只读边界：允许知识溯源、只读 SQL 问数与本人订单查询，拒绝未授权写入操作。
+        </p>
       </article>
+
       <article class="evidence-card">
-        <div class="evidence-top">
-          <strong class="evidence-title">MCP 开放工具与凭据</strong>
-          <Icon name="layout-dashboard" :size="14" />
+        <div class="evidence-card-top">
+          <strong>MCP 开放接入</strong>
+          <span class="badge info">受控扩展</span>
         </div>
-        <p class="context-note">查看已开放的只读 MCP 工具、资源与个人 API Key 管理。</p>
-        <div class="evidence-foot">
-          <a class="ev-link" href="#/mcp">打开 MCP 控制台 →</a>
-        </div>
+        <p class="context-body">可签发个人只读 API Key 供外部 AI 客户端调用，或在控制台在线调试已注册工具。</p>
+        <a class="link-action" href="#/mcp">打开 MCP 控制台 →</a>
       </article>
     </div>
 
-    <div v-else class="context-body">
-      <p v-if="!recentRuns.length" class="context-note">当前会话暂无后台运行记录。发起一次提问后将实时展示执行状态。</p>
+    <div v-else class="context-scroll">
+      <p v-if="!recentRuns.length" class="context-note">当前会话暂无后台任务记录。</p>
       <template v-else>
-        <article v-for="run in recentRuns" :key="run.id" class="evidence-card" @click="navigate(`/tasks/${run.id}`)">
-          <div class="evidence-top">
-            <strong class="evidence-title">{{ run.title }}</strong>
-            <span class="ev-badge info">{{ runStatusLabel(run) }}</span>
+        <article v-for="run in recentRuns" :key="run.id" class="evidence-card">
+          <div class="evidence-card-top">
+            <button type="button" class="run-title-btn" @click="navigate(`/tasks/${run.id}`)">
+              <span>{{ run.title }}</span>
+            </button>
+            <span :class="['badge', run.status === 'completed' ? 'success' : run.status === 'failed' ? 'danger' : 'info']">
+              {{ run.status === 'completed' ? '已完成' : run.status === 'running' ? '执行中' : run.status }}
+            </span>
           </div>
           <div class="evidence-foot">
-            <span class="muted-xs mono">{{ run.createdAt }}</span>
-            <span class="ev-link">查看详情 →</span>
+            <span>{{ run.mode === 'document' ? '文档处理' : modeLabels[run.mode] }}</span>
+            <span class="mono">{{ run.createdAt }}</span>
           </div>
         </article>
       </template>
-      <a class="ev-link" href="#/tasks">查看全部任务记录 →</a>
+      <a class="link-action panel-footer-link" href="#/tasks">查看全部后台任务 →</a>
     </div>
   </aside>
 </template>
 
 <style scoped>
-.context-rail {
-  width: 320px;
+.context-panel {
+  width: 348px;
   flex-shrink: 0;
   height: 100%;
-  background: #ffffff;
-  border-left: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface, #ffffff);
+  border-left: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  min-height: 0;
 }
+
 .context-head {
-  padding: 10px 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  flex-shrink: 0;
 }
-.context-head-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.seg-tabs {
-  display: inline-flex;
-  gap: 2px;
+.context-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  flex: 1;
   padding: 3px;
-  border-radius: 8px;
-  background: #f1f5f9;
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface-subtle, #f1f5f9);
 }
-.seg-tab {
-  height: 26px;
-  padding: 0 9px;
+.context-tab {
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-chip, 6px);
   background: transparent;
-  color: #475569;
+  color: var(--color-secondary, #475569);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
+  padding: 5px 6px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.seg-tab.is-active {
-  background: #ffffff;
-  color: #1d4ed8;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+.context-tab.is-active {
+  background: var(--color-surface, #ffffff);
+  color: var(--color-primary, #2563eb);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
-.icon-btn-sm {
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #64748b;
+
+.icon-refresh {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-chip, 6px);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-secondary, #475569);
   cursor: pointer;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
 }
-.icon-btn-sm:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
+.icon-refresh:hover:not(:disabled) {
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-text, #0f172a);
+}
+.icon-refresh:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
-.context-body {
+.context-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 14px;
+  padding: 12px;
   display: grid;
-  gap: 12px;
   align-content: start;
+  gap: 10px;
 }
+
 .context-note {
   margin: 0;
+  padding: 14px 12px;
+  border-radius: var(--radius-card, 8px);
+  background: var(--color-canvas, #f8fafc);
+  border: 1px dashed var(--color-border-strong, #cbd5e1);
   font-size: 12.5px;
-  color: #64748b;
-  line-height: 1.6;
+  color: var(--color-muted, #64748b);
+  text-align: center;
 }
+.context-note.is-error {
+  border-color: var(--color-danger-border, #fecaca);
+  background: var(--color-danger-bg, #fef2f2);
+  color: #b91c1c;
+}
+
 .evidence-card {
   padding: 12px 13px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: var(--radius-card, 8px);
+  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-canvas, #f8fafc);
   display: grid;
-  gap: 6px;
-  font-size: 12.5px;
-  cursor: pointer;
-  min-width: 0;
-  overflow-x: hidden;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  transition: border-color 150ms ease, background-color 150ms ease;
+  gap: 8px;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 .evidence-card:hover {
-  border-color: #bfdbfe;
+  border-color: var(--color-primary-border, #bfdbfe);
+  background: var(--color-surface, #ffffff);
 }
-.evidence-card.is-highlighted {
-  border-color: #2563eb;
-  background: #eff6ff;
-}
-.evidence-top {
+.evidence-card-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 8px;
+}
+.evidence-card-top a,
+.run-title-btn {
+  display: inline-flex;
+  align-items: flex-start;
   gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text, #0f172a);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  line-height: 1.45;
+  min-width: 0;
 }
-.evidence-title {
+.evidence-card-top a:hover,
+.run-title-btn:hover {
+  color: var(--color-primary, #2563eb);
+}
+.evidence-card-top strong {
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text, #0f172a);
 }
-.evidence-quote {
+.context-body {
   margin: 0;
-  padding: 8px 10px;
-  border-left: 3px solid #2563eb;
-  background: #ffffff;
-  border-radius: 0 6px 6px 0;
-  font-size: 12px;
-  color: #475569;
+  font-size: 12.5px;
+  color: var(--color-secondary, #475569);
   line-height: 1.55;
 }
 .evidence-foot {
@@ -322,55 +348,28 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  font-size: 11.5px;
+  color: var(--color-muted, #64748b);
 }
-.doc-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #0f172a;
-  font-weight: 600;
-  text-decoration: none;
-  min-width: 0;
-}
-.doc-link span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ev-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.ev-badge.info {
-  background: #eff6ff;
-  color: #1d4ed8;
-  border: 1px solid #bfdbfe;
-}
-.ev-link,
-.ev-link-btn {
+.link-action {
+  border: 0;
+  background: none;
+  padding: 0;
   font-size: 12px;
   font-weight: 600;
-  color: #2563eb;
+  color: var(--color-primary, #2563eb);
   text-decoration: none;
-  background: transparent;
-  border: 0;
-  padding: 0;
   cursor: pointer;
+  width: fit-content;
 }
-.ev-link:hover,
-.ev-link-btn:hover {
+.link-action:hover {
   text-decoration: underline;
 }
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+.panel-footer-link {
+  margin-top: 2px;
+  padding: 4px 2px;
 }
-.muted-xs {
-  font-size: 11.5px;
-  color: #64748b;
+.mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 </style>

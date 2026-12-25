@@ -10,7 +10,7 @@ from zhanggui.core.database import create_database_engine
 from zhanggui.core.errors import PlatformError
 
 
-MIGRATIONS = ("0001_platform_core.sql", "0006_service_checkpoints.sql", "0007_knowledge_ingestion.sql", "0008_unified_service.sql", "0009_catalog.sql", "0010_catalog_management.sql", "0011_knowledge_governance_and_figures.sql", "0012_admin_governance_and_ai_mutations.sql", "0012_mcp_audit_logs.sql", "0013_mcp_api_keys.sql", "0014_application_auth.sql", "0015_remove_sensitive_catalog_products.sql", "0016_catalog_requirement_rate_limits.sql", "0017_account_avatar.sql", "0018_auth_session_persistence.sql")
+MIGRATIONS = ("0001_platform_core.sql", "0006_service_checkpoints.sql", "0007_knowledge_ingestion.sql", "0008_unified_service.sql", "0009_catalog.sql", "0010_catalog_management.sql", "0011_knowledge_governance_and_figures.sql", "0012_admin_governance_and_ai_mutations.sql", "0012_mcp_audit_logs.sql", "0013_mcp_api_keys.sql", "0014_application_auth.sql", "0015_remove_sensitive_catalog_products.sql", "0016_catalog_requirement_rate_limits.sql", "0017_account_avatar.sql", "0018_auth_session_persistence.sql", "0019_external_mcp_servers.sql", "0020_external_mcp_audit_logs.sql")
 
 
 async def existing_audit_trigger(connection, statement):

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { auth, authRequest, notifyAccountChange } from '../services/auth'
 import { permissionLabels } from '../services/admin'
 import AppSelect from '../components/AppSelect.vue'
 import Icon from '../components/Icon.vue'
+import { PAGE_SIZE } from '../services/pagination'
+const props = defineProps<{ administration?: boolean }>()
 
 const roles = ['customer_user', 'super_admin', 'platform_admin', 'catalog_admin', 'knowledge_admin', 'auditor', 'operations_reader'] as const
 const labels: Record<string, string> = {
@@ -28,6 +30,7 @@ interface Account {
 }
 
 const section = ref<'profile' | 'security' | 'accounts'>('profile')
+watch(() => props.administration, value => { section.value = value ? 'accounts' : 'profile' }, { immediate: true })
 const records = ref<Account[]>([])
 const error = ref('')
 const notice = ref('')
@@ -36,6 +39,7 @@ const loading = ref(false)
 const search = ref('')
 const filter = ref('all')
 const roleFilter = ref('all')
+const offset = ref(0)
 
 const displayName = ref(auth.user?.display_name ?? '')
 const preset = ref(auth.user?.avatar_preset ?? 'preset_0')
@@ -44,6 +48,20 @@ const newPassword = ref('')
 const confirmation = ref('')
 const fileInput = ref<HTMLInputElement>()
 const modal = ref(false)
+const dialog = ref<HTMLElement>()
+let dialogTrigger: HTMLElement | undefined
+watch(modal, async opened => {
+  if (opened) { dialogTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined; await nextTick(); dialog.value?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')?.focus() }
+  else if (dialogTrigger?.isConnected) dialogTrigger.focus()
+})
+function dialogKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') { event.stopPropagation(); if (!busy.value) modal.value = false; return }
+  if (event.key !== 'Tab') return
+  const controls = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]') ?? [])].filter(element => element.getClientRects().length)
+  const first = controls[0], last = controls.at(-1)
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+}
 const editing = ref<Account | null>(null)
 const showModalPwd = ref(false)
 const copiedPwd = ref(false)
@@ -64,6 +82,9 @@ const counts = computed(() => ({
   disabled: records.value.filter(i => !i.active).length,
   super: records.value.filter(i => i.roles.includes('super_admin')).length,
 }))
+const pagedAccounts = computed(() => filtered.value.slice(offset.value, offset.value + PAGE_SIZE))
+watch([search, filter, roleFilter], () => { offset.value = 0 })
+watch(() => filtered.value.length, length => { if (offset.value >= length) offset.value = Math.max(0, Math.ceil(length / PAGE_SIZE) - 1) * PAGE_SIZE })
 
 const pwdLengthOk = computed(() => newPassword.value.length >= 12)
 const pwdMatchOk = computed(() => Boolean(confirmation.value) && newPassword.value === confirmation.value)
@@ -259,11 +280,13 @@ async function toggle(i: Account) {
     busy.value = false
   }
 }
+onMounted(() => { if (props.administration && isSuper.value) void load() })
+watch(() => props.administration, value => { if (value && isSuper.value) void load() })
 </script>
 
 <template>
-  <section class="page-view account-center">
-    <aside class="account-sidebar acct-panel">
+  <section class="page-view account-center" :class="{ 'is-administration': administration }">
+    <aside v-if="!administration" class="account-sidebar acct-panel">
       <div class="identity-card">
         <div :class="['avatar-circle', presetClass(preset)]">
           <img v-if="auth.user?.avatar_url" :src="auth.user.avatar_url" alt="" />
@@ -277,21 +300,21 @@ async function toggle(i: Account) {
       </div>
 
       <nav aria-label="账号中心导航">
-        <p class="nav-group-label">个人账号</p>
-        <button type="button" :class="['side-nav-btn', { selected: section === 'profile' }]" @click="section = 'profile'">
+        <p class="nav-group-label">{{ administration ? '管理中心' : '个人账号' }}</p>
+        <button v-if="!administration" type="button" :class="['side-nav-btn', { selected: section === 'profile' }]" @click="section = 'profile'">
           <span>个人资料与头像</span>
           <Icon name="chevron-right" :size="13" class="nav-arrow" />
         </button>
-        <button type="button" :class="['side-nav-btn', { selected: section === 'security' }]" @click="section = 'security'">
+        <button v-if="!administration" type="button" :class="['side-nav-btn', { selected: section === 'security' }]" @click="section = 'security'">
           <span>账号安全与密码</span>
           <Icon name="chevron-right" :size="13" class="nav-arrow" />
         </button>
         <template v-if="isSuper">
           <p class="nav-group-label">系统管理（超管专属）</p>
-          <button type="button" :class="['side-nav-btn', { selected: section === 'accounts' }]" @click="section = 'accounts'">
+          <a class="side-nav-btn" href="#/admin/accounts" :aria-current="administration ? 'page' : undefined">
             <span>账号与角色管理</span>
             <span class="acct-badge info">{{ counts.total }}</span>
-          </button>
+          </a>
         </template>
       </nav>
     </aside>
@@ -494,7 +517,7 @@ async function toggle(i: Account) {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="i in filtered" :key="i.id">
+                <tr v-for="i in pagedAccounts" :key="i.id">
                   <td>
                     <div class="member-cell">
                       <div :class="['row-avatar', presetClass(i.avatar_preset)]">
@@ -537,15 +560,16 @@ async function toggle(i: Account) {
               </tbody>
             </table>
           </div>
+          <nav v-if="filtered.length" class="inline-actions" aria-label="账号分页"><button class="button secondary" :disabled="offset === 0" @click="offset = Math.max(0, offset - PAGE_SIZE)">上一页</button><span>第 {{ Math.floor(offset / PAGE_SIZE) + 1 }} 页 · 每页 {{ PAGE_SIZE }} 条已读取账号</span><button class="button secondary" :disabled="offset + PAGE_SIZE >= filtered.length" @click="offset += PAGE_SIZE">下一页</button></nav>
         </section>
       </div>
     </main>
 
-    <div v-if="modal" class="modal-backdrop" @click.self="modal = false">
-      <form class="modal" @submit.prevent="saveAccount">
+    <div v-if="modal" class="modal-backdrop" @click.self="!busy && (modal = false)">
+      <form ref="dialog" class="modal" role="dialog" aria-modal="true" aria-labelledby="account-dialog-heading" @keydown="dialogKey" @submit.prevent="saveAccount">
         <div class="modal-head">
-          <h2>{{ editing ? '编辑账号与角色' : '新建业务账号' }}</h2>
-          <button type="button" class="modal-close" aria-label="关闭弹窗" @click="modal = false">
+          <h2 id="account-dialog-heading">{{ editing ? '编辑账号与角色' : '新建业务账号' }}</h2>
+          <button type="button" class="modal-close" aria-label="关闭弹窗" :disabled="busy" @click="modal = false">
             <Icon name="x" :size="16" />
           </button>
         </div>
@@ -601,7 +625,7 @@ async function toggle(i: Account) {
         </fieldset>
 
         <div class="card-footer modal-footer">
-          <button class="acct-btn" type="button" @click="modal = false">取消</button>
+          <button class="acct-btn" type="button" :disabled="busy" @click="modal = false">取消</button>
           <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">
             {{ busy ? '保存中…' : '保存账号变更' }}
           </button>
@@ -620,6 +644,11 @@ async function toggle(i: Account) {
   grid-template-columns: 268px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+
+.account-center.is-administration {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
 }
 
 .acct-panel {

@@ -80,9 +80,20 @@ def deterministic_route(query: str) -> list[str] | None:
 
 
 class AutoRouter:
-    def __init__(self, settings: Any, executors: dict[str, Any]) -> None:
+    def __init__(self, settings: Any, executors: dict[str, Any], external: Any = None) -> None:
         self.settings = settings
         self.executors = executors
+        self.external = external
+
+    
+    async def _external(self, request: dict[str, Any], context: Any) -> dict[str, Any]:
+        if self.external is None:
+            raise PlatformError("MCP_EXTERNAL_DISABLED", "外部 MCP 接入尚未开放。", 404)
+        result = await self.external.call(owner=context.owner_id, namespaced_name=str(request.get("name") or ""), arguments=request.get("arguments") if isinstance(request.get("arguments"), dict) else {}, run_id=getattr(context, "run_id", None))
+        duration = result.get("duration_ms")
+        await publish_progress({"step_id": "external_mcp", "step": f"外接 MCP · {request.get('name')} · {duration or 0}ms", "status": "success"})
+        text = result.get("output") or (result.get("blocks") or [{"text": "外部 MCP 请求已处理。"}])[0].get("text")
+        return {"status": result.get("status"), "blocks": [{"type": "text", "text": "本次结果含外部 MCP 服务实时返回数据。\n" + str(text)}], "processing_path": "external_mcp", "external_mcp": {"tool": request.get("name"), "status": result.get("status"), "proposal_id": result.get("proposal_id")}}
 
     async def _model_route(self, query: str) -> RouteDraft | None:
         model_name = self.settings.auto_router_llm_model or self.settings.llm_model
@@ -126,6 +137,9 @@ class AutoRouter:
         }
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
+        external_call = payload.get("external_mcp")
+        if isinstance(external_call, dict):
+            return await self._external(external_call, context)
         query = str(payload.get("query") or "").strip()
         if not query:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
