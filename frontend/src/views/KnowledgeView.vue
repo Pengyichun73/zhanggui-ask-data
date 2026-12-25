@@ -17,6 +17,8 @@ import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
+import StatusBadge from '../components/ui/StatusBadge.vue'
+import { knowledgeStatusTone } from '../utils/status-tone'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -326,7 +328,7 @@ function ask() {
                     {{ formatSize(doc.size_bytes) }} · {{ doc.published_revision_id ? '已发布' : '未发布' }}<template v-if="doc.source_missing"> · 来源缺失</template>
                   </td>
                   <td>
-                    <span :class="['badge', docBadgeTone(doc.status)]">{{ knowledgeStatusLabel(doc.status) }}</span>
+                    <StatusBadge :tone="knowledgeStatusTone(doc.status)" dot>{{ knowledgeStatusLabel(doc.status) }}</StatusBadge>
                   </td>
                   <td class="doc-desc">{{ knowledgeStatusDescription(doc) }}</td>
                   <td class="doc-actions-cell">

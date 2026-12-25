@@ -5,6 +5,8 @@ import { knowledgeStatusDescription, knowledgeStatusLabel } from '../services/kn
 import { useKnowledgeDocument } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
+import StatusBadge from '../components/ui/StatusBadge.vue'
+import { knowledgeStatusTone } from '../utils/status-tone'
 
 const props = defineProps<{ documentId: string; page?: number }>()
 const read = useKnowledgeDocument(() => props.documentId)
@@ -175,10 +177,7 @@ const progressPercent = computed(() => {
           <p class="doc-desc">{{ knowledgeStatusDescription(doc) }}</p>
         </div>
         <div class="doc-header-actions">
-          <span :class="['doc-badge', statusBadgeTone(doc.status)]">
-            <span class="badge-dot" aria-hidden="true"></span>
-            <span>{{ knowledgeStatusLabel(doc.status) }}</span>
-          </span>
+          <StatusBadge :tone="knowledgeStatusTone(doc.status)" dot>{{ knowledgeStatusLabel(doc.status) }}</StatusBadge>
           <button
             class="doc-btn"
             :class="{ 'is-spinning': read.loading.value }"
@@ -311,7 +310,7 @@ const progressPercent = computed(() => {
                         <span v-if="rev.revision_id === doc.published_revision_id" class="doc-badge published">已发布</span>
                       </span>
                     </td>
-                    <td><span :class="['doc-badge', statusBadgeTone(rev.status)]">{{ knowledgeStatusLabel(rev.status) }}</span></td>
+                    <td><StatusBadge :tone="knowledgeStatusTone(rev.status)">{{ knowledgeStatusLabel(rev.status) }}</StatusBadge></td>
                     <td class="mono-text">{{ rev.indexed_chunks }} / {{ rev.chunk_count }}</td>
                     <td class="mono-text">{{ rev.attempts }}</td>
                     <td class="muted-note">{{ formatTime(rev.updated_at) }}</td>

@@ -8,6 +8,8 @@ import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
+import StatusBadge from '../components/ui/StatusBadge.vue'
+import { taskStatusTone } from '../utils/status-tone'
 
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
 defineEmits<{ citation: [citation: Citation] }>()
@@ -133,10 +135,7 @@ onBeforeUnmount(stopCatalogObservation)
                 </td>
                 <td>{{ item.mode === 'document' ? '文档处理' : modeLabels[item.mode] }}</td>
                 <td>
-                  <span :class="['task-badge', statusBadgeTone(item)]">
-                    <span class="status-dot" aria-hidden="true"></span>
-                    <span>{{ runStatusLabel(item) }}</span>
-                  </span>
+                  <StatusBadge :tone="taskStatusTone(item.status)" dot>{{ runStatusLabel(item) }}</StatusBadge>
                 </td>
                 <td class="mono muted-cell">{{ item.createdAt }}</td>
                 <td>
@@ -189,10 +188,7 @@ onBeforeUnmount(stopCatalogObservation)
           <h1>{{ run.title }}</h1>
           <p>{{ run.createdAt }} · {{ run.mode === 'document' ? '独立文档任务' : modeLabels[run.mode] }}</p>
         </div>
-        <span :class="['task-badge', statusBadgeTone(run)]">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>{{ runStatusLabel(run) }}</span>
-        </span>
+        <StatusBadge :tone="taskStatusTone(run.status)" dot>{{ runStatusLabel(run) }}</StatusBadge>
       </div>
 
       <div class="inline-actions">
