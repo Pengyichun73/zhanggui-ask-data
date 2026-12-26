@@ -2,6 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { resolveBaseUrl } from '../../services/analytics'
 
+import { PAGE_SIZE } from '../../services/pagination'
+
 interface ExternalServer {
   id: string
   slug: string
@@ -15,11 +17,13 @@ interface ExternalServer {
   last_synced_at: string | null
   version: number
   tool_count?: number
-  tools?: { name: string; enabled?: boolean; description?: string }[]
+  tools?: { name: string; namespaced_name?: string; enabled?: boolean; description?: string; input_schema: unknown; read_only_hint: boolean; destructive_hint: boolean }[]
 }
 
 const baseUrl = resolveBaseUrl()
 const servers = ref<ExternalServer[]>([])
+const offset = ref(0)
+const total = ref(0)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -33,9 +37,7 @@ const SAMPLE_JSON = JSON.stringify(
       'trends-hub': {
         type: 'streamable-http',
         url: 'https://mcp.example.com/trends/mcp',
-        headers: {
-          Authorization: 'Bearer sk-replace-me',
-        },
+        secret_env: 'FIRECRAWL_API_KEY',
         timeout_sec: 20,
       },
     },
@@ -70,11 +72,14 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T
 }
 
-async function loadServers() {
+async function loadServers(start = offset.value): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const data = await apiFetch<{ items?: ExternalServer[] }>('/mcp/external/servers?limit=50')
+    const data = await apiFetch<{ items?: ExternalServer[]; total: number }>(`/mcp/external/servers?limit=${PAGE_SIZE}&offset=${start}`)
+    if (start && !data.items?.length) return await loadServers(Math.max(0, start - PAGE_SIZE))
+    offset.value = start
+    total.value = data.total
     servers.value = data.items ?? []
   } catch (err) {
     error.value = err instanceof Error ? err.message : '外接 MCP 服务列表读取失败。'
@@ -131,10 +136,10 @@ async function submitImport() {
       notice.value = `成功导入 ${okCount} 个外部 HTTP MCP 服务${errList.length ? `（另有 ${errList.length} 项提示）` : ''}。`
       jsonDraft.value = ''
     }
+    await loadServers(0)
     if (errList.length) {
-      error.value = errList.map(item => `${item.name}: ${item.message}`).join('；')
+      error.value = [error.value, ...errList.map(item => `${item.name}: ${item.message}`)].filter(Boolean).join('；')
     }
-    await loadServers()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '导入失败，请核对配置。'
   } finally {
@@ -147,11 +152,29 @@ async function syncServer(server: ExternalServer) {
   error.value = ''
   notice.value = ''
   try {
-    await apiFetch(`/mcp/external/servers/${server.id}/sync`, { method: 'POST' })
-    notice.value = `已重新探测并同步「${server.display_name}」工具清单。`
+    const updated = await apiFetch<ExternalServer>(`/mcp/external/servers/${server.id}/sync`, { method: 'POST' })
     await loadServers()
+    if (updated.health_status !== 'healthy') throw new Error(updated.last_error || '同步失败，请稍后重试。')
+    notice.value = `已重新探测并同步「${server.display_name}」工具清单。`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '同步失败。'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function approveTool(server: ExternalServer, name: string, enabled: boolean) {
+  busy.value = true
+  notice.value = ''
+  error.value = ''
+  try {
+    await apiFetch(`/mcp/external/servers/${server.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ expected_version: server.version, tools: [{ name, enabled, readonly: enabled }] }),
+    })
+    await loadServers()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '审批未完成，请刷新后核对。'
   } finally {
     busy.value = false
   }
@@ -221,7 +244,7 @@ onMounted(() => void loadServers())
           <span>导入后立即执行一次 <code>tools/list</code> 探测</span>
         </label>
         <div class="ext-actions">
-          <button type="button" class="ext-btn" :disabled="loading || busy" @click="loadServers">刷新列表</button>
+          <button type="button" class="ext-btn" :disabled="loading || busy" @click="loadServers()">刷新列表</button>
           <button type="button" class="ext-btn ext-btn-primary" :disabled="busy || !jsonDraft.trim()" @click="submitImport">
             {{ busy ? '导入并探测中…' : '校验并导入 HTTP MCP' }}
           </button>
@@ -232,8 +255,8 @@ onMounted(() => void loadServers())
     <div class="ext-card">
       <div class="ext-card-head">
         <div>
-          <h2>已接入外部 HTTP MCP 服务（{{ servers.length }}）</h2>
-          <p class="ext-sub">启用且同步成功的工具将以 <code>ext__slug__tool</code> 命名空间挂载至 AI 工作台自动路由。</p>
+          <h2>已接入外部 HTTP MCP 服务（{{ total }}）</h2>
+          <p class="ext-sub">同步后请核对工具说明和参数，确认只读并批准，再启用服务。授权账号可通过 <code>external_mcp</code> 显式调用。</p>
         </div>
       </div>
 
@@ -263,8 +286,21 @@ onMounted(() => void loadServers())
             <span>已发现工具：<strong>{{ srv.tools?.length ?? srv.tool_count ?? 0 }}</strong> 个</span>
           </div>
           <p v-if="srv.last_error" class="ext-err-line">最近异常：{{ srv.last_error }}</p>
+          <details v-for="tool in srv.tools" :key="tool.name">
+            <summary>{{ tool.namespaced_name || tool.name }} · {{ tool.enabled ? '已批准' : '未启用' }}</summary>
+            <p>{{ tool.description }}</p>
+            <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+            <button v-if="tool.enabled || (tool.read_only_hint && tool.destructive_hint === false)" class="ext-btn" type="button" :disabled="busy || loading" @click="approveTool(srv, tool.name, !tool.enabled)">
+              {{ tool.enabled ? '撤销批准' : '确认只读并批准工具' }}
+            </button>
+            <span v-else>缺少明确的只读及非破坏性声明，无法批准。</span>
+          </details>
         </article>
       </div>
+      <nav v-if="total > PAGE_SIZE || offset" aria-label="服务分页">
+        <button class="ext-btn" :disabled="busy || loading || !offset" @click="loadServers(offset - PAGE_SIZE)">上一页</button>
+        <button class="ext-btn" :disabled="busy || loading || offset + PAGE_SIZE >= total" @click="loadServers(offset + PAGE_SIZE)">下一页</button>
+      </nav>
     </div>
   </section>
 </template>

@@ -1,4 +1,5 @@
 import re
+import os
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -120,7 +121,7 @@ def prepare_import(payload, settings):
         else:
             raise PlatformError('MCP_EXTERNAL_UNSUPPORTED_TRANSPORT', f'服务 "{raw_name}" 不支持该传输协议，仅支持 streamable-http 或 sse。', 422)
 
-        if cfg.keys() - {'type', 'transport', 'url', 'headers', 'timeout_sec', 'timeout'} or ('type' in cfg and 'transport' in cfg) or ('timeout' in cfg and 'timeout_sec' in cfg):
+        if cfg.keys() - {'type', 'transport', 'url', 'headers', 'secret_env', 'timeout_sec', 'timeout'} or ('type' in cfg and 'transport' in cfg) or ('timeout' in cfg and 'timeout_sec' in cfg):
             raise ValueError()
         url = str(cfg.get('url') or '').strip()
         if not url:
@@ -130,6 +131,14 @@ def prepare_import(payload, settings):
         if not isinstance(headers, dict) or len(headers) > 1:
             raise PlatformError('MCP_EXTERNAL_AUTH_INVALID', '每项服务仅支持一个凭据请求头。', 422)
         auth_type, auth_header_name, secret = 'none', None, None
+        secret_env = cfg.get('secret_env')
+        if secret_env is not None:
+            if not isinstance(secret_env, str) or not re.fullmatch(r'FIRECRAWL_[A-Z0-9_]{2,60}', secret_env):
+                raise PlatformError('MCP_EXTERNAL_SECRET_REF_INVALID', 'secret_env 只允许受控的 FIRECRAWL_* 环境变量名。', 422)
+            env_token = os.environ.get(secret_env)
+            if not env_token:
+                raise PlatformError('MCP_EXTERNAL_SECRET_UNAVAILABLE', f'服务器环境变量 {secret_env} 未配置。', 422)
+            headers = {'Authorization': f'Bearer {env_token}'}
         if headers:
             header, token = next(iter(headers.items()))
             if not isinstance(token, str) or not token.strip():
