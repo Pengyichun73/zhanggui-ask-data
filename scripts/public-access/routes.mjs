@@ -44,6 +44,7 @@ const routes = [
   ['POST', '/knowledge/figures/[0-9a-f]{64}/presign'], ['GET', '/knowledge/figures/[0-9a-f]{64}/content'],
   ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
+  ['POST', '/analytics/sql/explain'], ['POST', '/analytics/sql/preview'],
   ['GET', '/catalog/categories'], ['GET', '/catalog/skus'], ['POST', '/catalog/skus/batch-status'], ['POST', '/catalog/requirements/draft'],
   ['POST', '/catalog/compare'], ['POST', '/catalog/compare/analyze'], ['POST', '/catalog/compare/metrics'],
   ['GET', '/catalog/access'], ['POST', '/catalog/admin/products'],

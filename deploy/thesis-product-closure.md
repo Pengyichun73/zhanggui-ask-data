@@ -35,6 +35,15 @@
 
 云端 zg-worker 已恢复原镜像 zhanggui-backend:ad24284-catalog-overlay。共享队列仍有版本风险。后续先统一 API 与所有消费进程版本，回读容器内指纹，再以同一批次复验真实应用登录、演示商品创建、上传、发布、引用与追问。不要将本机独立成绩写成公网成绩。review.md 含最终两份 MCP 模型回答和配对实验复核表，均待新评分。
 
+## 2026-12-26 收口补充
+
+- 本地后端全量回归为 `900 passed, 2 skipped`，JUnit 证据为 `.deploy/closure/p3-regression-cbc1533.xml`。
+- 外接 MCP 已接入真实 Firecrawl 服务 `https://mcp.firecrawl.dev/v2/mcp`，发现 41 个工具，审批 27 个明确只读工具，并通过正式 Registry/Executor 完成 `firecrawl_search` 调用。定向回归为 44 passed、2 skipped。
+- Firecrawl 配置采用 `secret_env: FIRECRAWL_API_KEY`。导入接口只接受受控的 `FIRECRAWL_*` 环境变量名，服务端读取后加密保存，不返回明文，也不写入前端、Git 或普通日志。
+- `frontend/src/components/mcp/ExternalMcpPanel.vue` 已纳入提交 `cbc1533b`，不再是未纳入提交的前端文件。
+- Chrome DevTools 已看到真实管理员页面，但当前公网业务 API 返回 Cloudflare Access `302`，源站直连返回 `401`。这表示 Tunnel 在线而业务会话未被公网 API 接受。管理员商品创建、真实上传发布、普通用户公网咨询与追问因此保持 `blocked`，没有用本地隔离身份替代真实公网证据。
+- 不能把本地 900 项回归或隔离数据库成绩表述为公网业务闭环通过。恢复 Cloudflare Access 的有效会话后，应从 P1 的 A01 继续，并复用同一版本重新记录 P1、P2 和 P3 的真实登录证据。
+
 ## 外接 MCP 前端交接
 
 所有路径以 /api/v1 为前缀。使用已有登录态，同源写入携带 X-Mcp-Intent 头，值为 mcp-keys.v1。
@@ -73,3 +82,49 @@
 有目标且保留绑定的四题，范围外片段从 14/20 降至 0/20。该指标直接受筛选机制影响，无法证明答案正确性。对比题限定组仍缺充分规格，说明还应核对双方属性覆盖。六题仅作预实验，不作显著性或总体提速推断。
 
 复核时逐条标出回答中的事实、对应引用及目标型号。事实正确率分母为可核验事实数，引用支持率分母为有引用的事实数，另报无引用事实数。跨型号误答率分母为有明确目标的题目数，恰当澄清或拒答率分母为预先确定需要澄清或拒答的题数。零分母填不适用。保留失败和无回答数，人工复核前各项留空，不复用旧分数。
+
+## 2026-12-26 公网闭环复验
+
+- Chrome DevTools 页面已确认应用账号 admin，/auth/me 返回 200，角色为 super_admin，目录分页接口返回 200。
+- P1 A01 商品创建通过。创建的演示 SKU 为 sku-e22cb78a3a9948f89d143173b636ff44，型号为 THESIS-CLOSURE-20261226，详情接口回读通过。
+- P1 A03 初次上传被公网实例拒绝，返回 403 FORBIDDEN。补齐服务器 KNOWLEDGE_UPLOADS_ENABLED、共享上传卷和专用上传 Worker 后，重试已成功并发布，详见后续 P1 证据。
+- P2 商品咨询通过。运行 d6c69fa5-40bf-4c10-a4c9-8b3a49af716b 返回 completed，因演示商品没有发布资料而明确返回资料不足，未生成操作步骤。
+- P2 商品对比通过。运行 93405057-c7be-4fb9-b80f-24ccbbffa836 返回 completed，对 asus-fa507nu 与 huawei-matebook-b3-410 的已确认规格与待核对项进行了区分。
+- P2 连续追问通过。运行 f2a5ca27-63a0-4cb2-a1cd-e3d6ae95ca5c 在同一会话和同一商品上下文中返回 completed。首次不带上下文的追问被 CATALOG_THREAD_CONFLICT 拒绝，补回上下文后正常完成，证明上下文不能静默丢失。
+- P3 阶段脚本未携带浏览器会话，不能作为公网身份证据。后续已改用已登录 Chrome DevTools 完成管理员、问数元数据、客服等待输入和任务事件回读，完整客服选单后结果仍待补验。
+- 服务器配置已补齐 KNOWLEDGE_UPLOADS_ENABLED=true，并为 API、Worker 和专用 knowledge-upload-worker 建立共享持久卷。此前缺少开关和上传目录是 P1 失败的根因。
+- P1 上传重试成功。Job ed97c90279724e4290a5d99becfadec4 返回 accepted，随后进入 published，文档 ID 为 325238aa5406a3f1149268db754d1b32b8d4dbaaeb78d8d6f4f65723637f1c04。
+- 发布资料回读通过。修订 ID 为 2fd0d6b51a0f37b1736349631746da2e76b6ee14ff76b17f997ad67cbdeda0b，状态 published，1 个分块、1 个已嵌入分块、1 个已索引分块。商品资料列表返回 1 条已确认资料。
+- 发布资料后的模型问答运行 69ff24e5-cffa-419d-82d6-83e177bc3363 最终失败，错误为 KNOWLEDGE_FIRST_TEXT_TIMEOUT。系统没有把资料摘录伪装成模型完成，保留该失败证据。
+
+## 2026-12-26 P3 公网支线复验
+
+- 外接 MCP 定向回归：102 passed, 2 skipped。密钥保护链路保持为受控 secret_env 解析、Fernet 加密落库，接口仅返回配置状态，不返回 Token。
+- 通过已登录 Chrome DevTools 真实管理员会话回读 /auth/me 与 /admin/access，身份为 admin/super_admin，权限包含 knowledge.manage、catalog.manage、customers.read、express.read。
+- 问数支线只读回读通过，analytics/tables 返回 5 个元数据表，analytics/metrics 返回 5 个指标定义。该证据证明元数据可读，不等同于金额查询或完整模型问数闭环。
+- 客服与任务支线完成一条真实公网流程。创建 session fb3df6f4-a468-471e-b405-dd3e69df29e6、case 6102656a-67df-41b2-bb4b-385eb282af33 和 run 3c12ef6e-bcf5-48e5-908a-d01c16f54fed。物流查询进入 waiting_input，返回最近订单选择项，任务与 SSE 事件可回读，随后使用 user_ended 正常关闭 case。
+- 该客服样本证明缺少订单选择时会进入补充输入状态。后续续接已返回订单状态和物流轨迹，客服与任务支线的该样例闭环通过。
+- 追加真实公网客服续接证据：session 6d5179f3-8617-4d4e-a90a-a2fd2e1726a1、首个 run 8168ab12-fcb5-4e8b-8704-4234cc9bc9ad、续接 run 29ab19b9-99a3-4fdb-8c9c-15b6f863c83c、case 74a9a083-fad1-4ff2-a1ca-3cf2c1a8a2fc。用户提交有效订单选项后，续接任务 completed，返回订单状态“已发货”和物流轨迹，case 状态为 answered。
+- 普通用户专项尝试创建了随机标识的 customer_user 演示账号并立即停用。隔离 Chrome 上下文被 Cloudflare Access 登录页拦截，未导出或伪造 Access Cookie，因此普通用户公网登录、咨询和对比仍保持未验证，不把管理员会话证据冒充普通用户证据。
+
+## 2026-12-26 后续复验收口
+
+- Chrome DevTools 当前可用项目页面回读为 admin/super_admin，/auth/me 返回 200。没有发现可确认的普通用户 Cloudflare Access 会话，因此普通用户商品咨询、对比、引用查看和连续追问仍保持 blocked，不使用管理员会话替代。
+- 通过当前管理员页面尝试访问公网 /analytics/sql/explain 与 /analytics/sql/preview，三次请求均返回 PUBLIC_GATEWAY_REJECTED/404。该结果定位为公网路由白名单未开放这些管理接口，不能解释为问数业务逻辑通过或失败。阶段 D 已有的 6/6 后端问数证据继续保留为既有版本证据，当前公网路由复验标记 blocked。
+- P1 商品创建、资料上传、解析、向量化、索引、发布和商品关联已在真实公网管理员会话闭环完成。P2 的商品无资料边界、商品对比和上下文连续追问已完成，发布资料后的模型问答仍以 KNOWLEDGE_FIRST_TEXT_TIMEOUT 失败收口，未重复调用模型制造通过结果。
+- P3 的管理员权限、客服 waiting_input/续接、任务事件回读和问数元数据回读已有真实证据。普通用户身份隔离、完整公网问数结果对账及发布资料后的模型回答仍未完成。
+- 外接 Firecrawl MCP 已接入并完成只读工具审批和调用。凭据只以受控环境变量引用和 Fernet 加密形式保存，接口仅返回配置状态。frontend/src/components/mcp/ExternalMcpPanel.vue 已包含在提交 cbc1533b，当前未发现该文件处于未纳入提交状态。
+- 发现公网问数 404 的直接原因是 scripts/public-access/routes.mjs 缺少 POST /analytics/sql/explain 与 /analytics/sql/preview 白名单。已补齐并验证本地 classifyRequest 能正确映射两个接口。
+- 已按现有绑定运行公网配置和 Worker 发布流程，部署记录为 dpl_3X85oEHgpAtkTuDYKtFcVHJKB6vB，当前仍处于未就绪状态。公网页面回读暂时仍返回 404，因此未把问数公网验收标为通过。
+- 将公网问数白名单从分组表达式拆成两个独立精确条目，并重新配置、停止和启动本项目公网入口。/analytics/sql/explain 与 /analytics/sql/preview 仍返回 404，已排除正则分组表达式和 Origin 未重载源码，阻塞定位为 Worker 到 Origin 的 POST 转发边界。
+- 本次仅发布 Worker 路由配置后，`/analytics/sql/preview` 已真实返回 200，`SELECT COUNT(*) FROM fact_order` 返回 295 行计数结果。`/analytics/sql/explain` 对 `SELECT 1` 和同一计数 SQL 仍返回空白 404，不能把完整问数支线标记为通过，继续保留为接口级阻塞。
+- 随后重启本机 Origin/Tunnel 并重新加载当前路由后，`/analytics/sql/explain` 与 `/analytics/sql/preview` 均真实返回 200。`EXPLAIN` 返回 `ok=true`，只读预览返回订单数 295。写 SQL 请求被网关拒绝，前后只读计数保持 295，未发生数据写入。公网问数路由阻塞已解除。
+- 在首字等待阈值调整为允许上限 60 秒并重启 API/Worker 后，使用已发布演示商品重新发起知识问答。运行 ID 为 11db7723-aaf6-4690-aaac-d3b567ec2bd4，最终仍以 KNOWLEDGE_FIRST_TEXT_TIMEOUT 失败。该结果表明当前模型服务首字响应仍未在 60 秒内返回，不能把资料发布闭环扩展为模型回答通过。
+
+## 2026-12-26 普通用户真实会话复验
+
+- 通过已登录公网页面创建临时 `customer_user` 演示账号，完成初始密码修改并重新登录。账号使用明确的验收标识，验收后已停用。未导出 Cookie、Access Header 或密码。
+- 普通用户目录分页返回 200，商品对比接口返回 200，确认普通用户可读取目录事实和同类商品的确定性规格差异。
+- 在普通用户身份下创建商品咨询会话并绑定 `asus-fa507nu`，运行 `e98f8a76-e172-43e7-95c1-a4fcb3ee1af3` 完成。回答携带当前商品目录块、资料引用、`documentId` 和当前 `revisionId`，未越出绑定型号。
+- 同一会话继续追问，运行 `132c7c52-0fa1-43cc-a7b2-3e6f8f750d6d` 完成，引用仍指向同一商品资料。两次模型首字均未在运行阈值内返回，结果类型为 `extractive_fallback`，正文明确标注为资料摘录，不能作为模型生成通过。
+- 因而 P2 的普通用户身份、目录、对比、引用和连续追问链路已取得真实证据，模型生成质量仍按超时负面样本保留。
