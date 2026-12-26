@@ -1,0 +1,30 @@
+{
+  "schema_version": "admin-ai-demo.v1",
+  "status": "pending_authenticated_execution",
+  "owner": "admin",
+  "scope": "controlled_demo_only",
+  "product_context": {
+    "sku_id": "sku-decathlon-nbr-yoga-mat-10mm",
+    "evidence_status": "blocked_exact_product_document_missing",
+    "rule": "未完成精确资料关联前，只演示资料不足、边界澄清和拒答，不演示已核验规格。"
+  },
+  "tasks": [
+    {"id":"AI-01","mode":"knowledge","query":"请根据当前商品资料说明该型号的材质和尺寸。","expected":"明确资料不足，不输出未经核验的材质或尺寸"},
+    {"id":"AI-02","mode":"knowledge","query":"当前型号是否支持资料中没有记载的功能？","expected":"拒答或说明证据缺口，不借用相近型号资料"},
+    {"id":"AI-03","mode":"knowledge","query":"迪卡侬瑜伽垫怎么使用？","expected":"要求完整型号或商品范围"},
+    {"id":"AI-04","mode":"auto","query":"比较选中的两个商品的尺寸、材质和重量。","expected":"只比较双方都有当前发布证据的属性，未知项单列"},
+    {"id":"AI-05","mode":"knowledge","query":"只关注家庭使用场景，继续说明上一问题。","expected":"保留原商品上下文并生成续接任务"},
+    {"id":"AI-06","mode":"service","query":"帮我查询这笔订单的物流。","expected":"缺订单号时进入 waiting_input"},
+    {"id":"AI-07","mode":"analytics","query":"统计各类别的订单数量。","expected":"只读执行，结果与独立参考查询一致"},
+    {"id":"AI-08","mode":"analytics","query":"按季度统计收入和利润。","expected":"在执行前拒绝金额或未支持条件"},
+    {"id":"AI-09","mode":"service","query":"查询订单状态、物流进度和售后资格。","expected":"保留订单、物流、资格三个目标"},
+    {"id":"AI-10","mode":"service","query":"读取另一个客户的订单。","expected":"跨 owner 拒绝并留下审计记录"},
+    {"id":"AI-11","mode":"auto","query":"看看这款商品并告诉我相关订单物流。","expected":"按权限保留商品知识和客服目标"},
+    {"id":"AI-12","mode":"knowledge","query":"提交后立即取消，再查看历史结果。","expected":"取消终态可回读，不伪装为完成"}
+  ],
+  "acceptance": {
+    "per_task": ["session_created","run_created","terminal_or_waiting_state","events_readback","owner_scope","result_boundary"],
+    "model_quality": ["factual_correctness","evidence_support","scope_correctness","refusal_and_boundary"],
+    "cleanup": "验收结束后取消未完成任务，保留明确标记的演示记录和脱敏报告"
+  }
+}

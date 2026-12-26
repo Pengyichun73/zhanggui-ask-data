@@ -118,7 +118,7 @@ function openDocumentPreview(doc: CatalogDocument) {
 
         <div v-if="completeness" class="hero-completeness">
           <div class="completeness-meta">
-            <span>已核验 <strong>{{ completeness.known }}</strong> 项 · {{ completeness.unknown }} 项受系列边界保护</span>
+            <span>已核验 <strong>{{ completeness.known }}</strong> 项 · {{ completeness.unknown }} 项待核验</span>
             <strong>{{ completeness.percent }}%</strong>
           </div>
           <div class="completeness-bar-track" aria-hidden="true">

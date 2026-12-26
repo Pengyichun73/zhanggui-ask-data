@@ -30,7 +30,7 @@ watch(
 
 function qualityText(quality: CatalogSpecification['quality']) {
   if (quality === 'known') return '已核验'
-  if (quality === 'unknown') return '系列边界'
+  if (quality === 'unknown') return '待核验'
   return '不适用'
 }
 </script>
@@ -39,7 +39,7 @@ function qualityText(quality: CatalogSpecification['quality']) {
   <section class="section-card spec-card">
     <div class="spec-card-head">
       <h2>规格及依据</h2>
-      <p class="catalog-reading-note">未提供不等于不支持；点击「知识库原件」可在站内高亮核验原始手册依据。</p>
+      <p class="catalog-reading-note">暂无可核实数据不等于不支持；有来源时可在站内查看原始资料依据。</p>
     </div>
 
     <div
@@ -53,7 +53,7 @@ function qualityText(quality: CatalogSpecification['quality']) {
         <thead>
           <tr>
             <th>技术参数</th>
-            <th>资料给出的值</th>
+            <th>当前商品值</th>
             <th>来源与说明（双轨溯源）</th>
           </tr>
         </thead>
@@ -97,7 +97,7 @@ function qualityText(quality: CatalogSpecification['quality']) {
                 </p>
               </div>
               <span v-else class="spec-empty-source">
-                {{ item.quality === 'not_applicable' ? '该项不适用' : '没有已登记的确定资料' }}
+                {{ item.quality === 'not_applicable' ? '该商品不适用' : '暂无可核实数据' }}
               </span>
             </td>
           </tr>

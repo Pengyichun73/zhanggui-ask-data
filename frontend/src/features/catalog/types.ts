@@ -92,7 +92,7 @@ export interface CatalogMetadata { items: CatalogCategory[]; domains: CatalogDom
 export interface CatalogPage { items: CatalogSku[]; total: number; limit: number; offset: number }
 
 export function specLabel(item: CatalogSpecification): string {
-  if (item.quality !== 'known') return item.quality === 'unknown' ? '未提供' : '不适用'
+  if (item.quality !== 'known') return item.quality === 'unknown' ? '暂无可核实数据' : '该商品不适用'
   const value = typeof item.value === 'boolean' ? item.value ? '是' : '否' : item.value_type === 'number' && typeof item.value === 'string' && item.value.includes('.')
     ? item.value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(item.value)
   return item.canonical_unit ? `${value} ${item.canonical_unit}` : value

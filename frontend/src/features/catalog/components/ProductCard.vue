@@ -18,7 +18,7 @@ const summary = computed(() => {
     return {
       id: attribute.id,
       label: attribute.label,
-      text: spec ? specLabel(spec) : '未提供',
+      text: spec ? specLabel(spec) : '暂无可核实数据',
       unknown: !spec || spec.quality === 'unknown',
     }
   })
