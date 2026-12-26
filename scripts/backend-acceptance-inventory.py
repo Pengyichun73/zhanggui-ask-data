@@ -15,10 +15,10 @@ MODULES = {
     "M3": ("知识资料与入库", ["routes/knowledge.py", "routes/knowledge_uploads.py"]),
     "M4": ("文档恢复", ["routes/knowledge_recovery.py"]),
     "M5": ("经营问数", ["routes/analytics.py"]),
-    "M6": ("会话与任务", ["routes/platform.py"]),
+    "M6": ("会话与任务", ["routes/platform.py", "routes/workspace_intelligence.py"]),
     "M7": ("客服办理", []),
     "M8": ("管理治理", ["routes/admin.py", "routes/admin_reading.py", "routes/admin_proposals.py"]),
-    "M9": ("MCP 接入", ["routes/mcp.py"]),
+    "M9": ("MCP 接入", ["routes/mcp.py", "routes/mcp_external.py"]),
     "M10": ("媒体交付", ["media_router.py"]),
 }
 AI_CASES = {

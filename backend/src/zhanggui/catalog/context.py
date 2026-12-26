@@ -5,7 +5,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 
-from zhanggui.catalog.schemas import CatalogQuery, DocumentData, Identifier, SpecFilter, StrictModel
+from zhanggui.catalog.quality import readable_document
+from zhanggui.catalog.schemas import CatalogQuery, Identifier, SpecFilter, StrictModel
 from zhanggui.catalog.service import CatalogService, translate_catalog_error
 from zhanggui.core.errors import PlatformError
 from zhanggui.unified.contracts import request_hash
@@ -67,7 +68,7 @@ async def resolve_snapshot(session, context: CatalogContext) -> dict:
             raise ValueError("Stored context specification category mismatch")
         documents = defaultdict(list)
         for link in await service.repository.documents(identifiers):
-            checked = DocumentData.model_validate({field: getattr(link, field) for field in DocumentData.model_fields})
+            checked = readable_document(link)
             documents[link.sku_id].append({"id": checked.id, "document_id": checked.document_id, "revision_id": checked.revision_id,
                                          "title": checked.title, "confirmed": checked.confirmed, "basis": checked.basis})
         items = []

@@ -29,6 +29,7 @@ def run_command(arguments, *, source=None, timeout=30):
 def main():
     parser = argparse.ArgumentParser(description="本机后端验收；默认复用已保存的真实应用会话，不保存账号密码")
     parser.add_argument("--container", default="zhanggui-offline-api-1")
+    parser.add_argument("--inventory", type=Path, default=ROOT / "evaluation/backend/acceptance-v1.json")
     parser.add_argument("--output", type=Path, default=ROOT / ".deploy/backend-acceptance")
     parser.add_argument("--prompt-credentials", action="store_true")
     parser.add_argument("--end-session", action="store_true", help="验收后退出并删除保存的应用会话；默认保留至原有 8 小时有效期")
@@ -106,7 +107,7 @@ def main():
                                                "scope": lifecycle["scope"]}
                 report["checks"].extend(runtime["checks"])
                 report["checks"].append({"id": "source.api", "status": "passed" if runtime["source_sha256"] == report["source_sha256"] else "failed"})
-                inventory = json.loads((ROOT / "evaluation/backend/acceptance-v1.json").read_text(encoding="utf-8"))
+                inventory = json.loads(args.inventory.read_text(encoding="utf-8"))
                 expected = {operation["id"] for operation in inventory["http_operations"]}
                 actual = set(runtime["http_operations"])
                 report["checks"].append({"id": "openapi.source_parity", "status": "passed" if expected == actual else "failed",

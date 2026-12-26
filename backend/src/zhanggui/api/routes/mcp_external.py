@@ -2,10 +2,11 @@ import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
-from pydantic import BaseModel, Field, JsonValue, SecretStr
+from pydantic import Field, JsonValue, SecretStr
 from sqlalchemy import func, select
 
-from zhanggui.admin.authorization import request_access
+from zhanggui.mcp_client.client import validate_auth
+from zhanggui.mcp_client.ssrf import validate_endpoint
 from zhanggui.api.dependencies import get_owner_id, require_admin_permission
 from zhanggui.catalog.schemas import StrictModel
 from zhanggui.core.errors import PlatformError
@@ -34,7 +35,7 @@ Slug = Annotated[str, Field(pattern=r'^[a-z][a-z0-9_]{1,46}$')]
 class ToolChange(StrictModel):
     name: str = Field(min_length=1, max_length=128)
     enabled: bool
-    readonly: bool = True
+    readonly: bool = False
 
 
 class CreateServer(StrictModel):
@@ -76,11 +77,11 @@ def registry(request: Request):
     return ExternalMcpRegistry(request.app.state.session_factory, request.app.state.settings)
 
 
-class ImportJsonRequest(BaseModel):
+class ImportJsonRequest(StrictModel):
     mcpServers: dict[str, dict[str, Any]] = Field(min_length=1, max_length=20)
     auto_sync: bool = True
     allowed_roles: list[Literal['super_admin', 'platform_admin', 'catalog_admin', 'knowledge_admin', 'auditor', 'operations_reader', 'customer_user']] = Field(
-        default_factory=lambda: ['super_admin', 'platform_admin', 'customer_user'],
+        default_factory=lambda: ['super_admin', 'platform_admin'],
         min_length=1,
         max_length=7,
     )
@@ -97,12 +98,11 @@ def _normalize_slug(raw_name: str) -> str:
     return slug[:47]
 
 
-@router.post('/import-json', status_code=201)
-async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
-    reg = registry(request)
-    imported: list[dict[str, Any]] = []
-    errors: list[dict[str, str]] = []
+def prepare_import(payload, settings):
+    prepared = {}
     for raw_name, cfg in payload.mcpServers.items():
+        if not raw_name.strip() or len(raw_name) > 120:
+            raise ValueError()
         if not isinstance(cfg, dict):
             raise PlatformError('MCP_EXTERNAL_INVALID_JSON', f'服务 "{raw_name}" 配置必须为 JSON 对象。', 422)
         bad_keys = _FORBIDDEN_STDIO_KEYS.intersection(cfg.keys())
@@ -118,34 +118,36 @@ async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: s
         elif raw_type == 'sse':
             transport = 'sse'
         else:
-            raise PlatformError('MCP_EXTERNAL_UNSUPPORTED_TRANSPORT', f'服务 "{raw_name}" 不支持传输协议 "{raw_type}"，仅支持 streamable-http 或 sse。', 422)
+            raise PlatformError('MCP_EXTERNAL_UNSUPPORTED_TRANSPORT', f'服务 "{raw_name}" 不支持该传输协议，仅支持 streamable-http 或 sse。', 422)
 
+        if cfg.keys() - {'type', 'transport', 'url', 'headers', 'timeout_sec', 'timeout'} or ('type' in cfg and 'transport' in cfg) or ('timeout' in cfg and 'timeout_sec' in cfg):
+            raise ValueError()
         url = str(cfg.get('url') or '').strip()
         if not url:
             raise PlatformError('MCP_EXTERNAL_URL_REQUIRED', f'服务 "{raw_name}" 缺少有效的 HTTP/HTTPS url 字段。', 422)
 
-        headers = cfg.get('headers') if isinstance(cfg.get('headers'), dict) else {}
-        auth_type: Literal['none', 'bearer', 'api_key_header'] = 'none'
-        auth_header_name: str | None = None
-        secret: SecretStr | None = None
-        for hk, hv in headers.items():
-            if not isinstance(hk, str) or not isinstance(hv, str) or not hv.strip():
-                continue
-            if hk.lower() == 'authorization' and hv.strip().lower().startswith('bearer '):
-                auth_type = 'bearer'
-                secret = SecretStr(hv.strip()[7:].strip())
-                break
-            auth_type = 'api_key_header'
-            auth_header_name = hk.strip()
-            secret = SecretStr(hv.strip())
-            break
-
-        timeout_sec = cfg.get('timeout_sec') or cfg.get('timeout') or 15
-        try:
-            timeout_ms = max(1000, min(60000, int(float(timeout_sec) * 1000)))
-        except (TypeError, ValueError):
-            timeout_ms = 15000
-
+        headers = cfg.get('headers', {})
+        if not isinstance(headers, dict) or len(headers) > 1:
+            raise PlatformError('MCP_EXTERNAL_AUTH_INVALID', '每项服务仅支持一个凭据请求头。', 422)
+        auth_type, auth_header_name, secret = 'none', None, None
+        if headers:
+            header, token = next(iter(headers.items()))
+            if not isinstance(token, str) or not token.strip():
+                raise ValueError()
+            auth_type, auth_header_name = 'api_key_header', header
+            if header.lower() == 'authorization':
+                if not token.lower().startswith('bearer '):
+                    raise PlatformError('MCP_EXTERNAL_AUTH_INVALID', 'Authorization 仅支持 Bearer。', 422)
+                auth_type, auth_header_name, token = 'bearer', None, token[7:]
+            validate_auth(auth_type, auth_header_name, token)
+            if not token.strip() or '${' in token:
+                raise ValueError()
+            secret = SecretStr(token.strip())
+        validate_endpoint(settings, url)
+        seconds = cfg.get('timeout_sec', cfg.get('timeout', 15))
+        if type(seconds) not in (int, float) or not 1 <= seconds <= 60:
+            raise ValueError()
+        timeout_ms = int(seconds * 1000)
         create_req = CreateServer(
             slug=_normalize_slug(raw_name),
             display_name=raw_name.strip()[:120] or _normalize_slug(raw_name),
@@ -158,17 +160,36 @@ async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: s
             readonly_only=payload.readonly_only,
             timeout_ms=timeout_ms,
         )
+        if '__' in create_req.slug or create_req.slug in prepared:
+            raise PlatformError('MCP_EXTERNAL_SLUG_INVALID', '批次内服务标识重复或无效。', 422)
+        prepared[create_req.slug] = (raw_name, create_req)
+    return prepared.values()
+
+
+@router.post('/import-json', status_code=201)
+async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+    reg = registry(request)
+    imported: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    try:
+        prepared = prepare_import(payload, request.app.state.settings)
+    except (ValueError, TypeError, OverflowError):
+        raise PlatformError('MCP_EXTERNAL_INVALID_JSON', '请核对服务名称、地址、超时与凭据格式。', 422) from None
+    for raw_name, create_req in prepared:
         try:
             created = await reg.create(owner, create_req)
-            if payload.auto_sync and isinstance(created, dict) and created.get('id'):
-                try:
-                    created = await reg.sync(owner, str(created['id']))
-                except Exception as sync_err:
-                    errors.append({'name': raw_name, 'stage': 'sync', 'message': getattr(sync_err, 'message', str(sync_err))})
-            imported.append(created)
-        except Exception as err:
-            errors.append({'name': raw_name, 'stage': 'create', 'message': getattr(err, 'message', str(err))})
-
+        except Exception as failure:
+            message = failure.message if isinstance(failure, PlatformError) else '创建未完成，请回读服务列表。'
+            errors.append({'name': raw_name, 'stage': 'create', 'message': message})
+            continue
+        if payload.auto_sync:
+            try:
+                created = await reg.sync(owner, created['id'])
+                if created['health_status'] != 'healthy':
+                    errors.append({'name': raw_name, 'stage': 'sync', 'message': created['last_error'] or '同步失败'})
+            except Exception:
+                errors.append({'name': raw_name, 'stage': 'sync', 'message': '已创建，请在服务列表重试同步。'})
+        imported.append(created)
     return {'imported': imported, 'errors': errors}
 
 

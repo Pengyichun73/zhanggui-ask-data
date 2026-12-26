@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import DocumentLink, Sku, SpecAttribute, SpecEvidenceAnchor, SpecValue
 from zhanggui.catalog.schemas import vendor_url
+from zhanggui.catalog.quality import readable_document
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.ingestion.artifacts import source_path
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
@@ -228,7 +229,7 @@ async def list_sku_documents_with_access(
                 "basis": item.basis,
                 "archive_state": access["archive_state"],
                 "original_available": access["original_available"],
-                "confirmed": item.confirmed,
+                "confirmed": readable_document(item).confirmed,
                 "document_id": access["document_id"],
                 "sha256": access["sha256"],
                 "page_count": access["page_count"],

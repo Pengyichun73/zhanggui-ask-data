@@ -277,7 +277,8 @@ async def run():
                 JOIN catalog_spec_values v ON v.sku_id=s.id AND v.quality='known'
                 JOIN catalog_spec_attributes a ON a.id=v.attribute_id
                     AND a.category_id=p.category_id AND a.comparable=1
-                WHERE v.source_title IS NOT NULL AND v.source_title<>'' AND EXISTS (
+                WHERE LENGTH(v.source_title)>0 AND LENGTH(v.source_excerpt)>0
+                  AND (LENGTH(v.source_url)>0 OR LENGTH(v.source_document_sha256)>0) AND EXISTS (
                     SELECT 1 FROM catalog_skus other
                     JOIN catalog_products other_product ON other_product.id=other.product_id
                     JOIN catalog_spec_values other_value ON other_value.sku_id=other.id

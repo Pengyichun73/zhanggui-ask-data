@@ -72,15 +72,15 @@ async def open_session(settings, server):
     timeout = max(1, min(int(server.timeout_ms or 15000), 60000)) / 1000
     headers = headers_for(settings, server)
     async with asyncio.timeout(timeout):
-        async with httpx2.AsyncClient(transport=ValidatedTransport(settings, server.endpoint_url), headers=headers, timeout=timeout, trust_env=False, follow_redirects=False) as http:
+        async with httpx2.AsyncClient(transport=ValidatedTransport(settings, server.endpoint_url), headers=headers, timeout=timeout + 1, trust_env=False, follow_redirects=False) as http:
             if server.transport == 'sse':
                 def factory(**kwargs):
-                    return httpx2.AsyncClient(transport=ValidatedTransport(settings, server.endpoint_url), timeout=timeout, trust_env=False, follow_redirects=False, **{key: value for key, value in kwargs.items() if key in {'headers', 'auth'}})
-                connection = sse_client(server.endpoint_url, headers=headers, timeout=timeout, sse_read_timeout=timeout, httpx_client_factory=factory)
+                    return httpx2.AsyncClient(transport=ValidatedTransport(settings, server.endpoint_url), timeout=timeout + 1, trust_env=False, follow_redirects=False, **{key: value for key, value in kwargs.items() if key in {'headers', 'auth'}})
+                connection = sse_client(server.endpoint_url, headers=headers, timeout=timeout + 1, sse_read_timeout=timeout + 1, httpx_client_factory=factory)
             else:
                 connection = streamable_http_client(server.endpoint_url, http_client=http)
             async with connection as streams:
-                async with ClientSession(*streams, read_timeout_seconds=timeout) as session:
+                async with ClientSession(*streams) as session:
                     await session.initialize()
                     yield session
 
@@ -114,8 +114,8 @@ def tool_snapshot(tool):
     if not isinstance(schema, dict) or len(json.dumps(schema).encode()) > 32768:
         raise PlatformError('MCP_EXTERNAL_TOOLS_INVALID', '工具参数定义无效或过大。', 422)
     return {'name': str(tool.name)[:128], 'description': str(tool.description or '')[:1000], 'input_schema': schema,
-            'read_only_hint': getattr(annotations, 'readOnlyHint', False) is True,
-            'destructive_hint': getattr(annotations, 'destructiveHint', True) is not False,
+            'read_only_hint': getattr(annotations, 'read_only_hint', False) is True,
+            'destructive_hint': getattr(annotations, 'destructive_hint', True) is not False,
             'enabled': False, 'admin_readonly': False}
 
 

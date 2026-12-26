@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from zhanggui.admin.proposal_schemas import CreateProposal, LabelCommand, ResolveProposal
+from zhanggui.admin.proposal_schemas import CreateLabelProposal, LabelCommand, ResolveProposal
 from zhanggui.admin.proposals import draft_label, view
 from zhanggui.core.errors import PlatformError
 
@@ -23,12 +23,12 @@ def payload(**overrides):
 ])
 def test_proposal_rejects_unsupported_or_unsafe_input(overrides):
     with pytest.raises(ValidationError):
-        CreateProposal(**payload(**overrides))
+        CreateLabelProposal(**payload(**overrides))
 
 
 def test_fifty_explicit_targets_are_sorted_without_model_selected_targets():
     targets = ['sku-' + str(index) for index in range(50)]
-    value = CreateProposal(**payload(sku_ids=list(reversed(targets))))
+    value = CreateLabelProposal(**payload(sku_ids=list(reversed(targets))))
     assert value.sku_ids == sorted(targets)
 
 
@@ -49,7 +49,7 @@ async def test_model_output_cannot_change_command_content_or_targets(monkeypatch
     model = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(text=response)))
     monkeypatch.setattr('zhanggui.admin.proposals.build_llm', lambda settings: model)
     with pytest.raises(PlatformError) as caught:
-        await draft_label(SimpleNamespace(), CreateProposal(**payload()))
+        await draft_label(SimpleNamespace(), CreateLabelProposal(**payload()))
     assert caught.value.code == 'ADMIN_PROPOSAL_INVALID'
     assert model.ainvoke.await_count == 1
 
@@ -60,7 +60,7 @@ async def test_prompt_injection_stays_literal_label_data(monkeypatch):
     command = LabelCommand(command_type='catalog.variant_label.set', variant_label=label)
     model = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(text=command.model_dump_json())))
     monkeypatch.setattr('zhanggui.admin.proposals.build_llm', lambda settings: model)
-    assert await draft_label(SimpleNamespace(), CreateProposal(**payload(variant_label=label))) == command.model_dump()
+    assert await draft_label(SimpleNamespace(), CreateLabelProposal(**payload(variant_label=label))) == command.model_dump()
     assert model.ainvoke.call_args.args[0][1][1] == command.model_dump_json()
 
 
@@ -69,7 +69,7 @@ async def test_cancellation_does_not_become_model_failure(monkeypatch):
     model = SimpleNamespace(ainvoke=AsyncMock(side_effect=asyncio.CancelledError))
     monkeypatch.setattr('zhanggui.admin.proposals.build_llm', lambda settings: model)
     with pytest.raises(asyncio.CancelledError):
-        await draft_label(SimpleNamespace(), CreateProposal(**payload()))
+        await draft_label(SimpleNamespace(), CreateLabelProposal(**payload()))
 
 
 def test_first_response_matches_mysql_second_precision_replay():

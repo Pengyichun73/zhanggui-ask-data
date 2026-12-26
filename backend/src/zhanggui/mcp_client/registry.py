@@ -1,11 +1,10 @@
-import asyncio
 import json
 import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from zhanggui.admin.authorization import require_transaction_permission
+from zhanggui.mcp_client.policy import readonly_tool
 from zhanggui.core.errors import PlatformError
 from zhanggui.mcp_client.client import discover_tools, validate_auth
 from zhanggui.mcp_client.access import active_access
@@ -57,7 +56,7 @@ class ExternalMcpRegistry:
             await self.require(session, owner)
             total = await session.scalar(select(func.count()).select_from(ExternalMcpServer))
             rows = list(await session.scalars(select(ExternalMcpServer).order_by(ExternalMcpServer.created_at.desc(), ExternalMcpServer.id).offset(offset).limit(limit)))
-            return {'items': [view(row) for row in rows], 'total': int(total or 0), 'offset': offset, 'limit': limit}
+            return {'items': [view(row, include_tools=True) for row in rows], 'total': int(total or 0), 'offset': offset, 'limit': limit}
 
     async def get(self, session, identifier, *, lock=False):
         statement = select(ExternalMcpServer).where(ExternalMcpServer.id == identifier)
@@ -112,6 +111,8 @@ class ExternalMcpRegistry:
                         raise PlatformError('MCP_EXTERNAL_TOOL_INVALID', '只能调整已同步的外部工具。', 422)
                     current[change.name]['enabled'] = change.enabled
                     current[change.name]['admin_readonly'] = change.readonly
+                    if change.enabled and not readonly_tool(current[change.name], row.readonly_only):
+                        raise PlatformError('MCP_EXTERNAL_WRITE_BLOCKED', '仅能批准明确只读且无破坏性的工具。', 422)
                 row.cached_tools_json = json.dumps(list(current.values()), ensure_ascii=False)
             if payload.endpoint_url or payload.transport or payload.auth_type or payload.secret or payload.auth_header_name:
                 row.health_status, row.cached_tools_json = 'unknown', '[]'
@@ -168,7 +169,7 @@ class ExternalMcpRegistry:
             if not allowed.intersection(roles_of(row)):
                 continue
             for tool in tools_of(row):
-                if tool.get('enabled') is True:
+                if tool.get('enabled') is True and readonly_tool(tool, row.readonly_only):
                     result.append({'server_id': row.id, 'slug': row.slug, 'display_name': row.display_name, **tool,
                                    'namespaced_name': f"ext__{row.slug}__{tool['name']}", 'readonly_only': row.readonly_only})
         return result

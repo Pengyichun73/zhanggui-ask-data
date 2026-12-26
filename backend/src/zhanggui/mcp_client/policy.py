@@ -5,7 +5,7 @@ from html import escape
 
 from zhanggui.core.errors import PlatformError
 
-NAMESPACE = re.compile(r'^ext__([a-z][a-z0-9_]{1,46})__([A-Za-z][A-Za-z0-9_.-]{0,127})$')
+NAMESPACE = re.compile(r'^ext__([a-z][a-z0-9_]{1,46}?)__([A-Za-z][A-Za-z0-9_.-]{0,127})$')
 MAX_RESULT_BYTES = 32 * 1024
 
 

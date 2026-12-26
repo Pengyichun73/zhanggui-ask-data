@@ -7,9 +7,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import SpecAttribute, SpecValue
-from zhanggui.catalog.quality import readable_specification
+from zhanggui.catalog.quality import readable_document, readable_sku, readable_specification
 from zhanggui.catalog.repository import CatalogRepository
-from zhanggui.catalog.schemas import AttributeData, CatalogQuery, SkuData, SpecFilter, ValueData, vendor_url
+from zhanggui.catalog.schemas import AttributeData, CatalogQuery, SpecFilter, ValueData, vendor_url
 from zhanggui.core.errors import PlatformError
 
 
@@ -74,7 +74,7 @@ class CatalogService:
     @staticmethod
     def card(row, specifications, document_count):
         sku, product, category = row
-        checked = SkuData.model_validate({field: getattr(sku, field) for field in SkuData.model_fields})
+        checked = readable_sku(sku)
         return {"sku_id": sku.id, "name": product.name, "brand": product.brand, "model_code": sku.model_code,
                 "category_id": category.id, "category_name": category.name, "catalog_version": sku.catalog_version,
                 "image_path": checked.image_path, "image_source_url": checked.image_source_url, "image_license": checked.image_license,
@@ -171,7 +171,7 @@ class CatalogService:
             raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
         return {"items": [{"id": item.id, "title": item.title, "source_url": vendor_url(item.source_url),
                            "basis": item.basis, "archive_state": "linked_unchecked" if item.document_id else "unlinked",
-                           "original_available": False, "confirmed": item.confirmed} for item in await self.repository.documents([identifier])]}
+                           "original_available": False, "confirmed": readable_document(item).confirmed} for item in await self.repository.documents([identifier])]}
 
 
 def translate_catalog_error(error: Exception) -> PlatformError:

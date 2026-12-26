@@ -9,6 +9,9 @@ from zhanggui.core.errors import PlatformError
 def test_only_exact_requirement_post_allows_anonymous(monkeypatch):
     settings = SimpleNamespace(
         app_auth_enabled=True,
+        app_auth_session_ttl_seconds=86400,
+        app_auth_session_max_lifetime_seconds=604800,
+        app_auth_session_cache_ttl_seconds=300,
         app_auth_origins='http://testserver',
         app_auth_require_gateway=False,
     )

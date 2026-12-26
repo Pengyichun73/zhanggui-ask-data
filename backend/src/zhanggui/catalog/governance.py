@@ -39,7 +39,7 @@ async def governance_page(session, settings, offset):
     ).where(DocumentLink.sku_id.in_(ids)).order_by(DocumentLink.id)
     for link, current, status, collection, model, available in (await session.execute(statement)).all():
         if link.document_id is None:
-            usable = bool(link.confirmed)
+            usable = False
         else:
             usable = bool(link.confirmed and current and current == link.revision_id and available and status == 'published'
                           and collection == settings.knowledge_ingest_collection and model == settings.knowledge_embedding_model)

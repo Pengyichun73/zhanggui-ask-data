@@ -31,7 +31,7 @@ async def test_catalog_write_reloads_warmed_detail(monkeypatch, operation):
 async def test_proposal_confirmation_reloads_warmed_catalog(monkeypatch):
     cache = CacheService()
     await cache.get_or_set("catalog:sku:demo", 120, AsyncMock(return_value={"variant_label": "before"}))
-    service = SimpleNamespace(resolve=AsyncMock(return_value={"status": "confirmed"}))
+    service = SimpleNamespace(resolve=AsyncMock(return_value={"status": "confirmed", "command_type": "catalog.variant_label.set"}))
     monkeypatch.setattr(admin_proposals, "service", lambda *arguments: service)
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cache=cache)))
     await admin_proposals.confirm("a" * 32, SimpleNamespace(), request, "owner")

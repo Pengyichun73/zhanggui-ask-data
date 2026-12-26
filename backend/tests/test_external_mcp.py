@@ -101,6 +101,7 @@ async def test_real_protocol(protocol_server):
     tools = await discover_tools(config, protocol_server)
     assert {tool['name'] for tool in tools} == {'lookup', 'slow'}
     assert all(not tool['enabled'] and not tool['admin_readonly'] for tool in tools)
+    assert all(readonly_tool({**tool, 'admin_readonly': True}, True) for tool in tools)
     async with open_session(config, protocol_server) as client:
         result = result_payload(await client.call_tool('lookup', {'value': 'accepted'}))
     assert not result['is_error']
@@ -111,9 +112,13 @@ async def test_real_protocol(protocol_server):
 async def test_total_timeout(protocol_server):
     protocol_server.timeout_ms = 1000
     started = time.monotonic()
-    with pytest.raises((TimeoutError, ExceptionGroup)):
+    with pytest.raises((TimeoutError, ExceptionGroup)) as caught:
         async with open_session(settings(), protocol_server) as client:
             await client.call_tool('slow', {})
+    if isinstance(caught.value, ExceptionGroup):
+        import httpx2
+        assert caught.value.subgroup((TimeoutError, httpx2.TimeoutException))
+    assert time.monotonic() - started >= 0.8
     assert time.monotonic() - started < 3
 
 
@@ -123,3 +128,84 @@ async def test_cross_origin_transport_denied():
     async with ValidatedTransport(settings(), 'https://example.com/mcp') as transport:
         with pytest.raises(PlatformError):
             await transport.handle_async_request(httpx2.Request('GET', 'https://other.example/mcp'))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('invalid', [
+    {'command': 'local'}, {'url': 'https://example.com', 'timeout': False},
+    {'url': 'https://example.com', 'headers': {'X-One': 'first', 'X-Two': 'second'}},
+    {'url': 'https://example.com', 'headers': {'Authorization': 'Bearer ${UNRESOLVED}'}},
+])
+async def test_invalid_batch_has_no_writes(invalid, monkeypatch):
+    from unittest.mock import AsyncMock
+    from zhanggui.api.routes import mcp_external as routes
+    repository = AsyncMock()
+    monkeypatch.setattr(routes, 'registry', lambda request: repository)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings())))
+    payload = routes.ImportJsonRequest(mcpServers={'valid': {'url': 'https://example.com'}, 'bad': invalid})
+    with pytest.raises(PlatformError) as failure:
+        await routes.import_mcp_json(payload, request, 'admin')
+    assert failure.value.status_code == 422
+    repository.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_isolated_registry_protocol(protocol_server, monkeypatch):
+    import os
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from zhanggui.api.routes import mcp_external as routes
+    from zhanggui.mcp_client import registry, executor
+    from zhanggui.mcp_client.models import ExternalMcpServer, ExternalMcpAuditLog
+    port = os.getenv('ISOLATED_MCP_TEST_PORT')
+    if not port:
+        pytest.skip('requires disposable MySQL on loopback')
+    engine = create_async_engine(f'mysql+asyncmy://root@127.0.0.1:{int(port)}/isolated_mcp_test')
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    config = settings(mcp_external_enabled=True, cache_backend='memory')
+    async def access(session, owner, **kwargs):
+        return {'roles': ['super_admin']}
+    monkeypatch.setattr(registry, 'active_access', access)
+    monkeypatch.setattr(executor, 'active_access', access)
+    async with engine.begin() as connection:
+        for model in (ExternalMcpServer, ExternalMcpAuditLog):
+            await connection.run_sync(model.__table__.create)
+    try:
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=config, session_factory=sessions)))
+        repo = registry.ExternalMcpRegistry(sessions, config)
+        service = {'url': protocol_server.endpoint_url, 'type': protocol_server.transport}
+        with pytest.raises(PlatformError):
+            await routes.import_mcp_json(routes.ImportJsonRequest(mcpServers={'demo-one': service, 'demo_one': service}), request, 'admin')
+        assert (await repo.list('admin'))['total'] == 0
+        batch = routes.ImportJsonRequest(mcpServers={'fixture': service})
+        result = await routes.import_mcp_json(batch, request, 'admin')
+        assert not result['errors']
+        row, = result['imported']
+        assert row['health_status'] == 'healthy' and not row['enabled']
+        assert not await repo.enabled_tools(['super_admin'])
+        mixed = routes.ImportJsonRequest(mcpServers={'fixture': service, 'offline': {'url': 'http://127.0.0.1:1/mcp'}})
+        partial = await routes.import_mcp_json(mixed, request, 'admin')
+        assert [error['stage'] for error in partial['errors']] == ['create', 'sync']
+        assert partial['imported'][0]['health_status'] == 'degraded'
+        async def approve(version, enabled):
+            return await repo.update('admin', row['id'], routes.UpdateServer(expected_version=version, enabled=True,
+                tools=[routes.ToolChange(name='lookup', enabled=enabled, readonly=enabled)]))
+        approved = await approve(row['version'], True)
+        tool, = await repo.enabled_tools(['super_admin'])
+        assert not await repo.enabled_tools(['customer_user'])
+        client = executor.ExternalMcpExecutor(sessions, config)
+        async def invoke():
+            return await client.call(owner='admin', namespaced_name=tool['namespaced_name'], arguments={'value': 'accepted'})
+        assert 'accepted' in (await invoke())['output']
+        await approve(approved['version'], False)
+        assert not await repo.enabled_tools(['super_admin'])
+        with pytest.raises(PlatformError) as failure:
+            await invoke()
+        assert failure.value.code == 'MCP_EXTERNAL_TOOL_DISABLED'
+        async with sessions() as session:
+            assert sorted(await session.scalars(select(ExternalMcpAuditLog.outcome))) == ['blocked_policy', 'completed']
+    finally:
+        async with engine.begin() as connection:
+            for model in (ExternalMcpAuditLog, ExternalMcpServer):
+                await connection.run_sync(model.__table__.drop)
+        await engine.dispose()
