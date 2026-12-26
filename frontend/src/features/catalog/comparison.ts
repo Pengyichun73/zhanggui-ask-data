@@ -1,4 +1,4 @@
-import { specLabel, type CatalogDetail, type CatalogSpecification, type SpecFilter } from './types'
+import { specLabel, type CatalogDetail, type CatalogSemanticTag, type CatalogSpecification, type SpecFilter } from './types'
 
 export function scaledDecimal(value: unknown) {
   if (typeof value !== 'string' || !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(value)) return null
@@ -48,11 +48,72 @@ export interface ComparisonRow {
   values: { text: string; missing?: boolean; spec?: CatalogSpecification }[]
 }
 
+const KEY_CONSOLIDATION: Record<string, string> = {
+  sports_weight: 'weight',
+  clothing_size: 'size',
+  gear_dimensions: 'dimensions',
+  router_dimensions: 'dimensions',
+  furniture_dimensions: 'dimensions',
+  gear_material: 'material',
+  furniture_material: 'material',
+}
+
+const VALUE_SYNONYM_MAP: Record<string, string> = {
+  nbr: 'nbr_nitrile_rubber',
+  丁腈橡胶: 'nbr_nitrile_rubber',
+  nbr丁腈橡胶: 'nbr_nitrile_rubber',
+  高密度nbr: 'nbr_nitrile_rubber',
+  高密度nbr丁腈橡胶: 'nbr_nitrile_rubber',
+  tpe: 'tpe_elastomer',
+  热塑性弹性体: 'tpe_elastomer',
+  goretex: 'gore_tex',
+  gtx: 'gore_tex',
+  碳板: 'carbon_plate',
+  全掌碳板: 'carbon_plate',
+  碳纤维板: 'carbon_plate',
+  碳纤维推进板: 'carbon_plate',
+}
+
 function normalizeAttrKey(spec: CatalogSpecification): string {
-  // Align attributes across categories by canonical key or normalized label
+  // Align attributes across categories by consolidated canonical key or normalized label
   const key = (spec.key || '').trim().toLowerCase()
+  if (key) return KEY_CONSOLIDATION[key] ?? key
   const label = (spec.label || '').trim().toLowerCase()
-  return key || label || spec.id
+  return label || spec.id
+}
+
+function normalizeTextValueForCompare(spec: CatalogSpecification): string {
+  const raw = String(spec.value ?? '').trim()
+  if (!raw) return ''
+  // Thickness / length single value: "10 mm" vs "1.0 cm"
+  const mLen = raw.match(/^(\d+(?:\.\d+)?)\s*(mm|毫米|cm|厘米)$/i)
+  if (mLen) {
+    const num = Number(mLen[1])
+    const u = mLen[2].toLowerCase()
+    const mm = u === 'cm' || u === '厘米' ? Math.round(num * 1000) / 100 : Math.round(num * 100) / 100
+    return `len_mm:${mm}`
+  }
+  // Dimensions: "180 × 60 cm" vs "1800×600mm"
+  const mDim = raw.match(/^(\d+(?:\.\d+)?)\s*[×xX*＊]\s*(\d+(?:\.\d+)?)(?:\s*[×xX*＊]\s*(\d+(?:\.\d+)?))?\s*(mm|毫米|cm|厘米)$/i)
+  if (mDim) {
+    const nums = [Number(mDim[1]), Number(mDim[2])]
+    if (mDim[3]) nums.push(Number(mDim[3]))
+    const u = mDim[4].toLowerCase()
+    const inMm = u === 'cm' || u === '厘米' ? nums.map(n => Math.round(n * 100) / 10) : nums.map(n => Math.round(n * 10) / 10)
+    return `dim_mm:${inMm.join('x')}`
+  }
+  // Weight: "920 g" vs "0.92 kg"
+  const mMass = raw.replace(/,/g, '').match(/^(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克)$/i)
+  if (mMass) {
+    const num = Number(mMass[1])
+    const u = mMass[2].toLowerCase()
+    const g = u === 'kg' || u === '千克' || u === '公斤' ? Math.round(num * 100000) / 100 : Math.round(num * 100) / 100
+    return `mass_g:${g}`
+  }
+  // Material / value synonym normalization
+  const compact = raw.toLowerCase().replace(/[\s\-_/·・()（）【】\[\]]+/g, '')
+  if (VALUE_SYNONYM_MAP[compact]) return `syn:${VALUE_SYNONYM_MAP[compact]}`
+  return `text:${compact}`
 }
 
 export function compareSpecifications(details: CatalogDetail[]): { reason: string; rows: ComparisonRow[] } {
@@ -90,7 +151,11 @@ export function compareSpecifications(details: CatalogDetail[]): { reason: strin
       status = 'incomparable'
     } else {
       const values = specsBySku.map(spec =>
-        spec!.value_type === 'number' ? numeric(spec!) : `${spec!.value_type}:${spec!.value}`,
+        spec!.value_type === 'number'
+          ? numeric(spec!)
+          : spec!.value_type === 'text'
+            ? normalizeTextValueForCompare(spec!)
+            : `${spec!.value_type}:${spec!.value}`,
       )
       if (values.some(value => value === undefined)) status = 'incomparable'
       else if (rep.value_type === 'number' && new Set(values.map(value => value!.split(':')[0])).size > 1) status = 'incomparable'
@@ -128,4 +193,34 @@ export function compareSpecifications(details: CatalogDetail[]): { reason: strin
     reason: rows.length ? '' : '当前所选型号均暂无已核实或大模型识别的规格属性，无法生成对比表。',
     rows,
   }
+}
+
+export interface SemanticTagComparison {
+  hasAny: boolean
+  common: CatalogSemanticTag[]
+  bySku: { sku_id: string; name: string; unique: CatalogSemanticTag[] }[]
+}
+
+export function compareSemanticTags(details: CatalogDetail[]): SemanticTagComparison {
+  if (details.length < 2) return { hasAny: false, common: [], bySku: [] }
+  const sets = details.map(item => new Map((item.semantic_tags ?? []).map(t => [t.tag_key, t])))
+  const hasAny = sets.some(s => s.size > 0)
+  if (!hasAny) return { hasAny: false, common: [], bySku: [] }
+
+  const common: CatalogSemanticTag[] = []
+  const commonKeys = new Set<string>()
+  for (const [key, tag] of sets[0].entries()) {
+    if (sets.every(s => s.has(key))) {
+      common.push(tag)
+      commonKeys.add(key)
+    }
+  }
+
+  const bySku = details.map((item, idx) => ({
+    sku_id: item.sku_id,
+    name: item.name,
+    unique: [...sets[idx].values()].filter(t => !commonKeys.has(t.tag_key)),
+  }))
+
+  return { hasAny, common, bySku }
 }

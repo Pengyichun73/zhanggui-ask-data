@@ -18,7 +18,7 @@ const summary = computed(() => {
     return {
       id: attribute.id,
       label: attribute.label,
-      text: spec ? specLabel(spec) : '未提供',
+      text: spec ? specLabel(spec) : '暂无可核实数据',
       unknown: !spec || spec.quality === 'unknown',
     }
   })
@@ -75,6 +75,16 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
       <h2 class="card-title">
         <button type="button" @click="$emit('preview', sku.sku_id)">{{ sku.name }}</button>
       </h2>
+
+      <div v-if="sku.semantic_tags?.length" class="card-semantic-tags">
+        <span
+          v-for="tag in sku.semantic_tags.slice(0, 3)"
+          :key="tag.tag_key"
+          :class="['card-sem-pill', `is-${tag.tag_group}`]"
+        >
+          {{ tag.display_label }}
+        </span>
+      </div>
 
       <dl class="spec-list">
         <div v-for="item in summary" :key="item.id" class="spec-row">
@@ -389,4 +399,22 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 .card-detail-link:hover .detail-arrow {
   transform: translateX(2px);
 }
+.card-semantic-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: -2px;
+}
+.card-sem-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+}
+.card-sem-pill.is-feature { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.card-sem-pill.is-scene { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.card-sem-pill.is-accessory { background: #fffbeb; border-color: #fde68a; color: #b45309; }
 </style>

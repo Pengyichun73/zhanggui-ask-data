@@ -75,10 +75,17 @@ CANONICAL_DEFINITIONS: tuple[CanonicalAttrDef, ...] = (
         "操作系统", "系统", "OS", "预装系统", "兼容操作系统", "鸿蒙", "Windows", "Android", "macOS", "Linux",
     )),
     CanonicalAttrDef("weight", "重量", "digital_pc", "number", "g", (
-        "重量", "机身重量", "净重", "整机重量", "裸机重量", "单机重量", "克重",
+        "重量", "机身重量", "净重", "整机重量", "裸机重量", "单机重量", "克重", "自重", "裸重", "实测重量",
     )),
-    CanonicalAttrDef("dimensions", "产品尺寸", "digital_pc", "text", "mm", (
-        "产品尺寸", "机身尺寸", "外形尺寸", "三围", "长宽高", "厚度", "体积",
+    CanonicalAttrDef("dimensions", "产品尺寸", "digital_pc", "text", "cm", (
+        "产品尺寸", "机身尺寸", "外形尺寸", "三围", "长宽高", "体积", "垫面尺寸", "展开尺寸", "平铺尺寸", "长宽",
+    )),
+    CanonicalAttrDef("thickness", "厚度", "general", "number", "mm", (
+        "厚度", "厚", "加厚", "垫厚", "厚度规格", "薄厚", "板厚", "壁厚", "机身厚度", "表壳厚度", "垫面厚度",
+    )),
+    CanonicalAttrDef("material", "材质", "general", "text", None, (
+        "材质", "主体材质", "材料", "面料", "面料与工艺", "橡胶材质", "丁腈橡胶", "NBR", "TPE", "天然橡胶",
+        "拍框材质", "球皮材质", "骨架材质", "碳素", "主材质",
     )),
     CanonicalAttrDef("print_resolution", "打印/扫描分辨率", "digital_pc", "text", "dpi", (
         "打印分辨率", "扫描分辨率", "打印/扫描分辨率", "打印速度", "复印速度", "DPI",
@@ -140,8 +147,8 @@ CANONICAL_DEFINITIONS: tuple[CanonicalAttrDef, ...] = (
         "脚长", "号型", "尺寸码", "拍柄围", "球号",
     )),
     CanonicalAttrDef("sports_weight", "重量", "sports", "number", "g", (
-        "重量", "单只重量", "单鞋重量", "鞋重", "净重", "整机重量", "表身重量", "空拍重量", "球重", "克重",
-        "含表带重量", "轻量化",
+        "重量", "单只重量", "单鞋重量", "鞋重", "净重", "自重", "整机重量", "表身重量", "空拍重量", "球重", "克重",
+        "含表带重量", "含配件重量", "裸重",
     )),
     CanonicalAttrDef("midsole_tech", "中底科技", "sports", "text", None, (
         "中底科技", "中底", "缓震科技", "中底材料", "泡棉", "碳板", "推进板", "抗扭片", "气垫", "回弹科技",
@@ -164,8 +171,8 @@ CANONICAL_DEFINITIONS: tuple[CanonicalAttrDef, ...] = (
     CanonicalAttrDef("wearable_battery", "电池续航", "sports", "text", None, (
         "电池续航", "续航", "续航时间", "待机时间", "GPS续航", "播放时长", "快充", "充电方式",
     )),
-    CanonicalAttrDef("gear_dimensions", "尺寸/容量", "sports", "text", None, (
-        "尺寸/容量", "尺寸", "容量", "容积", "升数", "厚度", "长度", "拍长", "圆周", "展开尺寸", "收纳尺寸",
+    CanonicalAttrDef("gear_dimensions", "尺寸/容量", "sports", "text", "cm", (
+        "尺寸/容量", "尺寸", "垫面尺寸", "展开尺寸", "收纳尺寸", "平铺尺寸", "容量", "容积", "升数", "长度", "拍长", "圆周",
     )),
     CanonicalAttrDef("gear_material", "材质", "sports", "text", None, (
         "材质", "主体材质", "面料", "面料与工艺", "拍框材质", "球皮材质", "骨架材质", "丁腈橡胶", "NBR", "碳素",
@@ -350,56 +357,327 @@ CATEGORY_TO_DOMAIN: dict[str, str] = {
 }
 
 
-def resolve_canonical_key(raw_key: str, category_id: str | None = None) -> tuple[CanonicalAttrDef | None, str]:
-    """L1 deterministic lookup: domain-first exact alias, then global exact alias, then substring containment."""
+# Cross-domain canonical key consolidation map for unified comparison & extraction.
+KEY_CONSOLIDATION_MAP: dict[str, str] = {
+    "sports_weight": "weight",
+    "clothing_size": "size",
+    "gear_dimensions": "dimensions",
+    "router_dimensions": "dimensions",
+    "furniture_dimensions": "dimensions",
+    "gear_material": "material",
+    "furniture_material": "material",
+}
+
+
+def consolidate_canonical_key(canonical_key: str) -> str:
+    """Map cross-domain duplicate canonical keys to a single unified comparison key."""
+    return KEY_CONSOLIDATION_MAP.get(canonical_key, canonical_key)
+
+
+def get_canonical_def(canonical_key: str) -> CanonicalAttrDef | None:
+    return _CANONICAL_BY_KEY.get(canonical_key) or _CANONICAL_BY_KEY.get(consolidate_canonical_key(canonical_key))
+
+
+# Chinese multi-POS & modifier stripping rules (adjective/verb/noun prefix/suffix noise).
+_POS_PREFIX_RE = re.compile(
+    r"^(?:该商品的?|本品的?|产品的?|商品的?|垫面|表面|机身|整机|单只|单鞋|官方|标称|实测|参考|大约|大概|约|采用|使用|配备)+"
+)
+_POS_SUFFIX_RE = re.compile(
+    r"(?:参数|规格|数值|指标|大小|多少|左右|约|大约|情况|说明)+$"
+)
+_SHORT_STEM_MAP: dict[str, str] = {
+    "厚": "thickness",
+    "加厚": "thickness",
+    "薄厚": "thickness",
+    "重": "weight",
+    "自重": "weight",
+    "净重": "weight",
+    "裸重": "weight",
+    "单重": "weight",
+    "克重": "weight",
+    "长宽": "dimensions",
+    "长宽高": "dimensions",
+    "码": "size",
+    "号": "size",
+    "材质": "material",
+    "材料": "material",
+}
+
+
+def strip_pos_modifiers(raw: str) -> str:
+    """Normalize Chinese multi-POS phrases (e.g. '垫面厚度约' -> '厚度', '自重' -> '自重')."""
+    norm = normalize_alias_text(raw)
+    if not norm:
+        return ""
+    if norm in _SHORT_STEM_MAP:
+        return norm
+    stripped = _POS_PREFIX_RE.sub("", norm)
+    stripped = _POS_SUFFIX_RE.sub("", stripped)
+    return stripped or norm
+
+
+def resolve_canonical_key(
+    raw_key: str,
+    category_id: str | None = None,
+    *,
+    consolidate: bool = True,
+) -> tuple[CanonicalAttrDef | None, str]:
+    """L1 deterministic lookup: exact alias -> POS-stripped alias -> substring containment."""
     norm = normalize_alias_text(raw_key)
     if not norm:
         return None, "unmatched"
     domain = CATEGORY_TO_DOMAIN.get(category_id or "", None)
+
+    def _finish(defn: CanonicalAttrDef, method: str) -> tuple[CanonicalAttrDef, str]:
+        if consolidate:
+            unified_key = consolidate_canonical_key(defn.canonical_key)
+            unified_def = _CANONICAL_BY_KEY.get(unified_key)
+            if unified_def is not None:
+                return unified_def, method
+        return defn, method
+
+    # 1. Exact alias (domain-first, then global)
     if domain and (domain, norm) in _DOMAIN_ALIAS_INDEX:
-        return _DOMAIN_ALIAS_INDEX[(domain, norm)], "exact_alias"
+        return _finish(_DOMAIN_ALIAS_INDEX[(domain, norm)], "exact_alias")
     if norm in _GLOBAL_ALIAS_INDEX:
-        return _GLOBAL_ALIAS_INDEX[norm], "exact_alias"
-    # Substring fallback within same domain (e.g. "该鞋子的鞋码" -> "鞋码" -> size)
+        return _finish(_GLOBAL_ALIAS_INDEX[norm], "exact_alias")
+
+    # 2. POS-stripped stem / modifier normalization
+    stripped = strip_pos_modifiers(raw_key)
+    if stripped in _SHORT_STEM_MAP:
+        target = _CANONICAL_BY_KEY.get(_SHORT_STEM_MAP[stripped])
+        if target is not None:
+            return _finish(target, "pos_normalized_alias")
+    if stripped and stripped != norm:
+        if domain and (domain, stripped) in _DOMAIN_ALIAS_INDEX:
+            return _finish(_DOMAIN_ALIAS_INDEX[(domain, stripped)], "pos_normalized_alias")
+        if stripped in _GLOBAL_ALIAS_INDEX:
+            return _finish(_GLOBAL_ALIAS_INDEX[stripped], "pos_normalized_alias")
+
+    # 3. Substring fallback within same domain, then global
+    probe = stripped or norm
     if domain:
         for (d, alias_norm), defn in _DOMAIN_ALIAS_INDEX.items():
-            if d == domain and len(alias_norm) >= 2 and alias_norm in norm:
-                return defn, "substring_alias"
+            if d == domain and len(alias_norm) >= 2 and alias_norm in probe:
+                return _finish(defn, "substring_alias")
     for alias_norm, defn in _GLOBAL_ALIAS_INDEX.items():
-        if len(alias_norm) >= 2 and alias_norm in norm:
-            return defn, "substring_alias"
+        if len(alias_norm) >= 2 and alias_norm in probe:
+            return _finish(defn, "substring_alias")
     return None, "unmatched"
 
 
-def normalize_spec_value(canonical_key: str, raw_value: str) -> tuple[str, str | None]:
-    """L2 deterministic value & unit normalizer. Returns (normalized_text, unit)."""
+# Built-in value synonym map (canonical_key -> {normalized_raw -> canonical_value}).
+VALUE_SYNONYMS: dict[str, dict[str, str]] = {
+    "material": {
+        "nbr": "NBR（丁腈橡胶）",
+        "丁腈橡胶": "NBR（丁腈橡胶）",
+        "nbr丁腈橡胶": "NBR（丁腈橡胶）",
+        "丁腈橡胶nbr": "NBR（丁腈橡胶）",
+        "高密度nbr": "NBR（丁腈橡胶）",
+        "高密度nbr丁腈橡胶": "NBR（丁腈橡胶）",
+        "高密度丁腈橡胶": "NBR（丁腈橡胶）",
+        "tpe": "TPE（热塑性弹性体）",
+        "热塑性弹性体": "TPE（热塑性弹性体）",
+        "tpe热塑性弹性体": "TPE（热塑性弹性体）",
+        "天然橡胶": "天然橡胶",
+        "pu天然橡胶": "PU + 天然橡胶",
+        "eva": "EVA",
+        "goretex": "GORE-TEX",
+        "gtx": "GORE-TEX",
+    },
+    "midsole_tech": {
+        "碳板": "碳纤维推进板",
+        "全掌碳板": "碳纤维推进板",
+        "碳纤维板": "碳纤维推进板",
+    },
+}
+VALUE_SYNONYMS["gear_material"] = VALUE_SYNONYMS["material"]
+VALUE_SYNONYMS["furniture_material"] = VALUE_SYNONYMS["material"]
+
+_VALUE_NOISE_RE = re.compile(r"^(?:采用|选用|使用|高密度|优质|环保|进口|升级|加厚)+|(?:材质|材料|面料|制成|打造)+$")
+
+
+def _fmt_num(num: float) -> str:
+    rounded = round(num, 2)
+    return str(int(rounded)) if rounded.is_integer() else f"{rounded:g}"
+
+
+def normalize_spec_value(
+    canonical_key: str,
+    raw_value: str,
+    db_value_synonyms: dict[tuple[str, str], str] | None = None,
+) -> tuple[str, str | None]:
+    """L2 deterministic value, unit & synonym normalizer. Returns (normalized_text, unit)."""
     val = raw_value.strip()
     if not val:
         return "", None
-    # Shoe / clothing size normalization: "41码" / "42码" / "EUR 42" -> "41 码"
-    if canonical_key in ("size", "clothing_size"):
+    unified_key = consolidate_canonical_key(canonical_key)
+
+    # 1. Shoe / clothing size normalization: "41码" / "EUR 42" -> "41 码"
+    if unified_key == "size":
         m = re.fullmatch(r"(?:EUR|EU|欧码)?\s*(\d{2}(?:\.5)?)\s*码?", val, re.IGNORECASE)
         if m:
             return f"{m.group(1)} 码", "码"
-    # Weight normalization: kg -> g
-    if canonical_key in ("weight", "sports_weight"):
-        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(kg|千克|公斤)", val, re.IGNORECASE)
+
+    # 2. Thickness normalization: cm/毫米/mm -> mm (e.g. "1.0cm" -> "10 mm", "厚10mm" -> "10 mm")
+    if unified_key == "thickness":
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(cm|厘米|mm|毫米)", val, re.IGNORECASE)
         if m:
-            grams = round(float(m.group(1)) * 1000, 2)
-            g_str = str(int(grams)) if grams.is_integer() else str(grams)
-            return f"{g_str} g", "g"
-        m2 = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(g|克)", val, re.IGNORECASE)
-        if m2:
-            return f"{m2.group(1)} g", "g"
-    # Volume normalization: L -> ml
-    if canonical_key in ("beauty_net_content", "food_net_content"):
+            num = float(m.group(1))
+            unit_raw = m.group(2).lower()
+            mm_val = num * 10.0 if unit_raw in ("cm", "厘米") else num
+            return f"{_fmt_num(mm_val)} mm", "mm"
+
+    # 3. Dimensions normalization: "180×60cm" / "1800×600mm" / "长180cm宽60cm" -> "180 × 60 cm"
+    if unified_key == "dimensions":
+        m_dim = re.search(
+            r"(\d+(?:\.\d+)?)\s*(?:cm|厘米|mm|毫米)?\s*[×xX*＊]\s*(\d+(?:\.\d+)?)(?:\s*[×xX*＊]\s*(\d+(?:\.\d+)?))?\s*(cm|厘米|mm|毫米)?",
+            val,
+            re.IGNORECASE,
+        )
+        if not m_dim:
+            m_cn = re.search(
+                r"长\s*(\d+(?:\.\d+)?)\s*(cm|厘米|mm|毫米)?\s*[,，、\s]*宽\s*(\d+(?:\.\d+)?)\s*(cm|厘米|mm|毫米)?",
+                val,
+                re.IGNORECASE,
+            )
+            if m_cn:
+                n1, u1, n2, u2 = float(m_cn.group(1)), (m_cn.group(2) or m_cn.group(4) or "cm").lower(), float(m_cn.group(3)), (m_cn.group(4) or m_cn.group(2) or "cm").lower()
+                if u1 in ("mm", "毫米") and n1 >= 100 and n2 >= 100:
+                    return f"{_fmt_num(n1 / 10.0)} × {_fmt_num(n2 / 10.0)} cm", "cm"
+                out_u = "mm" if u1 in ("mm", "毫米") else "cm"
+                return f"{_fmt_num(n1)} × {_fmt_num(n2)} {out_u}", out_u
+        else:
+            nums = [float(m_dim.group(1)), float(m_dim.group(2))]
+            if m_dim.group(3):
+                nums.append(float(m_dim.group(3)))
+            unit_raw = (m_dim.group(4) or "cm").lower()
+            if unit_raw in ("mm", "毫米") and nums[0] >= 100 and nums[1] >= 100:
+                nums = [n / 10.0 for n in nums]
+                out_u = "cm"
+            else:
+                out_u = "mm" if unit_raw in ("mm", "毫米") else "cm"
+            return f"{' × '.join(_fmt_num(n) for n in nums)} {out_u}", out_u
+
+    # 4. Weight normalization: handles "自重约 920g，含背带约 1,120g", "0.92kg", "约920克" -> "920 g"
+    if unified_key == "weight":
+        cleaned_w = val.replace(",", "").replace("，", " ")
+        # Prefer net/self weight clause if multiple weights appear
+        m_pref = re.search(
+            r"(?:自重|净重|裸重|单只|单鞋|空拍)[^0-9]{0,6}(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克)",
+            cleaned_w,
+            re.IGNORECASE,
+        )
+        m_any = m_pref or re.search(r"(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克)", cleaned_w, re.IGNORECASE)
+        if m_any:
+            num = float(m_any.group(1))
+            unit_raw = m_any.group(2).lower()
+            grams = num * 1000.0 if unit_raw in ("kg", "千克", "公斤") else num
+            return f"{_fmt_num(grams)} g", "g"
+
+    # 5. Volume normalization: L -> ml
+    if unified_key in ("beauty_net_content", "food_net_content"):
         m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(l|升)", val, re.IGNORECASE)
         if m:
-            ml = round(float(m.group(1)) * 1000, 2)
-            ml_str = str(int(ml)) if ml.is_integer() else str(ml)
-            return f"{ml_str} ml", "ml"
-    defn = _CANONICAL_BY_KEY.get(canonical_key)
+            return f"{_fmt_num(float(m.group(1)) * 1000.0)} ml", "ml"
+
+    # 6. Value synonym canonicalization (DB overrides first, then built-in)
+    norm_val = normalize_alias_text(val)
+    stripped_val = normalize_alias_text(_VALUE_NOISE_RE.sub("", val))
+    if db_value_synonyms:
+        for k in (canonical_key, unified_key):
+            for probe in (norm_val, stripped_val):
+                if (k, probe) in db_value_synonyms:
+                    defn = get_canonical_def(unified_key)
+                    return db_value_synonyms[(k, probe)], defn.canonical_unit if defn else None
+
+    syn_bucket = VALUE_SYNONYMS.get(unified_key) or VALUE_SYNONYMS.get(canonical_key)
+    if syn_bucket:
+        for probe in (norm_val, stripped_val):
+            if probe in syn_bucket:
+                defn = get_canonical_def(unified_key)
+                return syn_bucket[probe], defn.canonical_unit if defn else None
+        # Substring fallback for compound material strings (e.g. "高密度 NBR 丁腈橡胶材质")
+        for syn_norm, canon_val in sorted(syn_bucket.items(), key=lambda kv: -len(kv[0])):
+            if len(syn_norm) >= 2 and syn_norm in norm_val:
+                defn = get_canonical_def(unified_key)
+                return canon_val, defn.canonical_unit if defn else None
+
+    defn = get_canonical_def(unified_key)
     return val, defn.canonical_unit if defn else None
+
+
+# ==================== Controlled Semantic Tag Taxonomy ====================
+@dataclass(frozen=True)
+class SemanticTagDef:
+    tag_key: str
+    tag_group: str  # feature | scene | audience | accessory
+    display_label: str
+    synonyms: tuple[str, ...]
+    domain: str = "general"
+
+
+SEMANTIC_TAG_TAXONOMY: tuple[SemanticTagDef, ...] = (
+    SemanticTagDef("feature:anti_slip", "feature", "防滑", ("防滑", "防滑纹理", "抓地稳固", "止滑", "抓地力强", "耐磨防滑"), "general"),
+    SemanticTagDef("feature:high_cushion", "feature", "加厚缓震", ("加厚", "回弹缓冲", "缓震出色", "呵护关节", "高弹减震", "护膝护肘", "缓震"), "general"),
+    SemanticTagDef("feature:portable", "feature", "轻便易携", ("轻便易携", "便携", "方便携带", "随身携带", "轻巧便携", "易于收纳"), "general"),
+    SemanticTagDef("feature:waterproof", "feature", "防水防泼", ("防水", "防泼水", "拒水", "防雨", "防水透气"), "general"),
+    SemanticTagDef("feature:breathable", "feature", "透气排汗", ("透气", "排汗", "速干", "吸湿排汗", "清爽透气"), "general"),
+    SemanticTagDef("feature:lightweight", "feature", "轻量化", ("轻量化", "超轻", "轻盈", "轻量设计", "极轻"), "general"),
+    SemanticTagDef("feature:wear_resistant", "feature", "耐磨耐用", ("耐磨", "抗撕裂", "经久耐用", "高密度耐磨"), "general"),
+    SemanticTagDef("feature:ergonomic", "feature", "人体工学", ("人体工学", "护腰", "护颈", "贴合曲线", "久坐不累"), "general"),
+    SemanticTagDef("scene:yoga", "scene", "瑜伽", ("瑜伽", "普拉提", "冥想", "瑜伽练习"), "sports"),
+    SemanticTagDef("scene:home_fitness", "scene", "居家健身", ("居家健身", "家用健身", "室内健身", "徒手训练", "核心训练", "平板支撑"), "sports"),
+    SemanticTagDef("scene:stretching", "scene", "拉伸恢复", ("拉伸", "热身拉伸", "运动恢复", "柔韧训练"), "sports"),
+    SemanticTagDef("scene:marathon", "scene", "马拉松竞速", ("马拉松", "竞速", "长跑", "路跑", "半马", "全马"), "sports"),
+    SemanticTagDef("scene:outdoor_hiking", "scene", "户外徒步", ("户外", "徒步", "登山", "露营", "越野"), "sports"),
+    SemanticTagDef("scene:office", "scene", "商务办公", ("办公", "商务办公", "会议", "政采办公", "文档处理"), "digital_pc"),
+    SemanticTagDef("scene:gaming", "scene", "电竞游戏", ("电竞", "游戏", "高帧率游戏", "3A大作"), "digital_pc"),
+    SemanticTagDef("audience:beginner", "audience", "入门新手", ("入门", "新手友好", "初学者", "零基础"), "general"),
+    SemanticTagDef("audience:professional", "audience", "专业进阶", ("专业级", "进阶训练", "赛事级", "竞赛级"), "general"),
+    SemanticTagDef("accessory:carry_strap", "accessory", "含背带", ("背带", "绑带", "捆绑带", "含背带", "送背带"), "general"),
+    SemanticTagDef("accessory:storage_bag", "accessory", "含收纳网袋", ("收纳网袋", "收纳袋", "网袋", "便携袋", "手提袋"), "general"),
+    SemanticTagDef("accessory:power_adapter", "accessory", "含电源适配器", ("电源适配器", "充电器", "原装适配器", "快充头"), "digital_pc"),
+)
+
+_SEMANTIC_TAG_BY_KEY: dict[str, SemanticTagDef] = {t.tag_key: t for t in SEMANTIC_TAG_TAXONOMY}
+
+
+def extract_semantic_tags(
+    source_text: str,
+    category_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Deterministic controlled semantic tag extraction from product prose."""
+    if not source_text or not source_text.strip():
+        return []
+    domain = CATEGORY_TO_DOMAIN.get(category_id or "", None)
+    text_lower = source_text.lower()
+    results: list[dict[str, Any]] = []
+    for tag in SEMANTIC_TAG_TAXONOMY:
+        if domain and tag.domain != "general" and tag.domain != domain:
+            continue
+        matched_syn: str | None = None
+        matched_pos = -1
+        for syn in sorted(tag.synonyms, key=len, reverse=True):
+            pos = text_lower.find(syn.lower())
+            if pos != -1:
+                matched_syn = syn
+                matched_pos = pos
+                break
+        if matched_syn is not None:
+            start = max(0, matched_pos - 12)
+            end = min(len(source_text), matched_pos + len(matched_syn) + 18)
+            excerpt = source_text[start:end].strip().replace("\n", " ")
+            results.append({
+                "tag_key": tag.tag_key,
+                "tag_group": tag.tag_group,
+                "display_label": tag.display_label,
+                "matched_term": matched_syn,
+                "source_excerpt": excerpt[:255],
+                "match_method": "taxonomy_synonym",
+                "confidence": 0.95,
+            })
+    return results
 
 
 def dictionary_summary() -> dict[str, Any]:

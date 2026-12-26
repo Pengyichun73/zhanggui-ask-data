@@ -35,6 +35,33 @@ class CatalogService:
             raise ValueError("Stored gallery default or size is invalid")
         return result
 
+    async def semantic_tags(self, identifiers: list[str]) -> dict[str, list[dict]]:
+        if not identifiers:
+            return {}
+        from sqlalchemy import bindparam, text
+
+        try:
+            stmt = text("""
+                SELECT st.sku_id, st.tag_key, t.tag_group, t.display_label, st.source_excerpt
+                FROM catalog_sku_tags st
+                JOIN catalog_semantic_tags t ON t.tag_key = st.tag_key
+                WHERE st.sku_id IN :sku_ids AND t.status = 'active'
+                ORDER BY FIELD(t.tag_group, 'feature', 'scene', 'accessory', 'audience'), st.id
+            """).bindparams(bindparam("sku_ids", expanding=True))
+            rows = (await self.repository.session.execute(stmt, {"sku_ids": identifiers})).mappings().all()
+        except SQLAlchemyError:
+            # Graceful fallback when migration 0021 has not yet been applied
+            return {}
+        grouped: dict[str, list[dict]] = defaultdict(list)
+        for r in rows:
+            grouped[r["sku_id"]].append({
+                "tag_key": r["tag_key"],
+                "tag_group": r["tag_group"],
+                "display_label": r["display_label"],
+                "source_excerpt": r["source_excerpt"],
+            })
+        return grouped
+
     @staticmethod
     def with_images(card, images):
         default = next((image for image in images if image["isDefault"]), None)
@@ -47,10 +74,21 @@ class CatalogService:
         return AttributeData.model_validate({field: getattr(item, field) for field in AttributeData.model_fields}).model_dump()
 
     @staticmethod
-    def specification(attribute: SpecAttribute, value: SpecValue | None):
+    def specification(attribute: SpecAttribute, value: SpecValue | None, evidence_sources=None):
         data = CatalogService.attribute(attribute)
         if value is not None:
-            checked = ValueData.model_validate(readable_specification({field: getattr(value, field) for field in ValueData.model_fields}))
+            raw = {field: getattr(value, field) for field in ValueData.model_fields}
+            if value.quality == "known" and evidence_sources is not None:
+                source_matches = (
+                    ("sha256", value.source_document_sha256 or "") in evidence_sources
+                    or (value.source_url is not None and ("url", value.source_url) in evidence_sources)
+                )
+                if not source_matches:
+                    raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
+                           "boolean_value": None, "raw_value": None, "raw_unit": None,
+                           "source_title": None, "source_url": None, "source_excerpt": None,
+                           "page_start": None, "page_end": None}
+            checked = ValueData.model_validate(readable_specification(raw))
             actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]
             if checked.quality == "known" and actual is None:
                 fallback = checked.text_value or checked.raw_value
@@ -96,19 +134,21 @@ class CatalogService:
             raise PlatformError("INVALID_CATALOG_FILTER", "规格筛选最多10项，且不能重复同一属性和操作。", 422)
         rows, total = await self.repository.list_skus(query, filters)
         identifiers = [row[0].id for row in rows]
+        evidence_sources = await self.repository.published_evidence_sources(identifiers)
         specifications = defaultdict(list)
         categories = {row[0].id: row[1].category_id for row in rows}
         for value, attribute in await self.repository.specifications(identifiers):
-            specifications[value.sku_id].append(self.specification(attribute, value))
+            specifications[value.sku_id].append(self.specification(attribute, value, evidence_sources.get(value.sku_id, set())))
         documents = defaultdict(int)
         for document in await self.repository.documents(identifiers):
             documents[document.sku_id] += 1
         images = await self.images(identifiers)
+        tags_map = await self.semantic_tags(identifiers)
         if summary_attributes:
             rank = {key: index for index, key in enumerate(summary_attributes)}
             for specs in specifications.values():
                 specs.sort(key=lambda spec: rank.get(spec['id'], len(rank)))
-        return {"items": [self.with_images(self.card(row, specifications[row[0].id][:4], documents[row[0].id]), images.get(row[0].id, [])) for row in rows],
+        return {"items": [{**self.with_images(self.card(row, specifications[row[0].id][:4], documents[row[0].id]), images.get(row[0].id, [])), "semantic_tags": tags_map.get(row[0].id, [])} for row in rows],
                 "total": total, "limit": query.limit, "offset": query.offset}
 
     async def get_sku(self, identifier: str, governance_enabled: bool = False):
@@ -124,15 +164,18 @@ class CatalogService:
                 select(SpecAttribute).where(SpecAttribute.id.in_(extra_attr_ids))
             )).all()
             attributes = [*attributes, *extra_attrs]
-        specifications = [self.specification(attribute, values.get(attribute.id)) for attribute in attributes]
+        evidence_sources = await self.repository.published_evidence_sources([identifier])
+        specifications = [self.specification(attribute, values.get(attribute.id), evidence_sources.get(identifier, set())) for attribute in attributes]
         for spec in specifications:
             value = values.get(spec["id"])
-            if value is not None and value.source_document_sha256:
+            if value is not None and spec["quality"] == "known" and value.source_document_sha256:
                 spec["source_document_sha256"] = value.source_document_sha256
         documents = await self.repository.documents([identifier])
         card = self.with_images(self.card(row, specifications, len(documents)), (await self.images([identifier])).get(identifier, []))
+        tags = (await self.semantic_tags([identifier])).get(identifier, [])
         evidence = await self.decision_evidence(documents, governance_enabled)
         return {**card,
+                "semantic_tags": tags,
                 'decision_evidence': evidence,
                 "description": row[1].description, "series": row[1].series, "variant_label": row[0].variant_label,
                 "legacy_links": [{"source_system": item.source_system, "source_sku_id": item.source_sku_id,

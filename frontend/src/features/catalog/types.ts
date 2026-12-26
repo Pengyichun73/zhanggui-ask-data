@@ -61,12 +61,19 @@ export interface CatalogSpecification extends CatalogAttribute {
   evidence_preview_available?: boolean
   evidence_highlight_count?: number
 }
+export interface CatalogSemanticTag {
+  tag_key: string
+  tag_group: 'feature' | 'scene' | 'audience' | 'accessory' | string
+  display_label: string
+  source_excerpt?: string | null
+}
 export interface CatalogSku {
   sku_id: string; name: string; brand: string; model_code: string; category_id: string; category_name: string; catalog_version: number
   image_path: string | null; image_source_url: string | null; image_license: string | null
   source_title: string; source_url: string | null; source_note: string; specifications: CatalogSpecification[]
   document_count: number; data_kind: 'curated_reference'
   images?: ProductImage[]
+  semantic_tags?: CatalogSemanticTag[]
 }
 export interface ProductImage { id: string; url: string; alt: string; sortOrder: number; isDefault: boolean; width: number; height: number; sourceUrl: string | null; sourceNote: string; license: string }
 export interface CatalogGallery { sku_id: string; catalog_version: number; images: ProductImage[] }
@@ -92,7 +99,7 @@ export interface CatalogMetadata { items: CatalogCategory[]; domains: CatalogDom
 export interface CatalogPage { items: CatalogSku[]; total: number; limit: number; offset: number }
 
 export function specLabel(item: CatalogSpecification): string {
-  if (item.quality !== 'known') return item.quality === 'unknown' ? '未提供' : '不适用'
+  if (item.quality !== 'known') return item.quality === 'unknown' ? '暂无可核实数据' : '该商品不适用'
   const value = typeof item.value === 'boolean' ? item.value ? '是' : '否' : item.value_type === 'number' && typeof item.value === 'string' && item.value.includes('.')
     ? item.value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(item.value)
   return item.canonical_unit ? `${value} ${item.canonical_unit}` : value

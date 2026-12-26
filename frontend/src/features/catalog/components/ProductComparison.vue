@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useCatalogRead } from '../useCatalogRead'
 import { readSelectionDetails } from '../selection-export'
-import { compareSpecifications } from '../comparison'
+import { compareSemanticTags, compareSpecifications } from '../comparison'
 import { comparisonHref, selection } from '../selection-store'
 import { catalogClient, type ComparisonAnalysis } from '../../../services/catalog'
 import { createSession, navigate, prepare } from '../../../platform'
@@ -35,6 +35,7 @@ const metricsRead = useCatalogRead(
 )
 
 const comparison = computed(() => compareSpecifications(read.data.value ?? []))
+const tagComparison = computed(() => compareSemanticTags(read.data.value ?? []))
 
 const rowStats = computed(() => {
   const all = comparison.value.rows
@@ -331,6 +332,30 @@ function exportMarkdown() {
         <p v-if="!rows.length" class="compare-empty-note">当前过滤条件下没有可展示的规格项；未展示差异不代表产品完全等同或可互换。</p>
       </section>
 
+      <section v-if="tagComparison.hasAny" class="compare-tags-panel" aria-label="共同场景与特性标签对比">
+        <div class="tags-panel-head">
+          <strong>共同场景与特性标签</strong>
+          <span class="tags-panel-sub">基于受控语义标签自动归并，与上方硬参数矩阵分离展示</span>
+        </div>
+        <div v-if="tagComparison.common.length" class="tags-row">
+          <span class="tags-row-label">共同拥有</span>
+          <div class="tags-pill-list">
+            <span v-for="t in tagComparison.common" :key="t.tag_key" :class="['cmp-tag-pill', `is-${t.tag_group}`]">
+              {{ t.display_label }}
+            </span>
+          </div>
+        </div>
+        <div v-for="skuEntry in tagComparison.bySku" :key="skuEntry.sku_id" class="tags-row">
+          <span class="tags-row-label">{{ skuEntry.name }} 独有</span>
+          <div v-if="skuEntry.unique.length" class="tags-pill-list">
+            <span v-for="t in skuEntry.unique" :key="t.tag_key" :class="['cmp-tag-pill', `is-${t.tag_group}`]">
+              {{ t.display_label }}
+            </span>
+          </div>
+          <span v-else class="tags-none">无独有标签</span>
+        </div>
+      </section>
+
       <section v-if="!comparison.reason && comparison.rows.length" class="compare-card compare-ai-card" aria-labelledby="compare-ai-heading">
         <div class="card-head"><div><h2 id="compare-ai-heading">结合场景分析</h2><p class="card-sub">在已登记规格差异的基础上，结合可取得的手册证据分析。未知参数保持未知，模型失败不会影响规格表。</p></div><span v-if="analysis" class="mode-badge" :class="analysis.mode === 'grounded_llm' ? 'is-info' : 'is-warn'">{{ analysis.mode === 'grounded_llm' ? 'RAG 溯源解读' : analysis.mode === 'deterministic_fallback' ? '确定性摘要' : '无可用对齐项' }}</span></div>
         <div class="quick-pills"><button v-for="item in quickScenarios" :key="item" type="button" class="quick-pill" :disabled="analyzing" @click="scenario = item">{{ item }}</button></div>
@@ -502,4 +527,17 @@ function exportMarkdown() {
 .metric-nums dt { font-size: 11.5px; color: #64748b; }
 .metric-nums dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; color: #1e3a8a; font-variant-numeric: tabular-nums; }
 .metric-note { margin: 0; font-size: 12.5px; color: #64748b; line-height: 1.5; }
+
+.compare-tags-panel { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px; display: grid; gap: 10px; }
+.tags-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; }
+.tags-panel-head strong { font-size: 14px; color: #0f172a; }
+.tags-panel-sub { font-size: 12px; color: #64748b; }
+.tags-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.tags-row-label { min-width: 120px; font-weight: 600; color: #475569; }
+.tags-pill-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmp-tag-pill { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid #e2e8f0; background: #f8fafc; color: #334155; }
+.cmp-tag-pill.is-feature { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.cmp-tag-pill.is-scene { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.cmp-tag-pill.is-accessory { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.tags-none { font-size: 12px; color: #94a3b8; }
 </style>

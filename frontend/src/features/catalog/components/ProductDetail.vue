@@ -103,6 +103,17 @@ function openDocumentPreview(doc: CatalogDocument) {
 
         <p class="detail-desc">{{ detail.data.value.description }}</p>
 
+        <div v-if="detail.data.value.semantic_tags?.length" class="semantic-tag-strip" aria-label="受控语义标签">
+          <span
+            v-for="tag in detail.data.value.semantic_tags"
+            :key="tag.tag_key"
+            :class="['semantic-tag-pill', `is-${tag.tag_group}`]"
+            :title="tag.source_excerpt || tag.display_label"
+          >
+            {{ tag.display_label }}
+          </span>
+        </div>
+
         <div v-if="highlightSpecs.length" class="quick-spec-grid">
           <button
             v-for="item in highlightSpecs"
@@ -118,7 +129,7 @@ function openDocumentPreview(doc: CatalogDocument) {
 
         <div v-if="completeness" class="hero-completeness">
           <div class="completeness-meta">
-            <span>已核验 <strong>{{ completeness.known }}</strong> 项 · {{ completeness.unknown }} 项受系列边界保护</span>
+            <span>已核验 <strong>{{ completeness.known }}</strong> 项 · {{ completeness.unknown }} 项待核验</span>
             <strong>{{ completeness.percent }}%</strong>
           </div>
           <div class="completeness-bar-track" aria-hidden="true">
@@ -243,6 +254,13 @@ function openDocumentPreview(doc: CatalogDocument) {
 .hero-model { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; }
 .hero-model code { padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #0f172a; font-size: 12.5px; }
 .detail-desc { margin: 0; font-size: 13.5px; line-height: 1.65; color: #334155; }
+
+.semantic-tag-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.semantic-tag-pill { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid #e2e8f0; background: #f8fafc; color: #334155; }
+.semantic-tag-pill.is-feature { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.semantic-tag-pill.is-scene { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.semantic-tag-pill.is-accessory { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.semantic-tag-pill.is-audience { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
 
 .quick-spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .quick-spec-pill { text-align: left; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
