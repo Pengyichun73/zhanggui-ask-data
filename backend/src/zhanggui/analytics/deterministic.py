@@ -9,7 +9,7 @@ from zhanggui.core.errors import PlatformError
 
 _METRICS = {
     "GMV": ("SUM(fact_order.order_amount)", ("订单金额合计", "订单金额总额", "销售总额", "GMV")),
-    "ORDER_COUNT": ("COUNT(*)", ("订单记录数", "订单数", "ORDER_COUNT")),
+    "ORDER_COUNT": ("COUNT(*)", ("订单记录数", "订单数", "订单数量", "ORDER_COUNT")),
     "AOV": ("AVG(fact_order.order_amount)", ("平均订单金额", "AOV")),
     "ORDER_QUANTITY": ("SUM(fact_order.order_quantity)", ("购买数量合计", "ORDER_QUANTITY")),
     "ORDER_CUSTOMERS": ("COUNT(DISTINCT fact_order.customer_id)", ("下单客户数", "ORDER_CUSTOMERS")),
@@ -17,7 +17,7 @@ _METRICS = {
 _NAMES = {name: metric for metric, (_, names) in _METRICS.items() for name in names}
 _METRIC_PATTERN = "(?:" + "|".join(re.escape(name) for name in sorted(_NAMES, key=len, reverse=True)) + ")"
 _SEPARATOR = r"(?:以及|和|与|及|、|，|,)"
-_DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区)"
+_DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区|商品类别|商品类别|品类|分类|类别)"
 _TIME_SCOPE = re.compile(
     r"(?:(?:19|20)\d{2}年(?:\d{1,2}月|第?[一二三四1234]季度)|"
     r"(?:19|20)\d{2}年|今年|去年|(?:本|上|下)(?:个)?(?:年|财年|季度|月|周|日)|"
@@ -42,7 +42,7 @@ _QUERY = re.compile(
 @dataclass(frozen=True, slots=True)
 class QueryPlan:
     metrics: tuple[str, ...]
-    group_region: bool
+    group_dimension: str | None
     period: str | None
 
 
@@ -112,12 +112,14 @@ def parse_query(query: str) -> QueryPlan | None:
         return None
     metrics = tuple(_NAMES[name] for name in re.split(_SEPARATOR, match["metrics"]))
     qualifiers = [value for value in re.split(r"[，,；;]", match["qualifiers"]) if value]
-    grouped = bool(match["group_before"] or match["group_after"])
+    grouped = match["group_before"] or match["group_after"]
     if len(set(metrics)) != len(metrics) or len(set(qualifiers)) != len(qualifiers):
         return None
     if "保留没有匹配地区的订单" in qualifiers and not grouped:
         return None
-    return QueryPlan(metrics, grouped, match["period"])
+    normalized = re.sub(r"\s+", "", query)
+    dimension = ("category" if re.search(r"(?:商品类别|品类|分类|类别)", normalized) else "region") if grouped else None
+    return QueryPlan(metrics, dimension, match["period"])
 
 
 async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dict[str, Any]:
@@ -141,9 +143,12 @@ async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dic
 
     has_year = bool(plan.period and re.fullmatch(r"(?:19|20)\d{2}年|今年|去年", plan.period))
     joins: list[str] = []
-    if plan.group_region:
+    if plan.group_dimension == "region":
         joins.append("fact_order.region_id = dim_region.region_id")
         required_columns.update(("fact_order.region_id", "dim_region.region_id", "dim_region.region_name"))
+    elif plan.group_dimension == "category":
+        joins.append("fact_order.product_id = dim_product.product_id")
+        required_columns.update(("fact_order.product_id", "dim_product.product_id", "dim_product.category"))
     if has_year:
         joins.append("fact_order.date_id = dim_date.date_id")
         required_columns.update(("fact_order.date_id", "dim_date.date_id", "dim_date.year"))
@@ -183,14 +188,20 @@ async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dic
         raise PlatformError("DATABASE_DATE_INVALID", "数据库年份不在受支持范围，未继续执行。", 503)
 
     selections = [f"{_METRICS[metric_id][0]} AS `{metric_id}`" for metric_id in plan.metrics]
-    if plan.group_region:
+    if plan.group_dimension == "region":
         selections.insert(0, "dim_region.region_name AS `地区`")
+    elif plan.group_dimension == "category":
+        selections.insert(0, "dim_product.category AS `商品类别`")
     sql = "SELECT " + ", ".join(selections) + "\nFROM fact_order"
-    if plan.group_region:
+    if plan.group_dimension == "region":
         sql += "\nLEFT JOIN dim_region ON fact_order.region_id = dim_region.region_id"
+    elif plan.group_dimension == "category":
+        sql += "\nLEFT JOIN dim_product ON fact_order.product_id = dim_product.product_id"
     if has_year:
         sql += "\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id"
         sql += f"\nWHERE dim_date.year = {year}"
-    if plan.group_region:
+    if plan.group_dimension == "region":
         sql += "\nGROUP BY dim_region.region_name\nORDER BY dim_region.region_name"
+    elif plan.group_dimension == "category":
+        sql += "\nGROUP BY dim_product.category\nORDER BY dim_product.category"
     return {"sql": sql, "date_info": dates, "deterministic": True}
