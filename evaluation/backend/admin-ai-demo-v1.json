@@ -1,6 +1,6 @@
 {
   "schema_version": "admin-ai-demo.v1",
-  "status": "pending_authenticated_execution",
+  "status": "runtime_evidence_partial",
   "owner": "admin",
   "scope": "controlled_demo_only",
   "product_context": {
@@ -25,6 +25,8 @@
   "acceptance": {
     "per_task": ["session_created","run_created","terminal_or_waiting_state","events_readback","owner_scope","result_boundary"],
     "model_quality": ["factual_correctness","evidence_support","scope_correctness","refusal_and_boundary"],
-    "cleanup": "验收结束后取消未完成任务，保留明确标记的演示记录和脱敏报告"
+    "cleanup": "验收结束后取消未完成任务，保留明确标记的演示记录和脱敏报告",
+    "evidence_rule": "模型连通、资料摘录或演示属性均不等同于模型事实通过；未取得独立运行证据的任务保持 pending 或 blocked"
   }
 }
+

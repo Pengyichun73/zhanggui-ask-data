@@ -269,3 +269,4 @@ function openDocumentPreview(doc: CatalogDocument) {
   .quick-spec-grid { grid-template-columns: 1fr; }
 }
 </style>
+

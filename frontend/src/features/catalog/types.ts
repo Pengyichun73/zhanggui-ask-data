@@ -97,3 +97,4 @@ export function specLabel(item: CatalogSpecification): string {
     ? item.value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(item.value)
   return item.canonical_unit ? `${value} ${item.canonical_unit}` : value
 }
+

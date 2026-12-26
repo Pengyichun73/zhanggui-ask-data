@@ -131,3 +131,4 @@ function qualityText(quality: CatalogSpecification['quality']) {
 .provenance-excerpt-preview { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; color: #64748b; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .spec-empty-source { font-size: 13px; color: #94a3b8; }
 </style>
+

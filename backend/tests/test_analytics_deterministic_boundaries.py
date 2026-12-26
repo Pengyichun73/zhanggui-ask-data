@@ -101,6 +101,20 @@ async def test_unmatched_and_null_regions_form_one_group_without_losing_orders()
 
 
 @pytest.mark.asyncio
+async def test_category_grouping_uses_product_dimension_without_region_join():
+    plan = parse_query("按商品类别统计订单数量")
+
+    assert plan is not None
+    assert plan.group_dimension == "category"
+
+    result = await compile_query(plan, MetadataRepository(), Warehouse())
+
+    assert "LEFT JOIN dim_product ON fact_order.product_id = dim_product.product_id" in result["sql"]
+    assert "GROUP BY dim_product.category" in result["sql"]
+    assert "dim_region" not in result["sql"]
+
+
+@pytest.mark.asyncio
 async def test_year_filter_excludes_missing_dates_but_all_history_keeps_them():
     orders = [("o1", 10, 2, "c1", 1, 1), ("o2", 20, 3, "c1", 1, 2),
               ("o3", 30, 4, "c2", 1, 999), ("o4", 40, 5, None, 1, None)]
@@ -231,3 +245,4 @@ async def test_explain_rejection_never_executes_or_falls_back_to_model(monkeypat
 ])
 def test_unsupported_or_unconsumed_conditions_never_partially_match(query):
     assert parse_query(query) is None
+

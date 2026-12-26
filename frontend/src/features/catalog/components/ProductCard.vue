@@ -390,3 +390,4 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   transform: translateX(2px);
 }
 </style>
+

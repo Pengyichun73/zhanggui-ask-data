@@ -323,3 +323,4 @@ function parseCategories(value: unknown): CatalogCategory[] {
     return { ...value, attributes } as unknown as CatalogCategory
   })
 }
+

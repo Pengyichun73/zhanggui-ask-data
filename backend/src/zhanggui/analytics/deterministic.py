@@ -17,7 +17,7 @@ _METRICS = {
 _NAMES = {name: metric for metric, (_, names) in _METRICS.items() for name in names}
 _METRIC_PATTERN = "(?:" + "|".join(re.escape(name) for name in sorted(_NAMES, key=len, reverse=True)) + ")"
 _SEPARATOR = r"(?:以及|和|与|及|、|，|,)"
-_DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区|商品类别|商品类别|品类|分类|类别)"
+_DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区|商品类别|品类|分类|类别)"
 _TIME_SCOPE = re.compile(
     r"(?:(?:19|20)\d{2}年(?:\d{1,2}月|第?[一二三四1234]季度)|"
     r"(?:19|20)\d{2}年|今年|去年|(?:本|上|下)(?:个)?(?:年|财年|季度|月|周|日)|"
@@ -205,3 +205,4 @@ async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dic
     elif plan.group_dimension == "category":
         sql += "\nGROUP BY dim_product.category\nORDER BY dim_product.category"
     return {"sql": sql, "date_info": dates, "deterministic": True}
+
