@@ -9,6 +9,7 @@ from zhanggui.catalog.context import check_snapshot
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
 from zhanggui.knowledge.scope import evidence_targets_in_scope
+from zhanggui.knowledge.sufficiency import assess
 from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
 from zhanggui.orchestration.harness import publish_progress
 from zhanggui.service.routing import ensure_readonly_request
@@ -117,6 +118,18 @@ class CatalogExecutor:
             await check_snapshot(self.sessions, snapshot)
 
         result_guard = guard
+        assessments = {}
+
+        def evaluate(item, question, selected, documents):
+            labels = [spec["label"] for spec in mentioned_specifications(question, item["specifications"])]
+            decision = assess(question, selected, documents, model_code=item["model_code"], labels=labels)
+            assessments[item["sku_id"]] = {**decision.summary(), "model_code": item["model_code"],
+                "sources": [{"number": index, "document_id": chunk.document_id, "revision_id": chunk.revision_id,
+                             "chunk_id": chunk.chunk_id, "page": chunk.page_start}
+                            for index, chunk in enumerate(selected, 1)]}
+            if decision.missing:
+                blocks.append({"type": "text", "text": "暂无可核实数据：" + "、".join(decision.missing) + "。"})
+            return decision
         blocks = stable_blocks("catalog-result", blocks)
         covers = None
         if items:
@@ -144,7 +157,8 @@ class CatalogExecutor:
                                                      model_code=item["model_code"], catalog=documents) if documents else []
             if selected and not evidence_targets_in_scope(selected, documents):
                 raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
-            if selected:
+            decision = evaluate(item, payload["query"], selected, documents)
+            if decision.status in {"supported", "partially_supported"}:
                 async def publication_guard():
                     await guard()
                     if not evidence_targets_in_scope(selected, await self.knowledge.catalog()):
@@ -153,10 +167,11 @@ class CatalogExecutor:
                         await self.knowledge.check_relations(selected)
                 result_guard = publication_guard
                 query = f'本次仅咨询目录型号 {item["brand"]} {item["model_code"]}。资料为适用范围依据，不证明未记载的功能或兼容性。\n用户问题：{payload["query"]}'
+                query += "\n" + decision.guidance()
                 if self.settings.knowledge_governance_read_enabled:
-                    answer_blocks, fallback = await self.knowledge.answer_blocks(query, selected, context, guard=publication_guard, order=len(blocks))
+                    answer_blocks, fallback = await self.knowledge.answer_blocks(query, selected, context, guard=publication_guard, order=len(blocks), assessment=decision)
                 else:
-                    answer, fallback = await self.knowledge.answer_with_fallback(query, selected, guard=publication_guard, order=len(blocks))
+                    answer, fallback = await self.knowledge.answer_with_fallback(query, selected, guard=publication_guard, order=len(blocks), assessment=decision)
                     answer_blocks = to_blocks(answer, selected)
                 await publication_guard()
                 if answer_blocks and answer_blocks[0]["type"] == "text":
@@ -189,7 +204,8 @@ class CatalogExecutor:
                     if selected and not evidence_targets_in_scope(selected, documents):
                         raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
                     blocks.append({"type": "text", "text": f"{item['brand']} {item['model_code']}："})
-                    if not selected:
+                    decision = evaluate(item, target_question, selected, documents)
+                    if decision.status not in {"supported", "partially_supported"}:
                         blocks.append({"type": "text", "text": "未取得该型号已确认且当前发布的适用证据，未借用其他型号资料。"})
                         answer_kinds.append("no_evidence")
                         continue
@@ -209,13 +225,14 @@ class CatalogExecutor:
                         "资料为适用范围依据，不证明未记载的功能或兼容性。\n"
                         f"用户问题：{target_question}"
                     )
+                    query += "\n" + decision.guidance()
                     if self.settings.knowledge_governance_read_enabled:
                         answer_blocks, fallback = await self.knowledge.answer_blocks(
-                            query, selected, context, guard=item_guard, order=len(blocks),
+                            query, selected, context, guard=item_guard, order=len(blocks), assessment=decision,
                         )
                     else:
                         answer, fallback = await self.knowledge.answer_with_fallback(
-                            query, selected, guard=item_guard, order=len(blocks),
+                            query, selected, guard=item_guard, order=len(blocks), assessment=decision,
                         )
                         answer_blocks = to_blocks(answer, selected)
                     await item_guard()
@@ -270,8 +287,9 @@ class CatalogExecutor:
         if len(items) == 1:
             unknown = [spec['id'] for spec in mentioned_specifications(payload['query'], items[0]['specifications']) if spec['quality'] == 'unknown']
             governance = {'selection_observation': {'sku_id': items[0]['sku_id'], 'missing_attributes': unknown,
-                                                  'manual_evidence_missing': not bool(selected)}}
+                                                  'manual_evidence_missing': decision.status in {"insufficient", "withheld"}}}
         return {"blocks": blocks, "catalog_context": binding, **governance,
+                "evidence_assessments": assessments,
                 "catalog_snapshot_fingerprint": snapshot["fingerprint"], "answer_kind": answer_kind}
 
 

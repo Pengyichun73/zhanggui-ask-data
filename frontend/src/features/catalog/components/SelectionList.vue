@@ -10,8 +10,6 @@ import { specLabel, type CatalogDetail } from '../types'
 
 const exporting = ref(false)
 const error = ref('')
-const fingerprints = ref<Record<string, string>>({})
-const facts = ref<Record<string, DecisionFact[]>>({})
 const acknowledgements = ref<string[]>([])
 const accepting = ref(false)
 let exportController: AbortController | undefined
@@ -31,13 +29,16 @@ const read = useCatalogRead(async signal => {
     return { id: detail.sku_id, items, fingerprint: await factsFingerprint(items) }
   }))
   signal.throwIfAborted()
-  facts.value = Object.fromEntries(values.map(row => [row.id, row.items]))
-  fingerprints.value = Object.fromEntries(values.map(row => [row.id, row.fingerprint]))
-  acknowledgements.value = []
-  return details
-}, () => key.value)
+  return { details, facts: Object.fromEntries(values.map(row => [row.id, row.items])),
+    fingerprints: Object.fromEntries(values.map(row => [row.id, row.fingerprint])) }
+}, () => key.value ? `selection:${key.value}` : null)
 
-const details = computed(() => new Map((read.data.value ?? []).map(item => [item.sku_id, item])))
+const facts = computed<Record<string, DecisionFact[]>>(() => read.data.value?.facts ?? {})
+const fingerprints = computed<Record<string, string>>(() => read.data.value?.fingerprints ?? {})
+const models = computed(() => read.data.value?.details ?? [])
+watch(read.data, () => { acknowledgements.value = [] }, { flush: 'sync' })
+
+const details = computed(() => new Map(models.value.map(item => [item.sku_id, item])))
 const totalQuantity = computed(() => selection.items.reduce((sum, item) => sum + item.quantity, 0))
 const emit = defineEmits<{ consult: [ids: string[]] }>()
 const checked = ref<string[]>([])
@@ -178,7 +179,7 @@ onBeforeUnmount(() => exportController?.abort())
       <span>{{ error }}</span>
     </div>
 
-    <SelectionPlans :details="read.data.value ?? []" />
+    <SelectionPlans :details="models" />
 
     <fieldset v-if="reviewItems.length" class="review-alert-card">
       <div class="review-alert-head">
@@ -202,7 +203,7 @@ onBeforeUnmount(() => exportController?.abort())
       </div>
     </fieldset>
 
-    <details v-if="catalogCopilotEnabled && read.data.value && read.data.value.length >= 2" class="consult-card">
+    <details v-if="catalogCopilotEnabled && models.length >= 2" class="consult-card">
       <summary>
         <span>选择 2 至 4 个同类型号一起对比并咨询 AI</span>
         <span class="summary-pill">已选 {{ checked.length }}</span>
@@ -210,7 +211,7 @@ onBeforeUnmount(() => exportController?.abort())
       <div class="consult-body">
         <div class="pick-pills">
           <label
-            v-for="model in read.data.value"
+            v-for="model in models"
             :key="model.sku_id"
             class="pick-pill"
             :class="{

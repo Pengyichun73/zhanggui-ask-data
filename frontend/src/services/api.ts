@@ -150,7 +150,7 @@ export class PlatformApi {
   }
   draftCatalogRequirements(input: { category_id?: string; domain_id?: string; description: string }, signal: AbortSignal) {
     return this.request<unknown>('/catalog/requirements/draft', { method: 'POST', body: JSON.stringify(input),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]) })
+      signal: AbortSignal.any([signal, AbortSignal.timeout(70_000)]) })
   }
   getCatalogCategories(signal?: AbortSignal, domain?: string | null) { return this.request<unknown>(`/catalog/categories${domain ? '?domain=' + encodeURIComponent(domain) : ''}`, { signal }) }
   getCatalogSkus(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus?${query}`, { signal }) }

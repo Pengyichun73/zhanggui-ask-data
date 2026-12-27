@@ -10,6 +10,7 @@ from langgraph.runtime import Runtime
 
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
+from zhanggui.knowledge.sufficiency import assess
 from zhanggui.knowledge.scope import evidence_targets_in_scope, model_version_matches, resolve_scope, scoped_catalog
 from zhanggui.knowledge.governance import validate_relations
 from zhanggui.orchestration.harness import invocation_config, publish_progress
@@ -102,6 +103,31 @@ class UnifiedServiceExecutor:
         case = await self.cases.get(context.owner_id, str(payload.get("case_id") or ""))
         if case["session_id"] != context.session_id:
             raise PlatformError("CASE_NOT_FOUND", "服务问题与会话不匹配。", 404)
+        return await self.resolve_order(payload, context, case)
+
+    async def execute_direct(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
+        pending = payload.get("pending_action") or {}
+        ensure_readonly_request(str(payload.get("query") or ""))
+        ensure_readonly_request(str(payload.get("answer") or ""))
+        if pending and (pending.get("thread_id") != context.session_id
+                        or (pending.get("context") or {}).get("owner_id") != context.owner_id):
+            raise PlatformError("STALE_ACTION", "客服挂起会话不匹配。", 409)
+        state = await self.resolve_order(payload, context, {})
+        result = state.get("result") or await self.read_and_respond(state, context)
+        result.pop("_case_context", None)
+        result.pop("_service_context", None)
+        result.pop("case_status", None)
+        if result.get("pending_action"):
+            action = result["pending_action"]
+            action.update(kind="service_goals", thread_id=context.session_id)
+            for option in action["options"]:
+                option["action_id"] = "select:" + option["value"]
+            result["interaction"]["source"] = "service"
+        return result
+
+    async def resolve_order(self, payload: dict[str, Any], context: Any, case: dict[str, Any]) -> ServiceState:
+        query = str(payload.get("query") or "").strip()
+        pending = payload.get("pending_action") or {}
         if pending:
             plan = dict(pending["context"])
             answer = str(payload.get("answer") or "")
@@ -221,7 +247,8 @@ class UnifiedServiceExecutor:
                         revisions = requested_scope.revision_ids
                     allowed_documents = [document for document in documents if document["revision_id"] in revisions]
                     chunks = await self.knowledge.retrieve(question, revision_ids=revisions, model_code=product["model_code"], catalog=allowed_documents)
-                    if not chunks or not evidence_targets_in_scope(chunks, allowed_documents):
+                    decision = assess(question, chunks, allowed_documents, model_code=product["model_code"])
+                    if decision.status in {"insufficient", "withheld"}:
                         result, technical_blocks = self.insufficient(
                             result, "KNOWLEDGE_NO_EVIDENCE", "适用资料中未找到足够依据，未生成排查结论。",
                         )
@@ -244,7 +271,8 @@ class UnifiedServiceExecutor:
                             "仅依据当前型号的适用资料回答技术问题，不讨论订单、物流或售后资格。"
                             "手册示例参数只用于演示，不要当作用户必须设置的值。技术问题：" + question
                         )
-                        kwargs = dict(guard=validate_text, order=300, allow_token_delivery=False)
+                        kwargs = dict(guard=validate_text, order=300, allow_token_delivery=False,
+                                      assessment=decision, task_guidance=decision.guidance())
                         if self.settings.knowledge_governance_read_enabled:
                             answer_blocks, fallback = await self.knowledge.answer_blocks(answer_query, chunks, context, **kwargs,
                                 progressive_figures=False)
@@ -466,11 +494,15 @@ class UnifiedServiceExecutor:
             if any(chunk.relation_type for chunk in chunks):
                 await self.knowledge.check_relations(chunks)
 
+        decision = assess(question, chunks, allowed_documents, model_code=product["model_code"])
+        if decision.status in {"insufficient", "withheld"}:
+            return self.insufficient(result, "KNOWLEDGE_NO_EVIDENCE", "当前型号资料不足以支持具体排查结论。")
         question = (
             "仅依据以下资料回答当前技术问题，不讨论订单、物流或售后资格。"
             "手册中的示例网络名称、密码、地址和参数只用于演示，不要当作用户必须设置的值；应说明由用户自行设置。"
             "系列手册涉及可选接口或功能时，提示以设备实际配置为准。技术问题：" + question)
-        kwargs = dict(guard=validate_text, order=300 + len(result.warnings), allow_token_delivery=False)
+        kwargs = dict(guard=validate_text, order=300 + len(result.warnings), allow_token_delivery=False,
+                      assessment=decision, task_guidance=decision.guidance())
         if self.settings.knowledge_governance_read_enabled and context:
             answer_blocks, fallback = await self.knowledge.answer_blocks(question, chunks, context, **kwargs,
                 progressive_figures=False)

@@ -94,7 +94,7 @@ async def requirement_draft(payload: RequirementRequest, request: Request, sessi
         raise translate_catalog_error(error) from None
     try:
         async with request.app.state.catalog_requirement_gate:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout(60):
                 if payload.category_id is None:
                     candidates = [item for item in categories if payload.domain_id is None or item['domain_id'] == payload.domain_id]
                     classification = await classify_requirement_category(settings, payload.description, candidates, payload.domain_id)

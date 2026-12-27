@@ -188,6 +188,8 @@ class Settings(BaseSettings):
     knowledge_candidate_k: int = Field(20, ge=5, le=100, validation_alias="KNOWLEDGE_CANDIDATE_K")
     knowledge_hybrid_retrieval_enabled: bool = Field(False, validation_alias="KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED")
     knowledge_hybrid_sparse_additions: int = Field(8, ge=0, le=32, validation_alias="KNOWLEDGE_HYBRID_SPARSE_ADDITIONS")
+    knowledge_rrf_k: int = Field(60, ge=1, le=1000, validation_alias="KNOWLEDGE_RRF_K")
+    knowledge_rrf_sparse_weight: float = Field(1.0, gt=0, le=10, validation_alias="KNOWLEDGE_RRF_SPARSE_WEIGHT")
     knowledge_native_bm25_enabled: bool = Field(False, validation_alias="KNOWLEDGE_NATIVE_BM25_ENABLED")
     knowledge_native_bm25_collection: str = Field("zg_knowledge_bm25_v1", validation_alias="KNOWLEDGE_NATIVE_BM25_COLLECTION")
     knowledge_native_bm25_timeout_seconds: float = Field(2, gt=0, le=10, validation_alias="KNOWLEDGE_NATIVE_BM25_TIMEOUT_SECONDS")

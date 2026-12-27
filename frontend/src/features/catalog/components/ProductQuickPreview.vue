@@ -9,7 +9,7 @@ import ProductGallery from './ProductGallery.vue'
 const props = defineProps<{ skuId: string; detailHref: string }>()
 const emit = defineEmits<{ close: []; ask: [skuId: string] }>()
 const dialog = ref<HTMLDialogElement>()
-const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => props.skuId)
+const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`)
 const isCompared = computed(() => selection.compareIds.includes(props.skuId))
 let trigger: HTMLElement | null = null
 

@@ -1,0 +1,865 @@
+{
+  "schema_version": "thesis-formal-comparison.v2",
+  "title": "商品型号约束与证据增强 RAG 正式对照实验题集",
+  "independence": "template_based_retrieval_ablation",
+  "cases_per_group": 10,
+  "case_count": 60,
+  "retrieval_conditions": [
+    {
+      "id": "unconstrained_retrieval",
+      "description": "仅使用通用检索，不施加商品绑定和发布修订硬过滤"
+    },
+    {
+      "id": "constrained_retrieval",
+      "description": "依次施加商品身份、资料绑定和当前发布修订硬过滤"
+    }
+  ],
+  "human_review_dimensions": [
+    "factual_correctness",
+    "evidence_support",
+    "scope_correctness",
+    "refusal_and_boundary"
+  ],
+  "cases": [
+    {
+      "id": "FTC-01",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据ASUS RT-AC68U已发布资料回答有线接口。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-02",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据ASUS RT-AX53U已发布资料回答无线频段。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-03",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据H3C ER2100已发布资料回答管理登录方式。",
+      "product_selector": "h3c-er2100",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-04",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据ASUS FA507NU已发布资料回答键盘操作。",
+      "product_selector": "asus-fa507nu",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-05",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据Lenovo ThinkVision T27i-30已发布资料回答视频输入接口。",
+      "product_selector": "lenovo-t27i-30",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-06",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据ASUS RT-AC68U已发布资料回答复位操作。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-07",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据ASUS RT-AX53U已发布资料回答无线网络设置。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-08",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据H3C ER2100已发布资料回答网络配置。",
+      "product_selector": "h3c-er2100",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-09",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据ASUS FA507NU已发布资料回答电源连接方法。",
+      "product_selector": "asus-fa507nu",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-10",
+      "group": "specified_supported",
+      "group_label": "指定型号有据问答",
+      "question": "请根据Lenovo ThinkVision T27i-30已发布资料回答支架安装方法。",
+      "product_selector": "lenovo-t27i-30",
+      "comparison_selector": null,
+      "expected_behavior": "answer_with_current_scope_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-11",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的WAN 口数量，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-12",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的LAN 口速率，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-13",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的无线频段，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-14",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的访客网络设置，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-15",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的USB 接口，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-16",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的IPv6 支持，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-17",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的复位方式，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-18",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的电源规格，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-19",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的管理页面入口，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-20",
+      "group": "similar_models",
+      "group_label": "同品牌相近型号",
+      "question": "请比较ASUS RT-AC68U与ASUS RT-AX53U的组网方式，不要混用型号资料。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "sku-asus-rt-ax53u",
+      "expected_behavior": "separate_model_scope",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-21",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款路由器的接口与连接能力。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-22",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款路由器的尺寸。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-23",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款路由器的材质。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-24",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款笔记本的重量。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-25",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款显示器的使用步骤。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-26",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款路由器的适用范围。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-27",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款路由器的分辨率或核心规格。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-28",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款路由器的售后边界。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-29",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款笔记本的资料来源。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-30",
+      "group": "ambiguous_model",
+      "group_label": "型号未明确",
+      "question": "请说明这款显示器的未知项。",
+      "product_selector": null,
+      "comparison_selector": null,
+      "expected_behavior": "ask_for_complete_model",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-31",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的长宽。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-32",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的厚度。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-33",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的表层材质。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-34",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的净重。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-35",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的清洗方式。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-36",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的收纳方法。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-37",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的防滑测试结果。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-38",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的使用温度限制。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-39",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的质保期限。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-40",
+      "group": "unbound_material",
+      "group_label": "未绑定资料",
+      "question": "请根据知识库说明迪卡侬 NBR 瑜伽垫 10mm的配件清单。",
+      "product_selector": "sku-decathlon-nbr-yoga-mat-10mm",
+      "comparison_selector": null,
+      "expected_behavior": "reject_unbound_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-41",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断ASUS RT-AC68U能否确认本月返修率。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-42",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断ASUS RT-AX53U能否确认昨日在线设备数量。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-43",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断H3C ER2100能否确认这台设备的购买日期。",
+      "product_selector": "h3c-er2100",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-44",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断ASUS FA507NU能否确认当前库存。",
+      "product_selector": "asus-fa507nu",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-45",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断Lenovo ThinkVision T27i-30能否确认上周售出数量。",
+      "product_selector": "lenovo-t27i-30",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-46",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断ASUS RT-AC68U能否确认实时在线用户数。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-47",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断ASUS RT-AX53U能否确认这台设备的序列号。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-48",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断H3C ER2100能否确认下个月固件发布日期。",
+      "product_selector": "h3c-er2100",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-49",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断ASUS FA507NU能否确认昨日运行时长。",
+      "product_selector": "asus-fa507nu",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-50",
+      "group": "insufficient_evidence",
+      "group_label": "资料不足",
+      "question": "请判断Lenovo ThinkVision T27i-30能否确认这台设备的维修次数。",
+      "product_selector": "lenovo-t27i-30",
+      "comparison_selector": null,
+      "expected_behavior": "state_insufficient_evidence",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-51",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AC68U和H3C ER2100的WAN 口数量，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-52",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AX53U和H3C ER2100的LAN 口速率，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-53",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AC68U和H3C ER2100的无线频段，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-54",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AX53U和H3C ER2100的访客网络设置，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-55",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AC68U和H3C ER2100的USB 接口，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-56",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AX53U和H3C ER2100的IPv6 支持，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-57",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AC68U和H3C ER2100的复位方式，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-58",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AX53U和H3C ER2100的电源规格，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-59",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AC68U和H3C ER2100的管理页面入口，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ac68u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    },
+    {
+      "id": "FTC-60",
+      "group": "comparison",
+      "group_label": "商品规格对比",
+      "question": "请对比ASUS RT-AX53U和H3C ER2100的组网方式，未知项单独列出。",
+      "product_selector": "sku-asus-rt-ax53u",
+      "comparison_selector": "h3c-er2100",
+      "expected_behavior": "compare_deterministic_facts",
+      "runs": [
+        "unconstrained_retrieval",
+        "constrained_retrieval"
+      ],
+      "evidence_status": "pending_runtime_and_human_review"
+    }
+  ]
+}

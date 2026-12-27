@@ -26,6 +26,7 @@ from zhanggui.knowledge.media_resolver import media_patch
 from zhanggui.knowledge.ingestion.repository import IngestionRepository
 from zhanggui.orchestration.harness import invocation_config, observation_span, publish_progress, record_knowledge_first_text, record_knowledge_fallback
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
+from zhanggui.knowledge.sufficiency import assess, citation_numbers
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +122,7 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dic
     if figures:
         blocks.append({'type': 'figure_gallery', 'figures': list(figures)})
     references: list[dict[str, Any]] = []
-    cited_numbers = {int(match.group(1)) for match in re.finditer(r"\[([1-9]\d*)\]", text)}
+    cited_numbers = set(citation_numbers(text))
     if cited_numbers:
         visible_chunks = [(index, chunk) for index, chunk in enumerate(chunks, start=1) if index in cited_numbers]
     elif re.search(r"现有资料未覆盖|没有(?:记载|对应(?:数值)?|足够依据)|未检索到可回答", text):
@@ -194,7 +195,8 @@ class KnowledgeExecutor:
         else:
             scope = resolve_scope(query, catalog)
         if scope.status == "missing":
-            return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"}}
+            return {"blocks": [{"type": "text", "text": scope.reason}], "knowledge_scope": {"status": "missing"},
+                    "evidence_status": "withheld"}
         if requires_item_scope_clarification(query, scope, catalog):
             identifier = str(uuid.uuid4())
             question = "请先指定具体商品、型号或资料范围。我目前无法确认应使用哪份资料，因此不会根据其他商品的资料生成操作步骤。"
@@ -202,6 +204,7 @@ class KnowledgeExecutor:
                 "status": "awaiting_input",
                 "blocks": [{"type": "text", "text": question}],
                 "answer_kind": "scope_clarification",
+                "evidence_status": "ambiguous",
                 "knowledge_scope": {"status": scope.status, "clarification_required": True},
                 "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "collect_scope"},
                 "pending_action": {"kind": "knowledge_scope", "query": query, "options": []},
@@ -211,7 +214,7 @@ class KnowledgeExecutor:
             options = [{"value": str(uuid.uuid4()), "label": document["title"], "revision_ids": [document["revision_id"]],
                         "documents": [{"document_id": document["document_id"], "revision_id": document["revision_id"]}]} for document in scope.documents]
             question = "该型号对应多份已发布资料，请选择本次使用的手册。"
-            return {"status": "awaiting_input", "blocks": [{"type": "options", "prompt": question,
+            return {"status": "awaiting_input", "evidence_status": "ambiguous", "blocks": [{"type": "options", "prompt": question,
                     "options": [{"id": option["value"], "label": option["label"]} for option in options],
                     "target": {"kind": "input", "interactionId": identifier, "interactionVersion": 1}}],
                     "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "select_document"},
@@ -220,7 +223,7 @@ class KnowledgeExecutor:
         selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None, catalog=catalog)
         await publish_progress({"step_id": "knowledge_retrieval", "step": "检索适用资料", "status": "success"})
         if not selected:
-            return {"blocks": to_blocks("", [])}
+            return {"blocks": to_blocks("", []), "evidence_status": "insufficient"}
         versioned = [chunk for chunk in selected if chunk.revision_id]
         if (scope.status == "specific" and not evidence_targets_in_scope(selected, scope.documents)) or (
             versioned and not evidence_targets_in_scope(versioned, catalog)
@@ -241,12 +244,20 @@ class KnowledgeExecutor:
         versioned_scope = bool(versioned) and len(versioned) == len(selected)
         await publish_progress({"step_id": "knowledge_answer", "step": "依据资料生成答复", "status": "running"})
         task_guidance = multi_goal_answer_guidance(query, scope, catalog, selected)
+        assessment = assess(query, selected, scope.documents) if scope.status == "specific" else None
+        if assessment:
+            if assessment.status in {"insufficient", "withheld"}:
+                await publish_progress({"step_id": "knowledge_answer", "step": "适用资料依据不足", "status": "success"})
+                return {"blocks": to_blocks("", []), "evidence_status": assessment.status,
+                        "evidence_assessment": assessment.summary()}
+            task_guidance += "\n" + assessment.guidance()
         answer_blocks, fallback = await self.answer_blocks(
             answer_query,
             selected,
             context,
             guard=validate_publication if versioned_scope else None,
             task_guidance=task_guidance,
+            assessment=assessment,
         )
         await validate_publication()
         blocks = stable_blocks("knowledge", answer_blocks)
@@ -257,7 +268,9 @@ class KnowledgeExecutor:
                 await publish("content.completed" if index == 0 else "block.upsert", {
                     "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
         await publish_progress({"step_id": "knowledge_fallback" if fallback else "knowledge_answer", "step": "核对资料摘录" if fallback else "依据资料生成答复", "status": "success"})
-        return {"blocks": blocks, "answer_kind": "extractive_fallback" if fallback else "model", "knowledge_scope": {
+        return {"blocks": blocks, "answer_kind": "extractive_fallback" if fallback else "model",
+                **({"evidence_status": assessment.status, "evidence_assessment": assessment.summary()} if assessment else {}),
+                "knowledge_scope": {
             "status": scope.status, "revision_ids": scope.revision_ids,
         }}
 
@@ -285,8 +298,10 @@ class KnowledgeExecutor:
         return await gallery(self._settings, IngestionRepository(self._platform_sessions), chunks, context)
 
     async def answer_blocks(self, query, chunks, context, *, guard, order=0, allow_token_delivery=True, progressive_figures=True,
-                            task_guidance=""):
+                            task_guidance="", assessment=None):
         kwargs = dict(guard=guard, order=order, allow_token_delivery=allow_token_delivery)
+        if assessment:
+            kwargs["assessment"] = assessment
         kwargs["task_guidance"] = task_guidance
         if not (context and guard and self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled
                 and self._settings.knowledge_figures_secret_key and any(chunk.page_start for chunk in chunks)):
@@ -384,11 +399,18 @@ class KnowledgeExecutor:
 
     async def answer_with_fallback(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None,
                                    order: int = 0, allow_token_delivery: bool = True,
-                                   task_guidance: str = "") -> tuple[str, bool]:
+                                   task_guidance: str = "", assessment=None) -> tuple[str, bool]:
+        if assessment:
+            allow_token_delivery = False
         try:
-            return await self.answer(query, selected, guard=guard, order=order,
+            answer = await self.answer(query, selected, guard=guard, order=order,
                 allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
-                task_guidance=task_guidance), False
+                task_guidance=task_guidance)
+            if assessment and not assessment.citations_valid(answer, len(selected)):
+                if guard:
+                    await guard()
+                raise PlatformError("KNOWLEDGE_CITATION_UNVERIFIED", "回答引用未能对应适用资料，请缩小问题范围。", 422)
+            return answer, False
         except PlatformError as error:
             if (error.code in {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_INTERRUPTED"}
                 or error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None
@@ -547,6 +569,8 @@ class KnowledgeExecutor:
                         lexical_candidates,
                         limit=candidate_limit,
                         max_sparse_additions=self._settings.knowledge_hybrid_sparse_additions,
+                        rrf_k=self._settings.knowledge_rrf_k,
+                        sparse_weight=self._settings.knowledge_rrf_sparse_weight,
                     )
                     fused = True
                     candidate_additions = max(0, len(candidates) - len(dense_fallback_candidates))
@@ -555,7 +579,8 @@ class KnowledgeExecutor:
                 logger.info("knowledge.retrieval.fused", extra={
                     "dense_candidates": len(dense_fallback_candidates), "candidate_count": len(candidates),
                     "lexical_candidates": len(lexical_candidates), "secondary_additions": candidate_additions,
-                    "fusion": ("dense_native_bm25_union_rrf_60" if native is not None else "dense_lexical_union_rrf_60") if fused else "dense_only",
+                    "fusion": ("dense_native_bm25_union_rrf" if native is not None else "dense_lexical_union_rrf") if fused else "dense_only",
+                    "rrf_k": self._settings.knowledge_rrf_k, "sparse_weight": self._settings.knowledge_rrf_sparse_weight,
                     "lexical_scope": "explicit_small_scope" if scoped else "skipped_unbounded_scope",
                 })
             if self._settings.knowledge_governance_read_enabled and self._settings.knowledge_relations_enabled and candidates:

@@ -15,8 +15,8 @@ import { preparePurchasedSupport } from '../../../platform'
 const props = defineProps<{ skuId: string; backHref: string }>()
 const emit = defineEmits<{ manual: [] }>()
 
-const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => props.skuId)
-const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => props.skuId)
+const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`)
+const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => `documents:${props.skuId}`)
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
 
 const previewSpec = ref<CatalogSpecification | null>(null)

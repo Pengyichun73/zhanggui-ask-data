@@ -193,12 +193,12 @@ class KnowledgeVectorStore:
         current = self.client.query(collection_name=self._collection,
             filter="(" + expression + ") and chunk_id in [" + ",".join(_quote(value) for value in identifiers) + "]",
             output_fields=fields, consistency_level="Strong", timeout=remaining)
-        by_id = {row["chunk_id"]: row for row in current}
+        by_id = {(row["document_id"], row["revision_id"], row["chunk_id"]): row for row in current}
         magnitude = math.sqrt(sum(value * value for value in vector))
         chunks = []
         for hit in hits:
             snapshot = hit.get("entity") or {}
-            row = by_id.get(snapshot.get("chunk_id"))
+            row = by_id.get((snapshot.get("document_id"), snapshot.get("revision_id"), snapshot.get("chunk_id")))
             if not row or any(row.get(field) != snapshot.get(field) for field in fields):
                 continue
             dense = row.get("dense_vector") or []

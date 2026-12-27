@@ -21,7 +21,7 @@ from zhanggui.service.flows.compiler import CompileContext, compile_flow
 from zhanggui.service.flows.loader import FlowCatalog, load_catalog
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.service.intents import ServiceIntent, detect_intent, extract_order_id
-from zhanggui.service.routing import ensure_readonly_request
+from zhanggui.service.routing import ensure_readonly_request, readonly_goals
 from zhanggui.orchestration.harness import invocation_config
 from zhanggui.unified.repository import ScopeRepository
 
@@ -128,6 +128,16 @@ class CustomerFlowExecutor:
         pending = payload.get("pending_action") or {}
         answer = payload.get("answer")
         query = str(payload.get("query") or pending.get("query") or "")
+
+        if pending.get("kind") == "service_goals" or (
+            not pending and not action_id and not query.startswith("flow:") and len(readonly_goals(query)) > 1
+        ):
+            if not getattr(context, "owner_id", "") or self._platform_sessions is None:
+                raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "客服查询需要明确的业务客户授权。", 403)
+            from zhanggui.unified.capability import UnifiedServiceExecutor
+
+            executor = UnifiedServiceExecutor(self._settings, self._platform_sessions, self._sessions)
+            return await executor.execute_direct(payload, context)
 
         if pending.get("kind") == "select_customer":
             action_id = "flow:" + str(pending.get("flow_id") or "")

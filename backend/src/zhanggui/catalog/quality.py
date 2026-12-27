@@ -1,6 +1,7 @@
-from sqlalchemy import func, or_
+from sqlalchemy import and_, exists, func, or_, select
 
-from zhanggui.catalog.models import SpecValue
+from zhanggui.catalog.models import DocumentLink, SpecValue
+from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.catalog.schemas import DocumentData, SkuData
 
 
@@ -31,10 +32,30 @@ def readable_specification(value):
     return value
 
 
+def published_spec_links():
+    return (select(DocumentLink.id).select_from(DocumentLink)
+            .join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id)
+            .join(KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id)
+            .join(KnowledgeSource, KnowledgeSource.published_sha256 == KnowledgeDocument.id)
+            .where(DocumentLink.sku_id == SpecValue.sku_id, DocumentLink.confirmed.is_(True),
+                   KnowledgeRevision.document_id == KnowledgeDocument.id,
+                   KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+                   KnowledgeRevision.status == "published",
+                   or_(DocumentLink.source_document_sha256.is_(None),
+                       DocumentLink.source_document_sha256 == KnowledgeDocument.sha256),
+                   or_(SpecValue.source_document_sha256 == KnowledgeDocument.sha256,
+                       and_(SpecValue.source_document_sha256.is_(None),
+                            func.length(func.trim(SpecValue.source_url)) > 0,
+                            SpecValue.source_url == DocumentLink.source_url)))
+            .correlate(SpecValue))
+
+
 def located_specification():
     return (
         SpecValue.quality == "known",
-        func.length(SpecValue.source_title) > 0,
-        func.length(SpecValue.source_excerpt) > 0,
-        or_(func.length(SpecValue.source_url) > 0, func.length(SpecValue.source_document_sha256) > 0),
+        func.length(func.trim(SpecValue.source_title)) > 0,
+        func.length(func.trim(SpecValue.source_excerpt)) > 0,
+        or_(SpecValue.numeric_value.is_not(None), SpecValue.boolean_value.is_not(None),
+            func.length(func.trim(SpecValue.text_value)) > 0),
+        exists(published_spec_links()),
     )

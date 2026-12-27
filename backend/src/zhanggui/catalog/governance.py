@@ -3,7 +3,7 @@ from collections import defaultdict
 from sqlalchemy import exists, select
 
 from zhanggui.catalog.models import DocumentLink, Product, Sku, SpecAttribute, SpecValue
-from zhanggui.catalog.quality import readable_specification
+from zhanggui.catalog.repository import CatalogRepository
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.storage.models import PlatformRun
 
@@ -18,18 +18,13 @@ async def governance_page(session, settings, offset):
         attributes[attr.category_id].append(attr)
     values = {}
     sku_spec_rows = defaultdict(list)
+    verified = await CatalogRepository(session).published_evidence_sources(ids)
     for row in await session.scalars(select(SpecValue).where(SpecValue.sku_id.in_(ids))):
-        q = readable_specification({
-            "quality": row.quality,
-            "source_title": row.source_title,
-            "source_excerpt": row.source_excerpt,
-            "source_url": row.source_url,
-            "source_document_sha256": row.source_document_sha256,
-        })["quality"]
-        if q != "known" and row.quality == "known" and row.source_title and row.source_excerpt:
-            q = "known"
-        values[(row.sku_id, row.attribute_id)] = q
-        sku_spec_rows[row.sku_id].append((row.attribute_id, q))
+        quality = row.quality
+        if quality == "known" and row.attribute_id not in verified.get(row.sku_id, set()):
+            quality = "unknown"
+        values[(row.sku_id, row.attribute_id)] = quality
+        sku_spec_rows[row.sku_id].append((row.attribute_id, quality))
     documents = defaultdict(list)
     source_available = exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)
     statement = select(DocumentLink, KnowledgeDocument.published_revision_id, KnowledgeRevision.status,

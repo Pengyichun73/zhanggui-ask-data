@@ -138,6 +138,8 @@ def fuse_candidate_union(
     *,
     limit: int,
     max_sparse_additions: int,
+    rrf_k: int = 60,
+    sparse_weight: float = 1.0,
 ) -> list[KnowledgeChunk]:
     """Fuse rankings without evicting dense anchors from the admitted set."""
     admitted_chunks = merge_candidate_union(
@@ -148,14 +150,15 @@ def fuse_candidate_union(
     )
     admitted = {chunk_key(chunk): chunk for chunk in admitted_chunks}
     scores = {key: 0.0 for key in admitted}
-    for ranking in (dense, sparse):
+    for ranking, weight in ((dense, 1.0), (sparse, sparse_weight)):
         seen: set[tuple[str, ...]] = set()
-        for rank, chunk in enumerate(ranking, 1):
+        for chunk in ranking:
             key = chunk_key(chunk)
-            if key not in admitted or key in seen:
+            if key in seen:
                 continue
             seen.add(key)
-            scores[key] += 1 / (60 + rank)
+            if key in admitted:
+                scores[key] += weight / (rrf_k + len(seen))
 
     stable_order = {chunk_key(chunk): index for index, chunk in enumerate(admitted_chunks)}
     ordered_keys = sorted(admitted, key=lambda key: (-scores[key], stable_order[key]))
@@ -167,20 +170,7 @@ def fuse_candidates(
     sparse: list[KnowledgeChunk],
     limit: int,
 ) -> list[KnowledgeChunk]:
-    admitted = {chunk_key(chunk) for chunk in dense}
-    scores: dict[tuple[str, ...], float] = {}
-    chunks: dict[tuple[str, ...], KnowledgeChunk] = {}
-    for ranking in (dense, sparse):
-        seen = set()
-        for rank, chunk in enumerate(ranking, 1):
-            key = chunk_key(chunk)
-            if key in seen or key not in admitted:
-                continue
-            seen.add(key)
-            chunks.setdefault(key, chunk)
-            scores[key] = scores.get(key, 0.0) + 1 / (60 + rank)
-    keys = sorted(scores, key=lambda key: -scores[key])[:limit]
-    return [chunks[key] for key in keys]
+    return fuse_candidate_union(dense, sparse, limit=len(dense), max_sparse_additions=0)[:max(0, limit)]
 
 
 def budgeted_windows(query: str, chunks: list[KnowledgeChunk], max_windows: int, per_chunk: int) -> list[tuple[int, str]]:

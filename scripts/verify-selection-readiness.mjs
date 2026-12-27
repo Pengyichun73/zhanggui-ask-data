@@ -9,7 +9,7 @@ const result = await build({ configFile: false, logLevel: 'error',
   plugins: [{ name: 'selection-readiness', resolveId(source) { if (source === entry) return entry; },
     load(source) { if (source === entry) return [
       './features/catalog/decision-facts', './features/catalog/selection-plans',
-      './features/catalog/comparison', './services/decision-summary',
+      './features/catalog/comparison', './services/decision-summary', './services/storage-scope',
     ].map(source => `export * from ${JSON.stringify(source)};`).join('\n'); },
   }],
   build: { write: false, minify: false, lib: { entry, formats: ['es'], fileName: 'selection-readiness' } },
@@ -52,6 +52,12 @@ try {
     requirements: [{ categoryId: 'router', priority: 'preferred', text: '优先支持 MU-MIMO', condition }],
     candidates: [await api.candidate(detail, { quantity: 2, note: '合成备注' })], pending: ['MU-MIMO 待核对'] };
   const first = api.savePlan(input);
+  const known = { ...updated, sku_id: 'verified' };
+  const ranking = api.rankSelection([...input.requirements, ...input.requirements], [detail, known]);
+  assert.deepEqual(ranking.map(row => [row.detail.sku_id, row.matches]), [['verified', 1], [detail.sku_id, 0]]);
+  const required = [{ ...input.requirements[0], priority: 'required' }];
+  assert.deepEqual(api.rankSelection(required, [detail, known]).map(row => row.eligible), [true, false]);
+  assert.equal(api.rankSelection(required, [detail]).some(row => row.eligible), false);
   assert.deepEqual(api.readPlan(first).candidates, input.candidates);
   const second = api.savePlan({ ...input, parent: first, reason: '核对后另存版本' });
   assert.notEqual(first, second);
@@ -60,13 +66,36 @@ try {
   values['zhanggui.selection-plan.v1.invalid'] = 'invalid';
   assert.equal(api.listPlans().plans.length, 2);
   assert.equal(api.listPlans().unreadable, 1);
+  api.setStorageAccount('customer-a');
+  const scoped = api.savePlan(input);
+  assert.deepEqual(api.listPlans().plans.map(plan => plan.id), [scoped]);
+  api.setStorageAccount('customer-b');
+  assert.deepEqual(api.listPlans(), { plans: [], unreadable: 0 });
+  assert.throws(() => api.readPlan(scoped), /没有这份选型方案/);
+  api.setStorageAccount('customer-a');
+  assert.equal(api.readPlan(scoped).id, scoped);
+  api.setStorageAccount('');
+  assert.equal(api.listPlans().unreadable, 1);
   assert.deepEqual(api.pendingRequirements(input.requirements, [detail]), ['R1 · 优先支持 MU-MIMO']);
   assert.deepEqual(api.pendingRequirements(input.requirements, [updated]), []);
   const summary = { schema_version: 'decision-summary.v1', route: 'knowledge', state: 'needs_review',
     goals: ['资料查证'], rules: ['按当前发布资料核对'], evidence_scope: '合成证据范围', evidence_count: 1,
     sources: [{ title: '合成资料', page_start: 1, page_end: 2 }],
     fallback: { used: true, reasons: ['首段超时，提供原文摘录'] }, limitations: [], metrics: null };
-  assert.deepEqual(api.readDecisionSummary(summary), summary);
+  const decodedSummary = api.readDecisionSummary(summary);
+  assert.equal(decodedSummary.schema_version, summary.schema_version);
+  assert.equal(decodedSummary.route, summary.route);
+  assert.equal(decodedSummary.state, summary.state);
+  assert.deepEqual(decodedSummary.goals, summary.goals);
+  assert.deepEqual(decodedSummary.rules, summary.rules);
+  assert.equal(decodedSummary.evidence_scope, summary.evidence_scope);
+  assert.equal(decodedSummary.evidence_count, summary.evidence_count);
+  assert.deepEqual(decodedSummary.sources, summary.sources);
+  assert.deepEqual(decodedSummary.fallback, summary.fallback);
+  assert.deepEqual(decodedSummary.limitations, summary.limitations);
+  assert.deepEqual(decodedSummary.metrics, summary.metrics);
+  assert.equal(decodedSummary.answer_kind, 'unrecorded');
+  assert.equal(decodedSummary.processing_path, 'unrecorded');
   assert.equal(api.readDecisionSummary({ ...summary, evidence_count: 0 }), undefined);
   assert.equal(api.readDecisionSummary({ ...summary, metrics: { execution_ms: NaN } }), undefined);
   console.log(JSON.stringify({ selectionPersistence: 'passed', independentRevision: 'passed', coverOnlyChangeIgnored: 'passed',

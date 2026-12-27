@@ -21,9 +21,18 @@ def valid_vectors(vectors: Any, expected: int) -> bool:
     )
 
 
+def sparse_row(row):
+    content = "\n".join(row[key] for key in ("title", "parent_title", "item_name", "content"))
+    if len(content.encode()) > 16384:
+        raise IngestionError("INDEXING_FAILED")
+    return {**row, "bm25_text": content}
+
+
 class VectorWriter:
     def __init__(self, settings: Any) -> None:
         self.collection = settings.knowledge_ingest_collection
+        self.sparse_collection = (settings.knowledge_native_bm25_collection
+                                  if getattr(settings, "knowledge_native_bm25_enabled", False) else None)
         self.uri = settings.milvus_uri
         self.timeout = min(60.0, float(settings.inference_timeout_seconds))
         self._client: Any | None = None
@@ -104,7 +113,12 @@ class VectorWriter:
             raise IngestionError("EMBEDDING_FAILED")
         try:
             rows = [{**chunk, "dense_vector": vector} for chunk, vector in zip(chunks, vectors, strict=True)]
+            if self.sparse_collection == self.collection:
+                raise IngestionError("COLLECTION_INCOMPATIBLE")
             self.client.upsert(collection_name=self.collection, data=rows, timeout=self.timeout)
+            if self.sparse_collection:
+                self.client.upsert(collection_name=self.sparse_collection, data=[sparse_row(row) for row in rows],
+                                   timeout=self.timeout)
         except IngestionError:
             raise
         except Exception:
@@ -113,14 +127,25 @@ class VectorWriter:
     def finish(self, revision_id: str, chunk_ids: list[str]) -> None:
         try:
             self.client.flush(collection_name=self.collection, timeout=self.timeout)
+            if self.sparse_collection:
+                self.client.flush(collection_name=self.sparse_collection, timeout=self.timeout)
             for start in range(0, len(chunk_ids), 128):
                 ids = chunk_ids[start:start + 128]
+                fields = ["chunk_id", "revision_id", "document_id", "title", "parent_title", "item_name", "content"]
                 rows = self.client.get(
-                    collection_name=self.collection, ids=ids, output_fields=["chunk_id", "revision_id"],
+                    collection_name=self.collection, ids=ids, output_fields=fields,
                     consistency_level="Strong", timeout=self.timeout,
                 )
                 if {row["chunk_id"] for row in rows if row["revision_id"] == revision_id} != set(ids):
                     raise IngestionError("INDEXING_FAILED")
+                if self.sparse_collection:
+                    sparse = self.client.get(collection_name=self.sparse_collection, ids=ids,
+                        output_fields=[*fields, "bm25_text"], consistency_level="Strong", timeout=self.timeout)
+                    expected = {row["chunk_id"]: sparse_row(row) for row in rows}
+                    if ({row["chunk_id"] for row in sparse} != set(ids) or len(sparse) != len(ids)
+                            or any(any(row[key] != value for key, value in expected[row["chunk_id"]].items())
+                                   for row in sparse)):
+                        raise IngestionError("INDEXING_FAILED")
         except IngestionError:
             raise
         except Exception:

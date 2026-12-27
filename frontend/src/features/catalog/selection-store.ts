@@ -31,7 +31,7 @@ export function loadSelection(force = false) {
   try { selection.items = parse(raw); selection.persistence = 'saved'; selection.revision++; selection.notice = '' }
   catch (error) { selection.persistence = 'conflict'; selection.notice = error instanceof Error ? error.message : '本机清单格式无效，未覆盖原记录。' }
 }
-window.addEventListener('storage', event => { if (event.key === key || event.key === null) { selection.persistence = 'conflict'; selection.notice = '其他标签页已修改清单，请重新载入再编辑，当前内容未自动覆盖。'; selection.revision++ } })
+window.addEventListener('storage', event => { if (event.key === scopedStorageKey(key) || event.key === null) { selection.persistence = 'conflict'; selection.notice = '其他标签页已修改清单，请重新载入再编辑，当前内容未自动覆盖。'; selection.revision++ } })
 function canEdit(): boolean {
   if (selection.persistence === 'conflict') return false
   try {

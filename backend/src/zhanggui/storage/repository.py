@@ -1102,6 +1102,10 @@ class PlatformRepository:
                 interaction["service_case"] = case_result["service_case"]
                 interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in (pending_action or {}).get("options", [])]
                 interaction.pop("pending_action", None)
+            if run.mode == "service" and (pending_action or {}).get("kind") == "service_goals":
+                interaction["options"] = [{key: item[key] for key in ("action_id", "value", "label")}
+                                          for item in pending_action["options"]]
+                interaction.pop("pending_action", None)
             if run.mode == "knowledge" and (pending_action or {}).get("kind") == "knowledge_scope":
                 interaction["options"] = [{"id": item["value"], "label": item["label"]} for item in pending_action.get("options", [])]
                 interaction.pop("pending_action", None)

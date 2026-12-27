@@ -234,6 +234,9 @@ class AutoRouter:
         blocks = result.get("blocks") or []
         status = "insufficient_evidence" if (
             result.get("knowledge_scope", {}).get("status") in {"missing", "ambiguous"}
+            or result.get("evidence_status") in {"withheld", "ambiguous", "insufficient", "partially_supported"}
+            or any(item.get("status") != "supported" for item in result.get("evidence_assessments", {}).values())
+            or any(item.get("status") != "succeeded" for item in result.get("outcomes", []))
             or not blocks or result.get("answer_kind") == "extractive_fallback"
         ) else "succeeded"
         return {"goal": goal, "status": status, "blocks": result.get("blocks") or [],

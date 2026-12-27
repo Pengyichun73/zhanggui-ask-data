@@ -170,3 +170,13 @@ class CatalogRepository:
         if len(rows) > (50 if len(identifiers) == 1 else 5000):
             raise PlatformError("CATALOG_DATA_LIMIT", "资料元信息超过当前读取上限。", 503)
         return rows
+
+    async def published_evidence_sources(self, identifiers: list[str]) -> dict[str, set[str]]:
+        if not identifiers:
+            return {}
+        rows = await self.session.execute(select(SpecValue.sku_id, SpecValue.attribute_id).where(
+            SpecValue.sku_id.in_(identifiers), *located_specification()))
+        sources: dict[str, set[str]] = {}
+        for sku_id, attribute_id in rows:
+            sources.setdefault(sku_id, set()).add(attribute_id)
+        return sources

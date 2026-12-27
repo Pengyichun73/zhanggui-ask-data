@@ -6,6 +6,7 @@ import { readSelectionDetails } from '../selection-export'
 import { useCatalogRead } from '../useCatalogRead'
 import { preparePurchasedSupport } from '../../../platform'
 import AppSelect from '../../../components/AppSelect.vue'
+import SelectionRanking from './SelectionRanking.vue'
 
 const props = defineProps<{ id: string }>()
 const plan = shallowRef<Plan | null>(null)
@@ -189,6 +190,7 @@ const priorityLabel: Record<string, string> = {
         <p v-if="read.error.value" class="alert-box" role="alert">{{ read.error.value.message }}。上方仍完整保留历史快照。</p>
 
         <fieldset v-if="read.data.value" class="revise-fieldset" :disabled="busy">
+          <SelectionRanking :requirements="plan.requirements" :details="read.data.value.map(row => row.detail)" />
           <div class="diff-models">
             <div v-for="row in read.data.value" :key="row.current.skuId" class="diff-model-box">
               <div class="diff-model-head">

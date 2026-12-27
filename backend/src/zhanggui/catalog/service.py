@@ -79,14 +79,10 @@ class CatalogService:
         if value is not None:
             raw = {field: getattr(value, field) for field in ValueData.model_fields}
             if value.quality == "known" and evidence_sources is not None:
-                source_matches = (
-                    ("sha256", value.source_document_sha256 or "") in evidence_sources
-                    or (value.source_url is not None and ("url", value.source_url) in evidence_sources)
-                )
-                if not source_matches:
+                if value.attribute_id not in evidence_sources:
                     raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
                            "boolean_value": None, "raw_value": None, "raw_unit": None,
-                           "source_title": None, "source_url": None, "source_excerpt": None,
+                           "source_title": None, "source_url": None, "source_excerpt": None, "source_document_sha256": None,
                            "page_start": None, "page_end": None}
             checked = ValueData.model_validate(readable_specification(raw))
             actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]

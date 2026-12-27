@@ -11,7 +11,26 @@ export const planId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 export interface PlanCandidate {
   skuId: string; model: string; quantity: number; note: string; version: number; facts: DecisionFact[]
 }
-interface PlanRequirement { priority: string; text: string; categoryId: string; condition: SpecFilter | null }
+export interface PlanRequirement { priority: string; text: string; categoryId: string; condition: SpecFilter | null }
+
+export function rankSelection(requirements: PlanRequirement[], details: CatalogDetail[]) {
+  const conditions = requirements.filter(item => item.priority !== 'review' && item.condition)
+  if (!conditions.length) return []
+  return details.filter(detail => conditions.every(item => item.categoryId === detail.category_id)).map(detail => {
+    const checks = conditions.map(item => {
+      const condition = item.condition!
+      const spec = detail.specifications.find(value => value.id === condition.attribute_id)
+      return { item, spec, verdict: requirementVerdict(condition, spec) }
+    })
+    const eligible = checks.every(check => check.item.priority !== 'required' || check.verdict === '满足')
+    const matches = new Set(checks.filter(check => check.item.priority === 'preferred' && check.verdict === '满足')
+      .map(({ item }) => {
+        const { attribute_id, operator, value, unit } = item.condition!
+        return JSON.stringify([attribute_id, operator, value, unit])
+      }))
+    return { detail, eligible, matches: matches.size, checks }
+  }).sort((left, right) => Number(right.eligible) - Number(left.eligible) || right.matches - left.matches)
+}
 export interface Plan {
   id: string; parent: string | null; date: string; purpose: string; reason: string; chosen: string
   requirements: PlanRequirement[]; candidates: PlanCandidate[]; pending: string[]
@@ -36,8 +55,11 @@ export function readPlan(id: string): Plan {
 export function listPlans() {
   const plans: Plan[] = []
   let unreadable = 0
-  for (const key of Object.keys(localStorage).filter(key => key.startsWith(scopedStorageKey(prefix)))) {
-    try { plans.push(readPlan(key.slice(prefix.length))) } catch { unreadable++ }
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(prefix)) continue
+    const id = key.slice(prefix.length).split('.account.')[0]
+    if (key !== scopedStorageKey(prefix + id)) continue
+    try { plans.push(readPlan(id)) } catch { unreadable++ }
   }
   return { plans: plans.sort((a, b) => b.date.localeCompare(a.date)), unreadable }
 }

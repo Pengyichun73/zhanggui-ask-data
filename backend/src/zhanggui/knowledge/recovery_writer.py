@@ -3,7 +3,7 @@ import json
 import struct
 
 from zhanggui.knowledge.ingestion.errors import IngestionError
-from zhanggui.knowledge.ingestion.vector_writer import FIELDS, VectorWriter, valid_vectors
+from zhanggui.knowledge.ingestion.vector_writer import FIELDS, VectorWriter, sparse_row, valid_vectors
 
 
 def normalized_row(row):
@@ -83,10 +83,7 @@ class RecoveryVectorWriter(VectorWriter):
         try:
             if any(row['chunk_id'] in self._expected for row in rows):
                 raise IngestionError('INDEXING_FAILED')
-            sparse_rows = [{**row, 'bm25_text': '\n'.join(row[name] for name in (
-                'title', 'parent_title', 'item_name', 'content'))} for row in rows]
-            if any(len(row['bm25_text'].encode('utf8')) > 16384 for row in sparse_rows):
-                raise IngestionError('INDEXING_FAILED')
+            sparse_rows = [sparse_row(row) for row in rows]
             self.client.upsert(collection_name=self.collection, data=rows, timeout=self.timeout)
             if self.sparse_collection:
                 self.client.upsert(collection_name=self.sparse_collection, data=sparse_rows, timeout=self.timeout)

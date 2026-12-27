@@ -63,6 +63,7 @@ async def resolve_snapshot(session, context: CatalogContext) -> dict:
         identifiers = context.sku_ids or [row[0].id for row in candidates]
         rows, attributes = await service.repository.context_rows(identifiers)
         values = {(value.sku_id, attribute.id): value for value, attribute in await service.repository.specifications(identifiers)}
+        evidence_sources = await service.repository.published_evidence_sources(identifiers)
         if any(not any(attribute.id == attribute_id and attribute.category_id == rows[sku_id][1].category_id for attribute in attributes)
                for sku_id, attribute_id in values):
             raise ValueError("Stored context specification category mismatch")
@@ -76,7 +77,7 @@ async def resolve_snapshot(session, context: CatalogContext) -> dict:
             row = rows.get(identifier)
             if row is None:
                 raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
-            specifications = [service.specification(attribute, values.get((identifier, attribute.id))) for attribute in attributes
+            specifications = [service.specification(attribute, values.get((identifier, attribute.id)), evidence_sources.get(identifier, set())) for attribute in attributes
                               if attribute.category_id == row[1].category_id]
             detail = service.card(row, specifications, len(documents[identifier]))
             items.append({"sku_id": identifier, "name": detail["name"], "brand": detail["brand"],

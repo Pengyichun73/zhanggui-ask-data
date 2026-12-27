@@ -32,7 +32,7 @@ export function vendorLink(value: unknown): string | null {
   try {
     const url = new URL(value)
     if (url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443')
-      && ['asus.com', 'tendacn.com', 'tenda.com.cn', 'lenovo.com', 'lcsc.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) return value
+      && ['ask.takagihub.online', 'asus.com', 'tendacn.com', 'tenda.com.cn', 'lenovo.com', 'lcsc.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) return value
   } catch {}
   return invalid()
 }

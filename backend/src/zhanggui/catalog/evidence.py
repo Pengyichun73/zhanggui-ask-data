@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import DocumentLink, Sku, SpecAttribute, SpecEvidenceAnchor, SpecValue
 from zhanggui.catalog.schemas import vendor_url
-from zhanggui.catalog.quality import readable_document
+from zhanggui.catalog.quality import located_specification, published_spec_links, readable_document
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.ingestion.artifacts import source_path
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
@@ -268,7 +268,8 @@ async def build_evidence_preview(
             await session.execute(
                 select(SpecValue, SpecAttribute)
                 .join(SpecAttribute, SpecAttribute.id == SpecValue.attribute_id)
-                .where(SpecValue.sku_id == sku_id, SpecValue.attribute_id == payload.attribute_id)
+                .where(SpecValue.sku_id == sku_id, SpecValue.attribute_id == payload.attribute_id,
+                       *located_specification())
             )
         ).first()
         if row is None:
@@ -282,21 +283,19 @@ async def build_evidence_preview(
     ).all()
 
     matched_link: DocumentLink | None = None
+    if spec_val is not None:
+        allowed = set(await session.scalars(published_spec_links().select_from(SpecValue).where(
+            SpecValue.sku_id == sku_id, SpecValue.attribute_id == payload.attribute_id)))
+        links = [link for link in links if link.id in allowed]
+        if not links:
+            raise PlatformError("CATALOG_SPEC_NOT_FOUND", "规格依据已变化，请刷新商品。", 404)
     if payload.document_id:
         matched_link = next(
             (l for l in links if l.id == payload.document_id or l.document_id == payload.document_id),
             None,
         )
-    if matched_link is None and spec_val is not None:
-        matched_link = next(
-            (
-                l
-                for l in links
-                if (spec_val.source_document_sha256 and l.source_document_sha256 == spec_val.source_document_sha256)
-                or (spec_val.source_title and l.title == spec_val.source_title)
-            ),
-            links[0] if links else None,
-        )
+        if matched_link is None:
+            raise PlatformError("CATALOG_SPEC_NOT_FOUND", "所选资料不属于当前商品或规格。", 404)
     if matched_link is None and links:
         matched_link = links[0]
 
@@ -348,7 +347,7 @@ async def build_evidence_preview(
         await session.execute(
             select(SpecValue, SpecAttribute)
             .join(SpecAttribute, SpecAttribute.id == SpecValue.attribute_id)
-            .where(SpecValue.sku_id == sku_id, SpecValue.quality == "known")
+            .where(SpecValue.sku_id == sku_id, *located_specification())
             .order_by(SpecAttribute.display_order, SpecAttribute.id)
         )
     ).all()
@@ -366,7 +365,7 @@ async def build_evidence_preview(
         }
         for sv, sa in all_specs
         if (doc_sha and sv.source_document_sha256 == doc_sha)
-        or (doc_title and sv.source_title == doc_title)
+        or (not sv.source_document_sha256 and matched_link and sv.source_url == matched_link.source_url)
     ][:30]
 
     official_url = (
