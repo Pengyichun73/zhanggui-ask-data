@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { currentTheme } from '../../services/theme'
 import type { EChartsType } from 'echarts/core'
 import type { AnalyticsDataset, Block } from '../../types'
 
@@ -11,6 +12,7 @@ const failed = ref(false)
 const column = computed(() => props.dataset.columns.find(column => column.key === props.block.series[0]?.columnKey))
 let chart: EChartsType | undefined
 let observer: ResizeObserver | undefined
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
 let generation = 0
 let frame = 0
 let mounted = false
@@ -45,13 +47,15 @@ function resize() {
 }
 onMounted(() => {
   mounted = true
+  motionPreference.addEventListener('change', load)
   observer = new ResizeObserver(resize)
   if (host.value) observer.observe(host.value)
   void load()
 })
-watch([() => props.dataset, () => props.block], () => { if (mounted) void load() })
+watch([currentTheme, () => props.dataset, () => props.block], () => { if (mounted) void load() }, { flush: 'post' })
 onBeforeUnmount(() => {
   mounted = false
+  motionPreference.removeEventListener('change', load)
   generation++
   clearTimeout(deadline)
   observer?.disconnect()

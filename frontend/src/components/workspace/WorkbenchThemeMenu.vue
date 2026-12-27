@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MotionPopover from '../ui/MotionPopover.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { currentTheme, selectTheme, themeNotice, themes } from '../../services/theme'
 import { claimOverlay, releaseOverlay } from '../../services/overlays'
@@ -69,7 +70,7 @@ onBeforeUnmount(() => {
     >
       <span class="v2-swatch-dot" aria-hidden="true"></span>
     </button>
-    <div v-if="opened" id="workbench-themes" class="v2-theme-popover" role="menu" aria-label="选择工作台配色">
+    <MotionPopover :open="opened" id="workbench-themes" class="v2-theme-popover" role="menu" aria-label="选择工作台配色">
       <div class="v2-theme-head"><span>工作台配色</span><span>点击切换</span></div>
       <button
         v-for="(theme, index) in themes"
@@ -86,7 +87,7 @@ onBeforeUnmount(() => {
         </span>
         <span class="theme-chips" :data-palette="theme.id" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
-    </div>
+    </MotionPopover>
     <span v-if="themeNotice" class="sr-only" role="status">{{ themeNotice }}</span>
   </div>
 </template>
@@ -100,9 +101,9 @@ onBeforeUnmount(() => {
   height: 34px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
@@ -115,9 +116,9 @@ onBeforeUnmount(() => {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .v2-tool-btn:hover {
-  background: #f8fafc;
-  border-color: #94a3b8;
-  color: #0f172a;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-secondary);
+  color: var(--color-text);
 }
 .v2-tool-btn.icon-only {
   width: 34px;
@@ -127,21 +128,21 @@ onBeforeUnmount(() => {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--color-primary, #2563eb) 50%, var(--color-selected, #eff6ff) 50%);
-  border: 1px solid rgba(15, 23, 42, 0.22);
+  background: linear-gradient(135deg, var(--color-primary) 50%, var(--color-selected) 50%);
+  border: 1px solid color-mix(in srgb, var(--color-shadow) 22%, transparent);
   flex-shrink: 0;
 }
-.v2-theme-popover {
+.v2-theme-wrap :deep(.v2-theme-popover) {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
   z-index: 80;
   width: 224px;
   padding: 8px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: 12px;
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-shadow) 12%, transparent), 0 2px 6px color-mix(in srgb, var(--color-shadow) 5%, transparent);
   display: grid;
   gap: 4px;
 }
@@ -150,8 +151,8 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   padding: 4px 8px 6px;
   font-size: 11px;
-  color: var(--color-muted, #64748b);
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  color: var(--color-muted);
+  border-bottom: 1px solid var(--color-border);
 }
 .v2-theme-opt {
   display: flex;
@@ -168,20 +169,20 @@ onBeforeUnmount(() => {
   font-family: inherit;
 }
 .v2-theme-opt:hover {
-  background: var(--color-surface-subtle, #f1f5f9);
+  background: var(--color-surface-subtle);
 }
 .v2-theme-opt.is-selected {
-  background: var(--color-selected, #eff6ff);
-  border-color: var(--color-primary-border, #bfdbfe);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
 }
 .v2-theme-opt strong {
   display: block;
   font-size: 12.5px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .v2-theme-opt small {
   display: block;
   font-size: 11px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 </style>

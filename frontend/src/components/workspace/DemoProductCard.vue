@@ -33,8 +33,8 @@ const slotNum = computed(() => String(props.number).padStart(2, '0'))
 
 <style scoped>
 .demo-card {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   overflow: hidden;
   display: flex;
@@ -43,15 +43,15 @@ const slotNum = computed(() => String(props.number).padStart(2, '0'))
   transition: border-color 150ms ease;
 }
 .demo-card:hover {
-  border-color: #bfdbfe;
+  border-color: var(--color-primary-border);
 }
 
 .demo-stage {
   height: 108px;
   background:
-    radial-gradient(rgba(37, 99, 235, 0.06) 1px, transparent 1px) 0 0 / 16px 16px,
-    #f8fafc;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+    radial-gradient(color-mix(in srgb, var(--color-primary) 6%, transparent) 1px, transparent 1px) 0 0 / 16px 16px,
+    var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -66,13 +66,13 @@ const slotNum = computed(() => String(props.number).padStart(2, '0'))
   height: 18px;
   width: 58px;
   border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
 }
 .skel-index {
   font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -85,7 +85,7 @@ const slotNum = computed(() => String(props.number).padStart(2, '0'))
   margin: 0;
   font-size: 13.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .skel-lines {
   display: grid;
@@ -94,11 +94,11 @@ const slotNum = computed(() => String(props.number).padStart(2, '0'))
 .skel-line {
   height: 9px;
   border-radius: 4px;
-  background: #f1f5f9;
+  background: var(--color-surface-subtle);
 }
 .skel-line-stage {
   width: 42%;
-  background: #e2e8f0;
+  background: var(--color-border);
 }
 .skel-line-lg {
   width: 92%;
@@ -113,12 +113,12 @@ const slotNum = computed(() => String(props.number).padStart(2, '0'))
 .demo-foot {
   margin-top: auto;
   padding: 9px 14px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f8fafc;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 </style>

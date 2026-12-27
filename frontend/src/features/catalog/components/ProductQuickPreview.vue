@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { catalogClient } from '../../../services/catalog'
 import { useCatalogRead } from '../useCatalogRead'
 import { specLabel } from '../types'
@@ -8,31 +8,15 @@ import ProductGallery from './ProductGallery.vue'
 
 const props = defineProps<{ skuId: string; detailHref: string }>()
 const emit = defineEmits<{ close: []; ask: [skuId: string] }>()
-const dialog = ref<HTMLDialogElement>()
 const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`)
 const isCompared = computed(() => selection.compareIds.includes(props.skuId))
-let trigger: HTMLElement | null = null
-
-onMounted(() => {
-  trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  dialog.value?.showModal()
-})
-onBeforeUnmount(() => {
-  dialog.value?.close()
-  if (trigger?.isConnected) trigger.focus({ preventScroll: true })
-})
-function backdrop(event: MouseEvent) {
-  if (event.target !== dialog.value) return
-  const bounds = dialog.value.getBoundingClientRect()
-  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) emit('close')
-}
 function handleAsk() {
   emit('close')
   emit('ask', props.skuId)
 }
 </script>
 <template>
-  <dialog ref="dialog" class="quick-preview-dialog" aria-labelledby="catalog-preview-heading" @cancel.prevent="emit('close')" @click="backdrop">
+  <section class="quick-preview-dialog">
     <header class="modal-head">
       <strong id="catalog-preview-heading" class="modal-title">
         <template v-if="detail.data.value">{{ detail.data.value.name }}（{{ detail.data.value.model_code }}）</template>
@@ -66,8 +50,23 @@ function handleAsk() {
 
         <p v-if="detail.data.value.description" class="modal-desc">{{ detail.data.value.description }}</p>
 
+        <div v-if="detail.data.value.semantic_tags?.length" class="modal-semantic-tags" aria-label="受控语义标签">
+          <span
+            v-for="tag in detail.data.value.semantic_tags"
+            :key="tag.tag_key"
+            :class="['modal-sem-pill', `is-${tag.tag_group}`]"
+            :title="tag.source_excerpt || tag.display_label"
+          >
+            {{ tag.display_label }}
+          </span>
+        </div>
+
         <dl v-if="detail.data.value.specifications.length" class="modal-spec-list">
-          <div v-for="item in detail.data.value.specifications" :key="item.id" class="modal-spec-row">
+          <div
+            v-for="item in (detail.data.value.specifications.some(s => s.quality === 'known') ? detail.data.value.specifications.filter(s => s.quality === 'known') : detail.data.value.specifications.slice(0, 6))"
+            :key="item.id"
+            class="modal-spec-row"
+          >
             <dt>{{ item.label }}</dt>
             <dd :class="{ 'is-unknown': item.quality === 'unknown' }" :title="specLabel(item)">{{ specLabel(item) }}</dd>
           </div>
@@ -85,38 +84,28 @@ function handleAsk() {
         </button>
       </div>
     </footer>
-  </dialog>
+  </section>
 </template>
 <style scoped>
 .quick-preview-dialog {
-  width: min(560px, calc(100vw - 24px));
-  max-height: min(760px, calc(100dvh - 32px));
-  padding: 0;
-  border: 1px solid #cbd5e1;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #0f172a;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
-  overflow: hidden;
-  margin: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  color: var(--color-text);
 }
-.quick-preview-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.36);
-}
-
 .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 14px 18px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f8fafc;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
 }
 .modal-title {
   font-size: 15px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .modal-close-btn {
   display: inline-flex;
@@ -125,23 +114,23 @@ function handleAsk() {
   width: 30px;
   height: 30px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-size: 12px;
   cursor: pointer;
 }
 .modal-close-btn:hover {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 
 .modal-body {
   padding: 18px;
   display: grid;
   gap: 14px;
-  max-height: calc(min(760px, 100dvh - 32px) - 116px);
+  align-content: start;
   overflow-y: auto;
 }
 .modal-badges {
@@ -150,16 +139,33 @@ function handleAsk() {
   flex-wrap: wrap;
 }
 .modal-gallery {
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
 }
+.modal-semantic-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.modal-sem-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
+}
+.modal-sem-pill.is-feature { background: var(--color-selected); border-color: var(--color-primary-border); color: var(--color-primary-hover); }
+.modal-sem-pill.is-scene { background: var(--color-success-bg); border-color: var(--color-success-border); color: var(--color-success); }
+.modal-sem-pill.is-accessory { background: var(--color-warning-bg); border-color: var(--color-warning-border); color: var(--color-warning); }
 .modal-desc {
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
-  color: #475569;
+  color: var(--color-secondary);
 }
 .modal-spec-list {
   margin: 0;
@@ -173,24 +179,24 @@ function handleAsk() {
   gap: 12px;
   font-size: 12.5px;
   padding: 5px 0;
-  border-bottom: 1px dashed rgba(15, 23, 42, 0.06);
+  border-bottom: 1px dashed color-mix(in srgb, var(--color-shadow) 6%, transparent);
 }
 .modal-spec-row:last-child {
   border-bottom: 0;
 }
 .modal-spec-row dt {
-  color: #64748b;
+  color: var(--color-secondary);
   flex-shrink: 0;
 }
 .modal-spec-row dd {
   margin: 0;
-  color: #0f172a;
+  color: var(--color-text);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .modal-spec-row dd.is-unknown {
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-weight: 400;
 }
 
@@ -201,17 +207,17 @@ function handleAsk() {
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 18px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f8fafc;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
 }
 .modal-detail-link {
   font-size: 12.5px;
   font-weight: 600;
-  color: #2563eb;
+  color: var(--color-primary);
   text-decoration: none;
 }
 .modal-detail-link:hover {
-  color: #1d4ed8;
+  color: var(--color-primary-hover);
 }
 .modal-foot-actions {
   display: flex;
@@ -229,24 +235,24 @@ function handleAsk() {
   cursor: pointer;
 }
 .modal-btn-outline {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-weight: 500;
 }
 .modal-btn-outline:hover {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 .modal-btn-primary {
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 .modal-btn-primary:hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 </style>

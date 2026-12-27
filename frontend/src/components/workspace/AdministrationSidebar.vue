@@ -44,6 +44,6 @@ a[aria-current] { color: var(--color-primary); background: var(--color-selected)
   .administration-sidebar { width: auto; flex: none; padding: 8px 16px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--color-border); }
   .administration-menu-toggle { display: inline-flex; }
   nav { display: none; }
-  nav.is-open { display: grid; position: absolute; z-index: 70; inset: auto 16px; max-height: 70dvh; overflow: auto; padding: 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; box-shadow: 0 12px 32px #0002; }
+  nav.is-open { display: grid; position: absolute; z-index: 70; inset: auto 16px; max-height: 70dvh; overflow: auto; padding: 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; box-shadow: 0 12px 32px var(--color-neutral-ring); }
 }
 </style>

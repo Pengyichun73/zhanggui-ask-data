@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type { Block } from '../types'
+import { prefersReducedMotion } from '../services/motion'
 import { analyticsCsv } from '../services/analytics-export'
 import MetricBlock from './blocks/MetricBlock.vue'
 import ChartBlock from './blocks/ChartBlock.vue'
@@ -52,7 +53,7 @@ watch(() => props.charts, charts => {
 }, { immediate: true })
 function showTable() {
   showDetailsTable.value = true
-  void nextTick(() => tableSection.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+  void nextTick(() => tableSection.value?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' }))
 }
 function exportRows() {
   if (!data.value) return
@@ -121,6 +122,6 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
 
 <style scoped>
 .bi-chart-card { display: grid; gap: 12px; }
-.bi-section-title { font-size: 14px; font-weight: 600; color: #0f172a; }
-.bi-series-selector { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; font-weight: 500; }
+.bi-section-title { font-size: 14px; font-weight: 600; color: var(--color-text); }
+.bi-series-selector { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-secondary); font-weight: 500; }
 </style>

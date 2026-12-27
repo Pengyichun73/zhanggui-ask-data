@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted } from 'vue'
+import { MotionConfig } from 'motion-v'
 import { auth, readLogin } from './services/auth'
 import { setStorageAccount } from './services/storage-scope'
 import LoginView from './views/LoginView.vue'
@@ -16,6 +17,8 @@ onBeforeUnmount(() => { window.removeEventListener('zhanggui:login-required', ac
 </script>
 
 <template>
-  <Workspace v-if="permitted" />
-  <LoginView v-else />
+  <MotionConfig reduced-motion="user">
+    <Workspace v-if="permitted" />
+    <LoginView v-else />
+  </MotionConfig>
 </template>

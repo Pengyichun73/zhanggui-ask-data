@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { domAnimation, LazyMotion } from 'motion-v'
 import type { Citation } from './types'
 import { activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
 import { runViewTransition } from './services/view-transition'
 import { workspaceSessionClient } from './services/workspaceSessionClient'
+import MotionModal from './components/ui/MotionModal.vue'
+import MotionPopover from './components/ui/MotionPopover.vue'
 import Icon from './components/Icon.vue'
 import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
@@ -54,6 +57,7 @@ const rightRailOpen = ref(window.innerWidth >= 1120)
 const sessionSearch = ref('')
 const metaTick = ref(0)
 const openActionMenuId = ref('')
+const pendingDelete = ref('')
 const renamingId = ref('')
 const renameDraft = ref('')
 
@@ -146,7 +150,10 @@ function commitRename(id: string) {
   renamingId.value = ''
   metaTick.value += 1
 }
-function handleDeleteSession(id: string) {
+function handleDeleteSession() {
+  const id = pendingDelete.value
+  if (!id) return
+  pendingDelete.value = ''
   workspaceSessionClient.markDeleted(id)
   openActionMenuId.value = ''
   if (state.sessionId === id) {
@@ -166,8 +173,17 @@ function closeSource(restoreFocus = true) {
 }
 
 function onSourceKey(event: KeyboardEvent) {
+  if (document.querySelector('dialog[open]')) return
   if (event.key === 'Escape') {
-    if (openActionMenuId.value) { openActionMenuId.value = ''; return }
+    if (isNarrow.value && !panelOpen.value && !openActionMenuId.value) {
+      leftRailOpen.value = false
+      rightRailOpen.value = false
+    }
+    if (openActionMenuId.value) {
+      document.querySelector<HTMLElement>('.ws-more-btn[aria-expanded="true"]')?.focus({ preventScroll: true })
+      openActionMenuId.value = ''
+      return
+    }
     if (renamingId.value) { renamingId.value = ''; return }
     if (panelOpen.value) { event.preventDefault(); closeSource(); return }
   }
@@ -184,6 +200,8 @@ function onSourceKey(event: KeyboardEvent) {
 window.addEventListener('keydown', onSourceKey)
 
 const onRoute = () => {
+  pendingDelete.value = ''
+  openActionMenuId.value = ''
   const hadSource = panelOpen.value
   const previous = route.value
   const next = readRoute()
@@ -286,230 +304,243 @@ function showContext() {
 </script>
 
 <template>
-  <section v-if="catalogMode && !catalogEnabled && !adminMode && !['/orders', '/account'].includes(route.split('?')[0]!)" class="page-view empty-state" role="status">
-    <h1>商品选型入口暂未开放</h1>
-    <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p>
-    <a class="button secondary" href="#/workspace">返回工作台</a>
-  </section>
-  <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
-  <AsyncPage v-else-if="knowledgeAdminMode" key="knowledge-admin" :loader="pages.knowledgeAdmin" :hash-route="route" />
-  <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
-  <AppShell v-else variant="workbench" :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
-    <template #header-actions>
-      <button
-        v-if="active === '/workspace' && serviceCases[session.id]"
-        class="button secondary context-trigger"
-        :aria-expanded="contextOpen"
-        aria-controls="service-context-panel"
-        @click="showContext"
-      >
-        服务上下文
-      </button>
-    </template>
+  <LazyMotion :features="domAnimation">
+    <section v-if="catalogMode && !catalogEnabled && !adminMode && !['/orders', '/account'].includes(route.split('?')[0]!)" class="page-view empty-state" role="status">
+      <h1>商品选型入口暂未开放</h1>
+      <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p>
+      <a class="button secondary" href="#/workspace">返回工作台</a>
+    </section>
+    <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
+    <AsyncPage v-else-if="knowledgeAdminMode" key="knowledge-admin" :loader="pages.knowledgeAdmin" :hash-route="route" />
+    <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
+    <AppShell v-else variant="workbench" :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
+      <template #header-actions>
+        <button
+          v-if="active === '/workspace' && serviceCases[session.id]"
+          class="button secondary context-trigger"
+          :aria-expanded="contextOpen"
+          aria-controls="service-context-panel"
+          @click="showContext"
+        >
+          服务上下文
+        </button>
+      </template>
 
-    <main id="main-content" tabindex="-1">
-      <section v-if="active === '/workspace'" class="ws-shell">
-        <!-- Narrow Screen Backdrop -->
-        <div
-          v-if="isNarrow && (leftRailOpen || rightRailOpen)"
-          class="ws-scrim"
-          @click="leftRailOpen = false; rightRailOpen = false"
-        ></div>
+      <main id="main-content" tabindex="-1">
+        <section v-if="active === '/workspace'" class="ws-shell">
+          <!-- Narrow Screen Backdrop -->
+          <div
+            v-if="isNarrow && (leftRailOpen || rightRailOpen)"
+            class="ws-scrim"
+            @click="leftRailOpen = false; rightRailOpen = false"
+          ></div>
 
-        <!-- Left Collapsible Session Rail (260px) -->
-        <aside :class="['ws-session-rail', { 'is-collapsed': !leftRailOpen, 'is-floating': isNarrow }]" aria-label="会话历史侧边栏">
-          <div class="ws-rail-head">
-            <button type="button" class="ws-btn ws-btn-primary ws-btn-full" @click="createSession(); if (isNarrow) leftRailOpen = false">
-              ＋ 新建会话
-            </button>
-            <div class="ws-search-box">
-              <input v-model="sessionSearch" type="text" placeholder="搜索历史会话…" autocomplete="off" />
-            </div>
-          </div>
-
-          <div class="ws-rail-list">
-            <div v-for="group in sessionGroups" :key="group.label" class="ws-rail-group">
-              <span class="ws-rail-group-label">{{ group.label }}</span>
-              <div
-                v-for="item in group.items"
-                :key="item.id"
-                :class="['ws-session-row', { 'is-active': item.id === state.sessionId }]"
-              >
-                <template v-if="renamingId === item.id">
-                  <div class="ws-search-box ws-rename-box">
-                    <input
-                      v-model="renameDraft"
-                      type="text"
-                      maxlength="80"
-                      @keydown.enter.prevent="commitRename(item.id)"
-                      @keydown.esc.prevent="renamingId = ''"
-                      @blur="commitRename(item.id)"
-                    />
-                  </div>
-                </template>
-                <template v-else>
-                  <button
-                    type="button"
-                    class="ws-session-btn"
-                    @click="selectSession(item.id); if (isNarrow) leftRailOpen = false"
-                  >
-                    <span class="ws-session-title">{{ item.title }}</span>
-                    <span v-if="item.pinned" class="ws-pin-tag">置顶</span>
-                  </button>
-                  <div class="ws-session-menu-wrap">
-                    <button
-                      type="button"
-                      class="ws-more-btn"
-                      aria-label="会话操作"
-                      @click.stop="openActionMenuId = openActionMenuId === item.id ? '' : item.id"
-                    >
-                      ⋮
-                    </button>
-                    <div v-if="openActionMenuId === item.id" class="ws-action-popover">
-                      <button type="button" @click="handleTogglePin(item.id)">{{ item.pinned ? '取消置顶' : '置顶会话' }}</button>
-                      <button type="button" @click="startRename(item.id, item.title)">重命名</button>
-                      <button type="button" class="is-danger" @click="handleDeleteSession(item.id)">删除会话</button>
-                    </div>
-                  </div>
-                </template>
+          <!-- Left Collapsible Session Rail (260px) -->
+          <aside :class="['ws-session-rail', { 'is-collapsed': !leftRailOpen, 'is-floating': isNarrow }]" :inert="!leftRailOpen" aria-label="会话历史侧边栏">
+            <div class="ws-rail-head">
+              <button type="button" class="ws-btn ws-btn-primary ws-btn-full" @click="createSession(); if (isNarrow) leftRailOpen = false">
+                ＋ 新建会话
+              </button>
+              <div class="ws-search-box">
+                <input v-model="sessionSearch" type="text" placeholder="搜索历史会话…" autocomplete="off" />
               </div>
             </div>
-            <p v-if="!sessionGroups.length" class="ws-empty-hint">未找到匹配会话</p>
-          </div>
-        </aside>
 
-        <!-- Center Conversation Stage -->
-        <section class="ws-chat-stage" aria-label="AI 统一工作台">
-          <div class="stage-subbar">
-            <div class="stage-subbar-left">
-              <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" @click="leftRailOpen = !leftRailOpen">
-                ☰ 会话栏
-              </button>
-              <strong class="stage-title">{{ currentSessionDisplayTitle }}</strong>
-              <span class="ws-badge info">{{ modeLabels[session.mode] }}</span>
+            <div class="ws-rail-list">
+              <div v-for="group in sessionGroups" :key="group.label" class="ws-rail-group">
+                <span class="ws-rail-group-label">{{ group.label }}</span>
+                <div
+                  v-for="item in group.items"
+                  :key="item.id"
+                  :class="['ws-session-row', { 'is-active': item.id === state.sessionId }]"
+                >
+                  <template v-if="renamingId === item.id">
+                    <div class="ws-search-box ws-rename-box">
+                      <input
+                        v-model="renameDraft"
+                        type="text"
+                        maxlength="80"
+                        @keydown.enter.prevent="commitRename(item.id)"
+                        @keydown.esc.prevent="renamingId = ''"
+                        @blur="commitRename(item.id)"
+                      />
+                    </div>
+                  </template>
+                  <template v-else>
+                    <button
+                      type="button"
+                      class="ws-session-btn"
+                      @click="selectSession(item.id); if (isNarrow) leftRailOpen = false"
+                    >
+                      <span class="ws-session-title">{{ item.title }}</span>
+                      <span v-if="item.pinned" class="ws-pin-tag">置顶</span>
+                    </button>
+                    <div class="ws-session-menu-wrap">
+                      <button
+                        type="button"
+                        class="ws-more-btn"
+                        aria-label="会话操作"
+                        :aria-expanded="openActionMenuId === item.id"
+                        @click.stop="openActionMenuId = openActionMenuId === item.id ? '' : item.id"
+                      >
+                        ⋮
+                      </button>
+                      <MotionPopover :open="openActionMenuId === item.id" class="ws-action-popover">
+                        <button type="button" @click="handleTogglePin(item.id)">{{ item.pinned ? '取消置顶' : '置顶会话' }}</button>
+                        <button type="button" @click="startRename(item.id, item.title)">重命名</button>
+                        <button type="button" class="is-danger" @click="pendingDelete = item.id">删除会话</button>
+                      </MotionPopover>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <p v-if="!sessionGroups.length" class="ws-empty-hint">未找到匹配会话</p>
             </div>
-            <div class="stage-subbar-right">
-              <span class="ws-context-count mono">上下文：{{ session.messages.length }} 条消息</span>
-              <button type="button" class="ws-btn ws-btn-sm" @click="rightRailOpen = !rightRailOpen">
-                {{ rightRailOpen ? '收起溯源面板' : '展开溯源面板' }}
-              </button>
-            </div>
-          </div>
+          </aside>
 
-          <div class="ws-stage-body">
-            <section v-if="missingSession" class="page-view empty-state">
-              <h1>当前浏览器没有这段会话的恢复引用</h1>
-              <p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p>
-              <button class="button secondary" @click="navigate('/workspace')">返回工作台</button>
-            </section>
-            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status">
-              <h1>正在读取服务端会话</h1>
-              <p>仅恢复消息、任务和当前交互，不会重新提交任务。</p>
-            </section>
-            <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state" role="status">
-              <h1>会话状态待核对</h1>
-              <p>{{ sessionRecovery[state.sessionId]?.message }}</p>
-              <button class="button secondary" @click="restoreSession(state.sessionId, true)">重新读取状态</button>
-              <button class="button secondary" @click="createSession()">新建独立会话</button>
-            </section>
-            <AsyncPage
-              v-else
-              key="unified-chat"
-              :loader="pages.chat"
-              :selected-citation-id="source?.id"
-              :selected-citation-key="source ? citationKey(source) : undefined"
-              @citation="showSource"
+          <!-- Center Conversation Stage -->
+          <section class="ws-chat-stage" aria-label="AI 统一工作台">
+            <div class="stage-subbar">
+              <div class="stage-subbar-left">
+                <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" @click="leftRailOpen = !leftRailOpen">
+                  ☰ 会话栏
+                </button>
+                <strong class="stage-title">{{ currentSessionDisplayTitle }}</strong>
+                <span class="ws-badge info">{{ modeLabels[session.mode] }}</span>
+              </div>
+              <div class="stage-subbar-right">
+                <span class="ws-context-count mono">上下文：{{ session.messages.length }} 条消息</span>
+                <button type="button" class="ws-btn ws-btn-sm" @click="rightRailOpen = !rightRailOpen">
+                  {{ rightRailOpen ? '收起溯源面板' : '展开溯源面板' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="ws-stage-body">
+              <section v-if="missingSession" class="page-view empty-state">
+                <h1>当前浏览器没有这段会话的恢复引用</h1>
+                <p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p>
+                <button class="button secondary" @click="navigate('/workspace')">返回工作台</button>
+              </section>
+              <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status">
+                <h1>正在读取服务端会话</h1>
+                <p>仅恢复消息、任务和当前交互，不会重新提交任务。</p>
+              </section>
+              <section v-else-if="sessionRecovery[state.sessionId]?.status === 'error'" class="page-view empty-state" role="status">
+                <h1>会话状态待核对</h1>
+                <p>{{ sessionRecovery[state.sessionId]?.message }}</p>
+                <button class="button secondary" @click="restoreSession(state.sessionId, true)">重新读取状态</button>
+                <button class="button secondary" @click="createSession()">新建独立会话</button>
+              </section>
+              <AsyncPage
+                v-else
+                key="unified-chat"
+                :loader="pages.chat"
+                :selected-citation-id="source?.id"
+                :selected-citation-key="source ? citationKey(source) : undefined"
+                @citation="showSource"
+              />
+            </div>
+          </section>
+
+          <!-- Right Collapsible Evidence & Published Docs Drawer (320px) -->
+          <div :inert="!rightRailOpen" :class="['ws-right-wrap', { 'is-collapsed': !rightRailOpen, 'is-floating': isNarrow }]">
+            <WorkbenchContextPanel
+              v-if="rightRailOpen"
+              id="workbench-context-panel"
+              :active-citation="source"
+              :citations="sessionCitations"
+              @select-citation="showSource"
+              @close="rightRailOpen = false"
             />
           </div>
         </section>
 
-        <!-- Right Collapsible Evidence & Published Docs Drawer (320px) -->
-        <div :class="['ws-right-wrap', { 'is-collapsed': !rightRailOpen, 'is-floating': isNarrow }]">
-          <WorkbenchContextPanel
-            v-if="rightRailOpen"
-            id="workbench-context-panel"
-            :active-citation="source"
-            :citations="sessionCitations"
-            @select-citation="showSource"
-            @close="rightRailOpen = false"
-          />
+        <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
+        <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" />
+        <AsyncPage
+          v-else-if="active === '/knowledge-governance'"
+          key="knowledge-governance"
+          :loader="pages.knowledge"
+          :selected-citation-id="source?.id"
+          :selected-citation-key="source ? citationKey(source) : undefined"
+          @citation="showSource"
+        />
+        <AsyncPage
+          v-else-if="active === '/tasks'"
+          key="tasks"
+          :loader="pages.tasks"
+          :run-id="runId"
+          :selected-citation-id="source?.id"
+          :selected-citation-key="source ? citationKey(source) : undefined"
+          @citation="showSource"
+        />
+      </main>
+
+      <template #reference>
+        <Transition name="reference">
+          <div v-if="panelOpen" :class="['reference-layer', { 'drawer-overlay': overlayMode }]" @click.self="closeSource()">
+            <aside
+              id="source-preview"
+              ref="drawer"
+              class="source-drawer"
+              :role="overlayMode ? 'dialog' : 'complementary'"
+              :aria-modal="overlayMode ? true : undefined"
+              :aria-labelledby="source ? 'source-title' : 'context-title'"
+              tabindex="-1"
+            >
+              <template v-if="source">
+                <div class="drawer-heading">
+                  <span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ? '已归档文档引用' : '引用来源' }}</span>
+                  <button class="quiet" aria-label="关闭来源" @click="closeSource()"><Icon name="x" /></button>
+                </div>
+                <div class="source-body">
+                  <span class="file-icon"><Icon name="book-open" :size="24" /></span>
+                  <h2 id="source-title">{{ source.title }}</h2>
+                  <p class="source-section">{{ source.section }}</p>
+                  <p class="source-pages">{{ citationPages(source) }}</p>
+                  <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
+                  <blockquote>{{ source.text }}</blockquote>
+                  <a class="button secondary" :href="citationDocumentHref(source)">
+                    查看文档登记信息 <Icon name="chevron-right" :size="16" />
+                  </a>
+                  <OriginalAccess :key="`${citationKey(source)}:${source.originRunId ?? ''}`" :citation="source" />
+                </div>
+              </template>
+              <template v-else>
+                <div class="drawer-heading">
+                  <h2 id="context-title">服务上下文</h2>
+                  <button class="quiet" aria-label="关闭服务上下文" @click="closeSource()"><Icon name="x" /></button>
+                </div>
+                <ServiceContextPanel
+                  id="service-context-panel"
+                  :snapshot="currentServiceContext"
+                  :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'"
+                  @citation="showSource"
+                  @refresh="restoreSession(session.id, true)"
+                />
+              </template>
+            </aside>
+          </div>
+        </Transition>
+      </template>
+    </AppShell>
+    <MotionModal :open="!!pendingDelete" labelled-by="delete-heading" @close="pendingDelete = ''">
+      <section class="confirm-panel">
+        <h2 id="delete-heading">删除会话？</h2>
+        <p>这条会话将从历史列表移除。</p>
+        <div class="inline-actions">
+          <button type="button" class="button secondary" autofocus @click="pendingDelete = ''">取消</button>
+          <button type="button" class="button danger-action" @click="handleDeleteSession">删除会话</button>
         </div>
       </section>
-
-      <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
-      <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" />
-      <AsyncPage
-        v-else-if="active === '/knowledge-governance'"
-        key="knowledge-governance"
-        :loader="pages.knowledge"
-        :selected-citation-id="source?.id"
-        :selected-citation-key="source ? citationKey(source) : undefined"
-        @citation="showSource"
-      />
-      <AsyncPage
-        v-else-if="active === '/tasks'"
-        key="tasks"
-        :loader="pages.tasks"
-        :run-id="runId"
-        :selected-citation-id="source?.id"
-        :selected-citation-key="source ? citationKey(source) : undefined"
-        @citation="showSource"
-      />
-    </main>
-
-    <template #reference>
-      <Transition name="reference">
-        <div v-if="panelOpen" :class="['reference-layer', { 'drawer-overlay': overlayMode }]" @click.self="closeSource()">
-          <aside
-            id="source-preview"
-            ref="drawer"
-            class="source-drawer"
-            :role="overlayMode ? 'dialog' : 'complementary'"
-            :aria-modal="overlayMode ? true : undefined"
-            :aria-labelledby="source ? 'source-title' : 'context-title'"
-            tabindex="-1"
-          >
-            <template v-if="source">
-              <div class="drawer-heading">
-                <span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ? '已归档文档引用' : '引用来源' }}</span>
-                <button class="quiet" aria-label="关闭来源" @click="closeSource()"><Icon name="x" /></button>
-              </div>
-              <div class="source-body">
-                <span class="file-icon"><Icon name="book-open" :size="24" /></span>
-                <h2 id="source-title">{{ source.title }}</h2>
-                <p class="source-section">{{ source.section }}</p>
-                <p class="source-pages">{{ citationPages(source) }}</p>
-                <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
-                <blockquote>{{ source.text }}</blockquote>
-                <a class="button secondary" :href="citationDocumentHref(source)">
-                  查看文档登记信息 <Icon name="chevron-right" :size="16" />
-                </a>
-                <OriginalAccess :key="`${citationKey(source)}:${source.originRunId ?? ''}`" :citation="source" />
-              </div>
-            </template>
-            <template v-else>
-              <div class="drawer-heading">
-                <h2 id="context-title">服务上下文</h2>
-                <button class="quiet" aria-label="关闭服务上下文" @click="closeSource()"><Icon name="x" /></button>
-              </div>
-              <ServiceContextPanel
-                id="service-context-panel"
-                :snapshot="currentServiceContext"
-                :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'"
-                @citation="showSource"
-                @refresh="restoreSession(session.id, true)"
-              />
-            </template>
-          </aside>
-        </div>
-      </Transition>
-    </template>
-  </AppShell>
-  <Transition name="toast">
-    <div v-if="state.notice" :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]" role="status" aria-live="polite">
-      {{ state.notice }}
-    </div>
-  </Transition>
+    </MotionModal>
+    <Transition name="toast">
+      <div v-if="state.notice" :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]" role="status" aria-live="polite">
+        {{ state.notice }}
+      </div>
+    </Transition>
+  </LazyMotion>
 </template>
 
 <style scoped>
@@ -519,58 +550,65 @@ function showContext() {
   height: calc(100dvh - 58px);
   width: 100%;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
 }
 .ws-scrim {
   position: absolute;
   inset: 0;
   z-index: 25;
-  background: rgba(15, 23, 42, 0.28);
+  background: var(--color-scrim);
+  backdrop-filter: blur(4px);
 }
 
 /* Left Session Rail */
 .ws-session-rail {
   width: 260px;
   flex-shrink: 0;
-  background: #ffffff;
-  border-right: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
 }
 .ws-session-rail.is-collapsed {
   width: 0;
   border-right: 0;
 }
+.ws-session-rail.is-floating.is-collapsed {
+  transform: translateX(-100%);
+  opacity: 0;
+}
 .ws-session-rail.is-floating {
+  width: min(260px, 88vw);
+  transition: transform var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
   z-index: 30;
-  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 28px -6px color-mix(in srgb, var(--color-shadow) 16%, transparent);
 }
 .ws-rail-head {
   padding: 12px 12px 10px;
   display: grid;
   gap: 10px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border);
 }
 .ws-search-box {
   display: flex;
   align-items: center;
   height: 32px;
   padding: 0 9px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 .ws-search-box:focus-within {
-  background: #ffffff;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .ws-search-box input {
   width: 100%;
@@ -579,7 +617,7 @@ function showContext() {
   box-shadow: none;
   background: transparent;
   font-size: 12.5px;
-  color: #0f172a;
+  color: var(--color-text);
 }
 
 .ws-rail-list {
@@ -594,7 +632,7 @@ function showContext() {
 .ws-rail-group-label {
   font-size: 11px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--color-secondary);
   padding: 0 8px 4px;
 }
 .ws-session-row {
@@ -606,10 +644,10 @@ function showContext() {
   border: 1px solid transparent;
   transition: background-color 120ms ease;
 }
-.ws-session-row:hover { background: #f1f5f9; }
+.ws-session-row:hover { background: var(--color-surface-subtle); }
 .ws-session-row.is-active {
-  background: #eff6ff;
-  border-color: #bfdbfe;
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
 }
 .ws-session-btn {
   flex: 1;
@@ -620,13 +658,13 @@ function showContext() {
   padding: 8px 8px;
   border: 0;
   background: transparent;
-  color: #475569;
+  color: var(--color-secondary);
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
 }
 .ws-session-row.is-active .ws-session-btn {
-  color: #1d4ed8;
+  color: var(--color-primary-hover);
   font-weight: 600;
 }
 .ws-session-title {
@@ -638,7 +676,7 @@ function showContext() {
 }
 .ws-pin-tag {
   font-size: 10px;
-  color: #2563eb;
+  color: var(--color-primary);
   flex-shrink: 0;
 }
 .ws-session-menu-wrap { position: relative; flex-shrink: 0; }
@@ -648,25 +686,25 @@ function showContext() {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #64748b;
+  color: var(--color-secondary);
   cursor: pointer;
   opacity: 0;
 }
 .ws-session-row:hover .ws-more-btn,
 .ws-session-row.is-active .ws-more-btn,
 .ws-more-btn:focus-visible { opacity: 1; }
-.ws-more-btn:hover { background: rgba(15, 23, 42, 0.08); color: #0f172a; }
-.ws-action-popover {
+.ws-more-btn:hover { background: var(--color-border); color: var(--color-text); }
+.ws-session-menu-wrap :deep(.ws-action-popover) {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
   z-index: 40;
   min-width: 112px;
   padding: 4px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent);
   display: grid;
   gap: 2px;
 }
@@ -675,16 +713,16 @@ function showContext() {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: #0f172a;
+  color: var(--color-text);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
-.ws-action-popover button:hover { background: #f1f5f9; }
-.ws-action-popover button.is-danger { color: #b91c1c; }
-.ws-action-popover button.is-danger:hover { background: #fef2f2; }
+.ws-action-popover button:hover { background: var(--color-surface-subtle); }
+.ws-action-popover button.is-danger { color: var(--color-danger); }
+.ws-action-popover button.is-danger:hover { background: var(--color-danger-bg); }
 .ws-rename-box { width: 100%; }
-.ws-empty-hint { padding: 16px; font-size: 12px; color: #64748b; text-align: center; margin: 0; }
+.ws-empty-hint { padding: 16px; font-size: 12px; color: var(--color-secondary); text-align: center; margin: 0; }
 
 /* Center Stage */
 .ws-chat-stage {
@@ -699,8 +737,8 @@ function showContext() {
   min-height: 48px;
   flex-shrink: 0;
   padding: 0 16px;
-  background: #ffffff;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -718,14 +756,14 @@ function showContext() {
 .stage-title {
   font-size: 13.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ws-context-count {
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--color-secondary);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -743,18 +781,23 @@ function showContext() {
   flex-shrink: 0;
   height: 100%;
   overflow: hidden;
-  transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .ws-right-wrap.is-collapsed {
   width: 0;
 }
+.ws-right-wrap.is-floating.is-collapsed {
+  transform: translateX(100%);
+  opacity: 0;
+}
 .ws-right-wrap.is-floating {
+  width: min(320px, 94vw);
+  transition: transform var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
   position: absolute;
   top: 0;
   bottom: 0;
   right: 0;
   z-index: 30;
-  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.14);
+  box-shadow: -8px 0 24px color-mix(in srgb, var(--color-shadow) 14%, transparent);
 }
 
 /* Buttons & Badges */
@@ -766,22 +809,22 @@ function showContext() {
   height: 34px;
   padding: 0 12px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
 }
-.ws-btn:hover { background: #f8fafc; border-color: #94a3b8; }
-.ws-btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
-.ws-btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+.ws-btn:hover { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
+.ws-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
+.ws-btn-primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 .ws-btn-full { width: 100%; }
 .ws-btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
-.ws-btn-ghost { border-color: transparent; background: transparent; color: #475569; }
-.ws-btn-ghost:hover { background: #f1f5f9; border-color: transparent; color: #0f172a; }
+.ws-btn-ghost { border-color: transparent; background: transparent; color: var(--color-secondary); }
+.ws-btn-ghost:hover { background: var(--color-surface-subtle); border-color: transparent; color: var(--color-text); }
 
 .ws-badge {
   display: inline-flex;
@@ -793,6 +836,6 @@ function showContext() {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.ws-badge.info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.ws-badge.info { background: var(--color-selected); color: var(--color-primary-hover); border: 1px solid var(--color-primary-border); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 </style>

@@ -202,8 +202,8 @@ onBeforeUnmount(() => {
   width: 348px;
   flex-shrink: 0;
   height: 100%;
-  background: var(--color-surface, #ffffff);
-  border-left: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 .context-tabs {
@@ -225,13 +225,13 @@ onBeforeUnmount(() => {
   flex: 1;
   padding: 3px;
   border-radius: var(--radius-control, 8px);
-  background: var(--color-surface-subtle, #f1f5f9);
+  background: var(--color-surface-subtle);
 }
 .context-tab {
   border: 0;
   border-radius: var(--radius-chip, 6px);
   background: transparent;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 500;
   padding: 5px 6px;
@@ -240,27 +240,27 @@ onBeforeUnmount(() => {
   transition: background-color 140ms ease, color 140ms ease;
 }
 .context-tab.is-active {
-  background: var(--color-surface, #ffffff);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-surface);
+  color: var(--color-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 6%, transparent);
 }
 
 .icon-refresh {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-chip, 6px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-secondary, #475569);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   cursor: pointer;
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 .icon-refresh:hover:not(:disabled) {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-text, #0f172a);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .icon-refresh:disabled {
   opacity: 0.45;
@@ -281,30 +281,30 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 14px 12px;
   border-radius: var(--radius-card, 8px);
-  background: var(--color-canvas, #f8fafc);
-  border: 1px dashed var(--color-border-strong, #cbd5e1);
+  background: var(--color-canvas);
+  border: 1px dashed var(--color-border-strong);
   font-size: 12.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   text-align: center;
 }
 .context-note.is-error {
-  border-color: var(--color-danger-border, #fecaca);
-  background: var(--color-danger-bg, #fef2f2);
-  color: #b91c1c;
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 
 .evidence-card {
   padding: 12px 13px;
   border-radius: var(--radius-card, 8px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
   display: grid;
   gap: 8px;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .evidence-card:hover {
-  border-color: var(--color-primary-border, #bfdbfe);
-  background: var(--color-surface, #ffffff);
+  border-color: var(--color-primary-border);
+  background: var(--color-surface);
 }
 .evidence-card-top {
   display: flex;
@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   text-decoration: none;
   background: none;
   border: 0;
@@ -331,16 +331,16 @@ onBeforeUnmount(() => {
 }
 .evidence-card-top a:hover,
 .run-title-btn:hover {
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
 }
 .evidence-card-top strong {
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .context-body {
   margin: 0;
   font-size: 12.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   line-height: 1.55;
 }
 .evidence-foot {
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 .link-action {
   border: 0;
@@ -357,7 +357,7 @@ onBeforeUnmount(() => {
   padding: 0;
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   text-decoration: none;
   cursor: pointer;
   width: fit-content;

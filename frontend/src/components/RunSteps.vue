@@ -55,9 +55,9 @@ function stepClass(step: Step): string {
 
 <style scoped>
 .trace-card {
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--color-surface);
   overflow: hidden;
 }
 .trace-summary {
@@ -70,8 +70,20 @@ function stepClass(step: Step): string {
   padding: 9px 12px;
   cursor: pointer;
   user-select: none;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
 }
+.trace-summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 3px;
+  border-inline-end: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--duration-micro) var(--ease-panel);
+}
+.trace-card[open] .trace-summary::after { transform: rotate(225deg); }
+.trace-pills { margin-inline-start: auto; }
 .trace-summary::-webkit-details-marker { display: none; }
 .trace-summary-left {
   display: flex;
@@ -79,12 +91,12 @@ function stepClass(step: Step): string {
   gap: 8px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .trace-sub {
   font-size: 12px;
   font-weight: 400;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .trace-pills {
   display: flex;
@@ -94,10 +106,10 @@ function stepClass(step: Step): string {
 }
 .trace-detail {
   padding: 11px 14px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  border-top: 1px solid var(--color-border);
   display: grid;
   gap: 8px;
-  background: #ffffff;
+  background: var(--color-surface);
 }
 .trace-steps {
   display: flex;
@@ -111,47 +123,47 @@ function stepClass(step: Step): string {
   gap: 5px;
   padding: 4px 9px;
   border-radius: 6px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f8fafc;
-  color: #475569;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
   font-size: 11.5px;
   font-weight: 500;
 }
 .step-chip.is-done {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #15803d;
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 .step-chip.is-running {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
 }
 .step-chip.is-failed {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 .step-chip small {
   font-family: var(--font-mono);
   opacity: 0.85;
 }
 .step-sep {
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-size: 11px;
 }
 .trace-empty {
   margin: 0;
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .trace-error {
   margin: 0;
   padding: 8px 10px;
   border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
   font-size: 12px;
 }
 </style>

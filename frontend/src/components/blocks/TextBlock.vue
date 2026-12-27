@@ -30,6 +30,7 @@ onBeforeUnmount(() => {
 })
 const fullSegments = computed(() => citationSegments(props.block.text, props.block.citations, props.citations ?? []))
 const segments = computed(() => {
+  if (visibleText.value === props.block.text) return fullSegments.value
   const visible: CitationSegment[] = []
   for (const segment of fullSegments.value) {
     if (segment.offset >= visibleText.value.length) break

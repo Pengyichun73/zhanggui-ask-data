@@ -70,9 +70,9 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 
 <style scoped>
 .trace-card {
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--color-surface);
   overflow: hidden;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -87,7 +87,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
   padding: 9px 12px;
   cursor: pointer;
   user-select: none;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
 }
 .trace-summary::-webkit-details-marker { display: none; }
 .trace-summary-left {
@@ -96,7 +96,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
   gap: 8px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .trace-pills {
   display: flex;
@@ -106,10 +106,10 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 }
 .trace-detail {
   padding: 12px 14px;
-  border-top: 1px solid rgba(15, 23, 42, 0.09);
+  border-top: 1px solid var(--color-border);
   display: grid;
   gap: 10px;
-  background: #ffffff;
+  background: var(--color-surface);
 }
 .decision-grid {
   display: grid;
@@ -119,19 +119,19 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
   font-size: 12px;
 }
 .decision-wide { grid-column: 1 / -1; }
-dt { color: #64748b; margin-bottom: 2px; font-size: 12px; }
-dd { margin: 0; color: #0f172a; font-weight: 500; font-variant-numeric: tabular-nums; }
+dt { color: var(--color-secondary); margin-bottom: 2px; font-size: 12px; }
+dd { margin: 0; color: var(--color-text); font-weight: 500; font-variant-numeric: tabular-nums; }
 .decision-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
   gap: 10px;
   padding: 10px 12px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   margin: 0;
 }
-ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: #475569; }
+ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--color-secondary); }
 @media (max-width: 720px) {
   .decision-grid { grid-template-columns: 1fr; }
 }

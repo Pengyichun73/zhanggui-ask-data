@@ -51,17 +51,17 @@ function archiveLabel(doc: CatalogDocument) {
 
 <style scoped>
 .docs-head { margin-bottom: 12px; }
-.docs-head h2 { margin: 0 0 4px; font-size: 17px; font-weight: 700; color: #0f172a; }
+.docs-head h2 { margin: 0 0 4px; font-size: 17px; font-weight: 700; color: var(--color-text); }
 .doc-card-grid { display: grid; gap: 12px; }
-.doc-item-card { padding: 16px 18px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; display: flex; flex-direction: column; gap: 10px; }
+.doc-item-card { padding: 16px 18px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-subtle); display: flex; flex-direction: column; gap: 10px; }
 .doc-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.doc-card-top h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
-.doc-state-badge { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
-.doc-state-badge.is-ready { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.doc-basis { margin: 0; font-size: 13px; color: #475569; line-height: 1.6; }
+.doc-card-top h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
+.doc-state-badge { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--color-surface-subtle); color: var(--color-secondary); border: 1px solid var(--color-border); }
+.doc-state-badge.is-ready { background: var(--color-success-bg); color: var(--color-success); border-color: var(--color-success-border); }
+.doc-basis { margin: 0; font-size: 13px; color: var(--color-secondary); line-height: 1.6; }
 .doc-card-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.doc-preview-btn { padding: 6px 12px; border: 1px solid #bfdbfe; border-radius: 8px; background: #eff6ff; color: #1e3a8a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.doc-preview-btn:hover { background: #dbeafe; }
-.doc-ext-link { font-size: 12.5px; font-weight: 600; color: #2563eb; text-decoration: none; }
+.doc-preview-btn { padding: 6px 12px; border: 1px solid var(--color-primary-border); border-radius: 8px; background: var(--color-selected); color: var(--color-primary-hover); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.doc-preview-btn:hover { background: var(--color-selected); }
+.doc-ext-link { font-size: 12.5px; font-weight: 600; color: var(--color-primary); text-decoration: none; }
 .doc-ext-link:hover { text-decoration: underline; }
 </style>

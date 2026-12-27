@@ -23,8 +23,8 @@ const links = computed(() => administrationLinks(props.permissions))
   align-items: center;
   gap: 6px;
   padding: 6px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -37,7 +37,7 @@ const links = computed(() => administrationLinks(props.permissions))
   align-items: center;
   border: 1px solid transparent;
   background: transparent;
-  color: #475569;
+  color: var(--color-secondary);
   font-size: 13px;
   font-weight: 500;
   padding: 7px 14px;
@@ -47,14 +47,14 @@ const links = computed(() => administrationLinks(props.permissions))
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .subnav-link:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .subnav-link.active,
 .subnav-link[aria-current="page"] {
-  background: #eff6ff;
-  color: #2563eb;
-  border-color: #bfdbfe;
+  background: var(--color-selected);
+  color: var(--color-primary);
+  border-color: var(--color-primary-border);
   font-weight: 600;
 }
 </style>

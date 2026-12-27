@@ -78,20 +78,27 @@ class CatalogService:
         data = CatalogService.attribute(attribute)
         if value is not None:
             raw = {field: getattr(value, field) for field in ValueData.model_fields}
-            is_semantic_grounded = bool(getattr(value, "match_method", None)) and bool(value.source_excerpt)
+            has_published_evidence = evidence_sources is not None and value.attribute_id in evidence_sources
+            has_source_fingerprint = bool(value.source_document_sha256)
+            has_source_url = bool(value.source_url)
+            is_excerpt_grounded = bool(getattr(value, "match_method", None)) and bool(value.source_excerpt)
+            is_description_excerpt = is_excerpt_grounded and not has_source_fingerprint and not has_source_url
             if value.quality == "known" and evidence_sources is not None:
-                if value.attribute_id not in evidence_sources and not is_semantic_grounded:
+                if not has_published_evidence and not is_excerpt_grounded and not has_source_url:
                     raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
                            "boolean_value": None, "raw_value": None, "raw_unit": None,
                            "source_title": None, "source_url": None, "source_excerpt": None, "source_document_sha256": None,
                            "page_start": None, "page_end": None}
-            if is_semantic_grounded and raw.get("quality") == "known":
+                elif has_source_fingerprint and not has_published_evidence:
+                    raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
+                           "boolean_value": None, "raw_value": None, "raw_unit": None,
+                           "source_title": None, "source_url": None, "source_excerpt": None, "source_document_sha256": None,
+                           "page_start": None, "page_end": None}
+            if is_description_excerpt and raw.get("quality") == "known":
                 raw_check = {
                     **raw,
                     "source_title": raw.get("source_title") or "商品目录简介",
-                    "source_document_sha256": raw.get("source_document_sha256") or (
-                        None if raw.get("source_url") else hashlib.sha256(f"catalog-desc:{value.sku_id}".encode()).hexdigest()
-                    ),
+                    "source_document_sha256": hashlib.sha256(f"catalog-desc:{value.sku_id}".encode()).hexdigest(),
                 }
                 checked = ValueData.model_validate(raw_check)
             else:
@@ -105,17 +112,42 @@ class CatalogService:
                     data.update({"quality": "unknown", "value": None, "source_title": checked.source_title,
                                  "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
                                  "page_start": checked.page_start, "page_end": checked.page_end,
-                                 "raw_value": checked.raw_value, "raw_unit": checked.raw_unit})
+                                 "raw_value": checked.raw_value, "raw_unit": checked.raw_unit,
+                                 "evidence_origin": "unknown", "evidence_status": "missing",
+                                 "evidence_preview_available": False})
                     return data
+            evidence_origin = "unknown"
+            if checked.quality == "not_applicable":
+                evidence_origin = "not_applicable"
+            elif checked.quality == "known" and has_published_evidence:
+                evidence_origin = "published_document"
+            elif checked.quality == "known" and has_source_url:
+                evidence_origin = "catalog_source"
+            elif checked.quality == "known" and is_description_excerpt:
+                evidence_origin = "description_excerpt"
+            evidence_status = {
+                "published_document": "verified",
+                "catalog_source": "contextual",
+                "description_excerpt": "contextual",
+                "not_applicable": "not_applicable",
+                "unknown": "missing",
+            }[evidence_origin]
             data.update({"quality": checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and not isinstance(actual, str) and actual is not None else actual,
                          "raw_value": checked.raw_value, "raw_unit": checked.raw_unit, "source_title": checked.source_title,
                          "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
-                         "page_start": checked.page_start, "page_end": checked.page_end})
-            if checked.quality == "known" and value.source_document_sha256:
+                         "page_start": checked.page_start, "page_end": checked.page_end,
+                         "evidence_origin": evidence_origin, "evidence_status": evidence_status,
+                         "evidence_preview_available": has_published_evidence})
+            if checked.quality == "known" and value.source_document_sha256 and has_published_evidence:
                 data["source_document_sha256"] = value.source_document_sha256
+                data["revision_short"] = None
+            elif is_description_excerpt:
+                data["source_document_sha256"] = None
         else:
             data.update({"quality": "unknown", "value": None, "source_title": None, "source_url": None,
-                         "source_excerpt": None, "page_start": None, "page_end": None, "raw_value": None, "raw_unit": None})
+                         "source_excerpt": None, "page_start": None, "page_end": None, "raw_value": None, "raw_unit": None,
+                         "evidence_origin": "unknown", "evidence_status": "missing",
+                         "evidence_preview_available": False})
         return data
 
     @staticmethod

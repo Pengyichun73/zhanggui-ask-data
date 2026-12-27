@@ -455,13 +455,13 @@ function restart() {
             <table class="records-table">
               <thead>
                 <tr>
-                  <th v-for="column in columns" :key="column" scope="col">{{ column }}</th>
+                  <th v-for="column in columns" :key="column" scope="col" :class="{ numeric: column === '数量' }">{{ column }}</th>
                   <th v-if="kind === 'products'" scope="col">详情</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="item in page.data.value.items" :key="item.reference">
-                  <td v-for="(cell, index) in item.values" :key="index" :class="{ mono: isMonoColumn(index) }">
+                  <td v-for="(cell, index) in item.values" :key="index" :class="{ mono: isMonoColumn(index), numeric: columns[index] === '数量' }">
                     <span v-if="cell === null || cell === ''" class="empty-val">未登记</span>
                     <span
                       v-else-if="(kind === 'express' || kind === 'logistics') && index === 3"
@@ -517,25 +517,25 @@ function restart() {
 }
 
 .records-page {
-  --rec-canvas: var(--color-canvas, #f8fafc);
-  --rec-surface: var(--color-surface, #ffffff);
-  --rec-subtle: var(--color-surface-subtle, #f1f5f9);
-  --rec-hover: #fafcff;
-  --rec-brand: var(--color-primary, #2563eb);
-  --rec-brand-hover: var(--color-primary-hover, #1d4ed8);
-  --rec-brand-soft: var(--color-selected, #eff6ff);
-  --rec-brand-border: var(--color-primary-border, #bfdbfe);
-  --rec-text: var(--color-text, #0f172a);
-  --rec-text-secondary: var(--color-secondary, #475569);
-  --rec-text-muted: var(--color-muted, #64748b);
-  --rec-border: var(--color-border, rgba(15, 23, 42, 0.09));
-  --rec-border-strong: var(--color-border-strong, #cbd5e1);
-  --rec-success-bg: var(--color-success-bg, #ecfdf5);
-  --rec-success-text: var(--color-success, #047857);
-  --rec-success-border: var(--color-success-border, #a7f3d0);
-  --rec-danger-bg: var(--color-danger-bg, #fef2f2);
-  --rec-danger-text: var(--color-danger, #b91c1c);
-  --rec-danger-border: var(--color-danger-border, #fecaca);
+  --rec-canvas: var(--color-canvas);
+  --rec-surface: var(--color-surface);
+  --rec-subtle: var(--color-surface-subtle);
+  --rec-hover: var(--color-row-hover);
+  --rec-brand: var(--color-primary);
+  --rec-brand-hover: var(--color-primary-hover);
+  --rec-brand-soft: var(--color-selected);
+  --rec-brand-border: var(--color-primary-border);
+  --rec-text: var(--color-text);
+  --rec-text-secondary: var(--color-secondary);
+  --rec-text-muted: var(--color-muted);
+  --rec-border: var(--color-border);
+  --rec-border-strong: var(--color-border-strong);
+  --rec-success-bg: var(--color-success-bg);
+  --rec-success-text: var(--color-success);
+  --rec-success-border: var(--color-success-border);
+  --rec-danger-bg: var(--color-danger-bg);
+  --rec-danger-text: var(--color-danger);
+  --rec-danger-border: var(--color-danger-border);
   --rec-radius-lg: 12px;
   --rec-radius-md: 8px;
   --rec-radius-sm: 6px;
@@ -612,19 +612,19 @@ function restart() {
 
 .rec-btn:hover:not(:disabled) {
   background: var(--rec-subtle);
-  border-color: #94a3b8;
+  border-color: var(--color-secondary);
 }
 
 .rec-btn:focus-visible {
   outline: none;
   border-color: var(--rec-brand);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
 .rec-btn-primary {
   background: var(--rec-brand);
   border-color: var(--rec-brand);
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 
@@ -753,11 +753,11 @@ function restart() {
 
 .input-box:focus-within {
   border-color: var(--rec-brand);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
 .input-icon {
-  color: #94a3b8;
+  color: var(--color-secondary);
   flex-shrink: 0;
 }
 
@@ -843,9 +843,8 @@ function restart() {
 .sk-line {
   height: 14px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-  background-size: 200% 100%;
-  animation: rec-shimmer 1.4s infinite;
+  background: var(--skeleton-fill) 0 0 / 200% 100%;
+  animation: var(--skeleton-motion);
 }
 .sk-bar { height: 42px; }
 .sk-w16 { width: 16%; }
@@ -854,10 +853,6 @@ function restart() {
 .sk-w36 { width: 36%; }
 .sk-w70 { width: 70%; }
 .sk-w100 { width: 100%; }
-@keyframes rec-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
 
 .state-panel {
   padding: 36px 24px;
@@ -940,7 +935,7 @@ function restart() {
 
 .vol-sub {
   font-size: 11.5px;
-  color: #94a3b8;
+  color: var(--color-secondary);
 }
 
 .order-card-list {
@@ -959,11 +954,11 @@ function restart() {
 }
 
 .order-card.tone-success {
-  border-left-color: #16a34a;
+  border-left-color: var(--color-success);
 }
 
 .order-card.tone-neutral {
-  border-left-color: #94a3b8;
+  border-left-color: var(--color-secondary);
 }
 
 .order-card-head {
@@ -1017,8 +1012,8 @@ function restart() {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #e2e8f0;
-  color: #ffffff;
+  background: var(--color-border);
+  color: var(--color-on-primary);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -1026,7 +1021,7 @@ function restart() {
 }
 
 .order-progress li.complete .progress-node {
-  background: #16a34a;
+  background: var(--color-success);
 }
 
 .order-progress li.next .progress-node {
@@ -1038,7 +1033,7 @@ function restart() {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--color-secondary);
 }
 
 .order-progress li.next .progress-dot {
@@ -1163,7 +1158,7 @@ function restart() {
 }
 
 .logistics-entry strong.is-empty {
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-weight: 500;
 }
 
@@ -1211,7 +1206,7 @@ function restart() {
 .records-table thead th {
   text-align: left;
   padding: 11px 16px;
-  background: var(--rec-canvas);
+  background: var(--color-table-header);
   color: var(--rec-text-secondary);
   font-weight: 600;
   font-size: 12px;
@@ -1235,7 +1230,7 @@ function restart() {
 }
 
 .empty-val {
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-size: 12px;
 }
 
@@ -1256,7 +1251,7 @@ function restart() {
 
 .action-pill:hover {
   background: var(--rec-brand);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 
 /* Pagination & Helpers */

@@ -122,8 +122,8 @@ async function submit() {
 <style scoped>
 .spec-review-card {
   padding: 18px 20px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
 }
 .spec-review-summary {
@@ -134,17 +134,17 @@ async function submit() {
   cursor: pointer;
   font-size: 15px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .spec-ver-badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eff6ff;
-  color: #2563eb;
-  border: 1px solid #bfdbfe;
+  background: var(--color-selected);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary-border);
 }
 .spec-form {
   margin-top: 14px;
@@ -169,20 +169,20 @@ async function submit() {
 .field > span {
   font-size: 12.5px;
   font-weight: 500;
-  color: #475569;
+  color: var(--color-secondary);
 }
 .input-box {
   display: flex;
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   padding: 0 11px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input-box:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .input-box input,
 .input-box textarea {
@@ -193,7 +193,7 @@ async function submit() {
   box-shadow: none;
   background: transparent;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text);
   padding: 8px 0;
 }
 .input-box input:focus,
@@ -208,10 +208,10 @@ async function submit() {
   margin: 0;
   padding: 11px 14px;
   border-radius: 8px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-left: 4px solid #2563eb;
-  color: #1d4ed8;
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  border-left: 4px solid var(--color-primary);
+  color: var(--color-primary-hover);
   font-size: 13px;
 }
 .spec-btn-primary {
@@ -221,24 +221,24 @@ async function submit() {
   height: 34px;
   padding: 0 14px;
   border-radius: 8px;
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .spec-btn-primary:hover:not(:disabled) {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 .spec-error {
   margin: 10px 0 0;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
   font-size: 12.5px;
 }
 @media (max-width: 720px) {

@@ -80,13 +80,13 @@ async function check() {
 <style scoped>
 .original-access {
   padding: 14px;
-  background: #f8fafc;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   display: grid;
   gap: 8px;
 }
-.original-access h3 { margin: 0; font-size: 13.5px; font-weight: 600; color: #0f172a; }
+.original-access h3 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--color-text); }
 .original-access p { margin: 0; }
-.original-error { font-size: 12px; color: #b91c1c; }
+.original-error { font-size: 12px; color: var(--color-danger); }
 </style>

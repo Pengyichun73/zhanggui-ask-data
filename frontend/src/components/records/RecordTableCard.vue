@@ -61,18 +61,18 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.record-table-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; }
-.table-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
-.table-meta { display: flex; align-items: center; gap: 12px; font-size: 12px; color: #64748b; }
-.btn-quiet { padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 12px; color: #334155; cursor: pointer; }
+.record-table-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; overflow: hidden; }
+.table-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border); }
+.table-meta { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--color-secondary); }
+.btn-quiet { padding: 5px 10px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface); font-size: 12px; color: var(--color-secondary); cursor: pointer; }
 .table-scroll { overflow-x: auto; }
 .unified-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.unified-table th { text-align: left; padding: 11px 16px; background: #f8fafc; color: #475569; font-weight: 600; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
-.unified-table td { padding: 12px 16px; color: #0f172a; border-bottom: 1px solid #f1f5f9; }
-.unified-table tbody tr:hover { background: #f8fafc; }
-.unified-table td.is-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #1e3a8a; }
-.table-skeleton, .table-empty { padding: 40px 20px; text-align: center; font-size: 13px; color: #64748b; }
-.table-pager { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid #e2e8f0; background: #f8fafc; }
-.btn-pager { padding: 6px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 12px; font-weight: 600; color: #334155; cursor: pointer; }
+.unified-table th { text-align: left; padding: 11px 16px; background: var(--color-table-header); color: var(--color-secondary); font-weight: 600; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+.unified-table td { padding: 12px 16px; color: var(--color-text); border-bottom: 1px solid var(--color-surface-subtle); }
+
+.unified-table td.is-mono { font-family: var(--font-mono); font-size: 12px; color: var(--color-primary-hover); }
+.table-skeleton, .table-empty { padding: 40px 20px; text-align: center; font-size: 13px; color: var(--color-secondary); }
+.table-pager { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--color-border); background: var(--color-surface-subtle); }
+.btn-pager { padding: 6px 14px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface); font-size: 12px; font-weight: 600; color: var(--color-secondary); cursor: pointer; }
 .btn-pager:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

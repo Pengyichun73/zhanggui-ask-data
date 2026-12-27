@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { AnimatePresence, m } from 'motion-v'
+import { motionSprings, prefersReducedMotion } from '../services/motion'
 import type { Citation, Message, Run } from '../types'
 import {
   activeRun,
@@ -51,29 +53,47 @@ let lastScrollTop = 0
 function trackScroll() {
   const region = scrollRegion.value
   if (!region) return
-  if (region.scrollHeight - region.clientHeight - region.scrollTop <= 48) following.value = true
-  else if (region.scrollTop < lastScrollTop - 1) following.value = false
+  const wasFollowing = following.value
+  const distance = region.scrollHeight - region.clientHeight - region.scrollTop
+  if (distance <= 1) following.value = true
+  else if (region.scrollTop < lastScrollTop) pauseFollow()
+  else if (region.scrollTop > lastScrollTop && distance <= 48) following.value = true
   lastScrollTop = region.scrollTop
+  if (!wasFollowing && following.value) followContent()
+}
+function pauseFollow() {
+  following.value = false
+  cancelAnimationFrame(scrollFrame)
+  scrollFrame = 0
+}
+function onWheel(event: WheelEvent) {
+  if (event.deltaY >= 0 || !scrollRegion.value?.scrollTop) return
+  const target = event.target instanceof Element ? event.target.closest('.table-scroll, pre, textarea') : null
+  if (!target?.scrollTop) pauseFollow()
 }
 function scrollToBottom(smooth = false) {
   const region = scrollRegion.value
   if (!region) return
   following.value = true
-  region.scrollTo({
-    top: region.scrollHeight,
-    behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
-  })
+  if (smooth) region.focus({ preventScroll: true })
+  if (smooth && !prefersReducedMotion()) return followContent()
+  region.scrollTop = region.scrollHeight
   lastScrollTop = region.scrollTop
 }
 function followContent() {
-  cancelAnimationFrame(scrollFrame)
+  if (!following.value || scrollFrame) return
   const sessionId = session.value.id
-  if (following.value) {
-    scrollFrame = requestAnimationFrame(() => {
-      scrollFrame = 0
-      if (following.value && session.value.id === sessionId) scrollToBottom()
-    })
-  }
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    const region = scrollRegion.value
+    if (!region || !following.value || session.value.id !== sessionId) return
+    if (region.scrollTop < lastScrollTop) return trackScroll()
+    const gap = region.scrollHeight - region.clientHeight - region.scrollTop
+    if (gap <= 1 || prefersReducedMotion()) return scrollToBottom()
+    region.scrollTop += Math.max(1, gap * 0.36)
+    lastScrollTop = region.scrollTop
+    followContent()
+  })
 }
 
 async function exportSessionMarkdown() {
@@ -238,7 +258,7 @@ watch(
       </div>
     </header>
 
-    <div ref="scrollRegion" class="chat-scroll" @scroll.passive="trackScroll">
+    <div ref="scrollRegion" class="chat-scroll" role="region" aria-label="会话消息" tabindex="0" @scroll.passive="trackScroll" @wheel.passive="onWheel">
       <div ref="scrollContent" class="chat-inner">
         <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">
           <Icon name="arrow-left" :size="14" />
@@ -392,17 +412,22 @@ watch(
     </div>
 
     <div class="composer-area-wrap">
-      <Transition name="slide-fade">
-        <button
+      <AnimatePresence>
+        <m.button
           v-if="!following"
+          key="follow"
+          :initial="{ opacity: 0, y: 8 }"
+          :animate="{ opacity: 1, y: 0 }"
+          :exit="{ opacity: 0, y: 4 }"
+          :transition="motionSprings.snappy"
           class="button secondary scroll-to-bottom"
           type="button"
           @click="scrollToBottom(true)"
         >
           <span>回到底部</span>
           <Icon name="arrow-up" :size="16" />
-        </button>
-      </Transition>
+        </m.button>
+      </AnimatePresence>
       <Composer :show-mode-picker="false" />
     </div>
   </section>
@@ -415,7 +440,7 @@ watch(
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--color-canvas, #f8fafc);
+  background: var(--color-canvas);
 }
 
 .chat-subheader {
@@ -425,8 +450,8 @@ watch(
   gap: 12px;
   flex-wrap: wrap;
   padding: 10px 24px;
-  background: var(--color-surface, #ffffff);
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 .chat-subheader-left {
@@ -439,7 +464,7 @@ watch(
   margin: 0;
   font-size: 14.5px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -456,25 +481,25 @@ watch(
   padding: 2px;
   gap: 2px;
   border-radius: var(--radius-control, 8px);
-  background: var(--color-surface-subtle, #f1f5f9);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
 }
 .view-seg button {
   padding: 4px 9px;
   border: 0;
   border-radius: var(--radius-chip, 6px);
   background: transparent;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .view-seg button.active {
-  background: var(--color-surface, #ffffff);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-surface);
+  color: var(--color-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 6%, transparent);
 }
 
 .sub-action-btn {
@@ -484,17 +509,17 @@ watch(
   height: 28px;
   padding: 0 10px;
   border-radius: var(--radius-chip, 6px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-secondary, #475569);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .sub-action-btn:hover:not(:disabled) {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-text, #0f172a);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .sub-action-btn:disabled {
   opacity: 0.45;
@@ -505,11 +530,13 @@ watch(
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
   padding: 22px 24px 16px;
 }
 .chat-inner {
   width: 100%;
-  max-width: 840px;
+  max-width: var(--layout-reading-max);
   margin: 0 auto;
   display: grid;
   gap: 18px;
@@ -521,7 +548,7 @@ watch(
   gap: 6px;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   text-decoration: none;
   width: fit-content;
 }
@@ -543,9 +570,9 @@ watch(
   gap: 6px;
   padding: 3px 10px;
   border-radius: var(--radius-pill, 999px);
-  background: var(--color-selected, #eff6ff);
-  border: 1px solid var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary);
   font-size: 11.5px;
   font-weight: 600;
   margin-bottom: 8px;
@@ -555,12 +582,12 @@ watch(
   font-size: 23px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .welcome-head p {
   margin: 0;
   font-size: 13.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   max-width: 580px;
   line-height: 1.6;
 }
@@ -574,16 +601,16 @@ watch(
   text-align: left;
   padding: 18px 20px;
   border-radius: var(--radius-panel, 12px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   display: grid;
   gap: 8px;
   cursor: pointer;
   transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 .feature-card:hover {
-  border-color: var(--color-primary-border, #bfdbfe);
-  box-shadow: var(--shadow-card-hover, 0 4px 14px rgba(15, 23, 42, 0.06));
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-card-hover);
   transform: translateY(-1px);
 }
 .feature-top {
@@ -595,8 +622,8 @@ watch(
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  color: var(--color-primary);
   display: grid;
   place-items: center;
 }
@@ -605,16 +632,16 @@ watch(
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
   font-weight: 700;
-  color: #cbd5e1;
+  color: var(--color-border-strong);
 }
 .feature-card strong {
   font-size: 14.5px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .feature-card p {
   margin: 0;
   font-size: 12.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   line-height: 1.55;
 }
 .feature-example {
@@ -623,17 +650,17 @@ watch(
   justify-content: space-between;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-top: 1px solid var(--color-border);
   font-size: 12px;
   font-weight: 500;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
 }
 
 .recent-card {
   padding: 18px 20px;
   border-radius: var(--radius-panel, 12px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   display: grid;
   gap: 10px;
 }
@@ -647,7 +674,7 @@ watch(
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .recent-row {
   display: flex;
@@ -656,29 +683,29 @@ watch(
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-card, 8px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
   cursor: pointer;
   text-align: left;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .recent-row:hover {
-  border-color: var(--color-primary-border, #bfdbfe);
-  background: var(--color-surface, #ffffff);
+  border-color: var(--color-primary-border);
+  background: var(--color-surface);
 }
 .recent-title {
   flex: 1;
   min-width: 0;
   font-size: 13px;
   font-weight: 500;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .recent-time {
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   white-space: nowrap;
 }
 
@@ -689,9 +716,9 @@ watch(
   gap: 12px;
   padding: 11px 14px;
   border-radius: var(--radius-card, 8px);
-  background: var(--color-warning-bg, #fffbeb);
-  border: 1px solid var(--color-warning-border, #fde68a);
-  color: var(--color-warning, #b45309);
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
   font-size: 13px;
   font-weight: 500;
 }
@@ -720,9 +747,9 @@ watch(
   max-width: min(82%, 640px);
   padding: 12px 16px;
   border-radius: 16px 16px 4px 16px;
-  background: var(--color-primary, #2563eb);
-  color: var(--color-on-primary, #ffffff);
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.16);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-primary) 16%, transparent);
 }
 .user-bubble :deep(*) {
   color: inherit;
@@ -732,8 +759,8 @@ watch(
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -754,15 +781,15 @@ watch(
 .ai-name {
   font-size: 12.5px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .ai-source-pill {
   padding: 1px 8px;
   border-radius: var(--radius-pill, 999px);
-  background: var(--color-surface-subtle, #f1f5f9);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
   font-size: 11px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 .ai-trace-stack {
   display: grid;
@@ -771,9 +798,9 @@ watch(
 .answer-card {
   padding: 18px 20px;
   border-radius: 4px 16px 16px 16px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 3%, transparent);
   min-width: 0;
 }
 .chat-column.is-compact .answer-card {
@@ -786,13 +813,13 @@ watch(
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 .typing-indicator i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--color-primary, #2563eb);
+  background: var(--color-primary);
   opacity: 0.4;
   animation: chat-pulse 1.2s ease-in-out infinite;
 }
@@ -815,10 +842,11 @@ watch(
 .scroll-to-bottom {
   position: absolute;
   left: 50%;
-  top: -42px;
-  transform: translateX(-50%);
+  right: auto;
+  bottom: calc(100% + 8px);
+  translate: -50% 0;
   z-index: 4;
-  box-shadow: var(--shadow-floating, 0 8px 20px rgba(15, 23, 42, 0.12));
+  box-shadow: var(--shadow-floating);
 }
 .scroll-to-bottom :deep(svg) {
   transform: rotate(180deg);
@@ -830,6 +858,11 @@ watch(
     padding-left: 14px;
     padding-right: 14px;
   }
+  .messages-stack { gap: 16px; }
+  .message-row { gap: 8px; }
+  .avatar.is-ai { width: 26px; height: 26px; }
+  .answer-card { padding: 12px; }
+  .user-bubble { max-width: 92%; }
   .feature-grid {
     grid-template-columns: 1fr;
   }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import MotionPopover from './ui/MotionPopover.vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   activeRun,
   attach,
@@ -22,6 +23,19 @@ import AppSelect from './AppSelect.vue'
 withDefaults(defineProps<{ showModePicker?: boolean }>(), { showModePicker: true })
 const picker = ref<HTMLInputElement>()
 const showTemplates = ref(false)
+const templateTrigger = ref<HTMLButtonElement>()
+async function toggleTemplates() {
+  showTemplates.value = !showTemplates.value
+  if (!showTemplates.value) return
+  await nextTick()
+  templateTrigger.value?.closest('.composer-inner')?.querySelector<HTMLElement>('.template-item')?.focus()
+}
+function closeTemplates(event: KeyboardEvent) {
+  if (!showTemplates.value || event.defaultPrevented || event.isComposing) return
+  event.stopPropagation()
+  showTemplates.value = false
+  templateTrigger.value?.focus({ preventScroll: true })
+}
 const modes = Object.keys(modeLabels) as Mode[]
 
 const quickPrompts = [
@@ -73,7 +87,7 @@ function onInputKeydown(event: KeyboardEvent) {
 
 <template>
   <div class="composer-dock">
-    <div class="composer-inner">
+    <div class="composer-inner" @keydown.esc="closeTemplates">
       <div v-if="!session.draft && !activeRun && !locked" class="quick-pills" aria-label="快捷追问">
         <button
           v-for="prompt in quickPrompts"
@@ -86,7 +100,7 @@ function onInputKeydown(event: KeyboardEvent) {
         </button>
       </div>
 
-      <div v-if="showTemplates && !locked && !activeRun" class="template-drawer" role="region" aria-label="快捷提问模板">
+      <MotionPopover origin="bottom" :open="showTemplates && !locked && !activeRun" class="template-drawer" role="region" aria-label="快捷提问模板">
         <button
           v-for="item in templatePrompts"
           :key="item.text"
@@ -97,7 +111,7 @@ function onInputKeydown(event: KeyboardEvent) {
           <span class="template-tag">{{ item.tag }}</span>
           <span class="template-text">{{ item.text }}</span>
         </button>
-      </div>
+      </MotionPopover>
 
       <form class="composer-box" @submit.prevent="send()">
         <div v-if="session.attachments.length" class="attachments">
@@ -139,8 +153,10 @@ function onInputKeydown(event: KeyboardEvent) {
               class="tool-btn"
               type="button"
               :class="{ 'is-active': showTemplates }"
+              ref="templateTrigger"
+              :aria-expanded="showTemplates && !locked && !activeRun"
               :disabled="locked || !!activeRun"
-              @click="showTemplates = !showTemplates"
+              @click="toggleTemplates"
             >
               <Icon name="list-checks" :size="14" />
               <span>快捷模板</span>
@@ -190,8 +206,8 @@ function onInputKeydown(event: KeyboardEvent) {
 .composer-dock {
   flex-shrink: 0;
   padding: 8px 24px 16px;
-  background: var(--color-surface, #ffffff);
-  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
 }
 .composer-inner {
   width: 100%;
@@ -208,34 +224,34 @@ function onInputKeydown(event: KeyboardEvent) {
 .quick-pill {
   padding: 4px 11px;
   border-radius: var(--radius-pill, 999px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   font-size: 12px;
   cursor: pointer;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
 .quick-pill:hover {
-  border-color: var(--color-primary-border, #bfdbfe);
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary, #2563eb);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 
-.template-drawer {
+.composer-inner :deep(.template-drawer) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   padding: 8px;
   border-radius: var(--radius-card, 8px);
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
 }
 .template-item {
   text-align: left;
   padding: 7px 10px;
   border-radius: var(--radius-chip, 6px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   display: flex;
   align-items: baseline;
   gap: 7px;
@@ -243,24 +259,24 @@ function onInputKeydown(event: KeyboardEvent) {
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .template-item:hover {
-  border-color: var(--color-primary-border, #bfdbfe);
-  background: var(--color-selected, #eff6ff);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
 }
 .template-tag {
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   white-space: nowrap;
 }
 .template-text {
   font-size: 12px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   line-height: 1.4;
 }
 
 .composer-box {
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-panel, 12px);
   padding: 12px 14px 10px;
   display: grid;
@@ -268,11 +284,11 @@ function onInputKeydown(event: KeyboardEvent) {
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .composer-box:hover {
-  border-color: #94a3b8;
+  border-color: var(--color-secondary);
 }
 .composer-box:focus-within {
-  border-color: var(--color-primary, #2563eb);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .attachments {
   display: flex;
@@ -285,9 +301,9 @@ function onInputKeydown(event: KeyboardEvent) {
   gap: 5px;
   padding: 3px 8px;
   border-radius: var(--radius-chip, 6px);
-  background: var(--color-selected, #eff6ff);
-  border: 1px solid var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary-hover, #1d4ed8);
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary-hover);
   font-size: 12px;
 }
 .attachment button {
@@ -308,13 +324,13 @@ function onInputKeydown(event: KeyboardEvent) {
   outline: none;
   box-shadow: none;
   background: transparent;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   font-size: 14px;
   line-height: 1.55;
   padding: 0;
 }
 .composer-box textarea::placeholder {
-  color: #94a3b8;
+  color: var(--color-secondary);
 }
 
 .composer-bar {
@@ -336,9 +352,9 @@ function onInputKeydown(event: KeyboardEvent) {
   gap: 5px;
   padding: 5px 9px;
   border-radius: var(--radius-chip, 6px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -346,9 +362,9 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 .tool-btn:hover:not(:disabled),
 .tool-btn.is-active {
-  background: var(--color-selected, #eff6ff);
-  border-color: var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
 }
 .tool-btn:disabled {
   opacity: 0.45;
@@ -357,9 +373,9 @@ function onInputKeydown(event: KeyboardEvent) {
 .route-pill {
   padding: 2px 8px;
   border-radius: var(--radius-pill, 999px);
-  background: var(--color-selected, #eff6ff);
-  border: 1px solid var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary);
   font-size: 11px;
   font-weight: 600;
 }
@@ -371,7 +387,7 @@ function onInputKeydown(event: KeyboardEvent) {
 .composer-foot {
   margin: 0;
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   text-align: center;
 }
 
@@ -379,7 +395,7 @@ function onInputKeydown(event: KeyboardEvent) {
   .composer-dock {
     padding: 8px 14px 14px;
   }
-  .template-drawer {
+  .composer-inner :deep(.template-drawer) {
     grid-template-columns: 1fr;
   }
 }

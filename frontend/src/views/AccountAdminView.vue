@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import MotionModal from '../components/ui/MotionModal.vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { auth, authRequest, notifyAccountChange } from '../services/auth'
 import { permissionLabels } from '../services/admin'
 import AppSelect from '../components/AppSelect.vue'
@@ -48,20 +49,6 @@ const newPassword = ref('')
 const confirmation = ref('')
 const fileInput = ref<HTMLInputElement>()
 const modal = ref(false)
-const dialog = ref<HTMLElement>()
-let dialogTrigger: HTMLElement | undefined
-watch(modal, async opened => {
-  if (opened) { dialogTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined; await nextTick(); dialog.value?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')?.focus() }
-  else if (dialogTrigger?.isConnected) dialogTrigger.focus()
-})
-function dialogKey(event: KeyboardEvent) {
-  if (event.key === 'Escape') { event.stopPropagation(); if (!busy.value) modal.value = false; return }
-  if (event.key !== 'Tab') return
-  const controls = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]') ?? [])].filter(element => element.getClientRects().length)
-  const first = controls[0], last = controls.at(-1)
-  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
-}
 const editing = ref<Account | null>(null)
 const showModalPwd = ref(false)
 const copiedPwd = ref(false)
@@ -506,7 +493,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
               <span class="sk-line sk-w20"></span>
             </div>
           </div>
-          <div v-else class="acct-table-scroll">
+          <div v-else class="acct-table-scroll" tabindex="0" role="region" aria-label="账号列表">
             <table class="acct-table">
               <thead>
                 <tr>
@@ -565,8 +552,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
       </div>
     </main>
 
-    <div v-if="modal" class="modal-backdrop" @click.self="!busy && (modal = false)">
-      <form ref="dialog" class="modal" role="dialog" aria-modal="true" aria-labelledby="account-dialog-heading" @keydown="dialogKey" @submit.prevent="saveAccount">
+    <MotionModal :open="modal" labelled-by="account-dialog-heading" :busy="busy" @close="modal = false">
+      <form class="modal" @submit.prevent="saveAccount">
         <div class="modal-head">
           <h2 id="account-dialog-heading">{{ editing ? '编辑账号与角色' : '新建业务账号' }}</h2>
           <button type="button" class="modal-close" aria-label="关闭弹窗" :disabled="busy" @click="modal = false">
@@ -631,7 +618,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
           </button>
         </div>
       </form>
-    </div>
+    </MotionModal>
   </section>
 </template>
 
@@ -652,8 +639,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 }
 
 .acct-panel {
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
 }
 
@@ -665,9 +652,9 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   height: 34px;
   padding: 0 13px;
   border-radius: var(--radius-control, 8px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-text, #0f172a);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -675,18 +662,18 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .acct-btn:hover:not(:disabled) {
-  background: var(--color-surface-subtle, #f1f5f9);
-  border-color: #94a3b8;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-secondary);
 }
 .acct-btn-primary {
-  background: var(--color-primary, #2563eb);
-  border-color: var(--color-primary, #2563eb);
-  color: var(--color-on-primary, #ffffff);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 .acct-btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover, #1d4ed8);
-  border-color: var(--color-primary-hover, #1d4ed8);
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 .acct-btn-sm {
   height: 28px;
@@ -695,19 +682,19 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   border-radius: var(--radius-chip, 6px);
 }
 .acct-btn-danger-ghost {
-  border-color: var(--color-danger-border, #fecaca);
-  color: var(--color-danger, #b91c1c);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
 }
 .acct-btn-danger-ghost:hover:not(:disabled) {
-  background: var(--color-danger-bg, #fef2f2);
-  border-color: #fca5a5;
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
 }
 .acct-btn-success-ghost {
-  border-color: var(--color-success-border, #a7f3d0);
-  color: var(--color-success, #047857);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
 }
 .acct-btn-success-ghost:hover:not(:disabled) {
-  background: var(--color-success-bg, #ecfdf5);
+  background: var(--color-success-bg);
 }
 .acct-btn:disabled {
   opacity: 0.5;
@@ -733,19 +720,19 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   background: currentColor;
 }
 .acct-badge.info {
-  background: var(--color-info-bg, #eff6ff);
-  color: var(--color-primary, #2563eb);
-  border-color: var(--color-info-border, #bfdbfe);
+  background: var(--color-info-bg);
+  color: var(--color-primary);
+  border-color: var(--color-info-border);
 }
 .acct-badge.success {
-  background: var(--color-success-bg, #ecfdf5);
-  color: var(--color-success, #047857);
-  border-color: var(--color-success-border, #a7f3d0);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border-color: var(--color-success-border);
 }
 .acct-badge.danger {
-  background: var(--color-danger-bg, #fef2f2);
-  color: var(--color-danger, #b91c1c);
-  border-color: var(--color-danger-border, #fecaca);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-color: var(--color-danger-border);
 }
 
 /* 左侧身份与导航 */
@@ -760,7 +747,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   display: grid;
   gap: 5px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
 }
 .avatar-circle {
   width: 64px;
@@ -770,10 +757,10 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   overflow: hidden;
   display: grid;
   place-items: center;
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-size: 24px;
   font-weight: 700;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-shadow) 12%, transparent);
 }
 .avatar-circle img,
 .large-avatar img,
@@ -783,19 +770,19 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   object-fit: cover;
   display: block;
 }
-.preset-0 { background: #2563eb; }
-.preset-1 { background: #0891b2; }
-.preset-2 { background: #15803d; }
-.preset-3 { background: #4f46e5; }
-.preset-4 { background: #d97706; }
-.preset-5 { background: #334155; }
+.preset-0 { background: var(--avatar-0); }
+.preset-1 { background: var(--avatar-1); }
+.preset-2 { background: var(--avatar-2); }
+.preset-3 { background: var(--avatar-3); }
+.preset-4 { background: var(--avatar-4); }
+.preset-5 { background: var(--avatar-5); }
 
 .identity-card strong {
   font-size: 15.5px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .identity-card small {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   font-size: 12px;
   font-family: var(--font-mono);
 }
@@ -815,7 +802,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   margin-top: 14px;
 }
 .nav-group-label {
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-size: 11px;
   font-weight: 600;
   margin: 10px 8px 3px;
@@ -833,20 +820,20 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   padding: 8px 10px;
   text-align: left;
   border-radius: 8px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .side-nav-btn:hover {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-text, #0f172a);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .side-nav-btn.selected {
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary, #2563eb);
-  border-color: var(--color-primary-border, #bfdbfe);
+  background: var(--color-selected);
+  color: var(--color-primary);
+  border-color: var(--color-primary-border);
   font-weight: 600;
 }
 .nav-arrow {
@@ -868,19 +855,19 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
 }
 .account-header h1 {
   margin: 4px 0 4px;
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .account-header p {
   margin: 0;
   font-size: 13px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .acct-alert {
@@ -894,16 +881,16 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   font-weight: 500;
 }
 .acct-alert.danger {
-  background: var(--color-danger-bg, #fef2f2);
-  border: 1px solid var(--color-danger-border, #fecaca);
-  border-left: 4px solid #dc2626;
-  color: var(--color-danger, #b91c1c);
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  border-left: 4px solid var(--color-danger);
+  color: var(--color-danger);
 }
 .acct-alert.success {
-  background: var(--color-success-bg, #ecfdf5);
-  border: 1px solid var(--color-success-border, #a7f3d0);
-  border-left: 4px solid #047857;
-  color: var(--color-success, #047857);
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
+  border-left: 4px solid var(--color-success);
+  color: var(--color-success);
 }
 .alert-close {
   border: 0;
@@ -933,7 +920,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   margin: 0;
   font-size: 15.5px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 
 .avatar-workspace {
@@ -941,8 +928,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   gap: 18px;
   align-items: center;
   padding: 16px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   flex-wrap: wrap;
 }
@@ -954,7 +941,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-size: 28px;
   font-weight: 700;
 }
@@ -973,7 +960,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 }
 .preset-dot:hover { transform: scale(1.1); }
 .preset-dot.active {
-  outline: 2px solid var(--color-primary, #2563eb);
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
@@ -993,29 +980,29 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .field label {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 
 .input-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-control, 8px);
   padding: 0 11px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input-box:focus-within {
-  border-color: var(--color-primary, #2563eb);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .input-box.disabled {
-  background: var(--color-surface-subtle, #f1f5f9);
-  border-color: var(--color-border, rgba(15, 23, 42, 0.08));
+  background: var(--color-surface-subtle);
+  border-color: var(--color-border);
 }
 .search-icon {
-  color: #94a3b8;
+  color: var(--color-secondary);
   flex-shrink: 0;
 }
 .input-box input {
@@ -1026,7 +1013,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   box-shadow: none;
   background: transparent;
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   padding: 8px 0;
 }
 .input-box input:focus,
@@ -1036,7 +1023,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   box-shadow: none;
 }
 .input-box input:disabled {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   cursor: not-allowed;
 }
 .input-clear {
@@ -1044,8 +1031,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   height: 20px;
   border: 0;
   border-radius: 50%;
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-muted, #64748b);
+  background: var(--color-surface-subtle);
+  color: var(--color-muted);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -1054,7 +1041,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .pwd-toggle-btn {
   border: 0;
   background: transparent;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -1073,14 +1060,14 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   gap: 5px;
   padding: 4px 10px;
   border-radius: var(--radius-pill, 999px);
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-muted, #64748b);
+  background: var(--color-surface-subtle);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 500;
 }
 .check-pill.is-ok {
-  background: var(--color-success-bg, #ecfdf5);
-  color: var(--color-success, #047857);
+  background: var(--color-success-bg);
+  color: var(--color-success);
   font-weight: 600;
 }
 
@@ -1090,15 +1077,15 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   flex-wrap: wrap;
   gap: 6px;
   padding: 13px 14px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
 }
 .perm-box-title {
   width: 100%;
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   margin-bottom: 3px;
 }
 
@@ -1108,7 +1095,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   justify-content: flex-end;
   gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-top: 1px solid var(--color-border);
 }
 
 /* 成员管理 */
@@ -1130,27 +1117,27 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 .kpi-card:hover {
-  border-color: var(--color-primary-border, #bfdbfe);
-  box-shadow: var(--shadow-card-hover, 0 4px 12px rgba(15, 23, 42, 0.05));
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-card-hover);
 }
 .kpi-card.active {
-  border-color: var(--color-primary, #2563eb);
-  background: #fafcff;
+  border-color: var(--color-primary);
+  background: var(--color-surface-subtle);
 }
 .kpi-card span {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   font-size: 12px;
   font-weight: 500;
 }
 .kpi-card strong {
   font-size: 22px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
-.kpi-card strong.is-success { color: var(--color-success, #047857); }
-.kpi-card strong.is-danger { color: var(--color-danger, #b91c1c); }
-.kpi-card strong.is-info { color: var(--color-primary, #2563eb); }
+.kpi-card strong.is-success { color: var(--color-success); }
+.kpi-card strong.is-danger { color: var(--color-danger); }
+.kpi-card strong.is-info { color: var(--color-primary); }
 
 .toolbar {
   display: grid;
@@ -1171,23 +1158,18 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .sk-line {
   height: 14px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-  background-size: 200% 100%;
-  animation: acct-shimmer 1.4s infinite;
+  background: var(--skeleton-fill) 0 0 / 200% 100%;
+  animation: var(--skeleton-motion);
 }
 .sk-w14 { width: 14%; }
 .sk-w20 { width: 20%; }
 .sk-w28 { width: 28%; }
 .sk-w30 { width: 30%; }
-@keyframes acct-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
 
 .acct-table-scroll {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: 9px;
 }
 .acct-table {
@@ -1199,23 +1181,23 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .acct-table thead th {
   text-align: left;
   padding: 10px 14px;
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
 }
 .acct-table tbody td {
   padding: 12px 14px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .acct-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .acct-table tbody tr:hover td {
-  background: #fafcff;
+  background: var(--color-surface-subtle);
 }
 
 .member-cell {
@@ -1231,19 +1213,19 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-size: 13px;
   font-weight: 700;
 }
 .member-cell strong {
   display: block;
   font-size: 13.5px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .member-cell small {
   display: block;
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   font-family: var(--font-mono);
 }
 .row-actions {
@@ -1253,29 +1235,18 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 }
 .empty-row {
   text-align: center;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   padding: 24px;
 }
 
 /* 弹窗 */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: blur(2px);
-}
 .modal {
   position: relative;
   width: min(100%, 600px);
   padding: 22px 24px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: 14px;
-  box-shadow: var(--shadow-floating, 0 12px 32px rgba(15, 23, 42, 0.18));
   display: grid;
   gap: 16px;
 }
@@ -1289,22 +1260,22 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   margin: 0;
   font-size: 17px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .modal-close {
   width: 30px;
   height: 30px;
   border: 0;
   background: transparent;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   cursor: pointer;
   border-radius: 7px;
   display: grid;
   place-items: center;
 }
 .modal-close:hover {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-text, #0f172a);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .password-inline {
   display: flex;
@@ -1317,9 +1288,9 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .role-fieldset {
   margin: 0;
   padding: 13px 14px;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  background: var(--color-canvas, #f8fafc);
+  background: var(--color-canvas);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 12px;
@@ -1327,7 +1298,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .role-fieldset legend {
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   padding: 0 6px;
 }
 .role-check {
@@ -1338,21 +1309,21 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   border-radius: 7px;
   border: 1px solid transparent;
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 .role-check:hover {
-  background: var(--color-surface, #ffffff);
+  background: var(--color-surface);
 }
 .role-check.is-checked {
-  background: var(--color-selected, #eff6ff);
-  border-color: var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
   font-weight: 600;
 }
 .role-check input {
-  accent-color: var(--color-primary, #2563eb);
+  accent-color: var(--color-primary);
 }
 .modal-footer {
   margin-top: 0;
@@ -1366,7 +1337,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 }
 .muted-small {
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   margin: 0;
 }
 

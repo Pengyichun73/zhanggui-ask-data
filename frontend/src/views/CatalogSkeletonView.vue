@@ -102,12 +102,12 @@ function onPreviewEscape(event: KeyboardEvent) {
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .skeleton-header p {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 
 .header-search-wrap {
@@ -120,16 +120,16 @@ function onPreviewEscape(event: KeyboardEvent) {
   align-items: center;
   gap: 8px;
   padding: 0 11px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
-  background: #ffffff;
-  color: #64748b;
+  background: var(--color-surface);
+  color: var(--color-secondary);
   box-shadow: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .header-search-wrap :deep(.catalog-search:focus-within) {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .header-search-wrap :deep(.catalog-search input) {
   width: 100%;
@@ -139,7 +139,7 @@ function onPreviewEscape(event: KeyboardEvent) {
   box-shadow: none;
   background: transparent;
   font-size: 13px;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .header-search-wrap :deep(.catalog-search input:focus),
 .header-search-wrap :deep(.catalog-search input:focus-visible) {
@@ -151,8 +151,8 @@ function onPreviewEscape(event: KeyboardEvent) {
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
   white-space: nowrap;
 }
 
@@ -162,9 +162,9 @@ function onPreviewEscape(event: KeyboardEvent) {
   gap: 10px;
   padding: 11px 14px;
   border-radius: 8px;
-  border: 1px solid #fde68a;
-  background: #fffbeb;
-  color: #92400e;
+  border: 1px solid var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -176,7 +176,7 @@ function onPreviewEscape(event: KeyboardEvent) {
   font-size: 12px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(146, 64, 14, 0.08);
+  background: color-mix(in srgb, var(--color-warning) 8%, transparent);
 }
 
 .canvas-toolbar {
@@ -187,8 +187,8 @@ function onPreviewEscape(event: KeyboardEvent) {
   flex-wrap: wrap;
   padding: 10px 14px;
   border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  background: #ffffff;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   font-size: 13px;
 }
 .toolbar-left {
@@ -196,7 +196,7 @@ function onPreviewEscape(event: KeyboardEvent) {
   align-items: center;
   gap: 8px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text);
 }
 
 .skel-btn-outline,
@@ -215,25 +215,25 @@ function onPreviewEscape(event: KeyboardEvent) {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .skel-btn-outline {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  color: #475569;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-secondary);
   font-weight: 500;
 }
 .skel-btn-outline:hover {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 .skel-btn-primary {
-  background: #2563eb;
-  border: 1px solid #2563eb;
-  color: #ffffff;
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 .skel-btn-primary:hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 
 .demo-grid {
@@ -243,8 +243,8 @@ function onPreviewEscape(event: KeyboardEvent) {
 }
 
 .empty-card {
-  background: #ffffff;
-  border: 1px dashed #cbd5e1;
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border-strong);
   border-radius: 12px;
   padding: 56px 24px;
   text-align: center;
@@ -256,9 +256,9 @@ function onPreviewEscape(event: KeyboardEvent) {
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #2563eb;
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary);
   display: grid;
   place-items: center;
   margin-bottom: 4px;
@@ -266,14 +266,14 @@ function onPreviewEscape(event: KeyboardEvent) {
 .empty-card h2 {
   margin: 0;
   font-size: 17px;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .empty-card p {
   margin: 0 0 6px;
   max-width: 420px;
   font-size: 13px;
   line-height: 1.6;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .empty-actions {
   display: flex;

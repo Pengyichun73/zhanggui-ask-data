@@ -289,7 +289,7 @@ onMounted(() => void loadServers())
           <details v-for="tool in srv.tools" :key="tool.name">
             <summary>{{ tool.namespaced_name || tool.name }} · {{ tool.enabled ? '已批准' : '未启用' }}</summary>
             <p>{{ tool.description }}</p>
-            <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+            <pre class="schema-preview" tabindex="0">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
             <button v-if="tool.enabled || (tool.read_only_hint && tool.destructive_hint === false)" class="ext-btn" type="button" :disabled="busy || loading" @click="approveTool(srv, tool.name, !tool.enabled)">
               {{ tool.enabled ? '撤销批准' : '确认只读并批准工具' }}
             </button>
@@ -306,38 +306,49 @@ onMounted(() => void loadServers())
 </template>
 
 <style scoped>
+.schema-preview {
+  max-height: min(42dvh, 360px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-16);
+  font: var(--font-auxiliary)/1.7 var(--font-mono);
+  background: var(--color-code-bg);
+  color: var(--color-text);
+  border-radius: var(--radius-control);
+}
 .ext-mcp-stack { display: grid; gap: 16px; }
-.ext-card { background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.09); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.ext-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
 .ext-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.ext-card-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
-.ext-sub { margin: 4px 0 0; font-size: 12.5px; color: #64748b; line-height: 1.5; }
-.ext-json-input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; color: #0f172a; resize: vertical; }
-.ext-json-input:focus { outline: none; border-color: #2563eb; background: #ffffff; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+.ext-card-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
+.ext-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.5; }
+.ext-json-input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; color: var(--color-text); resize: vertical; }
+.ext-json-input:focus { outline: none; border-color: var(--color-primary); background: var(--color-surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent); }
 .ext-form-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ext-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #334155; cursor: pointer; }
+.ext-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-secondary); cursor: pointer; }
 .ext-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ext-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.ext-btn:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+.ext-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ext-btn:hover:not(:disabled) { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
 .ext-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.ext-btn-primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
-.ext-btn-primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+.ext-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.ext-btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 .ext-btn-sm { padding: 4px 10px; font-size: 12px; }
-.ext-btn-danger { color: #b91c1c; border-color: #fecaca; }
-.ext-btn-danger:hover:not(:disabled) { background: #fef2f2; }
+.ext-btn-danger { color: var(--color-danger); border-color: var(--color-danger-border); }
+.ext-btn-danger:hover:not(:disabled) { background: var(--color-danger-bg); }
 .ext-alert { padding: 10px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; }
-.ext-alert.is-danger { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
-.ext-alert.is-success { background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; }
-.ext-empty { margin: 0; padding: 18px; text-align: center; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; font-size: 13px; color: #64748b; }
+.ext-alert.is-danger { background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); }
+.ext-alert.is-success { background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); }
+.ext-empty { margin: 0; padding: 18px; text-align: center; background: var(--color-surface-subtle); border: 1px dashed var(--color-border-strong); border-radius: 8px; font-size: 13px; color: var(--color-secondary); }
 .ext-server-list { display: grid; gap: 10px; }
-.ext-server-item { padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; display: grid; gap: 8px; }
+.ext-server-item { padding: 14px 16px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-subtle); display: grid; gap: 8px; }
 .ext-server-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ext-server-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: #0f172a; }
-.ext-slug { padding: 2px 7px; border-radius: 6px; background: #e2e8f0; font-size: 11.5px; color: #334155; }
+.ext-server-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--color-text); }
+.ext-slug { padding: 2px 7px; border-radius: 6px; background: var(--color-border); font-size: 11.5px; color: var(--color-secondary); }
 .ext-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-.ext-badge.is-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-.ext-badge.is-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-.ext-badge.is-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-.ext-badge.is-muted { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
-.ext-server-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #475569; word-break: break-all; }
-.ext-err-line { margin: 0; font-size: 12px; color: #b91c1c; }
+.ext-badge.is-ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+.ext-badge.is-warn { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
+.ext-badge.is-danger { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
+.ext-badge.is-muted { background: var(--color-surface-subtle); color: var(--color-secondary); border: 1px solid var(--color-border-strong); }
+.ext-server-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-secondary); word-break: break-all; }
+.ext-err-line { margin: 0; font-size: 12px; color: var(--color-danger); }
 </style>

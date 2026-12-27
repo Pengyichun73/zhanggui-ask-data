@@ -3,6 +3,8 @@ import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
+import MotionModal from '../components/ui/MotionModal.vue'
+import { prefersReducedMotion } from '../services/motion'
 import Icon from '../components/Icon.vue'
 import ExternalMcpPanel from '../components/mcp/ExternalMcpPanel.vue'
 import { resolveBaseUrl } from '../services/analytics'
@@ -208,7 +210,7 @@ function selectToolForDebug(tool: McpTool) {
   callArguments.value = '{}'
   callError.value = ''
   const panel = document.getElementById('mcp-console-panel')
-  panel?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  panel?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
 }
 
 let disposed = false
@@ -305,8 +307,11 @@ async function createKey() {
   }
 }
 
-async function revoke(key: McpKey) {
-  if (busy.value || !window.confirm(`撤销“${key.label}”后，持有者将无法继续通过该 Key 读取。确认撤销？`)) return
+const pendingRevoke = ref<McpKey>()
+async function revoke() {
+  const key = pendingRevoke.value
+  if (busy.value || loading.value || !key || key.revoked_at) return
+  pendingRevoke.value = undefined
   busy.value = true
   keyError.value = ''
   try {
@@ -638,7 +643,7 @@ onScopeDispose(() => {
                 class="mcp-btn mcp-btn-sm mcp-btn-danger-outline"
                 type="button"
                 :disabled="busy || loading || !!key.revoked_at"
-                @click="revoke(key)"
+                @click="pendingRevoke = key"
               >
                 {{ key.revoked_at ? '已撤销' : '撤销' }}
               </button>
@@ -842,7 +847,7 @@ onScopeDispose(() => {
             <Icon name="x" :size="14" />
           </button>
         </div>
-        <pre v-if="callResult" class="code-block result-block" aria-label="工具返回结果">{{ callResult }}</pre>
+        <pre v-if="callResult" class="code-block result-block" tabindex="0" aria-label="工具返回结果">{{ callResult }}</pre>
       </section>
     </div>
 
@@ -862,7 +867,7 @@ onScopeDispose(() => {
       <div v-else-if="!auditLogs.length" class="empty-hint-box">
         <p class="muted-small">暂无调用记录；通过外部客户端或上方调试面板调用工具后会在此展示。</p>
       </div>
-      <div v-else class="audit-table-scroll">
+      <div v-else class="audit-table-scroll" tabindex="0" role="region" aria-label="审计记录">
         <table class="audit-table">
           <thead>
             <tr>
@@ -882,13 +887,23 @@ onScopeDispose(() => {
                   {{ item.outcome === 'completed' ? '成功' : item.error_code || item.outcome }}
                 </span>
               </td>
-              <td class="mono">{{ item.duration_ms }} ms</td>
+              <td class="mono numeric">{{ item.duration_ms }} ms</td>
               <td class="mono muted-cell"><time>{{ item.created_at }}</time></td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
+    <MotionModal :open="!!pendingRevoke" labelled-by="revoke-heading" @close="pendingRevoke = undefined">
+      <section class="confirm-panel">
+        <h2 id="revoke-heading">撤销 Key？</h2>
+        <p>撤销“{{ pendingRevoke?.label }}”后，持有者将无法继续通过该 Key 读取。</p>
+        <div class="inline-actions">
+          <button class="button secondary" type="button" autofocus @click="pendingRevoke = undefined">取消</button>
+          <button class="button danger-action" type="button" :disabled="busy || loading" @click="revoke">确认撤销</button>
+        </div>
+      </section>
+    </MotionModal>
   </section>
 </template>
 
@@ -905,8 +920,8 @@ onScopeDispose(() => {
 }
 
 .mcp-panel {
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
 }
 
@@ -918,9 +933,9 @@ onScopeDispose(() => {
   height: 34px;
   padding: 0 13px;
   border-radius: var(--radius-control, 8px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-text, #0f172a);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -928,23 +943,23 @@ onScopeDispose(() => {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .mcp-btn:hover:not(:disabled) {
-  background: var(--color-surface-subtle, #f1f5f9);
-  border-color: #94a3b8;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-secondary);
 }
 .mcp-btn-primary {
-  background: var(--color-primary, #2563eb);
-  border-color: var(--color-primary, #2563eb);
-  color: var(--color-on-primary, #ffffff);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 .mcp-btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover, #1d4ed8);
-  border-color: var(--color-primary-hover, #1d4ed8);
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 .mcp-btn-danger-outline:hover:not(:disabled) {
-  background: var(--color-danger-bg, #fef2f2);
-  border-color: var(--color-danger-border, #fecaca);
-  color: var(--color-danger, #dc2626);
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
 }
 .mcp-btn-sm {
   height: 28px;
@@ -976,22 +991,22 @@ onScopeDispose(() => {
   background: currentColor;
 }
 .badge-dot.is-live {
-  box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 18%, transparent);
 }
 .mcp-badge.completed {
-  background: var(--color-success-bg, #ecfdf5);
-  color: var(--color-success, #047857);
-  border-color: var(--color-success-border, #a7f3d0);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border-color: var(--color-success-border);
 }
 .mcp-badge.failed {
-  background: var(--color-danger-bg, #fef2f2);
-  color: #b91c1c;
-  border-color: var(--color-danger-border, #fecaca);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border-color: var(--color-danger-border);
 }
 .mcp-badge.neutral {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-secondary, #475569);
-  border-color: var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
+  border-color: var(--color-border);
 }
 
 .page-heading {
@@ -1010,7 +1025,7 @@ onScopeDispose(() => {
   gap: 5px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   letter-spacing: 0.02em;
 }
 .page-heading h1 {
@@ -1018,12 +1033,12 @@ onScopeDispose(() => {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .page-heading p {
   margin: 0;
   font-size: 13.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 .heading-actions {
   display: flex;
@@ -1036,10 +1051,10 @@ onScopeDispose(() => {
   margin: 0;
   padding: 11px 14px;
   border-radius: var(--radius-card, 8px);
-  background: var(--color-danger-bg, #fef2f2);
-  border: 1px solid var(--color-danger-border, #fecaca);
-  border-left: 4px solid var(--color-danger, #dc2626);
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  border-left: 4px solid var(--color-danger);
+  color: var(--color-danger);
   font-size: 13px;
   display: flex;
   align-items: center;
@@ -1047,10 +1062,10 @@ onScopeDispose(() => {
   gap: 10px;
 }
 .mcp-alert-warn {
-  background: var(--color-warning-bg, #fffbeb);
-  border-color: var(--color-warning-border, #fde68a);
-  border-left-color: #d97706;
-  color: #92400e;
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  border-left-color: var(--color-warning);
+  color: var(--color-warning);
 }
 .alert-close {
   display: inline-flex;
@@ -1068,7 +1083,7 @@ onScopeDispose(() => {
 }
 .alert-close:hover {
   opacity: 1;
-  background: rgba(15, 23, 42, 0.06);
+  background: color-mix(in srgb, var(--color-shadow) 6%, transparent);
 }
 
 .mcp-stats-grid {
@@ -1094,50 +1109,50 @@ onScopeDispose(() => {
   gap: 3px;
   padding: 2px 7px;
   border-radius: 5px;
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .mini-copy-btn:hover {
-  background: var(--color-selected, #eff6ff);
-  border-color: var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
 }
 .mcp-stat-label {
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   font-weight: 500;
 }
 .mcp-stat-value {
   font-size: 21px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 .mcp-stat-value.is-live-text {
-  color: var(--color-success, #047857);
+  color: var(--color-success);
 }
 .mcp-stat-endpoint {
   font-size: 16px;
 }
 .mcp-stat-sub {
   font-size: 12px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   overflow-wrap: anywhere;
 }
 
 .mcp-page code {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 12px;
-  background: var(--color-surface-subtle, #f1f5f9);
+  background: var(--color-surface-subtle);
   padding: 1px 5px;
   border-radius: 4px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 
 .mcp-main-grid {
@@ -1169,26 +1184,26 @@ onScopeDispose(() => {
   margin: 0;
   font-size: 15.5px;
   font-weight: 600;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .mcp-card-sub {
   margin: 4px 0 0;
   font-size: 12.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 
 .empty-hint-box {
   padding: 14px 16px;
   border-radius: var(--radius-card, 8px);
-  background: var(--color-canvas, #f8fafc);
-  border: 1px dashed var(--color-border-strong, #cbd5e1);
+  background: var(--color-canvas);
+  border: 1px dashed var(--color-border-strong);
 }
 
 .mcp-issued {
   padding: 14px 16px;
-  background: var(--color-selected, #eff6ff);
-  border: 1px solid var(--color-primary-border, #bfdbfe);
-  border-left: 4px solid var(--color-primary, #2563eb);
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  border-left: 4px solid var(--color-primary);
   border-radius: var(--radius-card, 8px);
   display: grid;
   gap: 10px;
@@ -1201,14 +1216,14 @@ onScopeDispose(() => {
   flex-wrap: wrap;
 }
 .mcp-issued-top strong {
-  color: var(--color-primary-hover, #1d4ed8);
+  color: var(--color-primary-hover);
   font-size: 13.5px;
 }
 .mcp-issued-code {
   display: block;
   padding: 10px 12px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-primary-border, #bfdbfe);
+  background: var(--color-surface);
+  border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-chip, 6px);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 12.5px;
@@ -1234,7 +1249,7 @@ onScopeDispose(() => {
 .field-label-row label {
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 .field-label-row {
   display: flex;
@@ -1243,21 +1258,21 @@ onScopeDispose(() => {
   gap: 8px;
 }
 .req {
-  color: var(--color-danger, #dc2626);
+  color: var(--color-danger);
 }
 
 .input-box {
   display: flex;
   align-items: center;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-control, 8px);
   padding: 0 11px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .input-box:focus-within {
-  border-color: var(--color-primary, #2563eb);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .input-box input,
 .input-box textarea {
@@ -1268,11 +1283,11 @@ onScopeDispose(() => {
   box-shadow: none;
   background: transparent;
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   padding: 8px 0;
 }
 .input-box input::placeholder {
-  color: #94a3b8;
+  color: var(--color-secondary);
 }
 .input-box input:focus,
 .input-box input:focus-visible,
@@ -1306,29 +1321,29 @@ onScopeDispose(() => {
 .preset-pills button {
   padding: 5px 9px;
   font-size: 12px;
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-chip, 6px);
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 .preset-pills button:hover:not(:disabled) {
-  border-color: #94a3b8;
+  border-color: var(--color-secondary);
 }
 .preset-pills button.active {
-  border-color: var(--color-primary, #2563eb);
-  color: var(--color-primary, #2563eb);
-  background: var(--color-selected, #eff6ff);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-selected);
   font-weight: 600;
 }
 
 .scopes-box {
   margin: 0;
   padding: 13px 14px;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card, 8px);
-  background: var(--color-canvas, #f8fafc);
+  background: var(--color-canvas);
   display: grid;
   gap: 12px;
 }
@@ -1346,7 +1361,7 @@ onScopeDispose(() => {
 }
 .scopes-head strong {
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .scope-presets {
   display: flex;
@@ -1357,7 +1372,7 @@ onScopeDispose(() => {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -1376,7 +1391,7 @@ onScopeDispose(() => {
 .scope-group-title {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   margin-bottom: 5px;
   display: block;
 }
@@ -1391,23 +1406,23 @@ onScopeDispose(() => {
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-chip, 6px);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   font-size: 12.5px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .scope-chip:hover {
-  border-color: var(--color-border-strong, #cbd5e1);
+  border-color: var(--color-border-strong);
 }
 .scope-chip.is-checked {
-  border-color: var(--color-primary-border, #bfdbfe);
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary-hover, #1d4ed8);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
 }
 .scope-chip input {
-  accent-color: var(--color-primary, #2563eb);
+  accent-color: var(--color-primary);
 }
 
 .checkbox-label {
@@ -1415,27 +1430,27 @@ onScopeDispose(() => {
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   cursor: pointer;
 }
 .checkbox-label input {
-  accent-color: var(--color-primary, #2563eb);
+  accent-color: var(--color-primary);
 }
 .ack-label span {
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 
 .key-list {
   display: grid;
   gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-top: 1px solid var(--color-border);
 }
 .key-list h3 {
   margin: 0;
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .key-item {
   display: flex;
@@ -1444,8 +1459,8 @@ onScopeDispose(() => {
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 14px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card, 8px);
 }
 .key-item.is-revoked {
@@ -1465,7 +1480,7 @@ onScopeDispose(() => {
 .key-prefix {
   margin: 0;
   font-size: 12px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 .scope-tags {
   display: flex;
@@ -1477,10 +1492,10 @@ onScopeDispose(() => {
   padding: 1px 7px;
   font-size: 11px;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-pill, 999px);
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 
 .mode-tabs {
@@ -1488,9 +1503,9 @@ onScopeDispose(() => {
   flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-control, 8px);
-  background: var(--color-surface-subtle, #f1f5f9);
+  background: var(--color-surface-subtle);
   width: fit-content;
 }
 .mode-tabs button {
@@ -1499,65 +1514,65 @@ onScopeDispose(() => {
   border: 1px solid transparent;
   border-radius: var(--radius-chip, 6px);
   background: transparent;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   cursor: pointer;
   font-weight: 500;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .mode-tabs button:hover:not(.active) {
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .mode-tabs button.active {
-  background: var(--color-surface, #ffffff);
-  border-color: var(--color-border, rgba(15, 23, 42, 0.09));
-  color: var(--color-primary, #2563eb);
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-primary);
   font-weight: 600;
 }
 
 .code-card {
   border-radius: var(--radius-card, 8px);
   overflow: hidden;
-  border: 1px solid #1e293b;
-  background: #0f172a;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-code-bg);
 }
 .code-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
-  background: #1e293b;
-  color: #94a3b8;
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
   font-size: 11.5px;
 }
 .code-copy-btn {
   padding: 3px 9px;
   border-radius: 5px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
+  border: 1px solid color-mix(in srgb, var(--color-secondary) 30%, transparent);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease;
 }
 .code-copy-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--color-selected);
 }
 .code-block {
   margin: 0;
   padding: 12px 14px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card, 8px);
   overflow: auto;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 12px;
   line-height: 1.55;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .code-block-dark {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--color-code-bg);
+  color: var(--color-text);
   border: 0;
   border-radius: 0;
 }
@@ -1574,14 +1589,14 @@ onScopeDispose(() => {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--color-success, #047857);
+  color: var(--color-success);
   font-weight: 500;
 }
 
 .safety-box {
   padding: 14px 16px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card, 8px);
 }
 .safety-head {
@@ -1589,7 +1604,7 @@ onScopeDispose(() => {
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .safety-box h3 {
   margin: 0;
@@ -1602,7 +1617,7 @@ onScopeDispose(() => {
   display: grid;
   gap: 5px;
   font-size: 12.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 
 .tool-search-box {
@@ -1612,16 +1627,16 @@ onScopeDispose(() => {
   padding: 0 11px;
   height: 36px;
   border-radius: var(--radius-control, 8px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .tool-search-box:focus-within {
-  border-color: var(--color-primary, #2563eb);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .search-icon {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   flex-shrink: 0;
 }
 .tool-search-box input {
@@ -1631,7 +1646,7 @@ onScopeDispose(() => {
   outline: none;
   background: transparent;
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .search-clear {
   display: inline-flex;
@@ -1642,12 +1657,12 @@ onScopeDispose(() => {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   cursor: pointer;
 }
 .search-clear:hover {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-text, #0f172a);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 
 .tool-list {
@@ -1659,16 +1674,16 @@ onScopeDispose(() => {
 }
 .tool-item {
   padding: 12px 14px;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card, 8px);
-  background: var(--color-canvas, #f8fafc);
+  background: var(--color-canvas);
   display: grid;
   gap: 8px;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .tool-item.is-selected {
-  border-color: var(--color-primary-border, #bfdbfe);
-  background: var(--color-selected, #eff6ff);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
 }
 .tool-top {
   display: flex;
@@ -1686,7 +1701,7 @@ onScopeDispose(() => {
 .tool-top p {
   margin: 3px 0 0;
   font-size: 12.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 .tool-foot {
   display: grid;
@@ -1694,7 +1709,7 @@ onScopeDispose(() => {
 }
 .tool-foot details {
   font-size: 12px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 .tool-foot summary {
   cursor: pointer;
@@ -1708,13 +1723,13 @@ onScopeDispose(() => {
   gap: 8px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .audit-table-scroll {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card, 8px);
 }
 .audit-table {
@@ -1726,23 +1741,23 @@ onScopeDispose(() => {
 .audit-table thead th {
   text-align: left;
   padding: 10px 12px;
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
 }
 .audit-table tbody td {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .audit-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .audit-table tbody tr:hover td {
-  background: var(--color-canvas, #f8fafc);
+  background: var(--color-canvas);
 }
 
 .inline-actions {
@@ -1753,7 +1768,7 @@ onScopeDispose(() => {
 }
 .muted-small {
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   margin: 0;
 }
 .mono {
@@ -1762,7 +1777,7 @@ onScopeDispose(() => {
   font-variant-numeric: tabular-nums;
 }
 .muted-cell {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 @media (max-width: 1020px) {

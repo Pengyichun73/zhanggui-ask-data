@@ -23,7 +23,8 @@ withDefaults(defineProps<{
   align-items: center;
   gap: 6px;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
@@ -31,9 +32,9 @@ withDefaults(defineProps<{
   border: 1px solid transparent;
 }
 .ui-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.tone-success { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-.tone-warning { background: #fffbeb; color: #b45309; border-color: #fde68a; }
-.tone-danger  { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
-.tone-info    { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-.tone-neutral { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+.tone-success { background: var(--color-success-bg); color: var(--color-success); border-color: var(--color-success-border); }
+.tone-warning { background: var(--color-warning-bg); color: var(--color-warning); border-color: var(--color-warning-border); }
+.tone-danger { background: var(--color-danger-bg); color: var(--color-danger); border-color: var(--color-danger-border); }
+.tone-info { background: var(--color-info-bg); color: var(--color-info); border-color: var(--color-info-border); }
+.tone-neutral { background: var(--color-surface-subtle); color: var(--color-secondary); border-color: var(--color-border-strong); }
 </style>

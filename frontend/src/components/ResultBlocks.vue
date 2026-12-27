@@ -19,10 +19,18 @@ import { figureReferences, orderFigureBlocks } from '../services/figures'
 const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null; streaming?: boolean; displayFrozen?: boolean }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 function showCitation(citation: Citation) { emit('citation', { ...citation, originRunId: props.originRunId ?? undefined }) }
-const displayBlocks = computed(() => {
-  const blocks = normalizeResultBlocks(props.blocks)
-  const figures = blocks.flatMap(block => block.type === 'figure_gallery' ? block.figures : [])
-  return blocks.map(block => block.type === 'text' && figures.length ? { ...block, text: figureReferences(block.text, figures) } : block)
+const normalized = computed(() => normalizeResultBlocks(props.blocks))
+const displayBlocks = computed<Block[]>(previous => {
+  const figures = normalized.value.flatMap(block => block.type === 'figure_gallery' ? block.figures : [])
+  return normalized.value.map((block, index) => {
+    if (block.type !== 'text' || !figures.length) return block
+    const text = figureReferences(block.text, figures)
+    const cached = previous?.[index]
+    if (block.deliveryState === 'completed' && block.id && block.deliveryVersion && cached?.type === 'text'
+      && cached.id === block.id && cached.deliveryVersion === block.deliveryVersion && cached.text === text
+      && cached.deliveryState === 'completed' && cached.citations === block.citations) return cached
+    return { ...block, text }
+  })
 })
 const renderedBlocks = computed(() => orderFigureBlocks(displayBlocks.value.filter(block => !['chart', 'metric', 'citation'].includes(block.type)
   && (block.type !== 'figure_gallery' || (!props.displayFrozen && (block.figures.length > 0 || block.status === 'loading' || block.status === 'fallback'))))))
@@ -41,7 +49,10 @@ const presentations = computed(() => {
   }
   return grouped
 })
-const citations = computed(() => displayBlocks.value.flatMap(block => block.type === 'citation' ? [block.citation] : []))
+const citations = computed<Citation[]>(previous => {
+  const next = displayBlocks.value.flatMap(block => block.type === 'citation' ? [block.citation] : [])
+  return previous && next.length === previous.length && next.every((item, index) => item === previous[index]) ? previous : next
+})
 const sourceBlocks = computed(() => displayBlocks.value.flatMap(block => block.type === 'citation' ? [block] : []).map((block, index) => ({ block,
   number: Number.isSafeInteger(block.citation.sourceNumber) && block.citation.sourceNumber! > 0 ? block.citation.sourceNumber! : index + 1,
   key: `${citationKey(block.citation)}:${index}`,

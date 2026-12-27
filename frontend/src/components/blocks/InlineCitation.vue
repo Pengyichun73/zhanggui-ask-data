@@ -9,6 +9,7 @@ const tooltipId = useId()
 const trigger = ref<HTMLButtonElement>()
 const popup = ref<HTMLElement>()
 const visible = ref(false)
+const above = ref(false)
 const position = ref({ left: '0px', top: '0px' })
 const pages = computed(() => citationPages(props.citation))
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -21,10 +22,11 @@ function hide() { clearTimer(); visible.value = false }
 function place() {
   if (!trigger.value || !popup.value) return
   const anchor = trigger.value.getBoundingClientRect()
-  const rect = popup.value.getBoundingClientRect()
+  const rect = { height: popup.value.offsetHeight, width: popup.value.offsetWidth }
   const margin = 16
   const below = anchor.bottom + 8
-  const top = below + rect.height <= window.innerHeight - margin ? below : anchor.top - rect.height - 8
+  above.value = below + rect.height > window.innerHeight - margin
+  const top = above.value ? anchor.top - rect.height - 8 : below
   position.value = {
     left: `${Math.max(margin, Math.min(anchor.left, window.innerWidth - rect.width - margin))}px`,
     top: `${Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin))}px`,
@@ -85,12 +87,14 @@ onBeforeUnmount(clearTimer)
   <span class="inline-citation-wrap">
     <button ref="trigger" type="button" :class="['inline-citation', { selected }]" :aria-pressed="selected" :aria-label="`查看来源 [${number}]：${citation.title}`" :aria-describedby="visible ? tooltipId : undefined" @pointerenter="enter" @pointerleave="hovering = false; leave()" @focus="focused = true; show()" @blur="focused = false; leave()" @click="openSource">[{{ number }}]</button>
     <Teleport to="body">
-      <div v-if="visible" :id="tooltipId" ref="popup" class="citation-preview" role="tooltip" :style="position" @pointerenter="hovering = true; clearTimer()" @pointerleave="hovering = false; leave()">
+      <Transition name="citation-pop">
+      <div v-if="visible" :id="tooltipId" :class="{ above }" ref="popup" class="citation-preview" role="tooltip" :style="position" @pointerenter="hovering = true; clearTimer()" @pointerleave="hovering = false; leave()">
         <strong>{{ citation.title }}</strong>
         <span>{{ citation.section ? `${citation.section} · ` : '' }}{{ pages }}</span>
         <p>{{ citation.text }}</p>
         <small>{{ citation.revisionId ? '已关联处理版本' : '未提供处理版本' }}</small>
       </div>
+      </Transition>
     </Teleport>
   </span>
 </template>

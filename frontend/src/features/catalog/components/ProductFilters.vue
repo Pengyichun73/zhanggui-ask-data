@@ -114,7 +114,7 @@ function submit() {
 
     <div class="filter-row">
       <div class="search-box">
-        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" aria-hidden="true">
+        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="11" cy="11" r="8" />
           <path d="m21 21-4.3-4.3" />
         </svg>
@@ -215,8 +215,8 @@ function submit() {
 </template>
 <style scoped>
 .filter-panel {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 14px 16px;
   display: grid;
@@ -239,17 +239,17 @@ function submit() {
   align-items: center;
   gap: 8px;
   padding: 0 11px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--color-surface);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .search-box:hover {
-  border-color: #94a3b8;
+  border-color: var(--color-secondary);
 }
 .search-box:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .search-icon {
   flex-shrink: 0;
@@ -262,7 +262,7 @@ function submit() {
   outline: none;
   box-shadow: none;
   background: transparent;
-  color: #0f172a;
+  color: var(--color-text);
   font-size: 13px;
 }
 .search-box input:focus,
@@ -272,16 +272,16 @@ function submit() {
   box-shadow: none;
 }
 .search-box input::placeholder {
-  color: #94a3b8;
+  color: var(--color-secondary);
 }
 .kbd-hint {
   font-family: "SFMono-Regular", ui-monospace, Consolas, monospace;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-secondary);
   padding: 1px 6px;
   border-radius: 4px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  background: #f8fafc;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
   flex-shrink: 0;
 }
 .search-clear-btn {
@@ -290,7 +290,7 @@ function submit() {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: #64748b;
+  color: var(--color-secondary);
   font-size: 15px;
   line-height: 1;
   display: grid;
@@ -298,8 +298,8 @@ function submit() {
   cursor: pointer;
 }
 .search-clear-btn:hover {
-  background: #eff6ff;
-  color: #2563eb;
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 
 .select-group {
@@ -315,20 +315,20 @@ function submit() {
   height: 36px;
   min-height: 36px;
   padding: 0 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   box-shadow: none;
 }
 .select-group :deep(.app-select__trigger:hover:not(:disabled)) {
-  border-color: #94a3b8;
+  border-color: var(--color-secondary);
 }
 .select-group :deep(.app-select.is-open .app-select__trigger),
 .select-group :deep(.app-select__trigger:focus-visible) {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
   outline: none;
 }
 
@@ -336,9 +336,9 @@ function submit() {
   height: 36px;
   padding: 0 14px;
   border-radius: 8px;
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -346,8 +346,8 @@ function submit() {
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 .filter-submit-btn:hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
 }
 
 .unapplied-bar {
@@ -357,20 +357,20 @@ function submit() {
   gap: 10px;
   padding: 7px 12px;
   border-radius: 8px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-primary-hover);
   font-size: 12.5px;
 }
 
 .spec-filters-fold {
-  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-top: 1px solid color-mix(in srgb, var(--color-shadow) 6%, transparent);
   padding-top: 10px;
 }
 .spec-filters-fold summary {
   font-size: 12.5px;
   font-weight: 600;
-  color: #475569;
+  color: var(--color-secondary);
   cursor: pointer;
   user-select: none;
   display: inline-flex;
@@ -378,12 +378,12 @@ function submit() {
   gap: 6px;
 }
 .spec-filters-fold summary:hover {
-  color: #0f172a;
+  color: var(--color-text);
 }
 .spec-filters-note {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .spec-filter-row {
   display: grid;
@@ -396,24 +396,24 @@ function submit() {
   height: 36px;
   min-width: 0;
   padding: 0 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   outline: none;
 }
 .spec-value-input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .add-spec-btn {
   margin-top: 8px;
-  color: #2563eb;
+  color: var(--color-primary);
   font-weight: 500;
 }
 .add-spec-btn:disabled {
-  color: #94a3b8;
+  color: var(--color-secondary);
   cursor: not-allowed;
 }
 
@@ -429,28 +429,28 @@ function submit() {
   gap: 5px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease;
 }
 .chip-remove:hover {
-  background: #dbeafe;
+  background: var(--color-selected);
 }
 .text-link {
   border: 0;
   background: none;
   padding: 2px 6px;
-  color: #64748b;
+  color: var(--color-secondary);
   font-size: 12px;
   text-decoration: none;
   cursor: pointer;
 }
 .text-link:hover {
-  color: #2563eb;
+  color: var(--color-primary);
 }
 .reset-all-link {
   margin-left: auto;
@@ -459,9 +459,9 @@ function submit() {
   margin: 0;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
   font-size: 12.5px;
 }
 

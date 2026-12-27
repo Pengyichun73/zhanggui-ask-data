@@ -52,11 +52,15 @@ export interface CatalogAttribute {
   canonical_unit: string | null; filterable: boolean; comparable: boolean; display_order: number
 }
 export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; attributes: CatalogAttribute[] }
+export type CatalogEvidenceOrigin = 'published_document' | 'catalog_source' | 'description_excerpt' | 'unknown' | 'not_applicable'
 export interface CatalogSpecification extends CatalogAttribute {
   source_document_sha256?: string
   quality: 'known' | 'unknown' | 'not_applicable'; value: string | boolean | null
   raw_value: string | null; raw_unit: string | null; source_title: string | null; source_url: string | null
   source_excerpt: string | null; page_start: number | null; page_end: number | null
+  evidence_origin?: CatalogEvidenceOrigin
+  evidence_status?: 'verified' | 'contextual' | 'missing' | 'not_applicable'
+  revision_short?: string | null
   evidence_anchor_mode?: EvidenceAnchorMode
   evidence_preview_available?: boolean
   evidence_highlight_count?: number

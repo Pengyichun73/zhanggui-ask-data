@@ -64,7 +64,7 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
       </div>
       <div class="gov-head-right">
         <div v-if="summary.applicable" class="gov-bar-track" :title="`规格覆盖率 ${coveragePct}%`">
-          <div class="gov-bar-fill" :style="{ width: `${Math.min(100, coveragePct)}%` }"></div>
+          <div class="gov-bar-fill" :style="{ transform: `scaleX(${Math.min(100, coveragePct) / 100})` }"></div>
         </div>
         <button type="button" class="gov-btn" :disabled="read.loading.value" @click="read.refresh">
           <span v-if="read.loading.value" class="spinner" aria-hidden="true"></span>
@@ -148,8 +148,8 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 <style scoped>
 .gov-card {
   padding: 20px 22px;
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   display: grid;
   gap: 16px;
@@ -165,15 +165,15 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   margin: 0;
   font-size: 15.5px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .gov-sub {
   margin: 4px 0 0;
   font-size: 12.5px;
-  color: #475569;
+  color: var(--color-secondary);
 }
 .gov-sub strong {
-  color: #0f172a;
+  color: var(--color-text);
 }
 .gov-head-right {
   display: flex;
@@ -184,17 +184,18 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   width: 140px;
   height: 5px;
   border-radius: 999px;
-  background: #f1f5f9;
+  background: var(--color-surface-subtle);
   overflow: hidden;
 }
 .gov-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: #16a34a;
-  transition: width 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: var(--color-success);
+  transform-origin: left;
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .gov-btn {
@@ -205,9 +206,9 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   height: 29px;
   padding: 0 10px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
@@ -216,17 +217,17 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 .gov-btn:hover:not(:disabled) {
-  background: #f8fafc;
-  border-color: #94a3b8;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-secondary);
 }
 .gov-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
 }
 .gov-btn-success {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #15803d;
+  background: var(--color-success-bg);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
   font-weight: 600;
 }
 
@@ -239,9 +240,9 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   font-weight: 600;
   border: 1px solid transparent;
 }
-.gov-badge.warning { background: #fffbeb; color: #92400e; border-color: #fde68a; }
-.gov-badge.info { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-.gov-badge.success { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+.gov-badge.warning { background: var(--color-warning-bg); color: var(--color-warning); border-color: var(--color-warning-border); }
+.gov-badge.info { background: var(--color-selected); color: var(--color-primary-hover); border-color: var(--color-primary-border); }
+.gov-badge.success { background: var(--color-success-bg); color: var(--color-success); border-color: var(--color-success-border); }
 
 .todo-grid {
   display: grid;
@@ -250,17 +251,17 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 }
 .todo-item {
   padding: 14px 16px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
   display: grid;
   gap: 10px;
   align-content: start;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .todo-item:hover {
-  border-color: #bfdbfe;
-  background: #ffffff;
+  border-color: var(--color-primary-border);
+  background: var(--color-surface);
 }
 .todo-top {
   display: flex;
@@ -276,7 +277,7 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   margin: 0;
   font-size: 13.5px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .todo-badges {
   display: flex;
@@ -286,17 +287,17 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 .todo-desc {
   margin: 0;
   font-size: 12px;
-  color: #475569;
+  color: var(--color-secondary);
   line-height: 1.5;
 }
 .todo-desc a,
 .gov-link {
-  color: #2563eb;
+  color: var(--color-primary);
   font-size: 12px;
   text-decoration: none;
 }
 .todo-doc-fold {
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-top: 1px solid var(--color-border);
   padding-top: 8px;
   font-size: 12px;
   display: grid;
@@ -304,7 +305,7 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 }
 .todo-doc-fold summary {
   cursor: pointer;
-  color: #0f172a;
+  color: var(--color-text);
   font-weight: 600;
 }
 .todo-doc-actions {
@@ -321,15 +322,15 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 .gov-note {
   margin: 0;
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .gov-error {
   margin: 0;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
   font-size: 12.5px;
 }
 

@@ -295,8 +295,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 
 .adm-panel {
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
 }
 
@@ -308,9 +308,9 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   height: 34px;
   padding: 0 13px;
   border-radius: var(--radius-control, 8px);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-text, #0f172a);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
@@ -319,8 +319,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .adm-btn:hover:not(:disabled) {
-  background: var(--color-surface-subtle, #f1f5f9);
-  border-color: #94a3b8;
+  background: var(--color-surface-subtle);
+  border-color: var(--color-secondary);
 }
 .adm-btn-sm {
   height: 30px;
@@ -345,24 +345,24 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   white-space: nowrap;
 }
 .adm-badge.info {
-  background: var(--color-info-bg, #eff6ff);
-  color: var(--color-primary, #2563eb);
-  border-color: var(--color-info-border, #bfdbfe);
+  background: var(--color-info-bg);
+  color: var(--color-primary);
+  border-color: var(--color-info-border);
 }
 .adm-badge.success {
-  background: var(--color-success-bg, #ecfdf5);
-  color: var(--color-success, #047857);
-  border-color: var(--color-success-border, #a7f3d0);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border-color: var(--color-success-border);
 }
 .adm-badge.warning {
-  background: var(--color-warning-bg, #fffbeb);
-  color: var(--color-warning, #92400e);
-  border-color: var(--color-warning-border, #fde68a);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-color: var(--color-warning-border);
 }
 .adm-badge.neutral {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-secondary, #475569);
-  border-color: var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
+  border-color: var(--color-border);
 }
 
 .page-heading {
@@ -378,19 +378,19 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
 }
 .page-heading h1 {
   margin: 4px 0 4px;
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .page-heading p {
   margin: 0;
   font-size: 13px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 
 .section-card {
@@ -409,18 +409,18 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   margin: 0;
   font-size: 15.5px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
 .sec-icon {
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
 }
 .section-sub {
   margin: 4px 0 0;
   font-size: 12.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 .inline-actions {
   display: flex;
@@ -431,8 +431,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .time-pill,
 .page-pill {
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
-  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-muted);
+  background: var(--color-surface-subtle);
   padding: 3px 9px;
   border-radius: var(--radius-pill, 999px);
 }
@@ -446,8 +446,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .sk-card {
   padding: 15px 16px;
   border-radius: 10px;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
-  background: var(--color-canvas, #f8fafc);
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
   display: grid;
   gap: 8px;
 }
@@ -463,9 +463,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .sk-line {
   height: 12px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-  background-size: 200% 100%;
-  animation: adm-shimmer 1.4s infinite;
+  background: var(--skeleton-fill) 0 0 / 200% 100%;
+  animation: var(--skeleton-motion);
 }
 .sk-lg { height: 22px; }
 .sk-w20 { width: 20%; }
@@ -474,10 +473,6 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .sk-w40 { width: 40%; }
 .sk-w56 { width: 56%; }
 .sk-w80 { width: 80%; }
-@keyframes adm-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
 
 /* 统计卡片 */
 .readiness-cards {
@@ -488,56 +483,56 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .readiness-item {
   padding: 15px 16px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
-  border-left: 3px solid var(--color-primary, #2563eb);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
   border-radius: 10px;
   display: grid;
   gap: 4px;
 }
 .readiness-item.tone-success {
-  border-left-color: #16a34a;
+  border-left-color: var(--color-success);
 }
 .readiness-item.is-warn {
-  border-left-color: #d97706;
-  background: #fffdf7;
-  border-color: var(--color-warning-border, #fde68a);
+  border-left-color: var(--color-warning);
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
   border-left-width: 3px;
 }
 .readiness-item dt {
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   font-weight: 500;
 }
 .readiness-item dd {
   margin: 2px 0;
   font-size: 22px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
 .readiness-item dd.warn {
-  color: var(--color-warning, #92400e);
+  color: var(--color-warning);
 }
 .readiness-item small {
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   line-height: 1.45;
 }
 
 /* 策略详情折叠 */
 .readiness-details {
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  background: var(--color-canvas, #f8fafc);
+  background: var(--color-canvas);
   padding: 12px 15px;
 }
 .readiness-details summary {
   cursor: pointer;
   font-weight: 600;
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .policy-switch-row {
   display: flex;
@@ -555,14 +550,14 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   font-weight: 600;
 }
 .policy-pill.is-on {
-  background: var(--color-success-bg, #f0fdf4);
-  border: 1px solid var(--color-success-border, #bbf7d0);
-  color: var(--color-success, #15803d);
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-success);
 }
 .policy-pill.is-off {
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
-  color: var(--color-muted, #64748b);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-muted);
 }
 .readiness-details ul {
   margin: 10px 0 0;
@@ -570,7 +565,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   display: grid;
   gap: 6px;
   font-size: 12.5px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   line-height: 1.55;
 }
 .foot-notes {
@@ -587,8 +582,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   flex-wrap: wrap;
   padding: 13px 15px;
   border-radius: 10px;
-  background: var(--color-canvas, #f8fafc);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
 }
 .role-identity {
   display: grid;
@@ -596,11 +591,11 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .role-caption {
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
 }
 .role-identity strong {
   font-size: 14px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .admin-perm-pills {
   display: flex;
@@ -612,7 +607,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .audit-table-scroll {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border: 1px solid var(--color-border);
   border-radius: 9px;
 }
 .audit-table {
@@ -624,23 +619,23 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .audit-table thead th {
   text-align: left;
   padding: 10px 14px;
-  background: var(--color-canvas, #f8fafc);
-  color: var(--color-secondary, #475569);
+  background: var(--color-canvas);
+  color: var(--color-secondary);
   font-weight: 600;
   font-size: 12px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
 }
 .audit-table tbody td {
   padding: 11px 14px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.08));
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .audit-table tbody tr:last-child td {
   border-bottom: 0;
 }
 .audit-table tbody tr:hover td {
-  background: #fafcff;
+  background: var(--color-surface-subtle);
 }
 .actor-cell {
   font-weight: 500;
@@ -649,8 +644,8 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   display: inline-block;
   padding: 2px 8px;
   border-radius: 5px;
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-secondary, #475569);
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
 }
 
 .pagination-bar {
@@ -672,31 +667,31 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .state-panel p {
   margin: 0;
   max-width: 440px;
   font-size: 13px;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
 }
 .state-danger {
-  border-color: var(--color-danger-border, #fecaca);
-  background: var(--color-danger-bg, #fef2f2);
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-bg);
 }
 .state-danger h2,
 .state-danger p {
-  color: var(--color-danger, #b91c1c);
+  color: var(--color-danger);
 }
 
 .adm-error,
 .adm-error-box {
   padding: 12px 14px;
   border-radius: 8px;
-  background: var(--color-danger-bg, #fef2f2);
-  border: 1px solid var(--color-danger-border, #fecaca);
-  border-left: 4px solid #dc2626;
-  color: var(--color-danger, #b91c1c);
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  border-left: 4px solid var(--color-danger);
+  color: var(--color-danger);
   font-size: 13px;
 }
 .adm-error { margin: 0; }
@@ -715,12 +710,12 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   font-variant-numeric: tabular-nums;
 }
 .muted-cell {
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   white-space: nowrap;
 }
 .muted-small {
   font-size: 12px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   margin: 0;
 }
 

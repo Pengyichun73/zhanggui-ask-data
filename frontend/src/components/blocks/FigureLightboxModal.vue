@@ -74,7 +74,7 @@ async function copyUrl() {
 
 <style scoped>
 .figure-lightbox { box-sizing: border-box; width: min(760px, 94vw); max-width: 94vw; max-height: 90vh; padding: 16px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-surface); color: var(--ink-primary); }
-.figure-lightbox::backdrop { background: rgba(15, 23, 42, 0.78); }
+.figure-lightbox::backdrop { background: var(--color-media-overlay); }
 header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 header > div { min-width: 0; }
 h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }

@@ -117,34 +117,34 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
 <style scoped>
 .product-card {
   position: relative;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 14px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 3%, transparent);
   transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 .product-card:hover {
-  border-color: #93c5fd;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
+  border-color: var(--color-primary-border);
+  box-shadow: 0 12px 28px var(--color-border);
   transform: translateY(-2px);
 }
 .product-card.is-compared {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25), 0 8px 20px rgba(37, 99, 235, 0.08);
-  background: #fcfdff;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 25%, transparent), 0 8px 20px color-mix(in srgb, var(--color-primary) 8%, transparent);
+  background: var(--color-surface);
 }
 
 .card-stage {
   position: relative;
   height: 176px;
   background:
-    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.9), rgba(241, 245, 249, 0.7) 75%),
-    radial-gradient(rgba(37, 99, 235, 0.07) 1px, transparent 1px) 0 0 / 16px 16px,
-    #f8fafc;
-  border-bottom: 1px solid #f1f5f9;
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--color-surface) 90%, transparent), color-mix(in srgb, var(--color-surface-subtle) 70%, transparent) 75%),
+    radial-gradient(color-mix(in srgb, var(--color-primary) 7%, transparent) 1px, transparent 1px) 0 0 / 16px 16px,
+    var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-surface-subtle);
   overflow: hidden;
   cursor: pointer;
 }
@@ -187,16 +187,16 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
   backdrop-filter: blur(6px);
-  color: #475569;
+  color: var(--color-secondary);
   white-space: nowrap;
 }
 .stage-badge.is-success {
-  background: rgba(236, 253, 245, 0.94);
-  border-color: #a7f3d0;
-  color: #047857;
+  background: color-mix(in srgb, var(--color-success-bg) 94%, transparent);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
 }
 
 .compared-ribbon {
@@ -206,8 +206,8 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   z-index: 2;
   padding: 2px 8px;
   border-radius: 6px;
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 11px;
   font-weight: 600;
   pointer-events: none;
@@ -220,8 +220,8 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   z-index: 2;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.78);
-  color: #ffffff;
+  background: var(--color-media-overlay);
+  color: var(--color-media-ink);
   font-size: 11px;
   font-weight: 600;
   opacity: 0;
@@ -245,7 +245,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   cursor: pointer;
 }
 .card-preview-hit:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--color-primary);
   outline-offset: -3px;
 }
 
@@ -264,14 +264,14 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   font-size: 11.5px;
 }
 .card-brand {
-  color: #475569;
+  color: var(--color-secondary);
   font-weight: 600;
 }
 .card-model {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: #334155;
-  background: #f1f5f9;
+  color: var(--color-secondary);
+  background: var(--color-surface-subtle);
   padding: 2px 7px;
   border-radius: 5px;
   font-variant-numeric: tabular-nums;
@@ -280,7 +280,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   margin: 0;
   font-size: 15.5px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
   line-height: 1.38;
 }
 .card-title button {
@@ -297,7 +297,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   -webkit-line-clamp: 2;
 }
 .card-title button:hover {
-  color: #2563eb;
+  color: var(--color-primary);
 }
 
 .spec-list {
@@ -313,18 +313,18 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   gap: 10px;
   font-size: 12.5px;
   padding: 4px 0;
-  border-bottom: 1px dashed #e2e8f0;
+  border-bottom: 1px dashed var(--color-border);
 }
 .spec-row:last-child {
   border-bottom: 0;
 }
 .spec-row dt {
-  color: #64748b;
+  color: var(--color-secondary);
   flex-shrink: 0;
 }
 .spec-row dd {
   margin: 0;
-  color: #0f172a;
+  color: var(--color-text);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -333,7 +333,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   white-space: nowrap;
 }
 .spec-row dd.is-unknown {
-  color: #94a3b8;
+  color: var(--color-secondary);
   font-weight: 400;
 }
 
@@ -348,33 +348,33 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   display: flex;
   justify-content: space-between;
   font-size: 11px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .completeness-head strong {
-  color: #334155;
+  color: var(--color-secondary);
   font-variant-numeric: tabular-nums;
 }
 .completeness-track {
   height: 4px;
   border-radius: 999px;
-  background: #e2e8f0;
+  background: var(--color-border);
   overflow: hidden;
 }
 .completeness-fill {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #3b82f6, #10b981);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-success));
 }
 
 .card-footer {
   padding: 10px 14px 12px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid var(--color-surface-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
 }
 .card-detail-link {
   display: inline-flex;
@@ -384,14 +384,14 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #1e3a8a;
-  background: #eff6ff;
+  color: var(--color-primary-hover);
+  background: var(--color-selected);
   text-decoration: none;
   white-space: nowrap;
   transition: background-color 150ms ease;
 }
 .card-detail-link:hover {
-  background: #dbeafe;
+  background: var(--color-selected);
 }
 .detail-arrow {
   transition: transform 150ms ease;
@@ -410,11 +410,11 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-  color: #475569;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
 }
-.card-sem-pill.is-feature { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
-.card-sem-pill.is-scene { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
-.card-sem-pill.is-accessory { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.card-sem-pill.is-feature { background: var(--color-selected); border-color: var(--color-primary-border); color: var(--color-primary-hover); }
+.card-sem-pill.is-scene { background: var(--color-success-bg); border-color: var(--color-success-border); color: var(--color-success); }
+.card-sem-pill.is-accessory { background: var(--color-warning-bg); border-color: var(--color-warning-border); color: var(--color-warning); }
 </style>

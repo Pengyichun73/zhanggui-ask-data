@@ -367,9 +367,9 @@ watch(() => props.modal, value => {
   min-height: 64px;
   max-height: 64px;
   padding: 0 20px;
-  background: var(--color-surface, #ffffff);
+  background: var(--color-surface);
   border: 0;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
   border-radius: 0;
   box-shadow: none;
   display: flex;
@@ -392,7 +392,7 @@ watch(() => props.modal, value => {
   align-items: center;
   gap: 8px;
   text-decoration: none;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -413,9 +413,9 @@ watch(() => props.modal, value => {
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary-hover, #1d4ed8);
-  border: 1px solid var(--color-primary-border, #bfdbfe);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
+  border: 1px solid var(--color-primary-border);
   white-space: nowrap;
 }
 
@@ -440,7 +440,7 @@ watch(() => props.modal, value => {
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--color-secondary, #475569);
+  color: var(--color-secondary);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
@@ -455,14 +455,14 @@ watch(() => props.modal, value => {
 }
 .v2-nav-item:hover,
 .v2-nav-dropdown > summary:hover {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-text, #0f172a);
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .v2-nav-item.is-active,
 .v2-nav-dropdown.is-active > summary {
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary-hover, #1d4ed8);
-  border-color: var(--color-primary-border, #bfdbfe);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
+  border-color: var(--color-primary-border);
   font-weight: 600;
 }
 
@@ -476,18 +476,18 @@ watch(() => props.modal, value => {
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-secondary, #475569);
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
 }
 .v2-nav-dropdown.is-active .v2-nav-badge {
-  background: #dbeafe;
-  color: var(--color-primary-hover, #1d4ed8);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
 }
 
 .v2-chevron {
   width: 13px;
   height: 13px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   transition: transform 140ms ease;
   flex-shrink: 0;
 }
@@ -508,10 +508,10 @@ watch(() => props.modal, value => {
   z-index: 80;
   min-width: 224px;
   padding: 6px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: 12px;
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-shadow) 12%, transparent), 0 2px 6px color-mix(in srgb, var(--color-shadow) 5%, transparent);
   display: grid;
   gap: 2px;
 }
@@ -520,7 +520,7 @@ watch(() => props.modal, value => {
   padding: 6px 10px 4px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   letter-spacing: 0.03em;
 }
 
@@ -534,7 +534,7 @@ watch(() => props.modal, value => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
   text-align: left;
@@ -544,23 +544,23 @@ watch(() => props.modal, value => {
   transition: background-color 120ms ease, color 120ms ease;
 }
 .v2-dropdown-link:hover {
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-primary-hover, #1d4ed8);
+  background: var(--color-surface-subtle);
+  color: var(--color-primary-hover);
 }
 .v2-dropdown-link.is-active {
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary-hover, #1d4ed8);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
   font-weight: 600;
 }
 .v2-dropdown-link small {
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   font-weight: 400;
 }
 
 .v2-dropdown-divider {
   height: 1px;
-  background: var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-border);
   margin: 4px 6px;
 }
 
@@ -576,9 +576,9 @@ watch(() => props.modal, value => {
   height: 34px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-secondary, #475569);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
@@ -591,9 +591,9 @@ watch(() => props.modal, value => {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .v2-tool-btn:hover {
-  background: var(--color-canvas, #f8fafc);
-  border-color: #94a3b8;
-  color: var(--color-text, #0f172a);
+  background: var(--color-canvas);
+  border-color: var(--color-secondary);
+  color: var(--color-text);
 }
 .v2-tool-btn.icon-only {
   width: 34px;
@@ -611,9 +611,9 @@ watch(() => props.modal, value => {
   gap: 7px;
   height: 34px;
   padding: 0 9px 0 4px;
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border: 1px solid var(--color-border-strong);
   border-radius: 999px;
-  background: var(--color-surface, #ffffff);
+  background: var(--color-surface);
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -622,8 +622,8 @@ watch(() => props.modal, value => {
   display: none;
 }
 .v2-account-menu > summary:hover {
-  border-color: #94a3b8;
-  background: var(--color-canvas, #f8fafc);
+  border-color: var(--color-secondary);
+  background: var(--color-canvas);
 }
 
 .v2-avatar-wrap {
@@ -636,8 +636,8 @@ watch(() => props.modal, value => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--color-primary, #2563eb);
-  color: #ffffff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 11.5px;
   font-weight: 700;
   display: grid;
@@ -645,7 +645,7 @@ watch(() => props.modal, value => {
 }
 .v2-avatar-image {
   object-fit: cover;
-  background: var(--color-surface-subtle, #f1f5f9);
+  background: var(--color-surface-subtle);
 }
 .v2-online-dot {
   position: absolute;
@@ -654,13 +654,13 @@ watch(() => props.modal, value => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #10b981;
-  border: 2px solid var(--color-surface, #ffffff);
+  background: var(--color-success);
+  border: 2px solid var(--color-surface);
 }
 .v2-account-name {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
   max-width: 76px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -671,14 +671,14 @@ watch(() => props.modal, value => {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--color-surface-subtle, #f1f5f9);
-  color: var(--color-secondary, #475569);
-  border: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
+  border: 1px solid var(--color-border);
 }
 .v2-role-pill.is-admin {
-  background: var(--color-selected, #eff6ff);
-  color: var(--color-primary-hover, #1d4ed8);
-  border-color: var(--color-primary-border, #bfdbfe);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
+  border-color: var(--color-primary-border);
 }
 .v2-account-panel {
   position: absolute;
@@ -687,33 +687,33 @@ watch(() => props.modal, value => {
   z-index: 80;
   min-width: 212px;
   padding: 6px;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   border-radius: 12px;
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-shadow) 12%, transparent), 0 2px 6px color-mix(in srgb, var(--color-shadow) 5%, transparent);
 }
 .v2-account-header {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--color-border, rgba(15, 23, 42, 0.09));
+  border-bottom: 1px solid var(--color-border);
   margin-bottom: 4px;
 }
 .v2-account-header strong {
   display: block;
   font-size: 13px;
-  color: var(--color-text, #0f172a);
+  color: var(--color-text);
 }
 .v2-account-header small {
   display: block;
   font-size: 11.5px;
-  color: var(--color-muted, #64748b);
+  color: var(--color-muted);
   margin-top: 2px;
 }
 .v2-logout-btn {
-  color: #b91c1c;
+  color: var(--color-danger);
 }
 .v2-logout-btn:hover {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 
 .v2-mobile-trigger {
@@ -726,10 +726,10 @@ watch(() => props.modal, value => {
   left: 0;
   right: 0;
   z-index: 75;
-  background: var(--color-surface, #ffffff);
-  border-bottom: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border-strong);
   padding: 12px 16px 16px;
-  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-shadow) 12%, transparent), 0 2px 6px color-mix(in srgb, var(--color-shadow) 5%, transparent);
   display: grid;
   gap: 4px;
   max-height: calc(100dvh - 64px);

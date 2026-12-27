@@ -56,9 +56,9 @@ async function add() {
   height: 30px;
   padding: 0 10px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -66,14 +66,14 @@ async function add() {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .sel-btn:hover:not(:disabled) {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 .sel-btn.btn-picked {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #2563eb;
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
   font-weight: 600;
 }
 .sel-btn:disabled {
@@ -83,7 +83,7 @@ async function add() {
 .sel-error {
   flex-basis: 100%;
   margin: 4px 0 0;
-  color: #b91c1c;
+  color: var(--color-danger);
   font-size: 11.5px;
 }
 </style>

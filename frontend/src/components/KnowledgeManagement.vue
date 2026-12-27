@@ -322,7 +322,7 @@ async function retryOriginalApproval() {
   display: grid;
   gap: 12px;
   padding: 14px 16px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
   box-shadow: none;
@@ -330,7 +330,7 @@ async function retryOriginalApproval() {
 }
 .upload-steps { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; padding: 0; gap: 8px; }
 .upload-steps li { padding: 12px; border-bottom: 2px solid var(--color-border); color: var(--color-muted); }
-.upload-steps li[aria-current] { color: var(--color-primary); border-color: var(--color-primary); font-weight: 600; }
+.upload-steps li[aria-current] { background: var(--color-selected); color: var(--color-primary); border-color: var(--color-primary); font-weight: 600; }
 .upload-step-fields { display: grid; gap: 16px; grid-column: 1 / -1; }
 .upload-step-fields dd { margin: 8px 0 16px; overflow-wrap: anywhere; }
 @media (max-width: 767px) { .upload-steps { grid-template-columns: repeat(2, 1fr); } }
@@ -338,10 +338,10 @@ async function retryOriginalApproval() {
   display: grid;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-surface-subtle);
-  box-shadow: none;
+  border-inline-start: 3px solid var(--color-primary);
 }
 fieldset {
   border: 0;
@@ -371,7 +371,7 @@ textarea {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   background: var(--color-surface);
   color: var(--color-text);
@@ -391,28 +391,28 @@ textarea {
 }
 input:not([type="file"]):hover,
 textarea:hover {
-  border-color: #94a3b8;
+  border-color: var(--color-secondary);
 }
 input:not([type="file"]):focus,
 input:not([type="file"]):focus-visible,
 textarea:focus,
 textarea:focus-visible {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
   outline: none;
 }
 input[type="file"] {
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   background: var(--color-surface-subtle);
   font-size: 12.5px;
   color: var(--color-secondary);
 }
 details {
-  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  border-top: 1px solid var(--color-border);
   padding-top: 8px;
 }
 summary {

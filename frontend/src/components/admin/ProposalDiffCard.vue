@@ -88,21 +88,21 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.proposal-diff-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; }
-.diff-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
-.diff-eyebrow { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b; }
-.diff-head h3 { margin: 2px 0 0; font-size: 16px; color: #0f172a; }
+.proposal-diff-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; overflow: hidden; }
+.diff-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border); }
+.diff-eyebrow { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--color-secondary); }
+.diff-head h3 { margin: 2px 0 0; font-size: 16px; color: var(--color-text); }
 .diff-table-wrap { overflow-x: auto; }
 .diff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.diff-table th { text-align: left; padding: 10px 16px; background: #f8fafc; color: #475569; border-bottom: 1px solid #e2e8f0; }
-.diff-table td { padding: 11px 16px; border-bottom: 1px solid #f1f5f9; }
-.diff-table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #1e3a8a; }
-.diff-before { background: #fef2f2; color: #b91c1c; padding: 2px 6px; border-radius: 4px; text-decoration: line-through; }
-.diff-after { background: #ecfdf5; color: #047857; padding: 2px 6px; border-radius: 4px; text-decoration: none; font-weight: 600; }
-.diff-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: #f8fafc; border-top: 1px solid #e2e8f0; }
-.review-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; }
+.diff-table th { text-align: left; padding: 10px 16px; background: var(--color-surface-subtle); color: var(--color-secondary); border-bottom: 1px solid var(--color-border); }
+.diff-table td { padding: 11px 16px; border-bottom: 1px solid var(--color-surface-subtle); }
+.diff-table .mono { font-family: var(--font-mono); font-size: 12px; color: var(--color-primary-hover); }
+.diff-before { background: var(--color-danger-bg); color: var(--color-danger); padding: 2px 6px; border-radius: 4px; text-decoration: line-through; }
+.diff-after { background: var(--color-success-bg); color: var(--color-success); padding: 2px 6px; border-radius: 4px; text-decoration: none; font-weight: 600; }
+.diff-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: var(--color-surface-subtle); border-top: 1px solid var(--color-border); }
+.review-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-secondary); cursor: pointer; }
 .diff-actions { display: flex; gap: 10px; }
-.btn-danger-outline { padding: 8px 14px; border: 1px solid #fecaca; border-radius: 8px; background: #fff; color: #b91c1c; font-size: 13px; font-weight: 600; cursor: pointer; }
-.btn-approve { padding: 8px 16px; border: 0; border-radius: 8px; background: #1e3a8a; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-danger-outline { padding: 8px 14px; border: 1px solid var(--color-danger-border); border-radius: 8px; background: var(--color-surface); color: var(--color-danger); font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-approve { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--color-primary-hover); color: var(--color-on-primary); font-size: 13px; font-weight: 600; cursor: pointer; }
 .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

@@ -1,11 +1,11 @@
 import { readonly, ref } from 'vue'
 
 export const themes = [
-  { id: 'light', label: '浅色工业', themeColor: '#eef3fb' },
-  { id: 'dark', label: '深色工程', themeColor: '#0b1120' },
-  { id: 'nordic', label: '雪岩靛青', themeColor: '#ebeff8' },
-  { id: 'emerald', label: '午夜青黛', themeColor: '#071310' },
-  { id: 'alabaster', label: '霜灰琥珀', themeColor: '#f2ece2' },
+  { id: 'light', label: '浅色工业', themeColor: '#f6f7f9' },
+  { id: 'dark', label: '深色工程', themeColor: '#09090b' },
+  { id: 'nordic', label: '雪岩靛青', themeColor: '#e8edf4' },
+  { id: 'emerald', label: '午夜青黛', themeColor: '#080d0c' },
+  { id: 'alabaster', label: '霜灰琥珀', themeColor: '#eeeae1' },
 ] as const
 export type Theme = typeof themes[number]['id']
 const key = ['zhanggui', 'appearance', 'v1'].join('.')
@@ -14,7 +14,7 @@ export const currentTheme = readonly(current)
 export const themeNotice = ref('')
 function valid(value: unknown): value is Theme { return themes.some(theme => theme.id === value) }
 function syncThemeColor(value: Theme) {
-  const color = themes.find(theme => theme.id === value)?.themeColor ?? '#f8fafc'
+  const color = themes.find(theme => theme.id === value)?.themeColor ?? '#f6f7f9'
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta) meta.content = color
 }

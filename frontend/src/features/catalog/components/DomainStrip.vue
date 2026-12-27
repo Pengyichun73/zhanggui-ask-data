@@ -40,7 +40,7 @@ onBeforeUnmount(() => observer?.disconnect())
   gap: 6px;
   flex-wrap: wrap;
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  border-bottom: 1px solid var(--color-border);
 }
 .domain-btn {
   display: inline-flex;
@@ -49,8 +49,8 @@ onBeforeUnmount(() => observer?.disconnect())
   padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
   font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
@@ -58,21 +58,21 @@ onBeforeUnmount(() => observer?.disconnect())
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .domain-btn:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
 }
 .domain-btn.is-active {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #2563eb;
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
   font-weight: 600;
 }
 .domain-cnt {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .domain-btn.is-active .domain-cnt {
-  color: #1d4ed8;
+  color: var(--color-primary-hover);
 }
 </style>

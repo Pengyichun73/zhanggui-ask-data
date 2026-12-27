@@ -51,7 +51,7 @@ function jump() {
   flex-wrap: wrap;
   padding-top: 6px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .page-info {
   font-variant-numeric: tabular-nums;
@@ -75,9 +75,9 @@ function jump() {
   height: 30px;
   padding: 0 10px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
@@ -85,14 +85,14 @@ function jump() {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .pg-btn:hover:not(:disabled) {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #2563eb;
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 .pg-btn.is-current {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 .pg-btn:disabled {
@@ -100,7 +100,7 @@ function jump() {
   cursor: not-allowed;
 }
 .pg-ellipsis {
-  color: #94a3b8;
+  color: var(--color-secondary);
   padding: 0 2px;
 }
 .page-size-wrap {
@@ -122,22 +122,22 @@ function jump() {
   width: 56px;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 6px;
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   outline: none;
 }
 .page-jump input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .page-error {
   flex-basis: 100%;
   margin: 0;
-  color: #b91c1c;
+  color: var(--color-danger);
   font-size: 12px;
 }
 </style>

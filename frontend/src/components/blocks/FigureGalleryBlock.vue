@@ -130,7 +130,7 @@ onBeforeUnmount(() => {
 .media-placeholder { display: grid; place-items: center; color: var(--ink-secondary); }
 @media (prefers-reduced-motion: no-preference) { .figure-open img { transition: opacity 140ms ease-out; } }
 .figure-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; padding-top: 24px; }
-.figure-badge { position: absolute; top: 6px; left: 6px; padding: 2px 5px; border-radius: 3px; background: rgba(15, 23, 42, 0.78); color: #f8fafc; font: 10px/1.5 var(--font-mono); pointer-events: none; }
+.figure-badge { position: absolute; top: 6px; left: 6px; padding: 2px 5px; border-radius: 3px; background: var(--color-media-overlay); color: var(--color-media-ink); font: 10px/1.5 var(--font-mono); pointer-events: none; }
 .figure-info { padding: 7px 8px; }
 .figure-info > strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 500; }
 .figure-actions { display: flex; justify-content: space-between; gap: 4px; margin-top: 4px; }

@@ -1,0 +1,85 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watchPostEffect } from 'vue'
+import { AnimatePresence, m } from 'motion-v'
+import { drawerMotion, modalBackdropMotion, modalPanelMotion } from '../../services/motion'
+
+const props = defineProps<{
+  open: boolean
+  labelledBy: string
+  side?: 'left' | 'right'
+  busy?: boolean
+  wide?: boolean
+}>()
+const emit = defineEmits<{ close: [] }>()
+const dialog = ref<HTMLDialogElement>()
+const panel = computed(() => props.side ? drawerMotion(props.side) : modalPanelMotion)
+watchPostEffect(() => {
+  if (props.open && !dialog.value?.open) dialog.value?.showModal()
+})
+function finishExit() {
+  if (!props.open) dialog.value?.close()
+}
+onBeforeUnmount(() => dialog.value?.close())
+function dismiss() {
+  if (!props.busy && props.open) emit('close')
+}
+</script>
+
+<template>
+  <dialog ref="dialog" class="motion-window" :class="{ wide }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss">
+    <div class="motion-stage" :inert="!open">
+      <AnimatePresence @exit-complete="finishExit">
+        <m.div v-if="open" key="scrim" class="motion-scrim" :class="side" v-bind="modalBackdropMotion" @click.self="dismiss">
+          <m.div class="motion-content" v-bind="panel">
+            <slot />
+          </m.div>
+        </m.div>
+      </AnimatePresence>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.motion-window {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  color: var(--color-text);
+  background: transparent;
+}
+.motion-window:not([open]) { display: none; }
+.motion-window::backdrop { background: transparent; }
+.motion-stage { height: 100%; overflow: clip; }
+.wide .motion-content { width: min(100%, 1120px); }
+.motion-scrim {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 16px;
+  background: var(--color-scrim);
+  backdrop-filter: blur(4px);
+}
+.motion-scrim:is(.left, .right) { padding: 0; align-items: stretch; }
+.left { justify-content: flex-start; }
+.right { justify-content: flex-end; }
+.motion-content {
+  width: min(100%, 600px);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-floating), var(--rim-light);
+}
+:is(.left, .right) .motion-content {
+  width: min(100%, 560px);
+  border-radius: 0;
+  box-shadow: var(--shadow-drawer);
+}
+</style>

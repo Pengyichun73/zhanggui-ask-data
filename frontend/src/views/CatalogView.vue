@@ -6,6 +6,7 @@ import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../fea
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import ProductFilters from '../features/catalog/components/ProductFilters.vue'
 import ProductCard from '../features/catalog/components/ProductCard.vue'
+import MotionDrawer from '../components/ui/MotionDrawer.vue'
 import ProductQuickPreview from '../features/catalog/components/ProductQuickPreview.vue'
 import ProductDetail from '../features/catalog/components/ProductDetail.vue'
 import CatalogCopilot from '../features/catalog/components/CatalogCopilot.vue'
@@ -237,6 +238,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
                 <button
                   type="button"
                   :class="{ active: gridDensity === 'comfortable' }"
+                  :aria-pressed="gridDensity === 'comfortable'"
                   @click="gridDensity = 'comfortable'"
                 >
                   舒适 3 列
@@ -244,6 +246,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
                 <button
                   type="button"
                   :class="{ active: gridDensity === 'compact' }"
+                  :aria-pressed="gridDensity === 'compact'"
                   @click="gridDensity = 'compact'"
                 >
                   紧凑 4 列
@@ -310,14 +313,16 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
           </aside>
         </Transition>
 
-        <ProductQuickPreview
-          v-if="previewId"
-          :key="previewId"
-          :sku-id="previewId"
-          :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`"
-          @close="previewId = null"
-          @ask="askProduct"
-        />
+        <MotionDrawer :open="!!previewId" labelled-by="catalog-preview-heading" @close="previewId = null">
+          <ProductQuickPreview
+            v-if="previewId"
+            :key="previewId"
+            :sku-id="previewId"
+            :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`"
+            @close="previewId = null"
+            @ask="askProduct"
+          />
+        </MotionDrawer>
       </div>
     </template>
   </AppShell>
@@ -344,10 +349,10 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   flex-wrap: wrap;
   padding: 20px 24px;
   border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border);
   background:
-    radial-gradient(circle at 92% 18%, rgba(37, 99, 235, 0.08), transparent 42%),
-    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    radial-gradient(circle at 92% 18%, color-mix(in srgb, var(--color-primary) 8%, transparent), transparent 42%),
+    linear-gradient(180deg, var(--color-surface) 0%, var(--color-surface-subtle) 100%);
 }
 .hero-copy {
   display: flex;
@@ -358,7 +363,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #2563eb;
+  color: var(--color-primary);
   text-transform: uppercase;
 }
 .catalog-hero-header h1 {
@@ -366,12 +371,12 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   font-size: 23px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .catalog-hero-header p {
   margin: 0;
   font-size: 13px;
-  color: #475569;
+  color: var(--color-secondary);
 }
 .hero-stat-pill {
   display: inline-flex;
@@ -379,22 +384,22 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   gap: 8px;
   padding: 7px 14px;
   border-radius: 999px;
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
   font-size: 12.5px;
-  color: #334155;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  color: var(--color-secondary);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--color-shadow) 4%, transparent);
 }
 .hero-stat-pill strong {
-  color: #1e3a8a;
+  color: var(--color-primary-hover);
   font-variant-numeric: tabular-nums;
 }
 .stat-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 0 3px #d1fae5;
+  background: var(--color-success);
+  box-shadow: 0 0 0 3px var(--color-success-bg);
 }
 
 .result-bar {
@@ -405,10 +410,10 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   flex-wrap: wrap;
   padding: 10px 14px;
   border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   font-size: 13px;
-  color: #475569;
+  color: var(--color-secondary);
 }
 .result-summary {
   display: inline-flex;
@@ -417,7 +422,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 }
 .result-summary strong {
   font-size: 15px;
-  color: #0f172a;
+  color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
 .result-bar-actions {
@@ -428,36 +433,36 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 }
 .density-switch {
   display: inline-flex;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   overflow: hidden;
-  background: #f8fafc;
+  background: var(--color-surface-subtle);
 }
 .density-switch button {
   border: 0;
   background: transparent;
   padding: 4px 10px;
   font-size: 12px;
-  color: #475569;
+  color: var(--color-secondary);
   cursor: pointer;
 }
 .density-switch button.active {
-  background: #1e3a8a;
-  color: #ffffff;
+  background: var(--color-primary-hover);
+  color: var(--color-on-primary);
   font-weight: 600;
 }
 .text-link {
   border: 0;
   background: none;
   padding: 3px 6px;
-  color: #475569;
+  color: var(--color-secondary);
   font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
 }
 .text-link:hover {
-  color: #2563eb;
+  color: var(--color-primary);
 }
 
 .catalog-product-grid,
@@ -473,8 +478,8 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 }
 
 .skeleton-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 14px;
   overflow: hidden;
   display: flex;
@@ -485,20 +490,15 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 .sk-line { height: 12px; border-radius: 6px; }
 .sk-short { width: 42%; }
 .sk-title { height: 18px; width: 78%; }
-.sk-footer { height: 42px; margin-top: auto; border-top: 1px solid #f1f5f9; }
+.sk-footer { height: 42px; margin-top: auto; border-top: 1px solid var(--color-surface-subtle); }
 .shimmer {
-  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s infinite linear;
-}
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  background: var(--skeleton-fill) 0 0 / 200% 100%;
+  animation: var(--skeleton-motion);
 }
 
 .catalog-empty-card {
-  background: #ffffff;
-  border: 1px dashed #cbd5e1;
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border-strong);
   border-radius: 16px;
   padding: 44px 24px;
   text-align: center;
@@ -512,18 +512,18 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   border-radius: 14px;
   display: grid;
   place-items: center;
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
 }
 .catalog-empty-card h2 {
   margin: 0;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--color-text);
 }
 .catalog-empty-card p {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--color-secondary);
 }
 .empty-actions {
   display: flex;
@@ -531,53 +531,66 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   margin-top: 6px;
 }
 
+.compare-dock-enter-active, .compare-dock-leave-active {
+  transition: translate var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
+}
+.compare-dock-enter-from, .compare-dock-leave-to { translate: 0 12px; opacity: 0; }
 .compare-dock {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 45;
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  width: max-content;
   max-width: calc(100vw - 24px);
   padding: 10px 14px 10px 16px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-surface-glass);
+  color: var(--color-text);
   backdrop-filter: blur(12px);
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+  box-shadow: var(--shadow-floating), var(--rim-light);
 }
 .dock-count {
   font-size: 12px;
   font-weight: 600;
-  color: #93c5fd;
+  color: var(--color-primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .dock-chips {
+  min-width: 0;
+  overflow-x: auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
 }
 .dock-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(147, 197, 253, 0.35);
-  background: rgba(30, 58, 138, 0.55);
-  color: #e0f2fe;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+  background: var(--color-selected);
+  color: var(--color-text);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
 }
+.dock-chip > span:first-child {
+  max-width: min(160px, 52vw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dock-chip:hover {
-  background: rgba(37, 99, 235, 0.72);
+  background: var(--color-primary-halo);
 }
 .dock-chip-x {
   opacity: 0.75;
@@ -591,12 +604,12 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   border: 0;
   background: none;
   padding: 4px 8px;
-  color: #cbd5e1;
+  color: var(--color-secondary);
   font-size: 12px;
   cursor: pointer;
 }
 .dock-clear:hover {
-  color: #ffffff;
+  color: var(--color-text);
 }
 .dock-primary {
   display: inline-flex;
@@ -606,8 +619,8 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   padding: 0 14px;
   border-radius: 999px;
   border: 0;
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
@@ -615,7 +628,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   cursor: pointer;
 }
 .dock-primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: var(--color-primary);
 }
 .dock-primary:disabled {
   opacity: 0.45;
@@ -647,12 +660,17 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
     grid-template-columns: 1fr;
   }
   .compare-dock {
+    width: auto;
     border-radius: 16px;
     left: 12px;
     right: 12px;
     transform: none;
     max-width: none;
+    max-height: 40dvh;
+    overflow: auto;
     justify-content: space-between;
   }
+  .dock-chips { order: 2; width: 100%; }
+  .dock-chip, .dock-actions > * { min-height: 44px; }
 }
 </style>
