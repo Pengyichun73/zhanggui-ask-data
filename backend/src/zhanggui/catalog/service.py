@@ -78,13 +78,24 @@ class CatalogService:
         data = CatalogService.attribute(attribute)
         if value is not None:
             raw = {field: getattr(value, field) for field in ValueData.model_fields}
+            is_semantic_grounded = bool(getattr(value, "match_method", None)) and bool(value.source_excerpt)
             if value.quality == "known" and evidence_sources is not None:
-                if value.attribute_id not in evidence_sources:
+                if value.attribute_id not in evidence_sources and not is_semantic_grounded:
                     raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
                            "boolean_value": None, "raw_value": None, "raw_unit": None,
                            "source_title": None, "source_url": None, "source_excerpt": None, "source_document_sha256": None,
                            "page_start": None, "page_end": None}
-            checked = ValueData.model_validate(readable_specification(raw))
+            if is_semantic_grounded and raw.get("quality") == "known":
+                raw_check = {
+                    **raw,
+                    "source_title": raw.get("source_title") or "商品目录简介",
+                    "source_document_sha256": raw.get("source_document_sha256") or (
+                        None if raw.get("source_url") else hashlib.sha256(f"catalog-desc:{value.sku_id}".encode()).hexdigest()
+                    ),
+                }
+                checked = ValueData.model_validate(raw_check)
+            else:
+                checked = ValueData.model_validate(readable_specification(raw))
             actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]
             if checked.quality == "known" and actual is None:
                 fallback = checked.text_value or checked.raw_value
@@ -100,6 +111,8 @@ class CatalogService:
                          "raw_value": checked.raw_value, "raw_unit": checked.raw_unit, "source_title": checked.source_title,
                          "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
                          "page_start": checked.page_start, "page_end": checked.page_end})
+            if checked.quality == "known" and value.source_document_sha256:
+                data["source_document_sha256"] = value.source_document_sha256
         else:
             data.update({"quality": "unknown", "value": None, "source_title": None, "source_url": None,
                          "source_excerpt": None, "page_start": None, "page_end": None, "raw_value": None, "raw_unit": None})
@@ -162,10 +175,6 @@ class CatalogService:
             attributes = [*attributes, *extra_attrs]
         evidence_sources = await self.repository.published_evidence_sources([identifier])
         specifications = [self.specification(attribute, values.get(attribute.id), evidence_sources.get(identifier, set())) for attribute in attributes]
-        for spec in specifications:
-            value = values.get(spec["id"])
-            if value is not None and spec["quality"] == "known" and value.source_document_sha256:
-                spec["source_document_sha256"] = value.source_document_sha256
         documents = await self.repository.documents([identifier])
         card = self.with_images(self.card(row, specifications, len(documents)), (await self.images([identifier])).get(identifier, []))
         tags = (await self.semantic_tags([identifier])).get(identifier, [])

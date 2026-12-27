@@ -58,6 +58,10 @@ class SpecValue(Base):
     __tablename__ = "catalog_spec_values"
     sku_id: Mapped[str] = mapped_column(ForeignKey("catalog_skus.id"), primary_key=True)
     attribute_id: Mapped[str] = mapped_column(ForeignKey("catalog_spec_attributes.id"), primary_key=True)
+    canonical_key: Mapped[str | None] = mapped_column(String(64))
+    raw_key: Mapped[str | None] = mapped_column(String(128))
+    match_method: Mapped[str | None] = mapped_column(String(32))
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
     quality: Mapped[str] = mapped_column(String(20))
     numeric_value: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
     text_value: Mapped[str | None] = mapped_column(String(255))

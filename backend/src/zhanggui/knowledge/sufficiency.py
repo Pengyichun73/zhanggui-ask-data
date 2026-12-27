@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import Decimal
 
 from zhanggui.knowledge.scope import canonical_text, evidence_targets_in_scope, model_version_matches
 
@@ -9,9 +10,9 @@ from zhanggui.knowledge.scope import canonical_text, evidence_targets_in_scope, 
 _TOPICS = {
     "WAN": r"(?<![a-z])wan(?![a-z])|广域网口",
     "LAN": r"(?<![a-z])lan(?![a-z])|局域网口",
-    "USB": r"usb",
+    "USB": r"usb(?:\s*(?:接口|端口|ports?\b))?",
     "无线频段": r"无线频段|频带|frequency band|[25](?:\.4)?\s*ghz",
-    "访客网络": r"访客网络|客人网络|guest (?:network|wi-fi)",
+    "访客网络": r"访客网络|客人网络|guest (?:wireless )?(?:networks?|wi-fi)",
     "IPv6": r"ipv6",
     "复位": r"恢复出厂|复位|重置|factory default|reset",
     "分辨率": r"分辨率|resolution",
@@ -26,13 +27,33 @@ _DYNAMIC = re.compile(r"(?:实时|当前|昨日|今[天日]|本[周月年]|上[�
 _COUNT = re.compile(r"数量|几个|多少(?:个|口)|几路|how many|number of|口数|有多少(?!兆|[gm])")
 _PROCEDURE = re.compile(r"如何|怎么|步骤|怎样|how to")
 _ACTION = re.compile(r"点击|单击|选择|进入|打开|按下|按住|设置为|启用|输入|保存|连接|\b(?:click|select|go to|enter|enable|press|hold|connect|choose|tap|navigate)\b")
+_CONNECTION_NOUN = re.compile(r"(?:互联网|有线网络|无线网络|网络)连接|连接(?:状态|方式|功能)")
+_ABSENCE_SPAN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|没有(?:提供|记载|给出|说明)|资料不足|暂无|未知|无法(?:确认|核实|判断))(?:(?!但是|但仍|但可|却|不过|然而|\bbut\b|\bhowever\b)[^，,。；;!！?？])*", re.IGNORECASE)
 _RATE = re.compile(r"速率|带宽|网速|速[度率]|千兆|百兆|speed")
 _UNITS = {"重量": r"\d\s*(?:kg|g\b|千克|克)", "厚度": r"\d\s*(?:mm|cm|毫米|厘米)",
           "尺寸": r"\d\s*(?:mm|cm|毫米|厘米|英寸|[x×])", "分辨率": r"\d{3,5}\s*[x×]\s*\d{3,5}",
           "刷新率": r"\d\s*(?:hz|赫兹)", "亮度": r"\d\s*(?:cd/m|nits?|尼特)"}
 
-_CITATION_NUMBER = re.compile(r"(?:\[(\d+)\]|【(\d+)】)")
+_CITATION_NUMBER = re.compile(r"(?:\[(\d+)\]|【(\d+)】|［(\d+)］)")
 _MAX_CITATION_DIGITS = 6
+_CITATION_LIKE = re.compile(r"(?:\[|【|［)\s*(?:cite\s*[:：]?\s*)?\d[^\n\]】］]{0,40}(?:\]|】|］|$)", re.IGNORECASE | re.MULTILINE)
+_UNKNOWN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|无法(?:确认|核实|判断)|资料不足|暂无|尚未|未知|待核对|not (?:specified|documented|available))", re.IGNORECASE)
+_QUANTITY = re.compile(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(ghz|mhz|hz|gbps|mbps|mm|cm|kg|gb|tb|w|g|千克|毫米|厘米|%)(?![a-z])", re.IGNORECASE)
+_CITATION_BOUNDARY = re.compile(r"((?:\[\d+\]|【\d+】|［\d+］)+)\s*(?=[\u3400-\u9fff]|[a-z])", re.IGNORECASE)
+_CLAUSE_BOUNDARY = re.compile(r"[。！？；;\n!?]+|(?<!\d)\.(?!\d)")
+_HEADING = re.compile(r"(?:#{1,6}\s+)?(?:\*\*)?[^:：，,。；;！？!?\n]{0,36}(?:信息|说明|步骤|方法|依据|核对项|结论)\s*(?:为)?[:：](?:\*\*)?$")
+_ASSERTIVE = re.compile(r"支持|提供|具备|配备|不少于|不超过|最多|至少|可以|必须|只能|建议|务必|\b(?:supports?|provides?|includes?|must|can)\b", re.IGNORECASE)
+_QUANTITY_UNITS = {"厘米": ("mm", 10), "cm": ("mm", 10), "毫米": ("mm", 1), "千克": ("g", 1000),
+                   "kg": ("g", 1000), "ghz": ("hz", 1000000000), "mhz": ("hz", 1000000), "gbps": ("mbps", 1000)}
+
+
+def quantities(text):
+    values = set()
+    for amount, unit in _QUANTITY.findall(text):
+        unit = unit.lower()
+        canonical_unit, multiplier = _QUANTITY_UNITS.get(unit, (unit, 1))
+        values.add((canonical_unit, Decimal(amount) * multiplier))
+    return values
 
 
 def citation_numbers(answer: str) -> list[int]:
@@ -42,6 +63,19 @@ def citation_numbers(answer: str) -> list[int]:
         if len(value) <= _MAX_CITATION_DIGITS:
             numbers.append(int(value))
     return numbers
+
+
+def has_action(text):
+    return bool(_ACTION.search(_ABSENCE_SPAN.sub("", _CONNECTION_NOUN.sub("", text))))
+
+
+def boundary_statement(text):
+    parts = [part for part in re.split(r"[,，]", text) if part.strip()]
+    if re.search(r"但是|但仍|但可|却|不过|然而|\b(?:but|however)\b", text, re.IGNORECASE):
+        return False
+    return bool(parts) and all((missing := _UNKNOWN.search(part)) and not has_action(part)
+                               and not has_action(part[:missing.start()])
+                               and not _ASSERTIVE.search(part[:missing.start()]) and not quantities(part[:missing.start()]) for part in parts)
 
 
 def port_count_pattern(pattern):
@@ -68,25 +102,31 @@ def matches_fact(text, pattern, label):
 class Assessment:
     status: str
     references: dict[str, list[int]]
+    patterns: dict[str, str] = field(default_factory=dict)
+    conflicts: tuple[str, ...] = ()
+    evidence: tuple[str, ...] = ()
+    action_references: dict[str, list[int]] = field(default_factory=dict)
 
     @property
     def missing(self):
         return [topic for topic, indices in self.references.items() if not indices]
 
     def summary(self):
-        return {"status": self.status, "references": self.references, "missing": self.missing,
+        return {"status": self.status, "references": self.references, "missing": self.missing, "conflicts": list(self.conflicts),
                 "coverage": (1 - len(self.missing) / len(self.references)) if self.references else None}
 
     def guidance(self):
-        if not self.references:
-            return ""
         lines = ["仅根据正文逐项核实，每项结论紧跟对应的 [编号]。候选编号不证明事实。缺少取值或步骤时明确说明资料不足，不推断。"]
         for topic, indices in self.references.items():
             sources = " ".join(f"[{index}]" for index in indices) or "暂无可核实数据，禁止推断"
             lines.append(f"{topic}：{sources}")
+            if actions := self.action_references.get(topic):
+                lines.append(f"{topic}的操作依据：" + " ".join(f"[{index}]" for index in actions))
         return "\n".join(lines)
 
-    def citations_valid(self, answer, size):
+    def citation_error(self, answer, size):
+        if any(not _CITATION_NUMBER.fullmatch(match.group()) for match in _CITATION_LIKE.finditer(answer)):
+            return "invalid_format"
         raw_numbers = [
             value
             for match in _CITATION_NUMBER.finditer(answer or "")
@@ -94,18 +134,49 @@ class Assessment:
             if value is not None
         ]
         if any(len(value) > _MAX_CITATION_DIGITS for value in raw_numbers):
-            return False
+            return "out_of_range"
         numbers = citation_numbers(answer)
         if any(not 1 <= number <= size for number in numbers):
-            return False
-        cited = set(numbers)
-        supported = {index for indices in self.references.values() for index in indices}
-        if supported and not cited.issubset(supported):
-            return False
-        return bool(cited) and all(not indices or cited.intersection(indices) for indices in self.references.values())
+            return "out_of_range"
+        if not numbers:
+            if all(boundary_statement(line) for line in _CLAUSE_BOUNDARY.split(answer) if line.strip()):
+                return None if answer.strip() else "missing_citation"
+            return "missing_citation"
+        if not re.search(r"[a-z\u3400-\u9fff]", _CITATION_NUMBER.sub("", answer), re.IGNORECASE):
+            return "unsupported_claim"
+        attached = re.sub(r"([。！？；.!?;])\s*((?:\[\d+\]|【\d+】|［\d+］)+)", r"\2\1", answer)
+        attached = _CITATION_BOUNDARY.sub(r"\1\n", attached)
+        for clause in _CLAUSE_BOUNDARY.split(attached):
+            cited = set(citation_numbers(clause))
+            claim = canonical_text(_CITATION_NUMBER.sub("", clause))
+            values = quantities(claim)
+            if boundary_statement(claim):
+                continue
+            if not cited and _HEADING.fullmatch(claim) and not (has_action(claim) or _ASSERTIVE.search(claim) or values):
+                continue
+            for topic, pattern in self.patterns.items():
+                mentioned = re.search(pattern, claim)
+                supported = cited.intersection(self.references[topic])
+                states_fact = bool(cited or has_action(claim) or _ASSERTIVE.search(claim) or values)
+                if mentioned and not supported and states_fact:
+                    return "unsupported_claim"
+                if (topic in self.action_references and has_action(claim) and re.search(pattern, claim)
+                    and not cited.intersection(self.action_references[topic])):
+                    return "unsupported_claim"
+            if values and self.evidence:
+                cited_text = " ".join(self.evidence[index - 1] for index in cited)
+                evidence_values = quantities(cited_text)
+                if not values.issubset(evidence_values):
+                    return "unsupported_claim"
+            if not cited and has_action(claim):
+                return "missing_citation"
+        return None
+
+    def citations_valid(self, answer, size):
+        return self.citation_error(answer, size) is None
 
 
-def assess(query, chunks, documents, *, model_code="", labels=(), ambiguous=False):
+def assess(query, chunks, documents, *, model_code="", labels=(), specifications=(), ambiguous=False):
     if ambiguous:
         return Assessment("ambiguous", {})
     if not documents or not model_version_matches(model_code, documents):
@@ -116,6 +187,7 @@ def assess(query, chunks, documents, *, model_code="", labels=(), ambiguous=Fals
         return Assessment("withheld", {})
     question = canonical_text(query)
     topics = {label: pattern for label, pattern in _TOPICS.items() if re.search(pattern, question)}
+    topic_spans = [match.span() for pattern in topics.values() for match in re.finditer(pattern, question)]
     for label in ("WAN", "LAN", "USB"):
         if label not in topics:
             continue
@@ -127,23 +199,65 @@ def assess(query, chunks, documents, *, model_code="", labels=(), ambiguous=Fals
         if _RATE.search(question):
             speed = r"(?:\d+\s*[gm](?:bit/s|bps|b/s)|[百千]兆|gigabit)"
             topics[label + "速率"] = rf"(?:{pattern})[ :口端接口-]{{0,8}}{speed}|{speed}\s*(?:{pattern})"
-    for label in labels:
-        if label and not any(re.search(pattern, canonical_text(label)) for pattern in _TOPICS.values() if re.search(pattern, question)):
-            topics[label] = re.escape(canonical_text(label))
+    dictionary = {spec["label"]: spec for spec in specifications}
+    for label in (*labels, *dictionary):
+        aliases = {canonical_text(label)} - {""}
+        key = canonical_text(dictionary.get(label, {}).get("key") or "")
+        if key:
+            aliases.update((key, key.replace("_", " ").replace("-", " ")))
+        if not aliases:
+            continue
+        pattern = "|".join(re.escape(alias) for alias in sorted(aliases, key=lambda alias: (-len(alias), alias)))
+        mentions = list(re.finditer(pattern, question))
+        if mentions and all(any(start < match.end() and end > match.start() for start, end in topic_spans) for match in mentions):
+            continue
+        topics[label] = pattern
     references = {}
+    action_references = {}
+    conflicts = []
+    evidence = tuple(canonical_text(chunk.content) for chunk in chunks)
     if _DYNAMIC.search(question):
         references["实时或个人记录"] = []
     for label, pattern in topics.items():
         indices = []
-        for index, chunk in enumerate(chunks, 1):
-            text = canonical_text((chunk.evidence_excerpt or chunk.content)[:800])
-            if _PROCEDURE.search(question) and not _ACTION.search(text):
+        observed_values = set()
+        attribute = dictionary.get(label, {})
+        unit = canonical_text(attribute.get("canonical_unit") or "")
+        quantity_unit = _QUANTITY_UNITS.get(unit, (unit, 1))[0]
+        literal = re.compile(r"(?:" + pattern + r")\s*[:=|]\s*([^\n。;；|]+)")
+        needs_action = not attribute and bool(_PROCEDURE.search(question)) and label not in _UNITS and not label.endswith(("数量", "速率"))
+        for index, text in enumerate(evidence, 1):
+            if not attribute:
+                if matches_fact(text, pattern, label):
+                    indices.append(index)
                 continue
-            if matches_fact(text, pattern, label):
+            if attribute.get("value_type") == "number" and quantity_unit:
+                values = {amount for line in re.split(r"[\n。；;]+", text) if re.search(pattern, line)
+                          for found_unit, amount in quantities(line) if found_unit == quantity_unit}
+                if not values:
+                    values = {Decimal(value) for value in literal.findall(text) if re.fullmatch(r"-?\d+(?:\.\d+)?", value.strip())}
+                    values = {value * _QUANTITY_UNITS.get(unit, (unit, 1))[1] for value in values}
+            else:
+                values = {value.strip() for value in literal.findall(text) if value.strip() and not _UNKNOWN.search(value)}
+                if attribute.get("value_type") == "boolean":
+                    boolean_values = {"支持": True, "是": True, "yes": True, "true": True,
+                                      "不支持": False, "否": False, "no": False, "false": False}
+                    values = {boolean_values[value] for value in values if value in boolean_values}
+            if values:
+                observed_values.update(values)
                 indices.append(index)
+        if len(observed_values) > 1:
+            conflicts.append(label)
+            indices = []
+        if needs_action:
+            actions = [index for index in indices if has_action(evidence[index - 1])]
+            if actions:
+                action_references[label] = actions
+            else:
+                indices = []
         references[label] = indices
     if not references:
-        return Assessment("partially_supported", {})
+        return Assessment("partially_supported", {}, evidence=evidence)
     covered = sum(bool(indices) for indices in references.values())
     status = "supported" if covered == len(references) else "partially_supported" if covered else "insufficient"
-    return Assessment(status, references)
+    return Assessment(status, references, topics, tuple(conflicts), evidence, action_references)

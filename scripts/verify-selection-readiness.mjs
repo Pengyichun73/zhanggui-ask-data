@@ -55,6 +55,10 @@ try {
   const known = { ...updated, sku_id: 'verified' };
   const ranking = api.rankSelection([...input.requirements, ...input.requirements], [detail, known]);
   assert.deepEqual(ranking.map(row => [row.detail.sku_id, row.matches]), [['verified', 1], [detail.sku_id, 0]]);
+  assert.deepEqual(api.rankSelection(input.requirements, [known, { ...known, sku_id: 'first' }])
+    .map(row => row.detail.sku_id), ['first', 'verified']);
+  const withoutExcerpt = { ...known.specifications[0], source_excerpt: null };
+  assert.equal(api.requirementVerdict(condition, withoutExcerpt), '待核对');
   const required = [{ ...input.requirements[0], priority: 'required' }];
   assert.deepEqual(api.rankSelection(required, [detail, known]).map(row => row.eligible), [true, false]);
   assert.equal(api.rankSelection(required, [detail]).some(row => row.eligible), false);

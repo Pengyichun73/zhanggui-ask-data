@@ -4,7 +4,7 @@ import unicodedata
 from collections import Counter
 
 from zhanggui.knowledge.repository import KnowledgeChunk
-from zhanggui.knowledge.scope import canonical_text
+from zhanggui.knowledge.scope import canonical_text, model_codes
 
 
 _TECHNICAL_QUERY_TERMS = (
@@ -30,6 +30,11 @@ def technical_query_terms(query: str) -> str:
     additions = [terms for pattern, terms in _TECHNICAL_QUERY_TERMS
                  if re.search(pattern, query, flags=re.IGNORECASE)]
     return " ".join(dict.fromkeys(" ".join(additions).split()))
+
+
+def sparse_weight_multiplier(query: str) -> float:
+    technical_identifier = re.search(r"\b[A-Z][A-Z0-9.-]{1,11}\b", query)
+    return 1.5 if model_codes(query) or technical_identifier else 1.0
 
 
 def lexical_terms(query: str) -> list[str]:

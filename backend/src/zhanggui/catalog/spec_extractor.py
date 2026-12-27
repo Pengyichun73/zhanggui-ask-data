@@ -109,22 +109,32 @@ def pre_extract_pairs(source_text: str) -> list[dict[str, str]]:
 async def llm_extract_specs_and_tags(
     source_text: str,
     category_id: str | None = None,
-    timeout_seconds: float = 12.0,
+    timeout_seconds: float = 25.0,
 ) -> dict[str, Any] | None:
     """Stage 2: Optional controlled LLM structured extraction with strict excerpt grounding.
 
     Returns None gracefully if LLM credentials/endpoint are unavailable or parsing fails.
     """
-    base_url = (os.getenv("OPENAI_BASE_URL") or "").rstrip("/")
-    api_key = os.getenv("OPENAI_API_KEY") or ""
-    model = os.getenv("KNOWLEDGE_LLM_MODEL") or os.getenv("OPENAI_MODEL") or ""
+    base_url = (
+        os.getenv("LLM_BASE_URL")
+        or os.getenv("LOCAL_LLM_BASE_URL")
+        or os.getenv("OPENAI_BASE_URL")
+        or ""
+    ).rstrip("/")
+    api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or ""
+    model = (
+        os.getenv("LLM_MODEL")
+        or os.getenv("KNOWLEDGE_LLM_MODEL")
+        or os.getenv("OPENAI_MODEL")
+        or ""
+    )
     if not base_url or not model or not source_text.strip():
         return None
 
     allowed_tags = [f"{t.tag_key}({t.display_label})" for t in SEMANTIC_TAG_TAXONOMY]
     prompt = (
         "你是严谨的商品参数与语义标签抽取引擎。请仅基于以下商品原文，抽取客观硬参数和受控语义标签，严禁编造原文未提及的参数。\n"
-        "严格输出 JSON 对象，格式如下：\n"
+        "严格输出 JSON 对象（不要输出任何额外说明或 Markdown 代码块），格式如下：\n"
         '{"specs": [{"raw_key": "参数名", "raw_value": "参数值", "source_excerpt": "原文连续片段"}], '
         '"tags": [{"tag_key": "从允许列表中选择", "source_excerpt": "原文连续片段"}]}\n'
         f"允许的 tag_key 列表：{', '.join(allowed_tags)}\n"
@@ -147,8 +157,11 @@ async def llm_extract_specs_and_tags(
                 },
             )
             if resp.status_code != 200:
+                logger.debug("Stage 2 LLM returned HTTP %s: %s", resp.status_code, resp.text[:200])
                 return None
-            content = resp.json()["choices"][0]["message"]["content"]
+            content = (resp.json()["choices"][0]["message"]["content"] or "").strip()
+            if content.startswith("```"):
+                content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE | re.DOTALL).strip()
             parsed = json.loads(content)
             if not isinstance(parsed, dict):
                 return None
@@ -309,11 +322,15 @@ async def extract_and_normalize_sku_specs(
     if not row:
         return {"found": False, "sku_id": sku_id}
 
+    # Exclude boilerplate source_note metadata from extraction corpus to avoid noisy KV hits
+    note = (row["source_note"] or "").strip()
+    if any(marker in note for marker in ("all-220-catalog-index", "目录路径：", "本批次只登记", "本地知识库目录登记")):
+        note = ""
     corpus_parts = [
         f"商品名称：{row['product_name']}",
         f"型号：{row['model_code']}",
         row["description"] or "",
-        row["source_note"] or "",
+        note,
         extra_text or "",
     ]
     corpus = "\n".join(p for p in corpus_parts if p.strip())

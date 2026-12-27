@@ -182,10 +182,12 @@ async def test_published_scope_and_one_answer_with_evidence():
         document_id="document", revision_id="revision", page_start=2,
     )])
     service.knowledge.answer = AsyncMock(return_value="先检查线缆 [1]")
+    service.check_publication = AsyncMock()
     result, blocks = await service.read_goal("troubleshooting", {"query": "联网排查"}, SimpleNamespace(order_id="order", order_status="已签收"), {"sku_id": "sku"}, "now")
     assert result.status == "succeeded"
     service.knowledge.retrieve.assert_awaited_once_with("联网排查", revision_ids=["revision"], model_code="TEST-1")
     service.knowledge.answer.assert_awaited_once()
+    service.check_publication.assert_awaited_once()
     assert blocks[1]["citation"]["revisionId"] == "revision"
 
 

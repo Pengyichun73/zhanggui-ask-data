@@ -29,7 +29,8 @@ export function rankSelection(requirements: PlanRequirement[], details: CatalogD
         return JSON.stringify([attribute_id, operator, value, unit])
       }))
     return { detail, eligible, matches: matches.size, checks }
-  }).sort((left, right) => Number(right.eligible) - Number(left.eligible) || right.matches - left.matches)
+  }).sort((left, right) => Number(right.eligible) - Number(left.eligible) || right.matches - left.matches
+    || (left.detail.sku_id < right.detail.sku_id ? -1 : Number(left.detail.sku_id > right.detail.sku_id)))
 }
 export interface Plan {
   id: string; parent: string | null; date: string; purpose: string; reason: string; chosen: string

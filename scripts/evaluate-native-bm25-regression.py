@@ -91,12 +91,12 @@ async def evaluate(args):
                     if mode == "dense":
                         chunks = await blocking_io(store.search, vector, revision_ids=scope.revision_ids, limit=settings.knowledge_candidate_k)
                     else:
-                        chunks = await blocking_io(store.search_bm25, query, vector, revision_ids=scope.revision_ids, limit=settings.knowledge_candidate_k)
+                        chunks = await blocking_io(store.search_bm25, query, revision_ids=scope.revision_ids, limit=settings.knowledge_candidate_k)
                     timings[mode] = round((time.perf_counter() - started) * 1000, 2)
                     if chunks and not evidence_in_scope(chunks, scope.documents):
                         raise ValueError("检索越出人工确认资料范围")
                     rankings[mode] = [chunk for chunk in chunks if len(chunk.content) >= settings.knowledge_min_chunk_chars
-                                      and chunk.score >= settings.knowledge_min_score]
+                                      and (mode == "sparse" or chunk.score >= settings.knowledge_min_score)]
                 rankings["hybrid"] = fuse_candidate_union(rankings["dense"], rankings["sparse"],
                     limit=settings.knowledge_candidate_k + settings.knowledge_hybrid_sparse_additions,
                     max_sparse_additions=settings.knowledge_hybrid_sparse_additions)

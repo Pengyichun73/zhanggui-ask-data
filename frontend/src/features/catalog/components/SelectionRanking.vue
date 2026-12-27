@@ -8,10 +8,11 @@ const rows = computed(() => rankSelection(props.requirements, props.details))
 </script>
 
 <template>
-  <section v-if="rows.length" aria-label="清单匹配结果">
+  <section v-if="requirements.some(item => item.priority !== 'review' && item.condition)" aria-label="清单匹配结果">
     <h3>按当前资料核对清单</h3>
-    <p>仅比较同类商品。必需条件全部满足后，按已满足的偏好数排序。未知项不加分。</p>
-    <p v-if="!rows.some(row => row.eligible)">没有商品能确认满足全部必需条件，请展开查看原因。</p>
+    <p>本次核对清单中 {{ rows.length }} 款同类商品。必需条件全部满足后，按已满足的偏好数排序。未知项不加分。</p>
+    <p v-if="!rows.length">当前清单中没有可按已确认需求核对的同类商品。</p>
+    <p v-else-if="!rows.some(row => row.eligible)">没有商品能确认满足全部必需条件，请展开查看原因。</p>
     <details v-for="row in rows" :key="row.detail.sku_id">
       <summary>{{ row.detail.brand }} {{ row.detail.model_code }} · {{ row.eligible ? '满足偏好 ' + row.matches + ' 项' : '未入选，必需条件未全部确认' }}</summary>
       <ul><li v-for="(check, index) in row.checks" :key="index">

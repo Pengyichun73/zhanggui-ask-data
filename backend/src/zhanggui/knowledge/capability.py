@@ -19,7 +19,7 @@ from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, technical_query_terms
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, sparse_weight_multiplier, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
@@ -399,18 +399,38 @@ class KnowledgeExecutor:
 
     async def answer_with_fallback(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None,
                                    order: int = 0, allow_token_delivery: bool = True,
-                                   task_guidance: str = "", assessment=None) -> tuple[str, bool]:
+                                   task_guidance: str = "", assessment=None, repair_citations: bool = True) -> tuple[str, bool]:
         if assessment:
             allow_token_delivery = False
         try:
-            answer = await self.answer(query, selected, guard=guard, order=order,
-                allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
-                task_guidance=task_guidance)
-            if assessment and not assessment.citations_valid(answer, len(selected)):
-                if guard:
-                    await guard()
-                raise PlatformError("KNOWLEDGE_CITATION_UNVERIFIED", "回答引用未能对应适用资料，请缩小问题范围。", 422)
-            return answer, False
+            deadline = time.monotonic() + self._settings.inference_timeout_seconds
+            reason = None
+            for attempt in range(1 + int(bool(assessment) and repair_citations)):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    async with asyncio.timeout(remaining):
+                        if attempt and guard:
+                            await guard()
+                        answer = await self.answer(query, selected, guard=guard, order=order,
+                            allow_token_delivery=allow_token_delivery, first_text_timeout=self._settings.knowledge_first_text_timeout_seconds,
+                            task_guidance=task_guidance if not attempt else task_guidance + "\n上次引用未通过校验。请仅使用此次提供的原证据，"
+                            "逐项重新回答，每条事实紧跟一个或多个 [数字] 引用。只回答有直接依据的项目，其余明确写资料不足。")
+                except TimeoutError as error:
+                    raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED", "知识回答已超过执行时限。", 504) from error
+                reason = assessment.citation_error(answer, len(selected)) if assessment else None
+                if assessment:
+                    logger.info("knowledge.answer.citation_check", extra={"attempt": attempt + 1, "reason": reason or "verified"})
+                if reason is None:
+                    if assessment and guard:
+                        await guard()
+                    return answer, False
+            if time.monotonic() >= deadline:
+                raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED", "知识回答已超过执行时限。", 504)
+            if guard:
+                await guard()
+            raise PlatformError("KNOWLEDGE_CITATION_UNVERIFIED", "回答引用未能对应适用资料，请缩小问题范围。", 422)
         except PlatformError as error:
             if (error.code in {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_INTERRUPTED"}
                 or error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None
@@ -510,11 +530,11 @@ class KnowledgeExecutor:
                     return await blocking_io(vector_store.search, vectors, limit=self._settings.knowledge_candidate_k, **filters)
 
             async def sparse_search() -> list[KnowledgeChunk]:
-                if native is None or not self._settings.knowledge_hybrid_retrieval_enabled or not has_ingested or revision_ids is None or not 0 < len(revisions) <= 4:
+                if native is None or not self._settings.knowledge_hybrid_retrieval_enabled or not has_ingested or not revisions:
                     return []
                 try:
                     sparse_query = technical_query_terms(_goal_anchor_query) if _goal_anchor_query is not None else ""
-                    return await blocking_io(native.search_bm25, sparse_query or search_query, vectors, revision_ids=revisions,
+                    return await blocking_io(native.search_bm25, sparse_query or search_query, revision_ids=revisions,
                                              limit=self._settings.knowledge_candidate_k)
                 except Exception as error:
                     logger.warning("knowledge.bm25.dense_fallback", extra={"error_type": type(error).__name__})
@@ -550,13 +570,13 @@ class KnowledgeExecutor:
             lexical_candidates = []
             candidate_additions = 0
             if self._settings.knowledge_hybrid_retrieval_enabled:
-                scoped = revision_ids is not None and 0 < len(revisions) <= 4
+                scoped = bool(revisions)
+                sparse_weight = self._settings.knowledge_rrf_sparse_weight * sparse_weight_multiplier(query)
                 with measurement("knowledge_lexical_ms"):
                     if native is not None:
                         documents = [document for document in catalog if document["revision_id"] in revisions]
                         lexical_candidates = [chunk for chunk in sparse_hits.result()
-                            if evidence_in_scope([chunk], documents) and len(chunk.content) >= self._settings.knowledge_min_chunk_chars
-                            and chunk.score >= self._settings.knowledge_min_score]
+                            if evidence_in_scope([chunk], documents) and len(chunk.content) >= self._settings.knowledge_min_chunk_chars]
                     else:
                         lexical_candidates = lexical_rank(search_query, candidates) if scoped else []
                 if lexical_candidates:
@@ -570,7 +590,7 @@ class KnowledgeExecutor:
                         limit=candidate_limit,
                         max_sparse_additions=self._settings.knowledge_hybrid_sparse_additions,
                         rrf_k=self._settings.knowledge_rrf_k,
-                        sparse_weight=self._settings.knowledge_rrf_sparse_weight,
+                        sparse_weight=sparse_weight,
                     )
                     fused = True
                     candidate_additions = max(0, len(candidates) - len(dense_fallback_candidates))
@@ -580,8 +600,8 @@ class KnowledgeExecutor:
                     "dense_candidates": len(dense_fallback_candidates), "candidate_count": len(candidates),
                     "lexical_candidates": len(lexical_candidates), "secondary_additions": candidate_additions,
                     "fusion": ("dense_native_bm25_union_rrf" if native is not None else "dense_lexical_union_rrf") if fused else "dense_only",
-                    "rrf_k": self._settings.knowledge_rrf_k, "sparse_weight": self._settings.knowledge_rrf_sparse_weight,
-                    "lexical_scope": "explicit_small_scope" if scoped else "skipped_unbounded_scope",
+                    "rrf_k": self._settings.knowledge_rrf_k, "sparse_weight": sparse_weight,
+                    "lexical_scope": "published_revisions" if scoped else "no_published_revisions",
                 })
             if self._settings.knowledge_governance_read_enabled and self._settings.knowledge_relations_enabled and candidates:
                 parents = {chunk.document_id: chunk.revision_id for chunk in candidates}

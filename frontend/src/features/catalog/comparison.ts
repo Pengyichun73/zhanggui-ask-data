@@ -7,7 +7,8 @@ export function scaledDecimal(value: unknown) {
 }
 
 export function requirementVerdict(condition: SpecFilter, spec?: CatalogSpecification) {
-  if (!spec || !spec.filterable || !spec.comparable || spec.quality !== 'known' || !spec.source_title || !spec.source_excerpt || condition.unit !== spec.canonical_unit) return '待核对'
+  if (!spec || !spec.filterable || !spec.comparable || spec.quality !== 'known' || !spec.source_title?.trim()
+    || !spec.source_excerpt?.trim() || !(spec.source_url || spec.source_document_sha256) || condition.unit !== spec.canonical_unit) return '待核对'
   let matches: boolean
   if (spec.value_type === 'number') {
     const actual = scaledDecimal(spec.value)

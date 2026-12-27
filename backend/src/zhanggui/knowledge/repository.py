@@ -173,12 +173,12 @@ class KnowledgeVectorStore:
         )
 
     @timed("knowledge_bm25_ms")
-    def search_bm25(self, query: str, vector: list[float], *, revision_ids: list[str], limit: int) -> list[KnowledgeChunk]:
-        if not self._ingestion or not query.strip() or not vector or not 0 < len(revision_ids) <= 4 or limit < 1:
+    def search_bm25(self, query: str, *, revision_ids: list[str], limit: int) -> list[KnowledgeChunk]:
+        if not self._ingestion or not query.strip() or not revision_ids or limit < 1:
             return []
         deadline = time.monotonic() + self._bm25_timeout
         expression = "revision_id in [" + ",".join(_quote(value) for value in revision_ids) + "]"
-        fields = ["chunk_id", "document_id", "revision_id", "content", "title", "parent_title", "item_name", "page_start", "page_end", "dense_vector"]
+        fields = ["chunk_id", "document_id", "revision_id", "content", "title", "parent_title", "item_name", "page_start", "page_end"]
         results = self.client.search(collection_name=self._bm25_collection, data=[query], anns_field="sparse_vector",
             filter=expression, limit=limit, output_fields=fields, search_params={"metric_type": "BM25", "params": {}},
             consistency_level="Strong", timeout=max(0.001, deadline - time.monotonic()))
@@ -194,22 +194,17 @@ class KnowledgeVectorStore:
             filter="(" + expression + ") and chunk_id in [" + ",".join(_quote(value) for value in identifiers) + "]",
             output_fields=fields, consistency_level="Strong", timeout=remaining)
         by_id = {(row["document_id"], row["revision_id"], row["chunk_id"]): row for row in current}
-        magnitude = math.sqrt(sum(value * value for value in vector))
         chunks = []
         for hit in hits:
             snapshot = hit.get("entity") or {}
             row = by_id.get((snapshot.get("document_id"), snapshot.get("revision_id"), snapshot.get("chunk_id")))
             if not row or any(row.get(field) != snapshot.get(field) for field in fields):
                 continue
-            dense = row.get("dense_vector") or []
-            norm = math.sqrt(sum(value * value for value in dense))
-            if len(dense) != len(vector) or not magnitude or not norm:
-                continue
-            cosine = sum(left * right for left, right in zip(dense, vector, strict=True)) / (magnitude * norm)
-            if not math.isfinite(cosine) or not row.get("document_id") or not row.get("content"):
+            score = hit.get("distance", 0.0)
+            if not math.isfinite(score) or not row.get("document_id") or not row.get("content"):
                 continue
             chunks.append(KnowledgeChunk(chunk_id=row["chunk_id"], content=row["content"], title=row.get("title") or "",
-                parent_title=row.get("parent_title") or "", item_name=row.get("item_name") or "", score=cosine,
+                parent_title=row.get("parent_title") or "", item_name=row.get("item_name") or "", score=score,
                 document_id=row["document_id"], revision_id=row["revision_id"], page_start=row.get("page_start"), page_end=row.get("page_end")))
         return chunks
 

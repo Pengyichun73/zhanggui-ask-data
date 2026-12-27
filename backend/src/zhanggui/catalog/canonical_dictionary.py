@@ -87,6 +87,9 @@ CANONICAL_DEFINITIONS: tuple[CanonicalAttrDef, ...] = (
         "材质", "主体材质", "材料", "面料", "面料与工艺", "橡胶材质", "丁腈橡胶", "NBR", "TPE", "天然橡胶",
         "拍框材质", "球皮材质", "骨架材质", "碳素", "主材质",
     )),
+    CanonicalAttrDef("product_type", "产品类型", "general", "text", None, (
+        "产品类型", "商品类型", "品类", "类型", "设备类型", "产品形态",
+    )),
     CanonicalAttrDef("print_resolution", "打印/扫描分辨率", "digital_pc", "text", "dpi", (
         "打印分辨率", "扫描分辨率", "打印/扫描分辨率", "打印速度", "复印速度", "DPI",
     )),
@@ -366,6 +369,7 @@ KEY_CONSOLIDATION_MAP: dict[str, str] = {
     "furniture_dimensions": "dimensions",
     "gear_material": "material",
     "furniture_material": "material",
+    "baby_product_type": "product_type",
 }
 
 

@@ -6,6 +6,7 @@ from zhanggui.knowledge.media_resolver import media_patch, MediaResolverService
 
 from zhanggui.catalog.blocks import card_item, validate_block
 from zhanggui.catalog.context import check_snapshot
+from zhanggui.catalog.quality import readable_specification
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.capability import KnowledgeExecutor, to_blocks
 from zhanggui.knowledge.scope import evidence_targets_in_scope
@@ -47,7 +48,7 @@ def comparison_answer(question, items):
     for item in items:
         lines = []
         for spec in mentioned_specifications(question, item['specifications']):
-            if not spec['comparable'] or spec['quality'] != 'known' or not spec.get('source_title'):
+            if not spec['comparable'] or readable_specification(spec)['quality'] != 'known' or spec['value'] is None:
                 value = '不适用' if spec['quality'] == 'not_applicable' else '待核对'
             else:
                 actual = spec['value']
@@ -75,6 +76,12 @@ def manual_question_for_item(question, item, items):
     scoped = re.sub(r"[，,。；;？?！!和与及]+", " ", scoped)
     scoped = re.sub(r"\s+", " ", scoped).strip()
     return f"{item['brand']} {item['model_code']} 手册：{scoped or '用户询问的接口信息'}"
+
+
+def product_manual_prompt(question, item):
+    return (f"当前商品已由用户选定：{item['brand']} {item['model_code']}。"
+            "仅核对该商品的适用资料；若证据只明确覆盖某个版本，按该版本条件表述，不推广到其他版本。"
+            f"\n用户问题：{question}")
 
 
 class CatalogExecutor:
@@ -121,8 +128,8 @@ class CatalogExecutor:
         assessments = {}
 
         def evaluate(item, question, selected, documents):
-            labels = [spec["label"] for spec in mentioned_specifications(question, item["specifications"])]
-            decision = assess(question, selected, documents, model_code=item["model_code"], labels=labels)
+            specifications = mentioned_specifications(question, item["specifications"])
+            decision = assess(question, selected, documents, model_code=item["model_code"], specifications=specifications)
             assessments[item["sku_id"]] = {**decision.summary(), "model_code": item["model_code"],
                 "sources": [{"number": index, "document_id": chunk.document_id, "revision_id": chunk.revision_id,
                              "chunk_id": chunk.chunk_id, "page": chunk.page_start}
@@ -166,7 +173,7 @@ class CatalogExecutor:
                     if any(chunk.relation_type for chunk in selected):
                         await self.knowledge.check_relations(selected)
                 result_guard = publication_guard
-                query = f'本次仅咨询目录型号 {item["brand"]} {item["model_code"]}。资料为适用范围依据，不证明未记载的功能或兼容性。\n用户问题：{payload["query"]}'
+                query = product_manual_prompt(payload["query"], item)
                 query += "\n" + decision.guidance()
                 if self.settings.knowledge_governance_read_enabled:
                     answer_blocks, fallback = await self.knowledge.answer_blocks(query, selected, context, guard=publication_guard, order=len(blocks), assessment=decision)
@@ -220,11 +227,7 @@ class CatalogExecutor:
 
                     scope_guards.append(item_guard)
 
-                    query = (
-                        f"本次仅咨询目录型号 {item['brand']} {item['model_code']}。"
-                        "资料为适用范围依据，不证明未记载的功能或兼容性。\n"
-                        f"用户问题：{target_question}"
-                    )
+                    query = product_manual_prompt(target_question, item)
                     query += "\n" + decision.guidance()
                     if self.settings.knowledge_governance_read_enabled:
                         answer_blocks, fallback = await self.knowledge.answer_blocks(
