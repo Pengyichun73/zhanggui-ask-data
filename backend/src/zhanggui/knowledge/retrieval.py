@@ -34,7 +34,33 @@ def technical_query_terms(query: str) -> str:
 
 def sparse_weight_multiplier(query: str) -> float:
     technical_identifier = re.search(r"\b[A-Z][A-Z0-9.-]{1,11}\b", query)
-    return 1.5 if model_codes(query) or technical_identifier else 1.0
+    if model_codes(query) or technical_identifier:
+        return 1.5
+    if re.search(r"\d+(?:\.\d+)?\s*(?:[kmg]?hz|[tgmk]?bps|[kmg]?b|[cm]?m|kg|g|w|寸|兆|克|毫米|个|口)(?![a-z])", query, re.I):
+        return 1.35
+    return 1.2 if technical_query_terms(query) else 1.0
+
+
+def section_context(selected, candidates, limit, budget):
+    result = list(selected)
+    remaining = budget - sum(len(chunk.content) + 2 for chunk in selected)
+    seen = {chunk_key(chunk) for chunk in selected}
+    for anchor in selected:
+        if len(result) >= limit:
+            break
+        if not (anchor.document_id and anchor.revision_id and anchor.parent_title and anchor.page_start) or anchor.relation_type:
+            continue
+        for sibling in candidates:
+            if (chunk_key(sibling) in seen or sibling.relation_type or not sibling.page_start
+                    or (anchor.document_id, anchor.revision_id, anchor.parent_title) !=
+                    (sibling.document_id, sibling.revision_id, sibling.parent_title)
+                    or abs(anchor.page_start - sibling.page_start) > 1 or len(sibling.content) + 2 > remaining):
+                continue
+            result.append(sibling)
+            remaining -= len(sibling.content) + 2
+            seen.add(chunk_key(sibling))
+            break
+    return result
 
 
 def lexical_terms(query: str) -> list[str]:

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
+import io
 import logging
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -17,14 +18,14 @@ from zhanggui.catalog.models import DocumentLink, Sku, SpecAttribute, SpecEviden
 from zhanggui.catalog.schemas import vendor_url
 from zhanggui.catalog.quality import located_specification, published_spec_links, readable_document
 from zhanggui.core.errors import PlatformError
-from zhanggui.knowledge.ingestion.artifacts import source_path
+from zhanggui.knowledge.figures import read_asset
+from zhanggui.knowledge.ingestion.models import KnowledgeFigureAsset
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
-from zhanggui.knowledge.originals import ORIGINAL_HEADERS
+from zhanggui.knowledge.originals import ORIGINAL_HEADERS, open_original
 from zhanggui.storage.models import PlatformRun
 
 logger = logging.getLogger(__name__)
 
-_PAGE_LOCKS: dict[tuple[str, str, int], asyncio.Lock] = {}
 _TICKET_TTL_SECONDS = 300
 
 
@@ -35,14 +36,14 @@ class CatalogEvidencePreviewRequest(BaseModel):
     prefer_format: Literal["page_image", "pdf_stream"] = "page_image"
 
 
-def _signing_secret(settings: Any) -> bytes:
+def _signing_secret(settings: Any) -> bytes | None:
     for attr in ("knowledge_figures_secret_key", "app_auth_secret", "jwt_secret"):
         val = getattr(settings, attr, None)
         if val is not None:
             raw = val.get_secret_value() if hasattr(val, "get_secret_value") else str(val)
             if raw:
                 return raw.encode("utf-8")
-    return b"zhanggui-catalog-evidence-fallback-key"
+    return None
 
 
 def catalog_page_signature(
@@ -54,7 +55,10 @@ def catalog_page_signature(
     expires: int,
 ) -> str:
     msg = f"catalog-evidence-page-v1\n{document_id}\n{revision_id}\n{page}\n{owner_id}\n{expires}".encode("utf-8")
-    return hmac.digest(_signing_secret(settings), msg, "sha256").hex()
+    secret = _signing_secret(settings)
+    if not secret:
+        raise PlatformError("EVIDENCE_RENDER_UNAVAILABLE", "仅可查看摘录。", 503)
+    return hmac.digest(secret, msg, "sha256").hex()
 
 
 def verify_page_signature(
@@ -141,7 +145,7 @@ async def resolve_document_access(
     doc_id = link.document_id if link else None
     sha = doc_sha256 or (link.source_document_sha256 if link else None)
 
-    if scope == "restricted":
+    if not confirmed or not doc_id or scope == "restricted" or not settings.knowledge_original_enabled or not _signing_secret(settings):
         return {
             "archive_state": "restricted_or_unlinked",
             "original_available": False,
@@ -152,7 +156,8 @@ async def resolve_document_access(
         }
 
     published = await _find_published_doc(session, doc_id, sha)
-    if published is None:
+    if (published is None or published[0].id != doc_id or published[1].id != link.revision_id
+            or (sha and sha != published[0].sha256)):
         return {
             "archive_state": "unlinked" if not doc_id else "linked_unchecked",
             "original_available": False,
@@ -183,7 +188,7 @@ async def resolve_document_access(
             for v in getattr(settings, "knowledge_original_allowed_owners", "").split(",")
             if v.strip()
         }
-        if owner_id in allowed_owners or await _owner_has_doc_citation(session, owner_id, doc.id, rev.id):
+        if owner_id in allowed_owners or (settings.knowledge_original_allow_authenticated and await _owner_has_doc_citation(session, owner_id, doc.id, rev.id)):
             return {
                 "archive_state": "archived_authorized",
                 "original_available": True,
@@ -296,7 +301,9 @@ async def build_evidence_preview(
         )
         if matched_link is None:
             raise PlatformError("CATALOG_SPEC_NOT_FOUND", "所选资料不属于当前商品或规格。", 404)
-    if matched_link is None and links:
+    if matched_link is None:
+        if len(links) != 1:
+            raise PlatformError("CATALOG_SPEC_NOT_FOUND", "请指定当前商品的明确资料。", 404)
         matched_link = links[0]
 
     doc_sha = (
@@ -310,7 +317,7 @@ async def build_evidence_preview(
         raise PlatformError("INVALID_PREVIEW_PAGE", "请求页码超出文档总页数。", 422)
 
     anchors: list[SpecEvidenceAnchor] = []
-    if spec_val is not None:
+    if spec_val is not None and access["original_available"]:
         anchors = list(
             (
                 await session.scalars(
@@ -319,6 +326,8 @@ async def build_evidence_preview(
                         SpecEvidenceAnchor.sku_id == sku_id,
                         SpecEvidenceAnchor.attribute_id == spec_val.attribute_id,
                         SpecEvidenceAnchor.page_number == target_page,
+                        SpecEvidenceAnchor.document_sha256 == access["sha256"],
+                        SpecEvidenceAnchor.revision_id == access["revision_id"],
                     )
                     .order_by(SpecEvidenceAnchor.id)
                 )
@@ -365,7 +374,7 @@ async def build_evidence_preview(
         }
         for sv, sa in all_specs
         if (doc_sha and sv.source_document_sha256 == doc_sha)
-        or (not sv.source_document_sha256 and matched_link and sv.source_url == matched_link.source_url)
+        or (not sv.source_document_sha256 and sv.source_url and sv.source_url == matched_link.source_url)
     ][:30]
 
     official_url = (
@@ -376,16 +385,21 @@ async def build_evidence_preview(
 
     if access["original_available"] and access["document_id"] and access["revision_id"]:
         expires = int(time.time()) + _TICKET_TTL_SECONDS
-        sig = catalog_page_signature(
-            settings,
-            access["document_id"],
-            access["revision_id"],
-            target_page,
-            owner_id,
-            expires,
-        )
-        qs = urlencode({"rev": access["revision_id"], "expires": expires, "sig": sig})
-        signed_url = f"/api/v1/catalog/evidence-pages/{access['document_id']}/{target_page}/content?{qs}"
+        def media_url(figure=""):
+            scope = json.dumps([owner_id, matched_link.id, sku_id, payload.attribute_id or "", figure])
+            sig = catalog_page_signature(settings, access["document_id"], access["revision_id"], target_page, scope, expires)
+            qs = urlencode({"rev": access["revision_id"], "expires": expires, "sig": sig,
+                            "link": matched_link.id, "sku": sku_id, "attr": payload.attribute_id or "", "figure": figure})
+            return f"/api/v1/catalog/evidence-pages/{access['document_id']}/{target_page}/content?{qs}"
+
+        signed_url = media_url()
+        figures = []
+        if settings.knowledge_figures_enabled:
+            assets = await session.scalars(select(KnowledgeFigureAsset).where(
+                KnowledgeFigureAsset.document_id == access['document_id'], KnowledgeFigureAsset.revision_id == access['revision_id'],
+                KnowledgeFigureAsset.page_number == target_page, KnowledgeFigureAsset.status == 'active'
+            ).order_by(KnowledgeFigureAsset.figure_index).limit(6))
+            figures = [dict(caption=asset.caption, page=target_page, signed_url=media_url(asset.id)) for asset in assets]
         anchor_mode = "bbox" if highlights else "page_text"
         degrade_reason = None if highlights else "BBOX_UNAVAILABLE"
         return {
@@ -394,6 +408,7 @@ async def build_evidence_preview(
             "attribute_label": spec_attr.label if spec_attr else None,
             "extracted_value": _format_spec_value(spec_attr, spec_val) if spec_attr and spec_val else None,
             "preview_mode": "page_image",
+            "figures": figures,
             "anchor_mode": anchor_mode,
             "original_available": True,
             "degrade_reason": degrade_reason,
@@ -446,29 +461,21 @@ async def build_evidence_preview(
     }
 
 
-def _render_pdf_page_to_webp(pdf_path: Path, page_number: int, output_path: Path) -> bytes:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    if output_path.is_file():
-        return output_path.read_bytes()
-    try:
-        import pypdfium2 as pdfium  # type: ignore
-
-        pdf = pdfium.PdfDocument(str(pdf_path))
+def _render_pdf_page_to_webp(settings, document_id, page_number):
+    import pypdfium2 as pdfium
+    stream, _ = open_original(settings.knowledge_original_dir, document_id, settings.knowledge_original_max_bytes)
+    with stream:
+        pdf = pdfium.PdfDocument(stream)
         try:
-            if page_number < 1 or page_number > len(pdf):
+            if not 1 <= page_number <= len(pdf):
                 raise PlatformError("INVALID_PREVIEW_PAGE", "请求页码超出文档总页数。", 422)
             page = pdf[page_number - 1]
-            bitmap = page.render(scale=2.0)
-            pil_image = bitmap.to_pil()
-            pil_image.save(str(output_path), format="WEBP", quality=82)
-            return output_path.read_bytes()
+            scale = min(2.0, 2400 / max(page.get_size()))
+            output = io.BytesIO()
+            page.render(scale=scale).to_pil().save(output, format="WEBP", quality=82)
+            return output.getvalue()
         finally:
             pdf.close()
-    except PlatformError:
-        raise
-    except Exception as exc:
-        logger.warning("evidence page render unavailable for %s p%s: %s", pdf_path, page_number, exc)
-        raise PlatformError("EVIDENCE_RENDER_UNAVAILABLE", "底层页图渲染服务暂不可用，请切换 OCR 文本视图。", 503) from None
 
 
 async def read_evidence_page_content(
@@ -480,44 +487,35 @@ async def read_evidence_page_content(
     rev: str,
     expires: int,
     sig: str,
-    original_gate: asyncio.Semaphore | None = None,
+    *, link: str, sku: str, attr: str, figure: str, original_gate: asyncio.Semaphore,
 ) -> tuple[bytes, dict[str, str]]:
-    verify_page_signature(settings, document_id, rev, page, owner_id, expires, sig)
-
-    # TOCTOU re-check: must still be public_catalog confirmed OR owner authorized
-    public_link = await session.scalar(
-        select(DocumentLink).where(
-            DocumentLink.confirmed.is_(True),
-            DocumentLink.access_scope == "public_catalog",
-            (DocumentLink.document_id == document_id) | (DocumentLink.source_document_sha256 == document_id),
-        )
-    )
-    if public_link is None:
-        allowed_owners = {
-            v.strip()
-            for v in getattr(settings, "knowledge_original_allowed_owners", "").split(",")
-            if v.strip()
-        }
-        if owner_id not in allowed_owners and not await _owner_has_doc_citation(session, owner_id, document_id, rev):
-            raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "原件访问权限已变化。", 403)
-
-    pdf_file = source_path(settings, document_id, rev)
-    if not pdf_file.is_file():
-        raise PlatformError("EVIDENCE_RENDER_UNAVAILABLE", "归档原件暂不可读，请查看摘录与官网出处。", 503)
-
-    cache_dir = Path(getattr(settings, "knowledge_ingest_root", "tmp")) / "evidence-pages" / document_id / rev
-    output_path = cache_dir / f"p{page}_144dpi.webp"
-
-    lock_key = (document_id, rev, page)
-    lock = _PAGE_LOCKS.setdefault(lock_key, asyncio.Lock())
-    async with lock:
-        if original_gate is not None:
-            try:
-                async with asyncio.timeout(5):
-                    async with original_gate:
-                        data = await asyncio.to_thread(_render_pdf_page_to_webp, pdf_file, page, output_path)
-            except TimeoutError:
-                raise PlatformError("ORIGINAL_BUSY", "原件渲染繁忙，请稍候重试。", 429) from None
-        else:
-            data = await asyncio.to_thread(_render_pdf_page_to_webp, pdf_file, page, output_path)
-    return data, ORIGINAL_HEADERS
+    scope = json.dumps([owner_id, link, sku, attr, figure])
+    verify_page_signature(settings, document_id, rev, page, scope, expires, sig)
+    current = await session.scalar(select(DocumentLink).where(DocumentLink.sku_id == sku, DocumentLink.id == link,
+        DocumentLink.document_id == document_id, DocumentLink.revision_id == rev))
+    if current and attr:
+        current = current if await session.scalar(select(SpecValue.attribute_id).where(
+            SpecValue.sku_id == sku, SpecValue.attribute_id == attr, *located_specification(),
+            exists(published_spec_links().where(DocumentLink.id == link)))) else None
+    if not current or not (await resolve_document_access(session, settings, owner_id, current))["original_available"]:
+        raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "资料关联或访问权限已变化。", 403)
+    try:
+        async with asyncio.timeout(15):
+            async with original_gate or asyncio.Semaphore(1):
+                if figure:
+                    asset = await session.scalar(select(KnowledgeFigureAsset).where(
+                        KnowledgeFigureAsset.id == figure, KnowledgeFigureAsset.document_id == document_id,
+                        KnowledgeFigureAsset.revision_id == rev, KnowledgeFigureAsset.page_number == page,
+                        KnowledgeFigureAsset.status == 'active'))
+                    if not asset or not settings.knowledge_figures_enabled:
+                        raise PlatformError("RESOURCE_NOT_FOUND", "图示已不可用。", 404)
+                    data = await asyncio.to_thread(read_asset, settings, asset)
+                    return data, {**ORIGINAL_HEADERS, "Content-Type": asset.mime_type}
+                data = await asyncio.to_thread(_render_pdf_page_to_webp, settings, document_id, page)
+                return data, ORIGINAL_HEADERS
+    except PlatformError:
+        raise
+    except TimeoutError:
+        raise PlatformError("ORIGINAL_BUSY", "原件渲染繁忙，请稍候重试。", 429) from None
+    except Exception:
+        raise PlatformError("EVIDENCE_RENDER_UNAVAILABLE", "页图暂不可用，请查看摘录。", 503) from None

@@ -125,6 +125,7 @@ def compare_sku_details(details: list[dict[str, Any]]) -> dict[str, Any]:
             for item in details
         ]
         status = "same"
+        specs = [spec if spec and spec.get('evidence_status') != 'contextual' else None for spec in specs]
         if any(not s or s.get("quality") != "known" for s in specs):
             status = "incomplete"
         elif any(

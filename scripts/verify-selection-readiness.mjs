@@ -39,7 +39,7 @@ try {
   assert.equal(await api.detailFingerprint(imageOnly), fingerprint);
   assert.deepEqual(api.changedFacts(facts, await api.decisionFacts(imageOnly)), []);
   const updated = structuredClone(detail);
-  updated.specifications[0].quality = 'known'; updated.specifications[0].value = true;
+  Object.assign(updated.specifications[0], { quality: 'known', evidence_origin: 'published_document', evidence_status: 'verified' }); updated.specifications[0].value = true;
   const changes = api.changedFacts(facts, await api.decisionFacts(updated));
   assert.deepEqual(changes.map(item => item.key), ['spec:mimo']);
   const sourceChanged = structuredClone(detail);
@@ -62,13 +62,33 @@ try {
   const required = [{ ...input.requirements[0], priority: 'required' }];
   assert.deepEqual(api.rankSelection(required, [detail, known]).map(row => row.eligible), [true, false]);
   assert.equal(api.rankSelection(required, [detail]).some(row => row.eligible), false);
+  const excluded = [{ ...required[0], priority: 'excluded' }];
+  const allowed = structuredClone(known);
+  allowed.specifications[0].value = false;
+  assert.deepEqual(api.rankSelection(excluded, [detail, known, allowed]).map(row => row.eligible), [true, false, false]);
+  assert.throws(() => api.savePlan({ ...input, requirements: required }, [detail]), /证据不足/);
+  assert.throws(() => api.savePlan({ ...input, requirements: excluded }, [detail]), /证据不足/);
+  const preferences = [5, 3, 3].map((weight, index) => ({ ...input.requirements[0], weight,
+    condition: { ...condition, attribute_id: `feature-${index}` } }));
+  const options = [[true, false, false], [false, true, true]].map((flags, index) => ({ ...known,
+    sku_id: `option-${index}`, specifications: flags.map((value, position) => ({ ...known.specifications[0],
+      id: `feature-${position}`, value })) }));
+  for (const [method, winner, score] of [['equal', 1, 2/3], ['weighted', 1, 6/11], ['topsis', 0, 5/(5+Math.sqrt(18))]]) {
+    const ranked = api.rankSelection(preferences, options, method);
+    assert.equal(ranked[0].detail.sku_id, `option-${winner}`);
+    assert.ok(Math.abs(ranked[0].score - score) < 1e-10);
+    assert.deepEqual(api.rankSelection(preferences, [...options].reverse(), method), ranked);
+  }
+  const weightedPlan = api.savePlan({ ...input, requirements: preferences });
+  assert.deepEqual(api.readPlan(weightedPlan).requirements, preferences);
+  assert.equal(api.readPlan(weightedPlan).algorithm, 'weighted-binary-v1');
   assert.deepEqual(api.readPlan(first).candidates, input.candidates);
   const second = api.savePlan({ ...input, parent: first, reason: '核对后另存版本' });
   assert.notEqual(first, second);
   assert.equal(api.readPlan(second).parent, first);
   assert.equal(api.readPlan(first).reason, input.reason);
   values['zhanggui.selection-plan.v1.invalid'] = 'invalid';
-  assert.equal(api.listPlans().plans.length, 2);
+  assert.equal(api.listPlans().plans.length, 3);
   assert.equal(api.listPlans().unreadable, 1);
   api.setStorageAccount('customer-a');
   const scoped = api.savePlan(input);

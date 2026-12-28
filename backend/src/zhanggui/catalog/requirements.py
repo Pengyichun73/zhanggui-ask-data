@@ -18,7 +18,7 @@ class RequirementRequest(StrictModel):
 
 class Requirement(StrictModel):
     quote: str = Field(min_length=1, max_length=1000)
-    priority: Literal['required', 'preferred', 'review']
+    priority: Literal['required', 'excluded', 'preferred', 'review']
     condition: SpecFilter | None = None
 
     @field_validator('condition', mode='before')
@@ -60,6 +60,12 @@ def usable(condition, attribute):
 def grounded_priority(description, start, quote, proposed):
     prefix = re.split(r'[，,。；;\n]', description[:start])[-1]
     text = prefix + quote
+    if re.search(r'排除|不要|不得|不考虑|不能包含|不接受', text):
+        if proposed == 'excluded' and re.match(r'^(排除|不要|不得|不考虑|不能包含|不接受)', quote) and not re.search(r'[,，。;；]|不支持|不含|没有', quote):
+            return 'excluded'
+        return 'review'
+    if proposed == 'excluded':
+        return 'review'
     required = bool(re.search(r'必须|务必|一定要|必需|硬性要求', text))
     preferred = bool(re.search(r'最好|优先|尽量|优选|倾向', text))
     if required and preferred:
@@ -119,7 +125,8 @@ async def classify_requirement_category(settings, description, categories, domai
 
 async def extract_requirements(settings, description, attributes, brands=()):
     prompt = ('把商品用途整理成JSON草稿，返回 {"items":[{"quote":"逐字原文",'
-              '"priority":"required|preferred|review","condition":null}]}。按原文顺序逐项拆分并覆盖所有要求。'
+              '"priority":"required|excluded|preferred|review","condition":null}]}。按原文顺序逐项拆分并覆盖所有要求。'
+              '明确排除时使用excluded，摘录须包含排除词，条件描述被排除的值，不取反。双重否定用review。'
               '仅对明确要求使用required，最好、优先使用preferred；含糊、缺单位、无对应属性的要求用review和null。'
               'condition仅可使用给出的属性，格式为 {"attribute_id":"…","operator":"eq|gte|lte",'
               '"value":布尔值或字符串,"unit":规范单位或null}。数字使用十进制字符串，不换算单位。'

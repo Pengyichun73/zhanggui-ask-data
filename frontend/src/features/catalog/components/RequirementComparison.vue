@@ -23,10 +23,10 @@ const requirements = computed(() => {
 <template>
   <section v-if="requirements.length" class="section-card" aria-label="按选型需求对比"><h2>按本次需求看</h2>
     <article v-for="(row, index) in requirements" :key="index" class="requirement-comparison">
-      <h3>{{ {required:'必需', preferred:'偏好', review:'待核对'}[row.item.priority] }} · {{ row.item.quote }}</h3>
+      <h3>{{ {required:'必需', excluded:'排除', preferred:'偏好', review:'待核对'}[row.item.priority] }} · {{ row.item.quote }}</h3>
       <p v-if="row.target">{{ row.target }}</p>
       <div v-if="row.values.length" class="requirement-models"><div v-for="cell in row.values" :key="cell.model.sku_id">
-        <strong>{{ cell.model.model_code }}</strong><p>{{ cell.verdict }} · {{ cell.spec ? specLabel(cell.spec) : '暂无登记值' }}</p>
+        <strong>{{ cell.model.model_code }}</strong><p>{{ row.item.priority === 'excluded' && cell.verdict !== '待核对' ? (cell.verdict === '满足' ? '命中排除条件' : '未命中排除条件') : cell.verdict }} · {{ cell.spec ? specLabel(cell.spec) : '暂无登记值' }}</p>
         <details v-if="cell.spec?.source_title" class="excerpt-details"><summary>资料依据</summary><p>{{ cell.spec.source_title }}<template v-if="cell.spec.page_start"> · PDF 第 {{ cell.spec.page_start }} 页</template></p><blockquote>{{ cell.spec.source_excerpt }}</blockquote><a v-if="cell.spec.source_url" :href="cell.spec.source_url" target="_blank" rel="noopener noreferrer">查看厂商出处 ↗</a></details>
       </div></div><p v-else>此项保留为待核对要求。</p>
     </article>

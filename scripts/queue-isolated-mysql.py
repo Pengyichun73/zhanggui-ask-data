@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--api-container", default="zhanggui-offline-api-1")
     parser.add_argument("--cases", default="")
     parser.add_argument("--working-tree-repository", action="store_true")
-    parser.add_argument("--scenario-script", choices=("queue-mysql-scenarios.py", "queue-remaining-scenarios.py"),
+    parser.add_argument("--scenario-script", choices=("queue-mysql-scenarios.py", "queue-remaining-scenarios.py", "catalog-mysql-scenarios.py"),
                         default="queue-mysql-scenarios.py")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -54,6 +54,18 @@ def main():
                 raise RuntimeError("Isolated MySQL readiness timeout")
             time.sleep(1)
         source = Path(__file__).with_name(args.scenario_script).read_text(encoding="utf-8")
+        if args.scenario_script == 'catalog-mysql-scenarios.py':
+            import io
+            import tarfile
+            archive = io.BytesIO()
+            src = Path(__file__).resolve().parents[1] / 'backend/src'
+            with tarfile.open(fileobj=archive, mode='w') as bundle:
+                for path in sorted((src / 'zhanggui').rglob('*.py')):
+                    bundle.add(path, arcname=path.relative_to(src).as_posix())
+            report['source_sha256'] = hashlib.sha256(archive.getvalue()).hexdigest()
+            source = ('import tempfile,tarfile,io,sys\nwith tempfile.TemporaryDirectory() as folder:\n'
+                      f'    tarfile.open(fileobj=io.BytesIO({archive.getvalue()!r})).extractall(folder, filter="data")\n'
+                      '    sys.path.insert(0,folder)\n    exec(' + repr(source) + ')\n')
         if args.working_tree_repository:
             repository_path = Path(__file__).resolve().parents[1] / "backend/src/zhanggui/storage/repository.py"
             repository_source = repository_path.read_text(encoding="utf-8")
@@ -71,7 +83,7 @@ def main():
                 candidate = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            expected_schema = {"queue-mysql-scenarios.py": "queue-mysql-acceptance.v1",
+            expected_schema = {"catalog-mysql-scenarios.py": "catalog-mysql-acceptance.v1", "queue-mysql-scenarios.py": "queue-mysql-acceptance.v1",
                                "queue-remaining-scenarios.py": "queue-remaining-acceptance.v1"}[args.scenario_script]
             if candidate.get("schema_version") == expected_schema:
                 report["acceptance"] = candidate

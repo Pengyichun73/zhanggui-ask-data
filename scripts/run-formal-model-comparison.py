@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
+import runpy
 import time
 import uuid
 from pathlib import Path
@@ -12,16 +14,18 @@ from pathlib import Path
 from sqlalchemy import select
 
 from zhanggui.api.app import create_app
+from zhanggui.catalog.service import CatalogService
 from zhanggui.catalog.models import Sku
-from zhanggui.knowledge.capability import KnowledgeExecutor
+from zhanggui.knowledge.capability import KnowledgeExecutor, _truncate_context
 from zhanggui.knowledge.repository import KnowledgeVectorStore
 from zhanggui.knowledge.sufficiency import assess, citation_numbers
 from zhanggui.unified.repository import ScopeRepository
 
 
+hybrid = runpy.run_path(str(Path(__file__).with_name('run-thesis-hybrid-ablation.py')))
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = Path(os.environ.get("FORMAL_DATASET", str(ROOT / "evaluation/thesis/formal-comparison-v2.json")))
-OUTPUT = Path(os.environ.get("FORMAL_MODEL_OUTPUT", str(ROOT / ".deploy/p11-formal-model/runs.json")))
+OUTPUT = Path(os.environ.get("FORMAL_MODEL_OUTPUT", str(ROOT / ".deploy/p32-formal-model/runs.json")))
 
 
 def load_existing() -> dict:
@@ -39,6 +43,81 @@ def write_report(report: dict) -> None:
 
 def stable_run_id(case_id: str, arm: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"zhanggui-formal-v2:{case_id}:{arm}"))
+
+
+async def scoped_comparison(row, case, executor, store, catalog, scopes, details, scope_repo):
+    items = [details[key] for key in row['selectors']]
+    row['items'] = []
+    row['evidence'] = []
+    row['citations'] = []
+    answers = []
+    for item in items:
+        sku = item['sku_id']
+        question = hybrid['manual_question_for_item'](case['question'], item, items)
+        allowed = {(doc['document_id'], doc['revision_id']) for doc in scopes[sku]['documents']}
+        docs = [doc for doc in catalog if (doc['document_id'], doc['revision_id']) in allowed]
+        part = dict(sku_id=sku, question=question, status='short_circuit', evidence=[], citation_checks=[])
+        row['items'].append(part)
+        hits = []
+        if docs:
+            part['diagnostics'] = await hybrid['retrieve'](executor, store, {**case, 'question': question},
+                                                           'E', docs, allowed, {}, selected=hits)
+            if part['diagnostics']['status'] == 'failed':
+                raise RuntimeError('retrieval failed')
+        hits = _truncate_context(hits, executor._settings.knowledge_max_context_chars)
+        decision = assess(question, hits, docs, model_code=item['model_code'],
+                          specifications=hybrid['mentioned_specifications'](question, item['specifications']))
+        part['assessment'] = decision.summary()
+        offset = len(row['evidence'])
+        for number, hit in enumerate(hits, 1):
+            source = dict(hybrid['source'](hit), number=number, excerpt=hybrid['redact'](hit.content))
+            part['evidence'].append(source)
+            row['evidence'].append({**source, 'number': offset + number, 'sku_id': sku})
+        if decision.status not in {'supported', 'partially_supported'}:
+            answers.append(f"{item['model_code']}：未取得足够的适用证据。")
+            continue
+
+        async def guard():
+            settings = executor._settings
+            current = await scope_repo.catalog_knowledge_scope(sku, settings.knowledge_ingest_collection,
+                                                               settings.knowledge_embedding_model)
+            if current != scopes[sku] or not hybrid['evidence_targets_in_scope'](hits, await executor.catalog()):
+                raise hybrid['PlatformError']('KNOWLEDGE_SCOPE_CHANGED', 'Publication changed', 409)
+            await executor.check_relations(hits)
+
+        trace = hybrid['CitationTrace']()
+        logger = logging.getLogger('zhanggui.knowledge.capability')
+        previous_level = logger.level
+        logger.setLevel(logging.INFO)
+        logger.addHandler(trace)
+        try:
+            answer, fallback = await executor.answer_with_fallback(
+                hybrid['product_manual_prompt'](question, item), hits, guard=guard,
+                task_guidance=decision.guidance(), assessment=decision)
+            await guard()
+        finally:
+            logger.removeHandler(trace)
+            logger.setLevel(previous_level)
+            part['citation_checks'] = trace.attempts
+        part.update(status='model_answer', answer_kind='extractive_fallback' if fallback else 'model',
+                    answer=hybrid['redact'](answer))
+        cited = set(citation_numbers(answer))
+        for source in part['evidence']:
+            if source['number'] in cited:
+                row['citations'].append(dict(source, id=source['chunk_id'], number=offset + source['number'], sku_id=sku))
+        answers.append(f"{item['model_code']}：" + renumber(part['answer'], offset))
+    kinds = {part['answer_kind'] for part in row['items'] if 'answer_kind' in part}
+    if not kinds:
+        row.update(status='short_circuit', reason='insufficient')
+    else:
+        row.update(status='model_answer', answer_kind=next(iter(kinds)) if len(kinds) == 1 else 'mixed',
+                   answer='\n'.join(answers))
+
+
+def renumber(answer, offset):
+    import re
+    return re.sub(r'(\[\d+\]|【\d+】|［\d+］)',
+                  lambda match: match[0][0] + str(int(match[0][1:-1]) + offset) + match[0][-1], answer)
 
 
 async def main() -> None:
@@ -73,21 +152,34 @@ async def main() -> None:
                     selector, settings.knowledge_ingest_collection, settings.knowledge_embedding_model
                 )
 
+    async with app.state.session_factory() as session:
+        details = {sku: await CatalogService(session).get_sku(sku) for sku in scopes_by_selector}
+    fingerprint = hashlib.sha256(dataset_bytes)
+    for path in sorted((ROOT / 'src/zhanggui').rglob('*.py')) + [Path(__file__), Path(__file__).with_name('run-thesis-hybrid-ablation.py')]:
+        fingerprint.update(path.read_bytes())
+    config = {name: getattr(settings, name) for name in ('knowledge_embedding_model', 'knowledge_llm_model', 'llm_model',
+        'rerank_model', 'knowledge_rrf_k', 'knowledge_rrf_sparse_weight', 'knowledge_candidate_k', 'knowledge_top_k',
+        'knowledge_max_context_chars', 'knowledge_min_score', 'knowledge_hybrid_sparse_additions', 'inference_timeout_seconds')}
+    fingerprint.update(json.dumps([config, published, scopes_by_selector, sku_models, details], sort_keys=True, default=str).encode())
+    batch = fingerprint.hexdigest()
+    if existing and report.get('snapshot') != batch:
+        raise RuntimeError('Cannot resume with a different dataset, source or scope')
+    report.update(snapshot=batch, config=config, snapshot_verified=False, dataset_sha256=hashlib.sha256(dataset_bytes).hexdigest())
     store = KnowledgeVectorStore(settings, ingestion=True)
     try:
-        for case in dataset["cases"]:
+        for index, case in enumerate(dataset["cases"]):
             selectors = [value for value in (case.get("product_selector"), case.get("comparison_selector")) if value]
             allowed = {(doc["document_id"], doc["revision_id"])
                        for selector in selectors for doc in scopes_by_selector[selector]["documents"]}
             selected_revisions = sorted({revision for _, revision in allowed})
             model_code = sku_models.get(case.get("product_selector"), "")
-            for arm in ("unconstrained", "constrained"):
+            for arm in ("unconstrained", "constrained")[::1 if index % 2 == 0 else -1]:
                 key = (case["id"], arm)
                 if key in existing:
                     continue
                 started = time.perf_counter()
                 row = {
-                    "run_id": stable_run_id(case["id"], arm),
+                    "run_id": stable_run_id(case["id"], batch + arm),
                     "case_id": case["id"],
                     "group": case["group"],
                     "arm": arm,
@@ -98,12 +190,22 @@ async def main() -> None:
                 }
                 try:
                     revisions = published if arm == "unconstrained" else selected_revisions
-                    if not revisions:
+                    if arm == 'constrained' and len(selectors) > 1:
+                        await scoped_comparison(row, case, executor, store, catalog, scopes_by_selector, details, scopes)
+                    elif not revisions:
                         row["status"] = "short_circuit"
                         row["reason"] = "no_current_product_scope"
                     else:
-                        vector = await executor._embed(case["question"])
-                        hits = await asyncio.to_thread(store.search, vector, limit=5, revision_ids=revisions)
+                        documents = [doc for doc in catalog if doc['revision_id'] in revisions]
+                        hits = []
+                        diagnostics = await hybrid['retrieve'](executor, store, case, 'D' if arm == 'unconstrained' else 'E',
+                                                              documents, allowed, {}, selected=hits)
+                        row['diagnostics'] = diagnostics
+                        if diagnostics['status'] == 'failed':
+                            raise RuntimeError('retrieval failed')
+                        hits = _truncate_context(hits, settings.knowledge_max_context_chars)
+                        row['evidence'] = [dict(hybrid['source'](hit), number=number, excerpt=hybrid['redact'](hit.content))
+                                           for number, hit in enumerate(hits, 1)]
                         row["retrieval"] = {
                             "count": len(hits),
                             "documents": [{
@@ -124,23 +226,33 @@ async def main() -> None:
                             documents = catalog if arm == "unconstrained" else [
                                 doc for doc in catalog if (doc["document_id"], doc["revision_id"]) in allowed
                             ]
-                            assessment = assess(case["question"], hits, documents, model_code=model_code) if arm == "constrained" else None
+                            assessment = assess(case["question"], hits, documents, model_code=model_code if len(selectors) == 1 else "") if arm == "constrained" else None
                             if assessment and assessment.status in {"insufficient", "withheld", "ambiguous"}:
                                 row["status"] = "short_circuit"
                                 row["reason"] = assessment.status
                                 row["assessment"] = assessment.summary()
                             else:
                                 guidance = assessment.guidance() if assessment else ""
-                                answer, fallback = await executor.answer_with_fallback(
-                                    case["question"], hits, guard=None, task_guidance=guidance, assessment=assessment
-                                )
+                                trace = hybrid['CitationTrace']()
+                                logger = logging.getLogger('zhanggui.knowledge.capability')
+                                previous_level = logger.level
+                                logger.setLevel(logging.INFO)
+                                logger.addHandler(trace)
+                                try:
+                                    answer, fallback = await executor.answer_with_fallback(
+                                        case["question"], hits, guard=None, task_guidance=guidance, assessment=assessment
+                                    )
+                                finally:
+                                    logger.removeHandler(trace)
+                                    logger.setLevel(previous_level)
+                                    row['citation_checks'] = trace.attempts
                                 row["status"] = "model_answer"
                                 row["answer_kind"] = "extractive_fallback" if fallback else "model"
-                                row["answer"] = answer
+                                row["answer"] = hybrid["redact"](answer)
                                 row["assessment"] = assessment.summary() if assessment else None
                                 cited = set(citation_numbers(answer))
                                 row["citations"] = [{
-                                    "id": hit.chunk_id,
+                                    "id": hit.chunk_id, "number": index,
                                     "document_id": hit.document_id,
                                     "revision_id": hit.revision_id,
                                     "page_start": hit.page_start,
@@ -156,6 +268,9 @@ async def main() -> None:
                 report["runs"] = list(existing.values())
                 write_report(report)
                 print(json.dumps({"case_id": case["id"], "arm": arm, "status": row["status"]}, ensure_ascii=False), flush=True)
+        current = {selector: await scopes.catalog_knowledge_scope(selector, settings.knowledge_ingest_collection,
+                   settings.knowledge_embedding_model) for selector in scopes_by_selector}
+        report['snapshot_verified'] = current == scopes_by_selector and catalog == await executor.catalog()
     finally:
         store.close()
         await app.state.engine.dispose()
@@ -170,10 +285,10 @@ async def main() -> None:
         "embedding_model": settings.knowledge_embedding_model,
         "llm_model": settings.knowledge_llm_model,
         "human_review": "pending",
-        "run_id_scheme": "uuid5(case_id, arm)",
-        "arm_order": "sha256(case_id) parity alternation",
+        "run_id_scheme": "uuid5(case_id, snapshot + arm)",
+        "arm_order": "dataset index parity alternation",
         "limitations": [
-            "两组共享同一题集、模型配置和资料快照，唯一策略变量是发布修订硬过滤范围。",
+            "两组共享同一题集、模型配置和资料快照，对比通用混合检索与商品范围约束加证据校验的整体效果。",
             "未完成独立人工评分前，不据运行状态计算事实正确率或引用支持率。",
             "模型短路、超时、引用失败和执行失败保留为独立终态。"
         ],

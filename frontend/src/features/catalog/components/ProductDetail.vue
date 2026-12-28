@@ -30,11 +30,13 @@ const completeness = computed(() => {
   const specs = detail.data.value?.specifications ?? []
   const applicable = specs.filter(item => item.quality !== 'not_applicable')
   if (!applicable.length) return null
-  const known = applicable.filter(item => item.quality === 'known').length
+  const known = applicable.filter(item => item.evidence_status === 'verified' && item.evidence_origin === 'published_document').length
+  const contextual = applicable.filter(item => item.quality === 'known' && !(item.evidence_status === 'verified' && item.evidence_origin === 'published_document')).length
   return {
     known,
+    contextual,
     total: applicable.length,
-    unknown: applicable.length - known,
+    unknown: applicable.length - known - contextual,
     percent: Math.round((known / applicable.length) * 100),
   }
 })
@@ -50,7 +52,7 @@ function selectSpecById(attributeId: string) {
 
 function openDocumentPreview(doc: CatalogDocument) {
   const specs = detail.data.value?.specifications ?? []
-  const matched = specs.find(item => item.source_title === doc.title) ?? specs.find(item => item.source_title)
+  const matched = specs.find(item => item.quality === 'known' && item.evidence_origin === 'published_document' && item.evidence_link_id === doc.id)
   if (matched) previewSpec.value = matched
 }
 </script>
@@ -129,7 +131,7 @@ function openDocumentPreview(doc: CatalogDocument) {
 
         <div v-if="completeness" class="hero-completeness">
           <div class="completeness-meta">
-            <span>已核验 <strong>{{ completeness.known }}</strong> 项 · {{ completeness.unknown }} 项待核验</span>
+            <span>已发布资料 <strong>{{ completeness.known }}</strong> 项<span v-if="completeness.contextual"> · 目录参考 <strong>{{ completeness.contextual }}</strong> 项</span> · {{ completeness.unknown }} 项待核验</span>
             <strong>{{ completeness.percent }}%</strong>
           </div>
           <div class="completeness-bar-track" aria-hidden="true">

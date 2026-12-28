@@ -181,6 +181,10 @@ async def evidence_page_content(
     request: Request,
     rev: str = Query(..., min_length=1, max_length=64),
     expires: int = Query(..., ge=1),
+    link: str = Query(..., max_length=64),
+    sku: str = Query(..., max_length=64),
+    attr: str = Query("", max_length=64),
+    figure: str = Query("", max_length=64),
     sig: str = Query(..., pattern=r"^[0-9a-f]{64}$"),
     owner: str = Depends(get_owner_id),
     session: AsyncSession = Depends(get_database_session),
@@ -190,7 +194,7 @@ async def evidence_page_content(
     try:
         async with session.begin():
             data, headers = await read_evidence_page_content(
-                session, settings, owner, document_id, page, rev, expires, sig, original_gate=gate
+                session, settings, owner, document_id, page, rev, expires, sig, link=link, sku=sku, attr=attr, figure=figure, original_gate=gate
             )
     except SQLAlchemyError as error:
         raise translate_catalog_error(error) from None

@@ -1,3 +1,5 @@
+import runpy
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -21,14 +23,97 @@ from zhanggui.unified.capability import UnifiedServiceExecutor
 DOCUMENTS = [{"document_id": "doc", "revision_id": "current", "title": "User Manual"}]
 
 
+@pytest.mark.asyncio
+async def test_media_ticket_rechecks_scope_expiry_and_revoked_access(monkeypatch):
+    import json
+    from zhanggui.catalog import evidence
+
+    settings = SimpleNamespace(knowledge_figures_secret_key='fixture', knowledge_original_enabled=True,
+                               knowledge_original_allowed_owners='reader', knowledge_original_allow_authenticated=False)
+    link = SimpleNamespace(confirmed=True, access_scope='owner_scoped', document_id='doc',
+                           revision_id='revision', source_document_sha256=None)
+    session = SimpleNamespace(scalar=AsyncMock(return_value=link))
+    published = (SimpleNamespace(id='doc', sha256='digest'), SimpleNamespace(id='revision'))
+    monkeypatch.setattr(evidence, '_find_published_doc', AsyncMock(return_value=published))
+    monkeypatch.setattr(evidence.time, 'time', lambda: 100)
+    scope = json.dumps(['reader', 'link', 'sku', '', 'figure'])
+    signature = evidence.catalog_page_signature(settings, 'doc', 'revision', 1, scope, 110)
+
+    async def read(owner='reader', sku='sku'):
+        return await evidence.read_evidence_page_content(session, settings, owner, 'doc', 1, 'revision', 110,
+            signature, link='link', sku=sku, attr='', figure='figure', original_gate=None)
+
+    for changes in ({'owner': 'other'}, {'sku': 'other'}):
+        with pytest.raises(PlatformError) as error:
+            await read(**changes)
+        assert error.value.code == 'EVIDENCE_SIGNATURE_EXPIRED'
+    session.scalar.assert_not_called()
+    assert (await evidence.resolve_document_access(session, settings, 'reader', link))['original_available']
+    settings.knowledge_original_allowed_owners = ''
+    with pytest.raises(PlatformError) as error:
+        await read()
+    assert error.value.code == 'EVIDENCE_SIGNATURE_EXPIRED'
+    monkeypatch.setattr(evidence.time, 'time', lambda: 111)
+    with pytest.raises(PlatformError) as error:
+        await read()
+    assert error.value.code == 'EVIDENCE_SIGNATURE_EXPIRED'
+    session.scalar.assert_awaited_once()
+
+
 def chunk(text, identifier="first", revision="current"):
     return KnowledgeChunk(identifier, text, "Manual", "", "", 0.8, document_id="doc", revision_id=revision)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('supported', [('first', 'second'), ('first',), ('second',), ()])
+async def test_comparison_citations_keep_product_scope(monkeypatch, supported):
+    runner = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/run-formal-model-comparison.py'))
+    selectors = ['first', 'second']
+    documents = [dict(document_id='doc', revision_id=key, title='Manual') for key in selectors]
+    scopes = {doc['revision_id']: dict(documents=[doc]) for doc in documents}
+    details = {key: dict(sku_id=key, brand='Brand', model_code=key, specifications=[]) for key in selectors}
+
+    async def retrieve(engine, store, case, arm, docs, allowed, pool, *, selected):
+        revision = docs[0]['revision_id']
+        assert allowed == {('doc', revision)}
+        selected.append(chunk('2.4GHz and 5GHz dual bands' if revision in supported else 'Introduction', revision, revision))
+        return {'status': 'retrieved'}
+
+    async def answer(query, hits, *, guard, assessment, task_guidance):
+        await guard()
+        assert len(hits) == 1 and hits[0].revision_id in supported
+        assert assessment.citation_error('支持 6GHz [1]。', 1) == 'unsupported_claim'
+        text = '无线频段为 2.4GHz 和 5GHz［1］。'
+        assert assessment.citation_error(text, 1) is None
+        return text, False
+
+    monkeypatch.setitem(runner['hybrid'], 'retrieve', retrieve)
+    engine = SimpleNamespace(_settings=SimpleNamespace(knowledge_max_context_chars=1000,
+        knowledge_ingest_collection='test', knowledge_embedding_model='test'), catalog=AsyncMock(return_value=documents),
+        check_relations=AsyncMock(), answer_with_fallback=AsyncMock(side_effect=answer))
+    repo = SimpleNamespace(catalog_knowledge_scope=AsyncMock(side_effect=lambda key, *args: scopes[key]))
+    row = dict(selectors=selectors)
+    await runner['scoped_comparison'](row, {'question': '比较无线频段'}, engine, None, documents, scopes, details, repo)
+    assert engine.answer_with_fallback.await_count == len(supported)
+    assert row['status'] == ('model_answer' if supported else 'short_circuit')
+    assert [item['sku_id'] for item in row['citations']] == list(supported)
+    assert citation_numbers(row.get('answer', '')) == [selectors.index(key) + 1 for key in supported]
+    for item in row['citations']:
+        assert row['evidence'][item['number'] - 1]['revision_id'] == item['sku_id'] == item['revision_id']
+    if supported:
+        assert row['answer'].count('未取得足够的适用证据') == 2 - len(supported)
 
 
 def test_verified_spec_query():
     with create_engine("sqlite://").connect() as connection:
         sql = connection.exec_driver_sql
-        sql("CREATE TABLE catalog_spec_values (sku_id, quality, source_title, source_excerpt, source_document_sha256, source_url, numeric_value, boolean_value, text_value)")
+        sql("CREATE TABLE catalog_spec_attributes (id, category_id, value_type)")
+        sql("CREATE TABLE catalog_products (id, category_id)")
+        sql("CREATE TABLE catalog_skus (id, product_id)")
+        sql("INSERT INTO catalog_spec_attributes VALUES ('attr','category','number')")
+        sql("INSERT INTO catalog_products VALUES ('product','category')")
+        sql("INSERT INTO catalog_skus VALUES ('sku','product')")
+        sql("CREATE TABLE catalog_spec_values (sku_id, attribute_id, quality, source_title, source_excerpt, source_document_sha256, source_url, numeric_value, boolean_value, text_value)")
         sql("CREATE TABLE catalog_document_links (id, sku_id, confirmed, document_id, revision_id, source_document_sha256, source_url)")
         sql("CREATE TABLE knowledge_ingest_documents (id, sha256, published_revision_id)")
         sql("CREATE TABLE knowledge_ingest_revisions (id, document_id, status)")
@@ -37,12 +122,18 @@ def test_verified_spec_query():
         sql("INSERT INTO knowledge_ingest_documents VALUES ('doc','hash','current')")
         sql("INSERT INTO knowledge_ingest_revisions VALUES ('current','doc','published')")
         sql("INSERT INTO catalog_document_links VALUES ('link','sku',1,'doc','current','hash','url')")
-        sql("INSERT INTO catalog_spec_values VALUES ('sku','known','title','quote',NULL,'url',0,NULL,NULL)")
+        sql("INSERT INTO catalog_spec_values VALUES ('sku','attr','known','title','quote',NULL,'url',0,NULL,NULL)")
         query = select(SpecValue.sku_id).where(*located_specification())
         assert connection.scalar(query) == "sku"
         sql("UPDATE catalog_spec_values SET numeric_value=NULL, boolean_value=0, source_document_sha256='wrong'")
         assert connection.scalar(query) is None
         sql("UPDATE catalog_spec_values SET source_document_sha256='hash'")
+        assert connection.scalar(query) is None
+        sql("UPDATE catalog_spec_attributes SET value_type='boolean'")
+        assert connection.scalar(query) == 'sku'
+        sql("UPDATE catalog_products SET category_id='different'")
+        assert connection.scalar(query) is None
+        sql("UPDATE catalog_products SET category_id='category'")
         assert connection.scalar(query) == "sku"
         sql("UPDATE knowledge_ingest_documents SET published_revision_id='new'")
         assert connection.scalar(query) is None

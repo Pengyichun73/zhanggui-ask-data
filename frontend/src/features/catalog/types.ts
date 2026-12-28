@@ -11,6 +11,8 @@ export interface EvidenceHighlight {
 }
 
 export interface CatalogEvidencePreviewResponse {
+  figures?: Array<{ caption: string; page: number; signed_url: string }>
+  table_preview?: string[][]
   sku_id: string
   attribute_id: string
   attribute_label: string
@@ -54,7 +56,8 @@ export interface CatalogAttribute {
 export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; attributes: CatalogAttribute[] }
 export type CatalogEvidenceOrigin = 'published_document' | 'catalog_source' | 'description_excerpt' | 'unknown' | 'not_applicable'
 export interface CatalogSpecification extends CatalogAttribute {
-  source_document_sha256?: string
+  source_document_sha256?: string | null
+  evidence_link_id?: string
   quality: 'known' | 'unknown' | 'not_applicable'; value: string | boolean | null
   raw_value: string | null; raw_unit: string | null; source_title: string | null; source_url: string | null
   source_excerpt: string | null; page_start: number | null; page_end: number | null
@@ -93,7 +96,7 @@ export interface CatalogDocument {
   document_sha256?: string | null; page_count?: number | null
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }
-export interface RequirementItem { quote: string; priority: 'required' | 'preferred' | 'review'; condition: SpecFilter | null }
+export interface RequirementItem { quote: string; priority: 'required' | 'excluded' | 'preferred' | 'review'; condition: SpecFilter | null }
 export interface CategoryCandidate { domainId: string; domainName: string; categoryId: string; categoryName: string }
 export interface RequirementClassification { mode: 'auto' | 'manual'; confidence: 'high' | 'medium' | 'low'; domain_id: string | null; domain_name: string | null; category_id: string | null; category_name: string | null; reason: string; candidates: CategoryCandidate[] }
 export interface RequirementDraftResponse { classification: RequirementClassification; suggested_brands: string[]; suggested_q: string; items: RequirementItem[] }

@@ -38,11 +38,14 @@ const isVisualAvailable = computed(() =>
 
 async function loadPreview(spec: CatalogSpecification, page?: number) {
   abortController?.abort()
-  abortController = new AbortController()
+  const active = new AbortController()
+  abortController = active
+  data.value = null
   loading.value = true
   imageFailed.value = false
   try {
-    const result = await fetchEvidencePreview(props.skuId, spec, props.allSpecs, page, abortController.signal)
+    const result = await fetchEvidencePreview(props.skuId, spec, props.allSpecs, page, active.signal)
+    if (active.signal.aborted) return
     data.value = result
     currentPage.value = result.document.current_page ?? spec.page_start ?? 1
     viewMode.value = result.original_available && result.render ? 'layout' : 'ocr'
@@ -51,7 +54,7 @@ async function loadPreview(spec: CatalogSpecification, page?: number) {
   } catch (error) {
     if ((error as Error).name !== 'AbortError') imageFailed.value = true
   } finally {
-    loading.value = false
+    if (active === abortController) loading.value = false
   }
 }
 
@@ -91,7 +94,7 @@ onBeforeUnmount(() => abortController?.abort())
         <header class="evidence-modal-header">
           <div class="evidence-header-meta">
             <span class="evidence-pill" :class="data?.original_available ? 'is-ok' : 'is-degraded'">
-              {{ data?.original_available ? '本地知识库原件' : '受控摘录降级视图' }}
+              {{ isVisualAvailable ? '授权页图' : '受控摘录' }}
             </span>
             <h2 id="evidence-modal-title">{{ data?.document.title ?? spec?.source_title ?? '来源核验' }}</h2>
             <code v-if="data?.document.sha256_short" class="evidence-sha">SHA-256: {{ data.document.sha256_short }}</code>
@@ -201,6 +204,15 @@ onBeforeUnmount(() => abortController?.abort())
 
             <div class="inspector-block">
               <span class="inspector-label">原文摘录依据</span>
+              <p v-if="spec?.revision_short">关联修订 {{ spec.revision_short }} · {{ skuId }}</p>
+              <figure v-for="image in data?.figures" :key="image.signed_url">
+                <img loading="lazy" style="max-width:100%" :src="image.signed_url" :alt="image.caption" />
+                <figcaption>图示资料 · 第 {{ image.page }} 页 · {{ image.caption }}</figcaption>
+              </figure>
+              <p v-if="data && !data.figures?.length">{{ data.original_available ? '本页未返回可展示图示。' : '仅展示资料摘录，当前无法查看原件。' }}</p>
+              <table v-if="data?.table_preview?.length" aria-label="原文表格摘要">
+                <tbody><tr v-for="(row, index) in data.table_preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody>
+              </table>
               <blockquote class="inspector-quote">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无摘录' }}</blockquote>
               <a
                 v-if="data?.document.official_url || spec?.source_url"
@@ -209,7 +221,7 @@ onBeforeUnmount(() => abortController?.abort())
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                厂商官方出处核验 ↗
+                前往来源页面 ↗
               </a>
             </div>
 

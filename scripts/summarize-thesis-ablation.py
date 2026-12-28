@@ -23,7 +23,7 @@ def measure(hits, labels, cutoff):
             "ndcg": dcg(ranks) / ideal, "precision": relevant / cutoff, "pooled_recall": relevant / positive}
 
 
-def summarize(report, review):
+def summarize(report, review, *, allow_partial=False):
     if not report["snapshot_verified"]:
         raise ValueError("Snapshot verification is required")
     mapping = {row["review_id"]: row for row in report["relevance_review"]}
@@ -35,6 +35,8 @@ def summarize(report, review):
         if review_id not in mapping or review_id in grades or type(grade) is not int or grade not in (0, 1, 2):
             raise ValueError("Invalid review ID or grade")
         grades[review_id] = grade
+    if not allow_partial and len(grades) != len(mapping):
+        raise ValueError(f'Incomplete candidate review: {len(grades)}/{len(mapping)}')
     by_case = defaultdict(dict)
     incomplete = set()
     for review_id, row in mapping.items():
@@ -61,6 +63,7 @@ def summarize(report, review):
 
     paired = set.intersection(*(set(grouped[arm]) for arm in "ABCDE"))
     return {"top_k": report["top_k"], "reviewed": len(grades), "total_review": len(mapping),
+            "review_complete": len(grades) == len(mapping),
             "incomplete_cases": len(incomplete), "no_positive_cases": len(no_positive),
             "paired_applicable_cases": len(paired),
             "arms": {arm: {"applicable": len(rows), "metrics": average(rows.values()),
@@ -72,8 +75,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("review", type=Path)
+    parser.add_argument('--allow-partial', action='store_true', help='Preview only; exclude incompletely reviewed cases')
     args = parser.parse_args()
-    print(json.dumps(summarize(json.loads(args.report.read_bytes()), json.loads(args.review.read_bytes())), indent=2))
+    print(json.dumps(summarize(json.loads(args.report.read_bytes()), json.loads(args.review.read_bytes()),
+                               allow_partial=args.allow_partial), indent=2))
 
 
 if __name__ == "__main__":

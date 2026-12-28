@@ -99,13 +99,15 @@ class ValueData(StrictModel):
     source_excerpt: str | None = Field(None, max_length=2048)
     page_start: int | None = Field(None, ge=1)
     page_end: int | None = Field(None, ge=1)
+    evidence_origin: Literal["published_document", "catalog_source", "description_excerpt", "unknown", "not_applicable"] | None = None
     _url = field_validator("source_url")(vendor_url)
 
     @model_validator(mode="after")
     def check_evidence(self):
         populated = sum(value is not None for value in (self.numeric_value, self.text_value, self.boolean_value))
         if self.quality == "known":
-            if populated != 1 or not self.source_title or not (self.source_url or self.source_document_sha256) or not self.source_excerpt:
+            has_description_evidence = self.evidence_origin == "description_excerpt"
+            if populated != 1 or not self.source_title or not self.source_excerpt or not (self.source_url or self.source_document_sha256 or has_description_evidence):
                 raise ValueError("已知规格必须有唯一类型值与可定位来源")
         elif populated:
             raise ValueError("未知或不适用规格不能携带确定值")

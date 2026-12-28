@@ -51,11 +51,11 @@ _PROSE_THICKNESS_RE = re.compile(
 )
 _PROSE_WEIGHT_RE = re.compile(
     r"((?:自重|净重|裸重|单只重?量?|整机重?量?|重约|重量)\s*[:：约]?\s*\d[\d,]*(?:\.\d+)?\s*(?:kg|千克|公斤|g|克)"
-    r"(?:[，,、]\s*含[^，,。；;\n]{1,24}\d[\d,]*(?:\.\d+)?\s*(?:kg|千克|公斤|g|克))?)",
+    r")(?:[，,、]\s*含[^，,。；;\n]{1,24}\d[\d,]*(?:\.\d+)?\s*(?:kg|千克|公斤|g|克))?",
     re.IGNORECASE,
 )
 _PROSE_MATERIAL_RE = re.compile(
-    r"(?:采用|选用|使用|主体材质为?|材质为?|面料为?)\s*([A-Za-z0-9\u4e00-\u9fff+\-/ ]{2,26}?(?:丁腈橡胶|天然橡胶|热塑性弹性体|橡胶|NBR|TPE|EVA|PU|碳纤维|全棉|纯棉|实木|铝合金|不锈钢|硅胶|PPSU|尼龙|涤纶|网面|真皮|头层牛皮)(?:材质|材料|面料)?)",
+    r"(?:采用|选用|使用|主体材质为?|材质为?|面料为?)\s*([A-Za-z0-9\u4e00-\u9fff+\-/ ]{2,26}(?:丁腈橡胶|天然橡胶|热塑性弹性体|橡胶|NBR|TPE|EVA|PU|碳纤维|全棉|纯棉|实木|铝合金|不锈钢|硅胶|PPSU|尼龙|涤纶|网面|真皮|头层牛皮)(?:材质|材料|面料)?)",
     re.IGNORECASE,
 )
 
@@ -192,8 +192,9 @@ async def extract_specs_and_tags_from_text(
             for item in llm_out.get("specs") or []:
                 if isinstance(item, dict) and item.get("raw_key") and item.get("raw_value"):
                     excerpt = str(item.get("source_excerpt") or "").strip()
-                    # Grounding check: excerpt must appear in corpus (or be non-empty)
-                    if excerpt and excerpt[:8] in corpus:
+                    # Grounding check: the complete excerpt must occur in the source text.
+                    if (excerpt and len(excerpt) <= 300 and excerpt in corpus
+                            and str(item['raw_value']).strip() in excerpt):
                         raw_pairs.append({
                             "raw_key": str(item["raw_key"]).strip(),
                             "raw_value": str(item["raw_value"]).strip(),
@@ -205,7 +206,6 @@ async def extract_specs_and_tags_from_text(
 
     normalized_items: list[dict[str, Any]] = []
     unmatched_items: list[dict[str, Any]] = []
-    seen_canonical: set[str] = set()
     alias_lookup = db_alias_map or {}
 
     for pair in raw_pairs:
@@ -250,9 +250,8 @@ async def extract_specs_and_tags_from_text(
                     confidence = sem_score
 
         if canonical_key and display_label:
-            if canonical_key in seen_canonical:
+            if any(entry['canonical_key'] == canonical_key and entry['raw_value'] == raw_val for entry in normalized_items):
                 continue
-            seen_canonical.add(canonical_key)
             norm_val, unit = normalize_spec_value(canonical_key, raw_val, db_value_synonyms=db_value_synonyms)
             normalized_items.append({
                 "canonical_key": canonical_key,
@@ -366,6 +365,20 @@ async def extract_and_normalize_sku_specs(
         use_embedding_api=use_embedding_api,
     )
 
+    existing = (await session.execute(text("""
+        SELECT attr.key, attr.label, val.raw_value, val.quality
+        FROM catalog_spec_attributes attr LEFT JOIN catalog_spec_values val
+          ON val.attribute_id=attr.id AND val.sku_id=:sku
+        WHERE attr.category_id=:category
+    """), dict(sku=sku_id, category=row['category_id']))).mappings().all()
+    for item in result['items']:
+        matches = [attr for attr in existing if attr['key'] == item['canonical_key'] or attr['label'] == item['display_label']]
+        item['previous_value'] = matches[0]['raw_value'] if len(matches) == 1 else None
+        if item['source_excerpt'] in (row['description'] or ''):
+            item['source_url'] = None
+        item['review_required'] = len(matches) != 1 or item['source_excerpt'] not in (row['description'] or '') or any(
+            other['canonical_key'] == item['canonical_key'] and other['normalized_value'] != item['normalized_value']
+            for other in result['items'])
     return {
         "found": True,
         "sku_id": sku_id,

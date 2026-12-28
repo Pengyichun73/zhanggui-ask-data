@@ -81,7 +81,7 @@ async function revise() {
       reason: reason.value.trim(),
       candidates: latest.map(row => row.current),
       pending: pendingRequirements(original.requirements, latest.map(row => row.detail)),
-    })
+    }, latest.map(row => row.detail))
     window.location.hash = `/catalog/selection?plan=${id}`
   } catch (failure) {
     if (!controller.signal.aborted) {
@@ -94,6 +94,7 @@ async function revise() {
 
 const priorityLabel: Record<string, string> = {
   required: '必需',
+  excluded: '排除',
   preferred: '偏好',
   review: '待核对',
 }

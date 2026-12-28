@@ -70,6 +70,7 @@ def has_action(text):
 
 
 def boundary_statement(text):
+    text = re.sub(r"^除(?:上述|以上|前述)[^，,。]{0,12}外[，,]", "", text)
     parts = [part for part in re.split(r"[,，]", text) if part.strip()]
     if re.search(r"但是|但仍|但可|却|不过|然而|\b(?:but|however)\b", text, re.IGNORECASE):
         return False
@@ -117,6 +118,10 @@ class Assessment:
 
     def guidance(self):
         lines = ["仅根据正文逐项核实，每项结论紧跟对应的 [编号]。候选编号不证明事实。缺少取值或步骤时明确说明资料不足，不推断。"]
+        if self.conflicts:
+            lines.append("资料存在冲突，请列出冲突项并暂停判断。涉及" + "、".join(self.conflicts))
+        if self.missing:
+            lines.append("先回答有依据的项目，再逐项说明无法核实的内容。")
         for topic, indices in self.references.items():
             sources = " ".join(f"[{index}]" for index in indices) or "暂无可核实数据，禁止推断"
             lines.append(f"{topic}：{sources}")
@@ -125,6 +130,14 @@ class Assessment:
         return "\n".join(lines)
 
     def citation_error(self, answer, size):
+        reason, _ = self.citation_diagnostic(answer, size)
+        return reason
+
+    def citation_diagnostic(self, answer, size):
+        detail = {}
+        return self._citation_error(answer, size, detail), detail
+
+    def _citation_error(self, answer, size, detail):
         if any(not _CITATION_NUMBER.fullmatch(match.group()) for match in _CITATION_LIKE.finditer(answer)):
             return "invalid_format"
         raw_numbers = [
@@ -146,7 +159,7 @@ class Assessment:
             return "unsupported_claim"
         attached = re.sub(r"([。！？；.!?;])\s*((?:\[\d+\]|【\d+】|［\d+］)+)", r"\2\1", answer)
         attached = _CITATION_BOUNDARY.sub(r"\1\n", attached)
-        for clause in _CLAUSE_BOUNDARY.split(attached):
+        for position, clause in enumerate(_CLAUSE_BOUNDARY.split(attached), 1):
             cited = set(citation_numbers(clause))
             claim = canonical_text(_CITATION_NUMBER.sub("", clause))
             values = quantities(claim)
@@ -159,16 +172,20 @@ class Assessment:
                 supported = cited.intersection(self.references[topic])
                 states_fact = bool(cited or has_action(claim) or _ASSERTIVE.search(claim) or values)
                 if mentioned and not supported and states_fact:
+                    detail.update(check="topic", clause=position, cited=sorted(cited), expected=self.references[topic])
                     return "unsupported_claim"
                 if (topic in self.action_references and has_action(claim) and re.search(pattern, claim)
                     and not cited.intersection(self.action_references[topic])):
+                    detail.update(check="action", clause=position, cited=sorted(cited), expected=self.action_references[topic])
                     return "unsupported_claim"
             if values and self.evidence:
                 cited_text = " ".join(self.evidence[index - 1] for index in cited)
                 evidence_values = quantities(cited_text)
                 if not values.issubset(evidence_values):
+                    detail.update(check="quantity", clause=position, cited=sorted(cited),
+                                  units=sorted({unit for unit, _ in values - evidence_values}))
                     return "unsupported_claim"
-            if not cited and has_action(claim):
+            if not cited and (has_action(claim) or _ASSERTIVE.search(claim)):
                 return "missing_citation"
         return None
 

@@ -9,113 +9,57 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime
 
-from sqlalchemy import text
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from zhanggui.catalog.models import Product, Sku, SpecAttribute, SpecValue
+from zhanggui.catalog.service import CatalogService
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
 async def audit(database_url: str) -> dict[str, object]:
-    engine = create_async_engine(database_url, pool_pre_ping=True)
+    engine = create_async_engine(database_url)
     try:
-        async with engine.connect() as connection:
-            rows = (
-                await connection.execute(
-                    text(
-                        """
-                        SELECT sv.sku_id, sv.attribute_id, sv.quality,
-                               sv.source_title, sv.source_url, sv.source_document_sha256,
-                               sv.source_excerpt, sv.match_method,
-                               dl.document_id AS linked_document_id,
-                               dl.revision_id AS linked_revision_id,
-                               kd.published_revision_id,
-                               kr.status AS revision_status,
-                               ks.published_sha256 AS published_source_id
-                        FROM catalog_spec_values sv
-                        LEFT JOIN catalog_document_links dl
-                          ON dl.sku_id = sv.sku_id
-                         AND (dl.source_document_sha256 = sv.source_document_sha256
-                              OR (sv.source_document_sha256 IS NULL
-                                  AND sv.source_url IS NOT NULL
-                                  AND dl.source_url = sv.source_url))
-                        LEFT JOIN knowledge_ingest_documents kd ON kd.id = dl.document_id
-                        LEFT JOIN knowledge_ingest_revisions kr
-                          ON kr.id = dl.revision_id
-                         AND kr.document_id = kd.id
-                        LEFT JOIN knowledge_ingest_sources ks
-                          ON ks.published_sha256 = kd.id
-                        ORDER BY sv.sku_id, sv.attribute_id
-                        """
-                    )
-                )
-            ).mappings().all()
-
-        status = Counter()
-        origin = Counter()
-        complete_source = 0
-        published_bound = 0
-        description_only = 0
-        fingerprint_missing = 0
-        relation_mismatch = 0
-        seen = set()
-
-        for row in rows:
-            key = (row["sku_id"], row["attribute_id"])
-            if key in seen:
-                continue
-            seen.add(key)
-            quality = row["quality"] or "unknown"
-            status[quality] += 1
-            if quality == "not_applicable":
-                origin["not_applicable"] += 1
-                continue
-
-            excerpt = bool((row["source_excerpt"] or "").strip())
-            source = bool(row["source_url"] or row["source_document_sha256"])
-            if excerpt and source:
-                complete_source += 1
-
-            is_published = bool(
-                row["linked_document_id"]
-                and row["published_revision_id"]
-                and row["linked_revision_id"] == row["published_revision_id"]
-                and row["revision_status"] == "published"
-                and row["published_source_id"] == row["linked_document_id"]
-            )
-            if is_published:
-                published_bound += 1
-                origin["published_document"] += 1
-            elif row["match_method"] and excerpt and not source:
-                description_only += 1
-                origin["description_excerpt"] += 1
-            elif source:
-                origin["catalog_source"] += 1
-            else:
-                origin["unknown"] += 1
-
-            if not row["source_document_sha256"] and not row["source_url"]:
-                fingerprint_missing += 1
-            if row["linked_document_id"] and not is_published:
-                relation_mismatch += 1
-
-        return {
-            "schema_version": "catalog-evidence-audit.v1",
-            "generated_at": datetime.now(UTC).isoformat(),
-            "database_scope": "read_only",
-            "specification_rows": len(seen),
-            "quality_counts": dict(status),
-            "evidence_origin_counts": dict(origin),
-            "complete_source_excerpt_count": complete_source,
-            "published_bound_source_count": published_bound,
-            "description_only_count": description_only,
-            "source_fingerprint_missing_count": fingerprint_missing,
-            "published_relation_mismatch_count": relation_mismatch,
-        }
+        async with AsyncSession(engine) as session:
+            service = CatalogService(session)
+            products = dict((await session.execute(select(Sku.id, Product).join(Product, Sku.product_id == Product.id))).all())
+            attributes = list(await session.scalars(select(SpecAttribute)))
+            values = {(row.sku_id, row.attribute_id): row for row in await session.scalars(select(SpecValue))}
+            sources = await service.repository.published_evidence_sources(list(products))
+            counts, stored = Counter(), Counter(row.quality for row in values.values())
+            relations, rejected = set(), []
+            matched = 0
+            for sku, product in products.items():
+                for attr in attributes:
+                    if attr.category_id != product.category_id:
+                        continue
+                    value = values.get((sku, attr.id))
+                    matched += int(value is not None)
+                    links = sources.get(sku, {})
+                    spec = service.specification(attr, value, links, product.description)
+                    counts[spec['evidence_origin']] += 1
+                    if spec['evidence_origin'] == 'published_document':
+                        link = links[attr.id]
+                        relations.add((sku, link.document_id, link.revision_id))
+                    elif value and value.quality == 'known' and spec['quality'] == 'unknown':
+                        rejected.append([sku, attr.id])
+            applicable = counts.total() - counts['not_applicable']
+            return dict(schema_version='catalog-evidence-audit.v2', generated_at=datetime.now(UTC).isoformat(),
+                database_scope='read_only', sku_count=len(products), dictionary_count=len(attributes),
+                specification_rows=len(values), quality_counts=dict(stored), effective_rows=counts.total(),
+                unmatched_rows=len(values)-matched, evidence_origin_counts=dict(counts),
+                published_bound_source_count=counts['published_document'], applicable=applicable,
+                linked_coverage=counts['published_document']/applicable if applicable else None,
+                complete_source_excerpt_count=sum(bool(value.source_excerpt and value.source_title and
+                    (value.source_document_sha256 or value.source_url)) for value in values.values() if value.quality=='known'),
+                description_only_count=counts['description_excerpt'], sku_document_revisions=sorted(relations),
+                downgraded=rejected)
     finally:
         await engine.dispose()
 
 
 def main() -> int:
-    database_url = os.environ.get("CATALOG_AUDIT_DATABASE_URL")
+    database_url = os.environ.get("CATALOG_AUDIT_DATABASE_URL") or os.environ.get("PLATFORM_DATABASE_URL")
     if not database_url:
         print("CATALOG_AUDIT_DATABASE_URL is required", file=sys.stderr)
         return 2

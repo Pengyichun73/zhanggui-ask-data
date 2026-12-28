@@ -110,4 +110,6 @@ def encode_run(run: Any) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "attempt": run.attempt,
         "last_event_sequence": run.last_event_sequence,
+        "next_action": {"waiting_input": "submit_input", "completed": "read_result", "failed": "read_error",
+                        "interrupted": "read_error", "cancelled": "none"}.get(run.status, "follow_events"),
     }

@@ -156,7 +156,7 @@ function confirm() {
         <label v-if="response.suggested_q" class="facet-field">关键词参考<input v-model="response.suggested_q" maxlength="200" /></label>
         <div v-if="rows.length" class="requirement-results"><p>必需项确认后加入筛选；偏好项只作参考，待核对项不会成为规格筛选。</p>
           <div v-for="(row, index) in rows" :key="index" class="requirement-row"><strong>{{ row.quote }}</strong>
-            <label>条件级别<AppSelect :model-value="row.priority" :options="[{value:'required',label:'必需'}, {value:'preferred',label:'偏好'}, {value:'review',label:'待核对'}]" :disabled="!row.condition" aria-label="条件级别" @update:model-value="value => row.priority = value as RequirementItem['priority']" /></label>
+            <label>条件级别<AppSelect :model-value="row.priority" :options="[{value:'required',label:'必需'}, {value:'excluded',label:'排除（选型时检查）'}, {value:'preferred',label:'偏好'}, {value:'review',label:'待核对'}]" :disabled="!row.condition" aria-label="条件级别" @update:model-value="value => row.priority = value as RequirementItem['priority']" /></label>
             <template v-if="row.condition && row.priority !== 'review'"><label>{{ label(row.condition) }}
               <AppSelect v-if="typeof row.condition.value === 'boolean'" :model-value="String(row.condition.value)" :options="[{value:'true',label:'是'}, {value:'false',label:'否'}]" aria-label="布尔规格值" @update:model-value="value => row.condition!.value = value === 'true'" />
               <template v-else><AppSelect v-if="category?.attributes.find(a => a.id === row.condition?.attribute_id)?.value_type === 'number'" :model-value="row.condition.operator" :options="[{value:'eq',label:'等于'}, {value:'gte',label:'至少'}, {value:'lte',label:'至多'}]" aria-label="比较方式" @update:model-value="value => row.condition!.operator = value as SpecFilter['operator']" /><input v-model="row.condition.value" maxlength="255" /> {{ row.condition.unit }}</template>
@@ -166,7 +166,7 @@ function confirm() {
         </div>
       </template>
     </template>
-    <div v-if="saved && !rows.length"><strong>本次已确认的需求</strong><ul><li v-for="(item, index) in saved.items" :key="index">{{ {required:'必需', preferred:'偏好', review:'待核对'}[item.priority] }} · {{ item.condition && item.priority !== 'review' ? valueText(item.condition) : item.quote }}</li></ul><button type="button" class="catalog-text-button" @click="editSaved">编辑已确认需求</button></div>
+    <div v-if="saved && !rows.length"><strong>本次已确认的需求</strong><ul><li v-for="(item, index) in saved.items" :key="index">{{ {required:'必需', excluded:'排除（选型时检查）', preferred:'偏好', review:'待核对'}[item.priority] }} · {{ item.condition && item.priority !== 'review' ? valueText(item.condition) : item.quote }}</li></ul><button type="button" class="catalog-text-button" @click="editSaved">编辑已确认需求</button></div>
     <p v-if="error" role="alert" class="catalog-read-error">{{ error }}</p>
   </details>
 </template>

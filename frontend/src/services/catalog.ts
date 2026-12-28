@@ -45,7 +45,7 @@ function attribute(value: unknown): CatalogAttribute {
 function specification(value: unknown): CatalogSpecification {
   const meta = attribute(value)
   if (!record(value) || !['known', 'unknown', 'not_applicable'].includes(String(value.quality))) return invalid()
-  if (value.source_document_sha256 !== undefined && (typeof value.source_document_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(value.source_document_sha256))) return invalid()
+  if (value.source_document_sha256 != null && (typeof value.source_document_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(value.source_document_sha256))) return invalid()
   if (value.quality === 'known') {
     if (meta.value_type === 'boolean' ? typeof value.value !== 'boolean' : !text(value.value)) return invalid()
     if (meta.value_type === 'number' && !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(String(value.value))) return invalid()
@@ -108,7 +108,7 @@ export function buildFallbackEvidence(
 ): CatalogEvidencePreviewResponse {
   const sha = spec.source_document_sha256 ?? null
   const siblings = allSpecs
-    .filter(item => item.id !== spec.id && item.source_title && item.source_title === spec.source_title)
+    .filter(item => item.id !== spec.id && spec.evidence_link_id && spec.evidence_link_id === item.evidence_link_id)
     .map(item => ({
       attribute_id: item.id,
       label: item.label,
@@ -157,13 +157,24 @@ export async function fetchEvidencePreview(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         attribute_id: spec.id,
+        document_id: spec.evidence_link_id,
         page: page ?? spec.page_start ?? 1,
         prefer_format: 'page_image',
       }),
       signal,
     })
     if (!response.ok) return buildFallbackEvidence(skuId, spec, allSpecs)
-    return (await response.json()) as CatalogEvidencePreviewResponse
+    const preview = (await response.json()) as CatalogEvidencePreviewResponse
+    if (preview.sku_id !== skuId || preview.attribute_id !== spec.id) return invalid()
+    for (const image of preview.figures ?? []) {
+      if (!/^\/api\/v1\/catalog\/evidence-pages\/[a-f0-9]{64}\/\d+\/content\?/.test(image.signed_url)) return invalid()
+      image.signed_url = resolveBaseUrl() + image.signed_url
+    }
+    if (preview.render) {
+      if (!/^\/api\/v1\/catalog\/evidence-pages\/[a-f0-9]{64}\/\d+\/content\?/.test(preview.render.signed_url)) return invalid()
+      preview.render.signed_url = resolveBaseUrl() + preview.render.signed_url
+    }
+    return preview
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error
     return buildFallbackEvidence(skuId, spec, allSpecs)
@@ -200,7 +211,7 @@ export const catalogClient = {
       if (!record(item) || typeof item.quote !== 'string' || !item.quote || !input.description.includes(item.quote)) return invalid()
       if (item.priority === 'review' && item.condition === null) return { quote: item.quote, priority: 'review' as const, condition: null }
       const value = item.condition
-      if ((item.priority !== 'required' && item.priority !== 'preferred') || !record(value)) return invalid()
+      if ((item.priority !== 'required' && item.priority !== 'preferred' && item.priority !== 'excluded') || !record(value)) return invalid()
       if (!selectedCategory) return invalid()
       const attribute = selectedCategory.attributes.find(attr => attr.filterable && attr.id === value.attribute_id)
       if (!attribute || value.unit !== attribute.canonical_unit || (value.operator !== 'eq' && value.operator !== 'gte' && value.operator !== 'lte')) return invalid()
@@ -208,7 +219,7 @@ export const catalogClient = {
       if (typeof value.value !== 'string' && typeof value.value !== 'boolean') return invalid()
       if (attribute.value_type === 'boolean' ? typeof value.value !== 'boolean' : typeof value.value !== 'string' || !value.value.trim() || value.value.length > 255) return invalid()
       if (attribute.value_type === 'number' && !/^-?\d{1,16}(?:\.\d{1,8})?$/.test(String(value.value))) return invalid()
-      return { quote: item.quote, priority: item.priority as 'required' | 'preferred', condition: { attribute_id: attribute.id, operator: value.operator as 'eq' | 'gte' | 'lte', value: value.value, unit: attribute.canonical_unit } }
+      return { quote: item.quote, priority: item.priority as 'required' | 'preferred' | 'excluded', condition: { attribute_id: attribute.id, operator: value.operator as 'eq' | 'gte' | 'lte', value: value.value, unit: attribute.canonical_unit } }
     })
     return { classification: parsedClassification, suggested_brands: data.suggested_brands as string[], suggested_q: data.suggested_q, items: parsedItems }
   },

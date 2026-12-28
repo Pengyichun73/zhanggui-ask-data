@@ -74,48 +74,30 @@ class CatalogService:
         return AttributeData.model_validate({field: getattr(item, field) for field in AttributeData.model_fields}).model_dump()
 
     @staticmethod
-    def specification(attribute: SpecAttribute, value: SpecValue | None, evidence_sources=None):
+    def specification(attribute: SpecAttribute, value: SpecValue | None, evidence_sources=None, description=""):
+
         data = CatalogService.attribute(attribute)
         if value is not None:
-            raw = {field: getattr(value, field) for field in ValueData.model_fields}
-            has_published_evidence = evidence_sources is not None and value.attribute_id in evidence_sources
-            has_source_fingerprint = bool(value.source_document_sha256)
-            has_source_url = bool(value.source_url)
-            is_excerpt_grounded = bool(getattr(value, "match_method", None)) and bool(value.source_excerpt)
-            is_description_excerpt = is_excerpt_grounded and not has_source_fingerprint and not has_source_url
-            if value.quality == "known" and evidence_sources is not None:
-                if not has_published_evidence and not is_excerpt_grounded and not has_source_url:
-                    raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
-                           "boolean_value": None, "raw_value": None, "raw_unit": None,
-                           "source_title": None, "source_url": None, "source_excerpt": None, "source_document_sha256": None,
-                           "page_start": None, "page_end": None}
-                elif has_source_fingerprint and not has_published_evidence:
-                    raw = {**raw, "quality": "unknown", "numeric_value": None, "text_value": None,
-                           "boolean_value": None, "raw_value": None, "raw_unit": None,
-                           "source_title": None, "source_url": None, "source_excerpt": None, "source_document_sha256": None,
-                           "page_start": None, "page_end": None}
-            if is_description_excerpt and raw.get("quality") == "known":
-                raw_check = {
-                    **raw,
-                    "source_title": raw.get("source_title") or "商品目录简介",
-                    "source_document_sha256": hashlib.sha256(f"catalog-desc:{value.sku_id}".encode()).hexdigest(),
-                }
-                checked = ValueData.model_validate(raw_check)
-            else:
-                checked = ValueData.model_validate(readable_specification(raw))
+            raw = {field: getattr(value, field, None) for field in ValueData.model_fields}
+            link = (evidence_sources or {}).get(value.attribute_id)
+            has_published_evidence = link is not None
+            has_source_url = bool(value.source_url and not value.source_document_sha256)
+            is_description_excerpt = bool(value.source_excerpt and value.source_excerpt.strip()
+                and value.source_excerpt in (description or "") and not value.source_document_sha256 and not value.source_url)
+            if value.quality == "known" and not (link or has_source_url or is_description_excerpt):
+                return CatalogService.specification(attribute, None)
+            try:
+                if is_description_excerpt and raw.get("quality") == "known":
+                    raw_check = {**raw, "source_title": raw.get("source_title") or "商品目录简介",
+                                 "evidence_origin": "description_excerpt"}
+                    checked = ValueData.model_validate(raw_check)
+                else:
+                    checked = ValueData.model_validate(readable_specification(raw))
+            except ValueError:
+                return CatalogService.specification(attribute, None)
             actual = {"number": checked.numeric_value, "text": checked.text_value, "boolean": checked.boolean_value}[attribute.value_type]
             if checked.quality == "known" and actual is None:
-                fallback = checked.text_value or checked.raw_value
-                if fallback is not None:
-                    actual = fallback
-                else:
-                    data.update({"quality": "unknown", "value": None, "source_title": checked.source_title,
-                                 "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
-                                 "page_start": checked.page_start, "page_end": checked.page_end,
-                                 "raw_value": checked.raw_value, "raw_unit": checked.raw_unit,
-                                 "evidence_origin": "unknown", "evidence_status": "missing",
-                                 "evidence_preview_available": False})
-                    return data
+                return CatalogService.specification(attribute, None)
             evidence_origin = "unknown"
             if checked.quality == "not_applicable":
                 evidence_origin = "not_applicable"
@@ -138,9 +120,10 @@ class CatalogService:
                          "page_start": checked.page_start, "page_end": checked.page_end,
                          "evidence_origin": evidence_origin, "evidence_status": evidence_status,
                          "evidence_preview_available": has_published_evidence})
-            if checked.quality == "known" and value.source_document_sha256 and has_published_evidence:
-                data["source_document_sha256"] = value.source_document_sha256
-                data["revision_short"] = None
+            if checked.quality == "known" and link:
+                data["source_document_sha256"] = link.source_document_sha256 or link.document_id
+                data["revision_short"] = link.revision_id[:12]
+                data["evidence_link_id"] = link.id
             elif is_description_excerpt:
                 data["source_document_sha256"] = None
         else:
@@ -177,9 +160,11 @@ class CatalogService:
         identifiers = [row[0].id for row in rows]
         evidence_sources = await self.repository.published_evidence_sources(identifiers)
         specifications = defaultdict(list)
-        categories = {row[0].id: row[1].category_id for row in rows}
+        products = {row[0].id: row[1] for row in rows}
         for value, attribute in await self.repository.specifications(identifiers):
-            specifications[value.sku_id].append(self.specification(attribute, value, evidence_sources.get(value.sku_id, set())))
+            if attribute.category_id != products[value.sku_id].category_id:
+                continue
+            specifications[value.sku_id].append(self.specification(attribute, value, evidence_sources.get(value.sku_id), products[value.sku_id].description))
         documents = defaultdict(int)
         for document in await self.repository.documents(identifiers):
             documents[document.sku_id] += 1
@@ -197,16 +182,8 @@ class CatalogService:
         if row is None:
             raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
         attributes, values, legacy = await self.repository.details(identifier)
-        known_attr_ids = {attribute.id for attribute in attributes}
-        extra_attr_ids = set(values) - known_attr_ids
-        if extra_attr_ids:
-            from sqlalchemy import select
-            extra_attrs = (await self.repository.session.scalars(
-                select(SpecAttribute).where(SpecAttribute.id.in_(extra_attr_ids))
-            )).all()
-            attributes = [*attributes, *extra_attrs]
         evidence_sources = await self.repository.published_evidence_sources([identifier])
-        specifications = [self.specification(attribute, values.get(attribute.id), evidence_sources.get(identifier, set())) for attribute in attributes]
+        specifications = [self.specification(attribute, values.get(attribute.id), evidence_sources.get(identifier), row[1].description) for attribute in attributes]
         documents = await self.repository.documents([identifier])
         card = self.with_images(self.card(row, specifications, len(documents)), (await self.images([identifier])).get(identifier, []))
         tags = (await self.semantic_tags([identifier])).get(identifier, [])

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import Category, DocumentLink, LegacySkuLink, Product, Sku, SpecAttribute, SpecValue
 from zhanggui.catalog.schemas import CatalogQuery, SpecFilter
-from zhanggui.catalog.quality import located_specification
+from zhanggui.catalog.quality import located_specification, published_spec_links
 from zhanggui.core.errors import PlatformError
 from zhanggui.catalog.domains import catalog_domains
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
@@ -171,12 +171,14 @@ class CatalogRepository:
             raise PlatformError("CATALOG_DATA_LIMIT", "资料元信息超过当前读取上限。", 503)
         return rows
 
-    async def published_evidence_sources(self, identifiers: list[str]) -> dict[str, set[str]]:
+    async def published_evidence_sources(self, identifiers: list[str]) -> dict[str, dict[str, DocumentLink]]:
         if not identifiers:
             return {}
-        rows = await self.session.execute(select(SpecValue.sku_id, SpecValue.attribute_id).where(
-            SpecValue.sku_id.in_(identifiers), *located_specification()))
-        sources: dict[str, set[str]] = {}
-        for sku_id, attribute_id in rows:
-            sources.setdefault(sku_id, set()).add(attribute_id)
+        link_id = published_spec_links().order_by(DocumentLink.id).limit(1).scalar_subquery()
+        rows = await self.session.execute(select(SpecValue.sku_id, SpecValue.attribute_id, DocumentLink)
+            .select_from(SpecValue).join(DocumentLink, DocumentLink.id == link_id)
+            .where(SpecValue.sku_id.in_(identifiers), *located_specification()))
+        sources = {}
+        for sku_id, attribute_id, link in rows:
+            sources.setdefault(sku_id, {})[attribute_id] = link
         return sources

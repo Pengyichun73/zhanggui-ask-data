@@ -27,7 +27,7 @@ const summary = computed(() => {
 const completeness = computed(() => {
   const applicable = props.sku.specifications.filter(item => item.quality !== 'not_applicable')
   if (!applicable.length) return null
-  const known = applicable.filter(item => item.quality === 'known').length
+  const known = applicable.filter(item => item.quality === 'known' && item.evidence_status === 'verified').length
   return {
     known,
     total: applicable.length,
@@ -93,7 +93,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
         </div>
       </dl>
 
-      <div v-if="completeness" class="completeness-bar" :title="`已核验 ${completeness.known} / ${completeness.total} 项适用参数`">
+      <div v-if="completeness" class="completeness-bar" :title="`已发布资料 ${completeness.known} / ${completeness.total} 项适用参数`">
         <div class="completeness-head">
           <span>参数核验完整度</span>
           <strong>{{ completeness.known }}/{{ completeness.total }}</strong>

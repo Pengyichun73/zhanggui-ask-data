@@ -26,9 +26,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('review', type=Path)
     parser.add_argument('--root', type=Path, default=Path('.deploy/p11-formal-model'))
+    parser.add_argument('--p32', action='store_true')
     args = parser.parse_args()
-    package = args.root / 'recovered-v2'
-    paths = [args.root / 'formal-model-runs-v2.json', package / 'blind-review.json',
+    if args.p32:
+        args.root = Path('.deploy/p26-p32')
+    package = args.root / ('review-v1' if args.p32 else 'recovered-v2')
+    paths = [args.root / ('formal-verified.json' if args.p32 else 'formal-model-runs-v2.json'), package / 'blind-review.json',
              package / 'private-mapping.json', args.review]
     sources = [path.read_bytes() for path in paths]
     report, blind, mapping = [json.loads(source) for source in sources[:3]]
@@ -48,6 +51,12 @@ def main():
         run = runs[link['run_id']]
         review = reviews[link['review_id']]
         record = records[link['review_id']]
+        if args.p32:
+            require(report['snapshot_verified'] and record['citations'] == [
+                dict(item, cited=any(citation['number'] == item['number'] for citation in run['citations']))
+                for item in run['evidence']], 'Evidence mismatch')
+            require(sorted(source['revision_id'] for source in record['target_scope']['allowed_sources'])
+                    == run['selected_revision_ids'], 'Scope mismatch')
         require(all(run[field] == link[field] for field in ('case_id', 'arm')) and
                 all(run[field] == record[field] for field in ('question', 'answer', 'answer_kind')), 'Identity mismatch')
         require(all(review[field] in GRADES for field in DIMENSIONS) and review['remark'].strip(), 'Invalid review')

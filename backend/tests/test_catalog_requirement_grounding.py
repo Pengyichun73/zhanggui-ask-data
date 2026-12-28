@@ -13,6 +13,9 @@ from zhanggui.catalog.requirements import classify_requirement_category, extract
     ('必须支持双频', '必须支持双频', 'required', 'required'),
     ('必须支持双频，最好支持 MU-MIMO', '必须支持双频，最好支持 MU-MIMO', 'required', 'review'),
     ('优先支持双频', '支持双频', 'review', 'review'),
+    ('排除双频', '排除双频', 'excluded', 'excluded'),
+    ('不要不支持双频的型号', '不要不支持双频的型号', 'excluded', 'review'),
+    ('支持双频', '支持双频', 'excluded', 'review'),
 ])
 def test_priority_respects_explicit_source(description, quote, proposed, expected):
     assert grounded_priority(description, description.index(quote), quote, proposed) == expected

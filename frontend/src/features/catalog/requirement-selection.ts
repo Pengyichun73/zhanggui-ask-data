@@ -21,5 +21,5 @@ export function requirementsForQuery(query: CatalogQuery) {
 }
 
 export function prioritized(items: RequirementItem[]) {
-  return (['required', 'preferred', 'review'] as const).flatMap(priority => items.filter(item => item.priority === priority))
+  return (['required', 'excluded', 'preferred', 'review'] as const).flatMap(priority => items.filter(item => item.priority === priority))
 }

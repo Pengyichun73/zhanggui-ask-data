@@ -17,14 +17,12 @@ async def governance_page(session, settings, offset):
     for attr in await session.scalars(select(SpecAttribute).where(SpecAttribute.category_id.in_({category for _, category in page})).order_by(SpecAttribute.display_order, SpecAttribute.id)):
         attributes[attr.category_id].append(attr)
     values = {}
-    sku_spec_rows = defaultdict(list)
     verified = await CatalogRepository(session).published_evidence_sources(ids)
     for row in await session.scalars(select(SpecValue).where(SpecValue.sku_id.in_(ids))):
         quality = row.quality
         if quality == "known" and row.attribute_id not in verified.get(row.sku_id, set()):
             quality = "unknown"
         values[(row.sku_id, row.attribute_id)] = quality
-        sku_spec_rows[row.sku_id].append((row.attribute_id, quality))
     documents = defaultdict(list)
     source_available = exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)
     statement = select(DocumentLink, KnowledgeDocument.published_revision_id, KnowledgeRevision.status,
@@ -51,18 +49,10 @@ async def governance_page(session, settings, offset):
     result = []
     for sku, category in page:
         counts = reported[sku.id]
-        own_specs = sku_spec_rows[sku.id]
-        if own_specs:
-            known_count = sum(q == 'known' for _, q in own_specs)
-            applicable_count = sum(q != 'not_applicable' for _, q in own_specs)
-            missing = [{'id': attr_id, 'label': attr_labels.get(attr_id, attr_id),
-                        'reports': sum(attr_id in event['missing_attributes'] for event in counts)}
-                       for attr_id, q in own_specs if q == 'unknown']
-        else:
-            specs = attributes[category]
-            known_count = sum(values.get((sku.id, attr.id)) == 'known' for attr in specs)
-            applicable_count = sum(values.get((sku.id, attr.id)) != 'not_applicable' for attr in specs)
-            missing = [{'id': attr.id, 'label': attr.label, 'reports': sum(attr.id in event['missing_attributes'] for event in counts)}
+        specs = attributes[category]
+        known_count = sum(values.get((sku.id, attr.id)) == 'known' for attr in specs)
+        applicable_count = sum(values.get((sku.id, attr.id)) != 'not_applicable' for attr in specs)
+        missing = [{'id': attr.id, 'label': attr.label, 'reports': sum(attr.id in event['missing_attributes'] for event in counts)}
                        for attr in specs if values.get((sku.id, attr.id), 'unknown') == 'unknown']
         result.append({'sku_id': sku.id, 'model': sku.model_code, 'version': sku.catalog_version, 'missing': missing, 'documents': documents[sku.id],
                        'known': known_count,

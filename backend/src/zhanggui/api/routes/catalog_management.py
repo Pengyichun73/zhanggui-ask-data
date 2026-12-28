@@ -222,7 +222,7 @@ async def extract_sku_specs(sku_id: SkuId, request: Request, owner: str = Depend
 @router.post("/admin/skus/{sku_id}/apply-specs")
 async def apply_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(administrator)):
     from sqlalchemy import text as sa_text
-    from zhanggui.catalog.canonical_dictionary import resolve_canonical_key, normalize_spec_value
+    from zhanggui.catalog.canonical_dictionary import resolve_canonical_key
     import hashlib, json, uuid
     from datetime import datetime, timezone
 
@@ -230,7 +230,10 @@ async def apply_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):
         raise PlatformError("INVALID_PAYLOAD", "请提供有效的规格提案列表。", 422)
     expected_version = body.get("expected_catalog_version")
-    items = body["items"][:50]
+    from zhanggui.catalog.grounding import grounded_value
+    if len(body['items']) > 50:
+        raise PlatformError('INVALID_PAYLOAD', '一次最多核对 50 个候选。', 422)
+    items = body['items']
 
     async def run():
         async with manager(request, owner).sessions() as session, session.begin():
@@ -246,30 +249,94 @@ async def apply_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(
                 raise PlatformError("CATALOG_VERSION_CONFLICT", "商品目录版本已变化，请重新读取后再提交。", 409)
 
             cat_id = sku_row["category_id"]
+            product_description = (await session.execute(sa_text("""
+                SELECT p.description
+                FROM catalog_products p
+                JOIN catalog_skus s ON s.product_id = p.id
+                WHERE s.id = :id
+            """), {"id": sku_id})).scalar_one_or_none() or ""
             applied = 0
+            pending = []
+            candidates = {}
             for item in items:
                 if not isinstance(item, dict):
                     continue
                 raw_key = str(item.get("raw_key") or item.get("display_label") or "").strip()[:128]
-                raw_val = str(item.get("normalized_value") or item.get("raw_value") or "").strip()[:512]
+                raw = item.get('raw_value')
+                raw_val = str(raw if raw is not None else '').strip()
+                if len(raw_val) > 512 or not all(isinstance(item.get(key), (str, type(None))) for key in
+                        ('source_document_sha256', 'source_url', 'source_excerpt')):
+                    pending.append(raw_key)
+                    continue
                 if not raw_key or not raw_val:
                     continue
-                ckey = str(item.get("canonical_key") or "").strip()[:64]
-                label = str(item.get("display_label") or raw_key).strip()[:128]
-                if not ckey:
-                    defn, _ = resolve_canonical_key(raw_key, cat_id)
-                    if defn:
-                        ckey = defn.canonical_key
-                        label = defn.display_label
-                if not ckey:
+                definition, _ = resolve_canonical_key(raw_key, cat_id)
+                if not definition or item.get('canonical_key') not in (None, '', definition.canonical_key):
+                    pending.append(raw_key)
                     continue
-                norm_val, unit = normalize_spec_value(ckey, raw_val)
-                attr_id = f"dyn-{cat_id[:20]}-{ckey[:36]}"
-                await session.execute(sa_text("""
-                    INSERT IGNORE INTO catalog_spec_attributes
-                    (id, category_id, `key`, label, value_type, canonical_unit, filterable, comparable, display_order)
-                    VALUES (:id, :cat, :key, :label, 'text', :unit, 1, 1, 90)
-                """), {"id": attr_id, "cat": cat_id, "key": ckey[:64], "label": label, "unit": unit})
+                ckey = definition.canonical_key
+                matches = (await session.execute(sa_text("""
+                    SELECT id, value_type, canonical_unit FROM catalog_spec_attributes
+                    WHERE category_id=:cat AND (`key`=:key OR label=:label)
+                """), {'cat': cat_id, 'key': ckey, 'label': definition.display_label})).mappings().all()
+                if len(matches) != 1:
+                    pending.append(raw_key)
+                    continue
+                attr_id, value_type, canonical_unit = matches[0].values()
+                if value_type != 'number' and canonical_unit is not None:
+                    pending.append(raw_key)
+                    continue
+                source_excerpt = str(item.get('source_excerpt') or '').strip()
+                source_sha = item.get('source_document_sha256') or None
+                source_url = item.get('source_url') or None
+                result = grounded_value(ckey, raw_val, source_excerpt, value_type, canonical_unit)
+                if result is None or not source_excerpt or len(source_excerpt) > 2048:
+                    pending.append(raw_key)
+                    continue
+                if source_sha or source_url:
+                    anchor = (await session.execute(sa_text("""
+                        SELECT DISTINCT kd.sha256, dl.title, dl.source_url, anchor.page_number
+                        FROM catalog_document_links dl
+                        JOIN knowledge_ingest_documents kd ON kd.id=dl.document_id AND kd.published_revision_id=dl.revision_id
+                        JOIN knowledge_ingest_revisions kr ON kr.id=dl.revision_id AND kr.document_id=kd.id
+                        JOIN knowledge_ingest_sources ks ON ks.published_sha256=kd.id
+                        JOIN catalog_spec_evidence_anchors anchor ON anchor.sku_id=dl.sku_id AND anchor.attribute_id=:attr
+                            AND anchor.revision_id=kr.id AND anchor.document_sha256=kd.sha256
+                        WHERE dl.sku_id=:sku AND dl.confirmed=1 AND kr.status='published'
+                          AND (dl.source_document_sha256 IS NULL OR dl.source_document_sha256=kd.sha256)
+                          AND (:sha IS NULL OR kd.sha256=:sha) AND (:url IS NULL OR dl.source_url=:url)
+                          AND LOCATE(CAST(:excerpt AS BINARY), CAST(anchor.matched_text AS BINARY))>0
+                    """), dict(sku=sku_id, attr=attr_id, sha=source_sha, url=source_url, excerpt=source_excerpt))).all()
+                    if len(anchor) != 1:
+                        pending.append(raw_key)
+                        continue
+                    source_sha, title, source_url, page = anchor[0]
+                elif source_excerpt in product_description:
+                    title, page = '商品目录简介', None
+                else:
+                    pending.append(raw_key)
+                    continue
+                candidates.setdefault(attr_id, []).append((ckey, raw_key, raw_val, value_type, canonical_unit,
+                    result, source_excerpt, source_sha, source_url, title, page))
+            for attr_id, group in candidates.items():
+                if len({entry[5] for entry in group}) > 1:
+                    pending.append(attr_id)
+                    continue
+                (ckey, raw_key, raw_val, value_type, canonical_unit, result, source_excerpt,
+                 source_sha, source_url, title, page) = max(group, key=lambda entry: bool(entry[7]))
+                current = (await session.execute(sa_text("""
+                    SELECT quality, numeric_value, boolean_value, text_value, source_url, source_document_sha256
+                    FROM catalog_spec_values WHERE sku_id=:sku AND attribute_id=:attr FOR UPDATE
+                """), dict(sku=sku_id, attr=attr_id))).mappings().first()
+                if current and current['quality'] != 'unknown':
+                    if result != current[{'number':'numeric_value','boolean':'boolean_value','text':'text_value'}[value_type]]:
+                        pending.append(attr_id)
+                        continue
+                    if current['source_document_sha256'] or not source_sha:
+                        continue
+                numeric_value = result if value_type == 'number' else None
+                boolean_value = result if value_type == 'boolean' else None
+                text_value = result if value_type == 'text' else None
                 await session.execute(sa_text("""
                     INSERT INTO catalog_spec_values
                     (sku_id, attribute_id, canonical_key, raw_key, match_method, confidence, quality,
@@ -277,33 +344,46 @@ async def apply_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(
                      source_title, source_url, source_document_sha256, source_excerpt, page_start, page_end)
                     VALUES
                     (:sid, :aid, :ckey, :rkey, :method, :conf, 'known',
-                     NULL, :tval, NULL, :rval, :unit,
-                     '动态语义归一核验', :surl, NULL, :excerpt, NULL, NULL)
+                     :nval, :tval, :bval, :rval, :unit,
+                     :stitle, :surl, :ssha, :excerpt, :pstart, :pend)
                     ON DUPLICATE KEY UPDATE
                         canonical_key = VALUES(canonical_key),
                         raw_key = VALUES(raw_key),
                         match_method = VALUES(match_method),
                         confidence = VALUES(confidence),
                         quality = 'known',
+                        numeric_value = VALUES(numeric_value),
                         text_value = VALUES(text_value),
+                        boolean_value = VALUES(boolean_value),
                         raw_value = VALUES(raw_value),
                         raw_unit = VALUES(raw_unit),
-                        source_excerpt = VALUES(source_excerpt)
+                        source_title = VALUES(source_title),
+                        source_url = VALUES(source_url),
+                        source_document_sha256 = VALUES(source_document_sha256),
+                        source_excerpt = VALUES(source_excerpt),
+                        page_start = VALUES(page_start),
+                        page_end = VALUES(page_end)
                 """), {
                     "sid": sku_id,
                     "aid": attr_id,
                     "ckey": ckey,
                     "rkey": raw_key,
-                    "method": str(item.get("match_method") or "manual")[:32],
-                    "conf": float(item.get("confidence") or 1.0),
-                    "tval": norm_val[:255],
+                    "method": "reviewed_extract", "conf": None,
+                    "nval": numeric_value,
+                    "tval": text_value[:255] if text_value else None,
+                    "bval": boolean_value,
                     "rval": raw_val[:512],
-                    "unit": unit,
-                    "surl": item.get("source_url") or None,
-                    "excerpt": str(item.get("source_excerpt") or "")[:2000] or None,
+                    "unit": canonical_unit,
+                    "stitle": title,
+                    "surl": source_url,
+                    "ssha": source_sha,
+                    "excerpt": source_excerpt,
+                    "pstart": page, "pend": page,
                 })
                 applied += 1
 
+            if not applied:
+                return dict(sku_id=sku_id, applied=0, pending=pending, catalog_version=sku_row['catalog_version'])
             new_ver = sku_row["catalog_version"] + 1
             await session.execute(sa_text("UPDATE catalog_skus SET catalog_version = :v WHERE id = :id"), {"v": new_ver, "id": sku_id})
             audit_id = uuid.uuid4().hex
@@ -321,7 +401,7 @@ async def apply_sku_specs(sku_id: SkuId, request: Request, owner: str = Depends(
                 "summary": summary,
                 "now": datetime.now(timezone.utc).replace(tzinfo=None),
             })
-            return {"sku_id": sku_id, "applied": applied, "catalog_version": new_ver}
+            return {"sku_id": sku_id, "applied": applied, "pending": pending, "catalog_version": new_ver}
 
     return await write_operation(run(), invalidate_cache=getattr(request.app.state, "cache", None))
 
@@ -338,13 +418,8 @@ async def enrich_sku_with_llm(
     import re
     import uuid
     from datetime import datetime, timezone
-    from decimal import Decimal
     import httpx
     from sqlalchemy import text as sa_text
-    from zhanggui.catalog.canonical_dictionary import normalize_spec_value, resolve_canonical_key
-
-    body = payload or {}
-    overwrite_desc = bool(body.get("overwrite_description", False))
     settings = request.app.state.settings
     base_url = (settings.llm_base_url or "http://host.docker.internal:3425/v1").rstrip("/")
     model = settings.llm_model or "group/project-ai"
@@ -412,101 +487,11 @@ async def enrich_sku_with_llm(
         extracted = parsed.get("extracted_specs") or []
 
         async with manager(request, owner).sessions() as session, session.begin():
-            cur_desc = sku_row["description"] or ""
-            is_stub = (not cur_desc.strip()) or ("本地知识库目录登记" in cur_desc) or (len(cur_desc.strip()) < 50)
+            final_desc = sku_row["description"] or ""
             desc_updated = False
-            final_desc = cur_desc
-            if len(new_desc) >= 25 and (overwrite_desc or is_stub):
-                await session.execute(
-                    sa_text("UPDATE catalog_products SET description = :d WHERE id = :pid"),
-                    {"d": new_desc[:1000], "pid": sku_row["product_id"]},
-                )
-                desc_updated = True
-                final_desc = new_desc[:1000]
 
-            attr_rows = (await session.execute(sa_text(
-                "SELECT id, `key`, label, value_type FROM catalog_spec_attributes WHERE category_id = :cid"
-            ), {"cid": sku_row["category_id"]})).mappings().all()
-            attrs_by_label = {r["label"]: dict(r) for r in attr_rows}
-            attrs_by_key = {r["key"]: dict(r) for r in attr_rows}
-
-            specs_added = 0
-            attrs_added = 0
-            for item in extracted:
-                if not isinstance(item, dict):
-                    continue
-                raw_k = str(item.get("key") or "").strip()
-                raw_v = str(item.get("value") or "").strip()
-                if not raw_k or not raw_v or raw_v in ("未知", "未提供", "暂无", "N/A", "无"):
-                    continue
-                defn, method = resolve_canonical_key(raw_k, sku_row["category_id"])
-                ckey = defn.canonical_key if defn else None
-                target_label = (getattr(defn, "label", None) or getattr(defn, "display_label", None) or raw_k) if defn else raw_k
-                norm_val, unit = normalize_spec_value(ckey, raw_v) if ckey else (raw_v, None)
-                if target_label in known_map or raw_k in known_map:
-                    continue
-                akey = ckey.replace(".", "_")[:64] if ckey else None
-                attr = attrs_by_label.get(target_label) or attrs_by_label.get(raw_k) or (attrs_by_key.get(akey) if akey else None)
-                if not attr:
-                    if not defn:
-                        continue
-                    aid = f"{sku_row['category_id']}-{ckey.replace('.', '-')}"[:64]
-                    await session.execute(sa_text("""
-                        INSERT IGNORE INTO catalog_spec_attributes
-                        (id, category_id, `key`, label, value_type, canonical_unit, filterable, comparable, display_order)
-                        VALUES (:id, :cid, :k, :label, 'text', NULL, 0, 1, 90)
-                    """), {"id": aid, "cid": sku_row["category_id"], "k": akey, "label": target_label[:64]})
-                    attr = {"id": aid, "key": akey, "label": target_label, "value_type": "text"}
-                    attrs_by_label[target_label] = attr
-                    attrs_by_key[akey] = attr
-                    attrs_added += 1
-
-                vtype = attr["value_type"]
-                num_v, txt_v, bool_v = None, None, None
-                if vtype == "text":
-                    txt_v = norm_val[:255]
-                elif vtype == "number":
-                    m = re.search(r"-?\d+(?:\.\d+)?", raw_v)
-                    if m:
-                        num_v = Decimal(m.group(0))
-                    else:
-                        continue
-                elif vtype == "boolean":
-                    bool_v = 0 if raw_v.startswith(("否", "不支持")) else 1
-
-                await session.execute(sa_text("""
-                    INSERT INTO catalog_spec_values
-                    (sku_id, attribute_id, canonical_key, raw_key, match_method, confidence, quality,
-                     numeric_value, text_value, boolean_value, raw_value, raw_unit,
-                     source_title, source_url, source_document_sha256, source_excerpt, page_start, page_end)
-                    VALUES
-                    (:sid, :aid, :ckey, :rkey, :method, 0.900, 'known',
-                     :num_v, :txt_v, :bool_v, :raw_v, :unit,
-                     '大模型简介抽取(project-ai)', NULL, NULL, :excerpt, NULL, NULL)
-                    ON DUPLICATE KEY UPDATE
-                        canonical_key = IF(quality = 'known', canonical_key, VALUES(canonical_key)),
-                        raw_key = IF(quality = 'known', raw_key, VALUES(raw_key)),
-                        match_method = IF(quality = 'known', match_method, VALUES(match_method)),
-                        confidence = IF(quality = 'known', confidence, VALUES(confidence)),
-                        numeric_value = IF(quality = 'known', numeric_value, VALUES(numeric_value)),
-                        text_value = IF(quality = 'known', text_value, VALUES(text_value)),
-                        boolean_value = IF(quality = 'known', boolean_value, VALUES(boolean_value)),
-                        raw_value = IF(quality = 'known', raw_value, VALUES(raw_value)),
-                        raw_unit = IF(quality = 'known', raw_unit, VALUES(raw_unit)),
-                        source_title = IF(quality = 'known', source_title, VALUES(source_title)),
-                        source_excerpt = IF(quality = 'known', source_excerpt, VALUES(source_excerpt)),
-                        quality = IF(quality = 'known', quality, VALUES(quality))
-                """), {
-                    "sid": sku_id, "aid": attr["id"], "ckey": ckey, "rkey": raw_k[:128],
-                    "method": f"llm_{method}"[:32], "num_v": num_v, "txt_v": txt_v, "bool_v": bool_v,
-                    "raw_v": raw_v[:512], "unit": unit, "excerpt": (final_desc or new_desc)[:200],
-                })
-                known_map[target_label] = raw_v
-                specs_added += 1
-
-            new_ver = sku_row["catalog_version"] + (1 if (desc_updated or specs_added > 0) else 0)
-            if new_ver != sku_row["catalog_version"]:
-                await session.execute(sa_text("UPDATE catalog_skus SET catalog_version = :v WHERE id = :id"), {"v": new_ver, "id": sku_id})
+            specs_added = attrs_added = 0
+            new_ver = sku_row["catalog_version"]
 
             audit_id = uuid.uuid4().hex
             summary = json.dumps({"sku_id": sku_id, "desc_updated": desc_updated, "specs_added": specs_added, "attrs_added": attrs_added}, ensure_ascii=False)
@@ -524,7 +509,9 @@ async def enrich_sku_with_llm(
                 "catalog_version": new_ver,
                 "description_updated": desc_updated,
                 "description": final_desc,
+                "suggested_description": new_desc[:1000],
                 "specs_added": specs_added,
+                "pending_candidates": extracted,
                 "attrs_added": attrs_added,
             }
 

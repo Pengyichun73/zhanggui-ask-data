@@ -12,17 +12,26 @@ const emit = defineEmits<{
   preview: [spec: CatalogSpecification]
 }>()
 
-const showAll = ref(false)
+const showMore = ref(false)
+const showUnknown = ref(false)
+const showExcluded = ref(false)
+watch(() => props.skuId, () => { showMore.value = showUnknown.value = showExcluded.value = false })
 const knownSpecifications = computed(() => props.specifications.filter(item => item.quality === 'known'))
+const verifiedSpecifications = computed(() => knownSpecifications.value.filter(item => item.evidence_status === 'verified' && item.evidence_origin === 'published_document'))
+const contextualSpecifications = computed(() => knownSpecifications.value.filter(item => !verifiedSpecifications.value.some(verified => verified.id === item.id)))
 const unknownSpecifications = computed(() => props.specifications.filter(item => item.quality === 'unknown'))
 const notApplicableSpecifications = computed(() => props.specifications.filter(item => item.quality === 'not_applicable'))
-const primarySpecifications = computed(() => knownSpecifications.value.slice(0, 6))
-const visibleSpecifications = computed(() => showAll.value ? props.specifications : primarySpecifications.value)
+const primarySpecifications = computed(() => [...verifiedSpecifications.value, ...contextualSpecifications.value].slice(0, 6))
+const visibleSpecifications = computed(() => [
+  ...(showMore.value ? [...verifiedSpecifications.value, ...contextualSpecifications.value] : primarySpecifications.value),
+  ...(showUnknown.value ? unknownSpecifications.value : []),
+  ...(showExcluded.value ? notApplicableSpecifications.value : []),
+])
 
 function originText(item: CatalogSpecification) {
   if (item.evidence_origin === 'published_document') return '已发布资料'
-  if (item.evidence_origin === 'catalog_source') return '目录来源'
-  if (item.evidence_origin === 'description_excerpt') return '目录摘要'
+  if (item.evidence_origin === 'catalog_source') return '目录参考'
+  if (item.evidence_origin === 'description_excerpt') return '商品简介摘录'
   return item.quality === 'not_applicable' ? '不适用' : '待补充'
 }
 
@@ -38,7 +47,9 @@ watch(
   async () => {
     const spec = props.specifications.find(item => storefrontUi.highlightedSpec === `${props.skuId}:${item.id}`)
     if (!spec) return
-    if (!primarySpecifications.value.some(item => item.id === spec.id)) showAll.value = true
+    if (spec.quality === 'unknown') showUnknown.value = true
+    else if (spec.quality === 'not_applicable') showExcluded.value = true
+    else if (!primarySpecifications.value.some(item => item.id === spec.id)) showMore.value = true
     await nextTick()
     const row = document.getElementById(`catalog-spec-${props.skuId}-${spec.id}`)
     row?.focus({ preventScroll: true })
@@ -52,14 +63,14 @@ watch(
 
 function qualityText(item: CatalogSpecification) {
   if (item.quality === 'known') {
-    return item.evidence_origin === 'description_excerpt' ? '语义摘要' : '已核验'
+    return item.evidence_status === 'verified' ? '已关联' : '参考'
   }
   if (item.quality === 'unknown') return '待核验'
   return '不适用'
 }
 
 function qualityClass(item: CatalogSpecification) {
-  if (item.quality === 'known' && item.evidence_origin === 'description_excerpt') return 'is-excerpt'
+  if (item.quality === 'known' && item.evidence_status !== 'verified') return 'is-excerpt'
   return `is-${item.quality}`
 }
 </script>
@@ -71,14 +82,14 @@ function qualityClass(item: CatalogSpecification) {
       <p class="catalog-reading-note">首屏突出当前商品已有依据的规格，待补充属性集中收起。目录摘要可供参考，但不等同于已核验手册。</p>
     </div>
 
-    <div v-if="knownSpecifications.length" class="spec-summary-row" aria-label="规格概览">
-      <span class="spec-summary-item is-verified">已核验 {{ knownSpecifications.length }} 项</span>
-      <span v-if="unknownSpecifications.length" class="spec-summary-item">待补充 {{ unknownSpecifications.length }} 项</span>
-      <span v-if="notApplicableSpecifications.length" class="spec-summary-item is-muted">不适用 {{ notApplicableSpecifications.length }} 项</span>
-      <button v-if="showAll" type="button" class="spec-toggle" @click="showAll = false">收起其他参数</button>
-      <button v-else-if="specifications.length > primarySpecifications.length" type="button" class="spec-toggle" @click="showAll = true">查看全部参数（共 {{ specifications.length }} 项）</button>
+    <div v-if="knownSpecifications.length || unknownSpecifications.length || notApplicableSpecifications.length" class="spec-summary-row" aria-label="规格概览">
+      <span v-if="verifiedSpecifications.length" class="spec-summary-item is-verified">已发布资料 {{ verifiedSpecifications.length }} 项</span>
+      <span v-if="contextualSpecifications.length" class="spec-summary-item is-contextual">目录参考 {{ contextualSpecifications.length }} 项</span>
+      <button v-if="knownSpecifications.length > 6" type="button" class="spec-toggle" :aria-expanded="showMore" @click="showMore = !showMore">{{ showMore ? '收起其他规格' : '其他规格（' + (knownSpecifications.length - 6) + '）' }}</button>
+      <button v-if="unknownSpecifications.length" type="button" class="spec-toggle" :aria-expanded="showUnknown" @click="showUnknown = !showUnknown">待补充属性（{{ unknownSpecifications.length }}）</button>
+      <button v-if="notApplicableSpecifications.length" type="button" class="spec-toggle" :aria-expanded="showExcluded" @click="showExcluded = !showExcluded">不适用（{{ notApplicableSpecifications.length }}）</button>
     </div>
-
+    <p v-if="!verifiedSpecifications.length && specifications.length" class="catalog-reading-note">当前暂无已发布资料支持的规格。</p>
     <div
       v-if="visibleSpecifications.length"
       class="table-wrap"
@@ -113,7 +124,10 @@ function qualityClass(item: CatalogSpecification) {
               <div v-if="item.quality === 'known' && (item.source_title || item.source_url || item.evidence_origin)" class="dual-provenance-cell">
                 <div class="provenance-origin">
                   <span class="provenance-origin-label">{{ originText(item) }}</span>
+                  <strong>{{ item.source_title }}</strong>
                   <span class="provenance-origin-detail">{{ evidenceText(item) }}</span>
+                  <span v-if="item.revision_short" class="provenance-revision">修订 {{ item.revision_short }}</span>
+                  <span v-if="item.source_document_sha256 && item.evidence_origin === 'published_document'" class="provenance-revision">指纹 {{ item.source_document_sha256.slice(0, 12) }}</span>
                 </div>
                 <button
                   v-if="item.source_title && item.evidence_origin === 'published_document'"
@@ -131,7 +145,7 @@ function qualityClass(item: CatalogSpecification) {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  官网核验 ↗
+                  前往来源页面 ↗
                 </a>
                 <p v-if="item.source_excerpt" class="provenance-excerpt-preview" :title="item.source_excerpt">
                   {{ item.source_excerpt }}
@@ -145,10 +159,7 @@ function qualityClass(item: CatalogSpecification) {
         </tbody>
       </table>
     </div>
-    <div v-if="unknownSpecifications.length" class="spec-collapsed-note">
-      <span>待补充属性已集中收起，当前商品暂无足够依据确认这些参数。</span>
-      <button v-if="!showAll" type="button" class="spec-toggle" @click="showAll = true">查看待补充属性（{{ unknownSpecifications.length }}）</button>
-    </div>
+
     <p v-if="!specifications.length" class="catalog-reading-note">该类目尚未登记规格属性。</p>
   </section>
 </template>
@@ -158,6 +169,7 @@ function qualityClass(item: CatalogSpecification) {
 .spec-summary-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .spec-summary-item { padding: 4px 9px; border-radius: 999px; background: var(--color-surface-subtle); color: var(--color-secondary); font-size: 12px; }
 .spec-summary-item.is-verified { background: var(--color-success-bg); color: var(--color-success); }
+.spec-summary-item.is-contextual { background: var(--color-info-bg); color: var(--color-info); }
 .spec-summary-item.is-muted { color: var(--color-secondary); }
 .spec-toggle { border: 0; padding: 4px 8px; background: transparent; color: var(--color-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .spec-toggle:hover { text-decoration: underline; }
@@ -179,6 +191,7 @@ function qualityClass(item: CatalogSpecification) {
 .provenance-origin { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
 .provenance-origin-label { color: var(--color-primary-hover); font-size: 12px; font-weight: 700; }
 .provenance-origin-detail { color: var(--color-secondary); font-size: 12px; }
+.provenance-revision { padding: 1px 6px; border-radius: 999px; background: var(--color-surface-subtle); color: var(--color-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .provenance-primary-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--color-primary-border); border-radius: 8px; background: var(--color-selected); color: var(--color-primary-hover); font-size: 12px; font-weight: 600; cursor: pointer; }
 .provenance-primary-btn:hover { background: var(--color-selected); border-color: var(--color-primary-border); }
 .provenance-primary-btn small { padding: 1px 6px; border-radius: 999px; background: var(--color-surface); color: var(--color-primary); font-variant-numeric: tabular-nums; }

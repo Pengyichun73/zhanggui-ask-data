@@ -7,7 +7,7 @@ export function scaledDecimal(value: unknown) {
 }
 
 export function requirementVerdict(condition: SpecFilter, spec?: CatalogSpecification) {
-  if (!spec || !spec.filterable || !spec.comparable || spec.quality !== 'known' || !spec.source_title?.trim()
+  if (!spec || spec.evidence_status !== 'verified' || spec.evidence_origin !== 'published_document' || !spec.filterable || !spec.comparable || spec.quality !== 'known' || !spec.source_title?.trim()
     || !spec.source_excerpt?.trim() || !(spec.source_url || spec.source_document_sha256) || condition.unit !== spec.canonical_unit) return '待核对'
   let matches: boolean
   if (spec.value_type === 'number') {
@@ -129,7 +129,7 @@ export function compareSpecifications(details: CatalogDetail[]): { reason: strin
   const attrMap = new Map<string, { rep: CatalogSpecification; specsBySku: (CatalogSpecification | undefined)[] }>()
   for (let i = 0; i < details.length; i++) {
     for (const spec of details[i].specifications) {
-      if (spec.quality !== 'known') continue
+      if (spec.quality !== 'known' || spec.evidence_status !== 'verified' || spec.evidence_origin !== 'published_document') continue
       const groupKey = normalizeAttrKey(spec)
       let entry = attrMap.get(groupKey)
       if (!entry) {

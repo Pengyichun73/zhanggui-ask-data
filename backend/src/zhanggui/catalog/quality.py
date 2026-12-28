@@ -1,6 +1,6 @@
 from sqlalchemy import and_, exists, func, or_, select
 
-from zhanggui.catalog.models import DocumentLink, SpecValue
+from zhanggui.catalog.models import DocumentLink, SpecValue, SpecAttribute, Product, Sku
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.catalog.schemas import DocumentData, SkuData
 
@@ -55,7 +55,10 @@ def located_specification():
         SpecValue.quality == "known",
         func.length(func.trim(SpecValue.source_title)) > 0,
         func.length(func.trim(SpecValue.source_excerpt)) > 0,
-        or_(SpecValue.numeric_value.is_not(None), SpecValue.boolean_value.is_not(None),
-            func.length(func.trim(SpecValue.text_value)) > 0),
-        exists(published_spec_links()),
+        exists(select(SpecAttribute.id).select_from(SpecAttribute).join(Product, Product.category_id == SpecAttribute.category_id)
+               .join(Sku, Sku.product_id == Product.id).where(Sku.id == SpecValue.sku_id, SpecAttribute.id == SpecValue.attribute_id,
+               or_(and_(SpecAttribute.value_type == "number", SpecValue.numeric_value.is_not(None)),
+                   and_(SpecAttribute.value_type == "boolean", SpecValue.boolean_value.is_not(None)),
+                   and_(SpecAttribute.value_type == "text", func.length(func.trim(SpecValue.text_value)) > 0))).correlate(SpecValue)),
+        published_spec_links().with_only_columns(func.count(func.distinct(DocumentLink.revision_id))).scalar_subquery() == 1,
     )

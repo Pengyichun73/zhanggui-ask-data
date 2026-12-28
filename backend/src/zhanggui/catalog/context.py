@@ -77,12 +77,13 @@ async def resolve_snapshot(session, context: CatalogContext) -> dict:
             row = rows.get(identifier)
             if row is None:
                 raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
-            specifications = [service.specification(attribute, values.get((identifier, attribute.id)), evidence_sources.get(identifier, set())) for attribute in attributes
+            specifications = [service.specification(attribute, values.get((identifier, attribute.id)), evidence_sources.get(identifier)) for attribute in attributes
                               if attribute.category_id == row[1].category_id]
             detail = service.card(row, specifications, len(documents[identifier]))
             items.append({"sku_id": identifier, "name": detail["name"], "brand": detail["brand"],
                           "model_code": detail["model_code"], "catalog_version": detail["catalog_version"],
-                          "category_id": detail["category_id"], "specifications": detail["specifications"],
+                          "category_id": detail["category_id"], "specifications": [spec if spec["evidence_status"] != "contextual" else service.specification(attr, None)
+                              for spec, attr in zip(specifications, (item for item in attributes if item.category_id == row[1].category_id))],
                           "documents": documents[identifier]})
         value = {"schema_version": "catalog-snapshot.v1", "request": context.request_value(), "items": items}
         return {**value, "fingerprint": request_hash("catalog.snapshot", value)}

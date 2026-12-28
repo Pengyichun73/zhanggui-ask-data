@@ -19,7 +19,7 @@ from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, sparse_weight_multiplier, technical_query_terms
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
@@ -419,9 +419,11 @@ class KnowledgeExecutor:
                             "逐项重新回答，每条事实紧跟一个或多个 [数字] 引用。只回答有直接依据的项目，其余明确写资料不足。")
                 except TimeoutError as error:
                     raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED", "知识回答已超过执行时限。", 504) from error
-                reason = assessment.citation_error(answer, len(selected)) if assessment else None
+                reason = None
                 if assessment:
-                    logger.info("knowledge.answer.citation_check", extra={"attempt": attempt + 1, "reason": reason or "verified"})
+                    reason, detail = assessment.citation_diagnostic(answer, len(selected))
+                    logger.info("knowledge.answer.citation_check", extra={"attempt": attempt + 1,
+                                "reason": reason or "verified", "citation_detail": detail})
                 if reason is None:
                     if assessment and guard:
                         await guard()
@@ -633,6 +635,7 @@ class KnowledgeExecutor:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return []
 
+            filtered = section_context(filtered, candidates, self._settings.knowledge_top_k, self._settings.knowledge_max_context_chars)
             selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)
             logger.info("knowledge.context.selected", extra={
                 "candidate_count": len(candidates), "selected_count": len(selected),

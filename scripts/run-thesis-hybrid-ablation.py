@@ -51,7 +51,8 @@ class CitationTrace(logging.Handler):
 
     def emit(self, record):
         if record.msg == "knowledge.answer.citation_check":
-            self.attempts.append({"attempt": record.attempt, "reason": record.reason})
+            self.attempts.append({"attempt": record.attempt, "reason": record.reason,
+                                  "detail": getattr(record, "citation_detail", {})})
 
 
 class FocusedKnowledgeExecutor(KnowledgeExecutor):
@@ -80,7 +81,7 @@ def summarize(runs):
     return summary
 
 
-async def retrieve(engine, store, case, arm, documents, allowed, pool):
+async def retrieve(engine, store, case, arm, documents, allowed, pool, *, selected=None):
     settings = engine._settings
     query = expand_technical_query(case["question"])
     row = {"case_id": case["id"], "arm": arm, "status": "short_circuit", "hits": [],
@@ -133,6 +134,8 @@ async def retrieve(engine, store, case, arm, documents, allowed, pool):
             row.update(status="degraded" if row.get("reason") else "retrieved" if hits else "empty",
                        hits=[source(chunk) for chunk in hits],
                        all_in_scope=all((chunk.document_id, chunk.revision_id) in allowed for chunk in hits) if hits and allowed else None)
+            if selected is not None:
+                selected.extend(hits)
             for chunk in hits:
                 key = (case["id"], chunk.document_id, chunk.revision_id, chunk.chunk_id)
                 pool[key] = {"case_id": case["id"], "question": case["question"], **source(chunk),
