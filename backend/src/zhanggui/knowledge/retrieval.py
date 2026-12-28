@@ -99,7 +99,8 @@ def sparse_weight_multiplier(query: str) -> float:
     return 1.2 if technical_query_terms(query) else 1.0
 
 
-def section_context(selected, candidates, limit, budget):
+def section_context(selected, candidates, limit, budget, *, max_page_distance: int = 1, max_per_anchor: int = 1):
+    """Parent-Child chapter context expansion bounded by (document_id, revision_id, parent_title) and char budget."""
     result = list(selected)
     remaining = budget - sum(len(chunk.content) + 2 for chunk in selected)
     seen = {chunk_key(chunk) for chunk in selected}
@@ -108,16 +109,28 @@ def section_context(selected, candidates, limit, budget):
             break
         if not (anchor.document_id and anchor.revision_id and anchor.parent_title and anchor.page_start) or anchor.relation_type:
             continue
-        for sibling in candidates:
-            if (chunk_key(sibling) in seen or sibling.relation_type or not sibling.page_start
-                    or (anchor.document_id, anchor.revision_id, anchor.parent_title) !=
-                    (sibling.document_id, sibling.revision_id, sibling.parent_title)
-                    or abs(anchor.page_start - sibling.page_start) > 1 or len(sibling.content) + 2 > remaining):
+        added_for_anchor = 0
+        # Prefer closest pages within the same chapter first
+        siblings = sorted(
+            (
+                s for s in candidates
+                if chunk_key(s) not in seen
+                and not s.relation_type
+                and s.page_start
+                and (anchor.document_id, anchor.revision_id, anchor.parent_title) == (s.document_id, s.revision_id, s.parent_title)
+                and abs(anchor.page_start - s.page_start) <= max_page_distance
+            ),
+            key=lambda s: (abs(anchor.page_start - s.page_start), s.page_start),
+        )
+        for sibling in siblings:
+            if len(result) >= limit or added_for_anchor >= max_per_anchor:
+                break
+            if len(sibling.content) + 2 > remaining:
                 continue
             result.append(sibling)
             remaining -= len(sibling.content) + 2
             seen.add(chunk_key(sibling))
-            break
+            added_for_anchor += 1
     return result
 
 

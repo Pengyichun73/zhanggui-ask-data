@@ -669,7 +669,18 @@ class KnowledgeExecutor:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return []
 
-            filtered = section_context(filtered, candidates, self._settings.knowledge_top_k, self._settings.knowledge_max_context_chars)
+            pre_expand_count = len(filtered)
+            is_procedural = bool(re.search(r"如何|怎么|步骤|怎样|how to", query, re.IGNORECASE))
+            filtered = section_context(
+                filtered,
+                candidates,
+                self._settings.knowledge_top_k + (2 if is_procedural else 0),
+                self._settings.knowledge_max_context_chars,
+                max_page_distance=2 if is_procedural else 1,
+                max_per_anchor=2 if is_procedural else 1,
+            )
+            self.last_retrieval_trace["parent_child_expanded_count"] = max(0, len(filtered) - pre_expand_count)
+            self.last_retrieval_trace["final_evidence_count"] = len(filtered)
             selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)
             logger.info("knowledge.context.selected", extra={
                 "candidate_count": len(candidates), "selected_count": len(selected),

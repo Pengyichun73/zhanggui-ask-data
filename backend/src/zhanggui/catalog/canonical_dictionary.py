@@ -642,6 +642,23 @@ SEMANTIC_TAG_TAXONOMY: tuple[SemanticTagDef, ...] = (
     SemanticTagDef("accessory:carry_strap", "accessory", "含背带", ("背带", "绑带", "捆绑带", "含背带", "送背带"), "general"),
     SemanticTagDef("accessory:storage_bag", "accessory", "含收纳网袋", ("收纳网袋", "收纳袋", "网袋", "便携袋", "手提袋"), "general"),
     SemanticTagDef("accessory:power_adapter", "accessory", "含电源适配器", ("电源适配器", "充电器", "原装适配器", "快充头"), "digital_pc"),
+    # Industrial electronics, power, network, beauty & reading controlled tags
+    SemanticTagDef("feature:low_power", "feature", "低功耗", ("低功耗", "超低功耗", "空载功耗", "节能", "待机功耗"), "general"),
+    SemanticTagDef("feature:high_efficiency", "feature", "高效节能", ("高效率", "转换效率", "同步整流", "高效", "能效"), "general"),
+    SemanticTagDef("feature:industrial_grade", "feature", "工业级宽温", ("工业级", "宽温", "-40", "车规", "隔离", "封装", "贴片", "SMD", "DIP"), "general"),
+    SemanticTagDef("feature:wifi6_7", "feature", "Wi-Fi 6/7 高速", ("Wi-Fi 6", "Wi-Fi 7", "WiFi 6", "WiFi 7", "AX1800", "AX3000", "AX5400", "BE3600", "OFDMA", "MU-MIMO"), "network"),
+    SemanticTagDef("feature:gentle_skin", "feature", "温和舒缓", ("温和", "舒缓", "敏感肌", "无酒精", "无香精", "修护屏障", "脆弱肌"), "beauty"),
+    SemanticTagDef("feature:anti_aging", "feature", "抗老紧致", ("抗老", "抗皱", "紧致", "淡纹", "胶原", "玻色因", "多肽"), "beauty"),
+    SemanticTagDef("feature:moisturizing", "feature", "保湿修护", ("保湿", "补水", "修护", "滋润", "维稳", "锁水"), "beauty"),
+    SemanticTagDef("scene:embedded_iot", "scene", "嵌入式/IoT", ("单片机", "MCU", "微控制器", "STM32", "ESP32", "传感器", "串口", "UART", "I2C", "SPI", "CAN", "RS485", "物联网", "嵌入式"), "general"),
+    SemanticTagDef("scene:power_supply", "scene", "工业电源", ("电源模块", "开关电源", "降压", "稳压", "DC-DC", "AC-DC", "LDO", "24V", "Mean Well", "明纬"), "general"),
+    SemanticTagDef("scene:network_mesh", "scene", "全屋/企业组网", ("Mesh", "全屋覆盖", "无缝漫游", "子母路由", "分布式组网", "OneMesh", "AiMesh", "企业路由", "企业网关", "双频", "千兆网口", "路由器"), "network"),
+    SemanticTagDef("scene:skincare", "scene", "日常护肤", ("精华", "面霜", "眼霜", "面膜", "护肤", "水乳", "洁面", "防晒"), "beauty"),
+    SemanticTagDef("scene:reading_study", "scene", "阅读学习", ("出版社", "ISBN", "精装", "平装", "作者", "著作", "教程", "经典读物"), "food_books"),
+    SemanticTagDef("scene:commercial_device", "scene", "政企商用终端", ("MateBook", "MateStation", "擎云", "华为显示器", "华为平板", "多功能一体机", "激光打印", "政采", "商用", "台式机"), "digital_pc"),
+    SemanticTagDef("scene:daily_food", "scene", "日常食品饮品", ("调和油", "蚝油", "酱油", "牛奶", "花茶", "大米", "瓜子", "辣条", "雪饼", "配料", "净含量", "保质期"), "food_books"),
+    SemanticTagDef("scene:home_living", "scene", "居家收纳家具", ("沙发", "电视柜", "餐桌", "抽屉柜", "搁架", "书柜", "实木", "岩板", "布艺", "头层牛皮"), "furniture"),
+    SemanticTagDef("scene:mother_baby", "scene", "母婴洗护喂养", ("婴儿", "幼儿", "配方奶粉", "纸尿裤", "爽身露", "山茶油霜", "母婴", "宝宝"), "mother_baby"),
 )
 
 _SEMANTIC_TAG_BY_KEY: dict[str, SemanticTagDef] = {t.tag_key: t for t in SEMANTIC_TAG_TAXONOMY}

@@ -516,3 +516,69 @@ async def enrich_sku_with_llm(
             }
 
     return await write_operation(run(), invalidate_cache=getattr(request.app.state, "cache", None))
+
+
+@router.get("/admin/evidence-audit")
+async def catalog_evidence_audit(request: Request, owner: str = Depends(administrator)):
+    """Read-only live catalog evidence & media governance audit summary for administrators."""
+    from sqlalchemy import text as sa_text
+
+    async with manager(request, owner).sessions() as session:
+        sku_stats = (await session.execute(sa_text("""
+            SELECT COUNT(*) AS total_skus,
+                   SUM(CASE WHEN COALESCE(v.cnt, 0) = 0 THEN 1 ELSE 0 END) AS zero_spec_skus
+            FROM catalog_skus s
+            LEFT JOIN (
+                SELECT sku_id, COUNT(*) AS cnt FROM catalog_spec_values WHERE quality = 'known' GROUP BY sku_id
+            ) v ON v.sku_id = s.id
+        """))).mappings().first()
+
+        spec_stats = (await session.execute(sa_text("""
+            SELECT COUNT(*) AS total_spec_rows,
+                   SUM(CASE WHEN quality = 'known' THEN 1 ELSE 0 END) AS known_rows,
+                   SUM(CASE WHEN quality = 'known' AND source_document_sha256 IS NOT NULL THEN 1 ELSE 0 END) AS with_document_sha256,
+                   SUM(CASE WHEN quality = 'known' AND page_start IS NOT NULL THEN 1 ELSE 0 END) AS with_page_number,
+                   SUM(CASE WHEN quality = 'known' AND match_method IS NOT NULL THEN 1 ELSE 0 END) AS semantic_extracted_rows,
+                   SUM(CASE WHEN quality = 'unknown' THEN 1 ELSE 0 END) AS unknown_rows
+            FROM catalog_spec_values
+        """))).mappings().first()
+
+        anchor_stats = (await session.execute(sa_text("""
+            SELECT COUNT(*) AS total_anchors,
+                   COUNT(DISTINCT sku_id) AS skus_with_anchors,
+                   SUM(CASE WHEN anchor_mode = 'bbox' THEN 1 ELSE 0 END) AS bbox_anchors
+            FROM catalog_spec_evidence_anchors
+        """))).mappings().first()
+
+        tag_stats = {"total_tag_links": 0, "skus_with_tags": 0}
+        try:
+            t_row = (await session.execute(sa_text("""
+                SELECT COUNT(*) AS total_tag_links, COUNT(DISTINCT sku_id) AS skus_with_tags
+                FROM catalog_sku_tags
+            """))).mappings().first()
+            if t_row:
+                tag_stats = {k: int(v or 0) for k, v in dict(t_row).items()}
+        except SQLAlchemyError:
+            pass
+
+        fig_stats = (await session.execute(sa_text("""
+            SELECT COUNT(DISTINCT f.id) AS matched_active_figures,
+                   COUNT(DISTINCT d.sku_id) AS skus_with_figures
+            FROM knowledge_figure_assets f
+            JOIN catalog_document_links d
+              ON d.document_id = f.document_id AND d.revision_id = f.revision_id AND d.confirmed = 1
+            WHERE f.status = 'active'
+        """))).mappings().first()
+
+        total_skus = int((sku_stats or {}).get("total_skus") or 0)
+        return {
+            "schema_version": "catalog-evidence-audit.v1",
+            "total_skus": total_skus,
+            "zero_spec_skus": int((sku_stats or {}).get("zero_spec_skus") or 0),
+            "spec_coverage_rate": round((total_skus - int((sku_stats or {}).get("zero_spec_skus") or 0)) / max(1, total_skus), 4),
+            "semantic_tag_coverage_rate": round(tag_stats["skus_with_tags"] / max(1, total_skus), 4),
+            "specifications": {k: int(v or 0) for k, v in dict(spec_stats or {}).items()},
+            "evidence_anchors": {k: int(v or 0) for k, v in dict(anchor_stats or {}).items()},
+            "semantic_tags": tag_stats,
+            "matched_media_figures": {k: int(v or 0) for k, v in dict(fig_stats or {}).items()},
+        }

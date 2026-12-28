@@ -22,6 +22,15 @@ _TOPICS = {
     "材质": r"材质|材料|material",
     "厚度": r"厚度|thickness",
     "尺寸": r"尺寸|dimensions",
+    "输入电压": r"输入电压|供电电压|input voltage",
+    "输出电压": r"输出电压|直流电压|output voltage",
+    "额定功率": r"额定功率|输出功率|rated power",
+    "防水等级": r"防水等级|防水|ip\d{2}|atm",
+    "中底科技": r"中底|碳板|缓震科技",
+    "面料成分": r"面料|材质成分|含棉|羽绒",
+    "保质期": r"保质期|有效期|shelf life",
+    "适用肤质": r"适用肤质|敏感肌|肤质",
+    "减额曲线": r"减额曲线|静态特性曲线|derating curve",
 }
 _DYNAMIC = re.compile(r"(?:实时|当前|昨日|今[天日]|本[周月年]|上[周月]|下个?月).{0,12}(?:库存|返修|销售|售出|在线|运行时长|发布日|用户数)|(?:这台|本机|我的|该台).{0,10}(?:购买日期|序列号|维修记录|维修次数|保修到期)")
 _COUNT = re.compile(r"数量|几个|多少(?:个|口)|几路|how many|number of|口数|有多少(?!兆|[gm])")
@@ -32,7 +41,9 @@ _ABSENCE_SPAN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|
 _RATE = re.compile(r"速率|带宽|网速|速[度率]|千兆|百兆|speed")
 _UNITS = {"重量": r"\d\s*(?:kg|g\b|千克|克)", "厚度": r"\d\s*(?:mm|cm|毫米|厘米)",
           "尺寸": r"\d\s*(?:mm|cm|毫米|厘米|英寸|[x×])", "分辨率": r"\d{3,5}\s*[x×]\s*\d{3,5}",
-          "刷新率": r"\d\s*(?:hz|赫兹)", "亮度": r"\d\s*(?:cd/m|nits?|尼特)"}
+          "刷新率": r"\d\s*(?:hz|赫兹)", "亮度": r"\d\s*(?:cd/m|nits?|尼特)",
+          "输入电压": r"\d\s*(?:vac|vdc|v\b|伏)", "输出电压": r"\d\s*(?:vdc|v\b|伏)",
+          "额定功率": r"\d\s*(?:w\b|瓦)"}
 
 _CITATION_NUMBER = re.compile(r"(?:\[(\d+)\]|【(\d+)】|［(\d+)］)")
 _MAX_CITATION_DIGITS = 6
@@ -312,6 +323,16 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
             if not attribute:
                 if matches_fact(text, pattern, label):
                     indices.append(index)
+                    # Multi-source numeric conflict detection for unit-bearing topics
+                    if label in _UNITS:
+                        line_quants = {
+                            (u, amt)
+                            for line in re.split(r"[\n。;；]+", text)
+                            if re.search(pattern, line) and not re.search(r"[/~～\-—至到]", line)
+                            for u, amt in quantities(line)
+                        }
+                        if len(line_quants) == 1:
+                            observed_values.update(line_quants)
                 continue
             if attribute.get("value_type") == "number" and quantity_unit:
                 values = {amount for line in re.split(r"[\n。；;]+", text) if re.search(pattern, line)
