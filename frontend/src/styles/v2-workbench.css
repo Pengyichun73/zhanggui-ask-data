@@ -522,9 +522,6 @@ input:focus-visible, textarea:focus-visible {
 .facet-select:hover { border-color: var(--color-primary-border); }
 .facet-field .app-select__trigger { height: 36px; min-height: 36px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; }
 .app-select--sm .app-select__trigger { height: 34px; min-height: 34px; border-radius: 9px; }
-.app-select__menu { position: fixed; z-index: 130; border-radius: 11px; background: color-mix(in srgb, var(--color-surface) 92%, transparent); box-shadow: var(--shadow-floating), var(--rim-light); backdrop-filter: blur(14px) saturate(165%); }
-.app-select--sm .app-select__menu { z-index: 140; }
-.app-select__option.is-selected { background: var(--color-selected); }
 
 /* 第三层：已生效筛选条件 Chips + 命中统计 */
 .facet-footer {
@@ -1348,13 +1345,30 @@ input:focus-visible, textarea:focus-visible {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 2px;
-  width: 2px;
-  background: transparent;
-  transition: background-color var(--dur-micro) var(--ease-micro);
+  left: 2.5px;
+  width: 1px;
+  background: var(--color-border);
+  transition: background-color 140ms var(--ease-micro), width 140ms var(--ease-micro), left 140ms var(--ease-micro);
+}
+.resize-handle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  width: 4px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  opacity: 0;
+  transform: translateY(-50%) scaleY(0.7);
+  transition: opacity 150ms var(--ease-micro), transform 150ms var(--ease-panel);
 }
 .resize-handle:hover::after,
-.resize-handle.is-dragging::after { background: var(--color-primary); }
+.resize-handle:focus-visible::after,
+.resize-handle.is-dragging::after { left: 1.5px; width: 3px; background: var(--color-primary); }
+.resize-handle:hover::before,
+.resize-handle:focus-visible::before,
+.resize-handle.is-dragging::before { opacity: 1; transform: translateY(-50%) scaleY(1); }
 
 .copilot-panel {
   width: var(--copilot-w);
@@ -1849,6 +1863,10 @@ textarea.bom-note-input { min-height: 40px; max-height: 160px; resize: vertical;
 .command-results > button[aria-selected="true"] { background: var(--color-selected); border-color: var(--color-primary-border); }
 .command-results > button small { color: var(--color-muted); }
 .command-results > p { padding: 12px; color: var(--color-muted); }
+.command-group-label { padding: 8px 12px 3px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-text-muted); }
+.command-mark { padding: 0 2px; border-radius: 3px; background: var(--color-selected); color: var(--color-primary-hover); font-weight: 600; }
+.command-footer { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--color-border); background: var(--color-surface-subtle); font-size: 11.5px; color: var(--color-text-muted); }
+.command-footer kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; margin-right: 4px; border: 1px solid var(--color-border-strong); border-radius: 4px; background: var(--color-surface); color: var(--color-secondary); font: 600 10.5px var(--font-mono); }
 .command-trigger { min-width: 42px; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {
   .command-palette { inset-block-start: 8px; width: calc(100vw - 16px); border-radius: var(--radius-card); }

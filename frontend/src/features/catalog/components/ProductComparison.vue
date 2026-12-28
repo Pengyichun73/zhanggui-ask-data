@@ -498,8 +498,8 @@ function exportMarkdown() {
 .compare-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .compare-table th, .compare-table td { padding: 13px 16px; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
 .compare-table thead th { position: sticky; top: 0; z-index: 2; background: var(--color-surface); border-bottom: 2px solid var(--color-border-strong); }
-.compare-table thead th.sticky-corner { left: 0; z-index: 3; background: var(--color-surface-subtle); border-right: 1px solid var(--color-border); }
-.compare-table tbody th.sticky-col { position: sticky; left: 0; z-index: 1; width: 196px; background: var(--color-surface-subtle); border-right: 1px solid var(--color-border); font-weight: 600; color: var(--color-secondary); }
+.compare-table thead th.sticky-corner { left: 0; z-index: 3; background: var(--color-surface-subtle); border-right: 1px solid var(--color-border); box-shadow: 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent); }
+.compare-table tbody th.sticky-col { position: sticky; left: 0; z-index: 1; width: 196px; background: var(--color-surface-subtle); border-right: 1px solid var(--color-border); font-weight: 600; color: var(--color-secondary); box-shadow: 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent); }
 .th-name { font-size: 13.5px; font-weight: 700; color: var(--color-text); }
 .th-meta { font-size: 11.5px; color: var(--color-secondary); margin-top: 3px; }
 .th-meta code { background: var(--color-surface-subtle); padding: 1px 5px; border-radius: 4px; color: var(--color-secondary); }
@@ -508,12 +508,13 @@ function exportMarkdown() {
 .row-badge.is-diff { background: var(--color-selected); color: var(--color-primary-hover); }
 .row-badge.is-gap { background: var(--color-warning-bg); color: var(--color-warning); }
 .compare-table tbody tr.is-diff th, .compare-table tbody tr.is-diff td { background: var(--color-selected); }
+.compare-table tbody tr.is-diff th.sticky-col { box-shadow: inset 3px 0 0 var(--color-primary), 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent); }
 .compare-table tbody tr.is-gap th, .compare-table tbody tr.is-gap td { background: var(--color-warning-bg); }
 .cell-val { font-weight: 600; color: var(--color-text); font-variant-numeric: tabular-nums; margin-bottom: 4px; }
 .cell-val.is-unknown { color: var(--color-secondary); font-weight: 400; }
 .source-details summary { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--color-primary); cursor: pointer; list-style: none; }
 .source-details summary small { padding: 0 5px; border-radius: 4px; background: var(--color-selected); font-variant-numeric: tabular-nums; }
-.source-popover-body { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--color-surface); border: 1px solid var(--color-border); font-size: 12px; display: grid; gap: 6px; }
+.source-popover-body { margin-top: 6px; padding: 10px 12px; border-radius: var(--radius-control); background: var(--color-surface-elevated); border: 1px solid var(--color-border-strong); box-shadow: var(--shadow-card), var(--rim-light); font-size: 12px; display: grid; gap: 6px; animation: result-block-enter var(--duration-micro) var(--ease-panel); }
 .source-doc-title { margin: 0; font-weight: 600; color: var(--color-secondary); }
 .source-popover-body blockquote { margin: 0; padding: 6px 8px; border-left: 3px solid var(--color-warning); background: var(--color-warning-bg); color: var(--color-secondary); line-height: 1.5; }
 .source-popover-body a { font-weight: 600; color: var(--color-primary); text-decoration: none; }

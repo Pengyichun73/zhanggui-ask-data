@@ -961,8 +961,9 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 16px;
 }
-.maintenance-sections { display: flex; flex-wrap: wrap; gap: 8px; }
-.maintenance-sections button[aria-pressed="true"] { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-selected); }
+.maintenance-sections { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-subtle); width: fit-content; max-width: 100%; }
+.maintenance-sections button { border-color: transparent; background: transparent; min-height: 34px; padding: 0 12px; }
+.maintenance-sections button[aria-pressed="true"] { color: var(--color-primary-hover); border-color: var(--color-primary-border); background: var(--color-surface); box-shadow: var(--shadow-card); font-weight: 600; }
 
 .cm-panel {
   background: var(--color-surface);

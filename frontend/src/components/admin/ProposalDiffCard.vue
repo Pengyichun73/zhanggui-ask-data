@@ -88,21 +88,25 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.proposal-diff-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; overflow: hidden; }
+.proposal-diff-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-card); overflow: hidden; }
 .diff-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border); }
 .diff-eyebrow { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--color-secondary); }
 .diff-head h3 { margin: 2px 0 0; font-size: 16px; color: var(--color-text); }
 .diff-table-wrap { overflow-x: auto; }
 .diff-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.diff-table th { text-align: left; padding: 10px 16px; background: var(--color-surface-subtle); color: var(--color-secondary); border-bottom: 1px solid var(--color-border); }
-.diff-table td { padding: 11px 16px; border-bottom: 1px solid var(--color-surface-subtle); }
+.diff-table th { position: sticky; top: 0; text-align: left; padding: 10px 16px; background: var(--color-table-header); color: var(--color-secondary); font-size: 12.5px; font-weight: 600; border-bottom: 1px solid var(--color-border); }
+.diff-table td { padding: 11px 16px; border-bottom: 1px solid var(--color-surface-subtle); overflow-wrap: anywhere; }
 .diff-table .mono { font-family: var(--font-mono); font-size: 12px; color: var(--color-primary-hover); }
-.diff-before { background: var(--color-danger-bg); color: var(--color-danger); padding: 2px 6px; border-radius: 4px; text-decoration: line-through; }
-.diff-after { background: var(--color-success-bg); color: var(--color-success); padding: 2px 6px; border-radius: 4px; text-decoration: none; font-weight: 600; }
+.diff-before { display: inline-block; background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); padding: 2px 7px; border-radius: 5px; text-decoration: line-through; }
+.diff-before::before { content: "− "; font-weight: 700; text-decoration: none; display: inline-block; margin-right: 2px; }
+.diff-after { display: inline-block; background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); padding: 2px 7px; border-radius: 5px; text-decoration: none; font-weight: 600; }
+.diff-after::before { content: "+ "; font-weight: 700; }
 .diff-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: var(--color-surface-subtle); border-top: 1px solid var(--color-border); }
 .review-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-secondary); cursor: pointer; }
 .diff-actions { display: flex; gap: 10px; }
-.btn-danger-outline { padding: 8px 14px; border: 1px solid var(--color-danger-border); border-radius: 8px; background: var(--color-surface); color: var(--color-danger); font-size: 13px; font-weight: 600; cursor: pointer; }
-.btn-approve { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--color-primary-hover); color: var(--color-on-primary); font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-danger-outline { padding: 8px 14px; border: 1px solid var(--color-danger-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-danger); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro); }
+.btn-danger-outline:hover:not(:disabled) { background: var(--color-danger-bg); border-color: var(--color-danger); }
+.btn-approve { padding: 8px 16px; border: 0; border-radius: var(--radius-control); background: var(--color-primary); color: var(--color-on-primary); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro); }
+.btn-approve:hover:not(:disabled) { background: var(--color-primary-hover); }
 .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

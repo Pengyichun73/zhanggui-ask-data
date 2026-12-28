@@ -483,12 +483,19 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .readiness-item {
   padding: 15px 16px;
-  background: var(--color-canvas);
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-left: 3px solid var(--color-primary);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   display: grid;
   gap: 4px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 150ms var(--ease-micro), transform 150ms var(--ease-micro), box-shadow 150ms var(--ease-micro);
+}
+.readiness-item:hover {
+  border-color: var(--color-border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card-hover);
 }
 .readiness-item.tone-success {
   border-left-color: var(--color-success);
@@ -506,10 +513,11 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .readiness-item dd {
   margin: 2px 0;
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 700;
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 .readiness-item dd.warn {

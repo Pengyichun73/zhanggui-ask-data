@@ -683,7 +683,7 @@ onScopeDispose(() => {
             <span class="mono">{{ clientFormatLabel }}</span>
             <button class="code-copy-btn" type="button" @click="copyTemplate">复制配置</button>
           </div>
-          <pre class="code-block code-block-dark">{{ clientTemplate }}</pre>
+          <pre class="code-block code-block-dark" tabindex="0" aria-label="MCP 客户端接入配置模板">{{ clientTemplate }}</pre>
         </div>
 
         <p v-if="copyMessage" class="copy-feedback" role="status">
@@ -765,7 +765,7 @@ onScopeDispose(() => {
               <div><span class="scope-tag">{{ tool.required_scope }}</span></div>
               <details>
                 <summary>查看参数 Schema</summary>
-                <pre class="code-block schema-code">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+                <pre class="code-block schema-code" tabindex="0" :aria-label="`${tool.name} 输入参数 Schema`">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
               </details>
             </div>
           </article>
@@ -1563,11 +1563,13 @@ onScopeDispose(() => {
   padding: 12px 14px;
   background: var(--color-code-bg);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
+  border-radius: var(--radius-control);
   overflow: auto;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 12px;
   line-height: 1.55;
+  tab-size: 2;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
 .code-block-dark {

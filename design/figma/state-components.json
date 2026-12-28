@@ -1,6 +1,17 @@
 {
   "fileKey": "VRTfoMKCm4PTXssKDIlNlh",
   "sessionId": null,
+  "flagshipPage": "118:24",
+  "flagshipCollections": {
+    "colors": "VariableCollectionId:117:24",
+    "metrics": "VariableCollectionId:117:25"
+  },
+  "flagshipModes": ["light", "dark", "nordic", "alabaster", "emerald"],
+  "flagshipComponents": {
+    "primaryButton": "118:46",
+    "successBadge": "118:49",
+    "assistantMessage": "118:52"
+  },
   "pageId": "5:24",
   "createdOn": "2026-12-02",
   "fontFamily": "Noto Sans SC",

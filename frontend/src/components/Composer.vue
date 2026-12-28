@@ -277,10 +277,11 @@ function onInputKeydown(event: KeyboardEvent) {
 .composer-box {
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-panel, 12px);
+  border-radius: 14px;
   padding: 12px 14px 10px;
   display: grid;
   gap: 8px;
+  box-shadow: var(--shadow-card), var(--rim-light);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .composer-box:hover {
@@ -288,7 +289,7 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 .composer-box:focus-within {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
+  box-shadow: var(--shadow-floating), 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .attachments {
   display: flex;

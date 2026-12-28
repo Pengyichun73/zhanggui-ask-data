@@ -514,7 +514,6 @@ async function submit() {
   --auth-accent-hover: var(--color-primary-hover);
   --auth-ring: color-mix(in srgb, var(--color-primary) 18%, transparent);
 
-  color-scheme: light;
   min-height: 100dvh;
   display: grid;
   place-items: center;
@@ -522,9 +521,8 @@ async function submit() {
   box-sizing: border-box;
   color: var(--auth-ink);
   background:
-    radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--color-primary) 6%, transparent), transparent 36%),
-    radial-gradient(circle at 88% 88%, color-mix(in srgb, var(--color-warning) 6%, transparent), transparent 34%),
-    radial-gradient(color-mix(in srgb, var(--color-secondary) 22%, transparent) 1px, transparent 1px) 0 0 / 22px 22px,
+    radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--color-primary) 5%, transparent), transparent 36%),
+    radial-gradient(color-mix(in srgb, var(--color-secondary) 8%, transparent) 1px, transparent 1px) 0 0 / 22px 22px,
     var(--auth-bg);
   font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
 }

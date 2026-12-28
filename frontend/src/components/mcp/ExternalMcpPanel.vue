@@ -313,12 +313,15 @@ onMounted(() => void loadServers())
   overflow-wrap: anywhere;
   padding: var(--space-16);
   font: var(--font-auxiliary)/1.7 var(--font-mono);
+  tab-size: 2;
+  font-variant-numeric: tabular-nums;
   background: var(--color-code-bg);
   color: var(--color-text);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
 }
 .ext-mcp-stack { display: grid; gap: 16px; }
-.ext-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.ext-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-card); padding: 18px 20px; display: grid; gap: 12px; }
 .ext-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .ext-card-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
 .ext-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.5; }
@@ -327,7 +330,8 @@ onMounted(() => void loadServers())
 .ext-form-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ext-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-secondary); cursor: pointer; }
 .ext-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ext-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ext-btn { padding: 7px 13px; border-radius: var(--radius-control); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro), transform 110ms var(--ease-micro); }
+.ext-btn:active:not(:disabled) { transform: scale(var(--press-scale)); }
 .ext-btn:hover:not(:disabled) { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
 .ext-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ext-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }

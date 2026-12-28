@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { claimOverlay, releaseOverlay } from '../services/overlays'
+import MotionPopover from './ui/MotionPopover.vue'
 
 export type AppSelectOption = { value: string; label: string; description?: string; disabled?: boolean }
 const props = withDefaults(defineProps<{
@@ -14,6 +15,7 @@ const props = withDefaults(defineProps<{
 }>(), { placeholder: '请选择', disabled: false, required: false, size: 'md', ariaLabel: '请选择' })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const open = ref(false)
+const openingUpward = ref(false)
 const overlay = Symbol('select')
 const active = ref(-1)
 const root = ref<HTMLElement | null>(null)
@@ -33,6 +35,7 @@ function positionMenu() {
   const below = window.innerHeight - anchor.bottom - 12
   const above = anchor.top - 12
   const upward = below < Math.min(180, menu.value?.scrollHeight ?? 180) && above > below
+  openingUpward.value = upward
   const height = Math.min(maxHeight, upward ? above : below)
   menuStyle.value = {
     left: `${Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12))}px`,
@@ -109,12 +112,12 @@ onBeforeUnmount(() => closeMenu())
     <button ref="button" type="button" class="app-select__trigger" role="combobox" :aria-label="ariaLabel" :aria-expanded="open" :aria-controls="menuId" :aria-activedescendant="open && active >= 0 ? `${menuId}-option-${active}` : undefined" aria-haspopup="listbox" :aria-disabled="disabled" :disabled="disabled" :aria-required="required" @click="open ? closeMenu() : openMenu()" @keydown="keydown">
       <span>{{ current?.label ?? placeholder }}</span><span class="app-select__chevron" aria-hidden="true">⌄</span>
     </button>
-    <Transition name="select-pop">
-      <div v-if="open" :id="menuId" ref="menu" class="app-select__menu" :style="menuStyle" role="listbox" :aria-label="ariaLabel">
+    <MotionPopover :open="open" :origin="openingUpward ? 'bottom' : 'top'" class="app-select__menu" :style="menuStyle">
+      <div :id="menuId" ref="menu" class="app-select__list" role="listbox" :aria-label="ariaLabel">
         <button v-for="(option, index) in options" :id="`${menuId}-option-${index}`" :key="option.value" type="button" role="option" tabindex="-1" class="app-select__option" :class="{ 'is-active': active === index, 'is-selected': option.value === modelValue }" :aria-selected="option.value === modelValue" :disabled="option.disabled" @mousedown.prevent @keydown="keydown" @mouseenter="active = index" @click="choose(option)">
           <span><strong>{{ option.label }}</strong><small v-if="option.description">{{ option.description }}</small></span><span v-if="option.value === modelValue" aria-hidden="true">✓</span>
         </button>
       </div>
-    </Transition>
+    </MotionPopover>
   </div>
 </template>

@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
         <div class="figure-info"><strong :title="item.figure.caption">{{ item.figure.caption }}</strong><div class="figure-actions"><button type="button" :disabled="!item.figure.url" @click="open(item)">查看原图</button><button type="button" @click="locate(item.figure)">定位手册</button></div></div>
       </article>
     </div>
-    <FigureLightboxModal v-if="selected" :figure="selected.figure" :status="selected.status" :version="selected.version" @close="close" @locate="locate(selected.figure)" @retry="resign(selected)" @loaded="imageReady(selected, $event)" @failed="imageError(selected, $event)" />
+    <FigureLightboxModal :open="!!selected" :figure="selected?.figure ?? null" :status="selected?.status ?? 'ready'" :version="selected?.version ?? 0" @close="close" @locate="selected && locate(selected.figure)" @retry="selected && resign(selected)" @loaded="selected && imageReady(selected, $event)" @failed="selected && imageError(selected, $event)" />
   </section>
 </template>
 

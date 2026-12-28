@@ -443,28 +443,6 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
   outline: none;
 }
-.app-select__menu {
-  padding: 4px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-floating);
-}
-.app-select__option {
-  padding: 7px 10px;
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--color-text);
-}
-.app-select__option:hover,
-.app-select__option.is-active {
-  background: var(--color-surface-subtle);
-}
-.app-select__option.is-selected {
-  background: var(--color-selected);
-  color: var(--color-primary-hover);
-  font-weight: 600;
-}
 
 /* 标准数据表格 */
 .table-scroll table {

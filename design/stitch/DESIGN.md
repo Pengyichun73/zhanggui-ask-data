@@ -44,5 +44,13 @@
 - Stitch 项目：<https://stitch.withgoogle.com/projects/820785472956709728>。
 - Stitch 原设计系统 `assets/13653045950601203413` 更新到 v2，主色读回为 #1d4ed8。服务重排了规范文本，前端主题以仓库内变量为准。
 - 工作台 `308c8aa0f2374ee5b4d6a96429f569f9`、问数详情 `c6fd22fb6e4645ccb88e447de0d6b0e9`、商品对比 `527f19a415c544b49f1b2a7b6044f86e` 仅供视觉参考。忽略生成稿中的示例指标、接入状态、规格和旧导航。
-- 台账提案生成连接中断，尚未确认屏幕 ID。Figma 连接需重新授权，尚未写入组件与变量。
+- 台账与状态链已有本地 canonical 映射，详见 `manifest.json` 与 `state-chain-manifest.json`；本轮不重复生成屏幕。Figma 目标文件已恢复读写并完成旗舰规范同步。
 - 实现参考 [Motion for Vue](https://github.com/motiondivision/motion-vue) 的动效分层与 [use-stick-to-bottom](https://github.com/stackblitz-labs/use-stick-to-bottom) 的阅读优先滚动策略。
+
+## 8. 旗舰同步记录（2026-12-28）
+
+- Figma 只读盘点确认目标文件包含 19 个页面、既有多套变量集合和 11 个文本样式；未覆盖既有页面，仅新增 `07 Flagship · 高对比组件` 专用页。
+- 新增 `Flagship / CSS Colors` 集合：`light`、`dark`、`nordic`、`alabaster`、`emerald` 五个 Mode，颜色值严格取自 `frontend/src/design-tokens.css` 与 `frontend/src/themes.css`。
+- 新增 `Flagship / CSS Metrics` 集合：间距、圆角、字阶、行高及 `Noto Sans SC` / `JetBrains Mono` 字体变量，代码语法使用对应的 `var(--...)` 名称。
+- 可编辑组件映射：`Button / Primary` → `118:46`；`Status Badge / Success` → `118:49`；`Chat Message / Assistant` → `118:52`。预览页同时展示 MotionModal、MotionDrawer、Table Header、Chat Message 与 Status Badge 的高对比样式样本。
+- 结构读回与页面截图已完成；未创建虚构业务数据。Figma 目标文件的脱敏 key 不写入本地映射，真实 key 仅由已授权连接持有。

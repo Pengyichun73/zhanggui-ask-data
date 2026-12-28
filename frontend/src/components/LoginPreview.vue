@@ -588,7 +588,9 @@ onScopeDispose(() => {
   color: var(--color-secondary);
 }
 .bi-bar-track { height: 8px; border-radius: 999px; background: var(--color-surface-subtle); overflow: hidden; }
-.bi-bar-fill { height: 100%; border-radius: 999px; background: var(--color-primary); }
+.bi-bar-fill { height: 100%; border-radius: 999px; background: var(--color-primary); transform-origin: left center; animation: preview-bar-enter 520ms var(--ease-panel) backwards; }
+@keyframes preview-bar-enter { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .bi-bar-fill { animation: none; } }
 .bi-bar-val { text-align: right; font-family: var(--font-mono); color: var(--color-secondary); font-size: 11px; }
 
 /* Scene 03 */

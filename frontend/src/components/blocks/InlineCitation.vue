@@ -10,7 +10,7 @@ const trigger = ref<HTMLButtonElement>()
 const popup = ref<HTMLElement>()
 const visible = ref(false)
 const above = ref(false)
-const position = ref({ left: '0px', top: '0px' })
+const position = ref<Record<string, string>>({ left: '0px', top: '0px' })
 const pages = computed(() => citationPages(props.citation))
 let timer: ReturnType<typeof setTimeout> | undefined
 let hovering = false
@@ -27,9 +27,12 @@ function place() {
   const below = anchor.bottom + 8
   above.value = below + rect.height > window.innerHeight - margin
   const top = above.value ? anchor.top - rect.height - 8 : below
+  const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - rect.width - margin))
+  const caretX = Math.max(14, Math.min(rect.width - 14, anchor.left + anchor.width / 2 - left))
   position.value = {
-    left: `${Math.max(margin, Math.min(anchor.left, window.innerWidth - rect.width - margin))}px`,
+    left: `${left}px`,
     top: `${Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin))}px`,
+    '--citation-caret-x': `${caretX}px`,
   }
 }
 function show() {
@@ -89,8 +92,11 @@ onBeforeUnmount(clearTimer)
     <Teleport to="body">
       <Transition name="citation-pop">
       <div v-if="visible" :id="tooltipId" :class="{ above }" ref="popup" class="citation-preview" role="tooltip" :style="position" @pointerenter="hovering = true; clearTimer()" @pointerleave="hovering = false; leave()">
-        <strong>{{ citation.title }}</strong>
-        <span>{{ citation.section ? `${citation.section} · ` : '' }}{{ pages }}</span>
+        <div class="citation-preview-head">
+          <strong>{{ citation.title }}</strong>
+          <span class="citation-page-badge">{{ pages }}</span>
+        </div>
+        <span v-if="citation.section" class="citation-section">{{ citation.section }}</span>
         <p>{{ citation.text }}</p>
         <small>{{ citation.revisionId ? '已关联处理版本' : '未提供处理版本' }}</small>
       </div>
