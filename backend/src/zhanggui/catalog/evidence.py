@@ -382,6 +382,7 @@ async def build_evidence_preview(
         or (matched_link.source_url if matched_link else None)
     )
     sha_short = (access["sha256"] or "")[:12] or None
+    revision_short = (access["revision_id"] or "")[:12] or None
 
     if access["original_available"] and access["document_id"] and access["revision_id"]:
         expires = int(time.time()) + _TICKET_TTL_SECONDS
@@ -415,6 +416,7 @@ async def build_evidence_preview(
             "document": {
                 "document_id": access["document_id"],
                 "revision_id": access["revision_id"],
+                "revision_short": revision_short,
                 "title": doc_title,
                 "sha256_short": sha_short,
                 "page_count": access["page_count"],
@@ -446,6 +448,7 @@ async def build_evidence_preview(
         "document": {
             "document_id": None,
             "revision_id": None,
+            "revision_short": (matched_link.revision_id[:12] if matched_link and matched_link.confirmed and matched_link.access_scope == "public_catalog" and matched_link.revision_id else None),
             "title": doc_title,
             "sha256_short": sha_short,
             "page_count": None,

@@ -24,6 +24,7 @@ export interface CatalogEvidencePreviewResponse {
   document: {
     document_id: string | null
     revision_id: string | null
+    revision_short?: string | null
     title: string
     sha256_short: string | null
     page_count: number | null

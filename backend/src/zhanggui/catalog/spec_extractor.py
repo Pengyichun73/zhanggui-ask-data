@@ -171,6 +171,31 @@ async def llm_extract_specs_and_tags(
         return None
 
 
+_GROUNDING_NUM_UNIT_RE = re.compile(
+    r"\d[\d,]*(?:\.\d+)?\s*(?:mm|cm|m|kg|g|ml|l|wh|mah|hz|khz|mhz|ghz|gb|tb|mb|w|v|a|dpi|nits|atm|英寸|毫米|厘米|克|千克|码|页)?",
+    re.IGNORECASE,
+)
+
+
+def verify_grounded_spec(corpus: str, raw_value: str, excerpt: str) -> tuple[bool, int | None, int | None]:
+    """Strict grounding check: full contiguous excerpt in corpus + numeric/unit tokens preserved."""
+    ex = excerpt.strip()
+    val = raw_value.strip()
+    if not ex or not val or len(ex) > 300:
+        return False, None, None
+    pos = corpus.find(ex)
+    if pos == -1:
+        return False, None, None
+    if val not in ex:
+        return False, None, None
+    # Verify every numeric token in raw_value appears verbatim in excerpt (prevents 920g -> 1200g drift)
+    val_nums = [m.group(0).replace(",", "").strip().lower() for m in _GROUNDING_NUM_UNIT_RE.finditer(val) if any(ch.isdigit() for ch in m.group(0))]
+    ex_compact = ex.replace(",", "").lower()
+    if any(tok not in ex_compact for tok in val_nums):
+        return False, None, None
+    return True, pos, pos + len(ex)
+
+
 async def extract_specs_and_tags_from_text(
     corpus: str,
     category_id: str | None = None,
@@ -192,17 +217,21 @@ async def extract_specs_and_tags_from_text(
             for item in llm_out.get("specs") or []:
                 if isinstance(item, dict) and item.get("raw_key") and item.get("raw_value"):
                     excerpt = str(item.get("source_excerpt") or "").strip()
-                    # Grounding check: the complete excerpt must occur in the source text.
-                    if (excerpt and len(excerpt) <= 300 and excerpt in corpus
-                            and str(item['raw_value']).strip() in excerpt):
+                    raw_val_str = str(item["raw_value"]).strip()
+                    ok, span_start, span_end = verify_grounded_spec(corpus, raw_val_str, excerpt)
+                    if ok:
                         raw_pairs.append({
                             "raw_key": str(item["raw_key"]).strip(),
-                            "raw_value": str(item["raw_value"]).strip(),
+                            "raw_value": raw_val_str,
                             "source_excerpt": excerpt[:300],
+                            "span_start": span_start,
+                            "span_end": span_end,
                         })
             for tag_item in llm_out.get("tags") or []:
                 if isinstance(tag_item, dict) and tag_item.get("tag_key"):
-                    llm_tags.append(tag_item)
+                    tag_ex = str(tag_item.get("source_excerpt") or "").strip()
+                    if not tag_ex or tag_ex in corpus:
+                        llm_tags.append(tag_item)
 
     normalized_items: list[dict[str, Any]] = []
     unmatched_items: list[dict[str, Any]] = []
