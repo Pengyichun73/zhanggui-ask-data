@@ -1,7 +1,9 @@
+from dataclasses import dataclass
 import math
 import re
 import unicodedata
 from collections import Counter
+from typing import Literal
 
 from zhanggui.knowledge.repository import KnowledgeChunk
 from zhanggui.knowledge.scope import canonical_text, model_codes
@@ -30,6 +32,62 @@ def technical_query_terms(query: str) -> str:
     additions = [terms for pattern, terms in _TECHNICAL_QUERY_TERMS
                  if re.search(pattern, query, flags=re.IGNORECASE)]
     return " ".join(dict.fromkeys(" ".join(additions).split()))
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveRetrievalProfile:
+    strategy: Literal["exact_spec", "scenario_natural", "balanced"]
+    dense_weight: float
+    sparse_weight: float
+    rrf_k: int
+    reason: str
+
+
+_EXACT_PROTOCOL_RE = re.compile(
+    r"\b(?:HDMI|DP|DisplayPort|USB-?C|USB-?[AB]|RJ45|SFP|PoE\+?|WPA[23]|MU-MIMO|OFDMA|PD|PSREF|IPS|OLED|FHD|QHD|4K|Wi-?Fi\s*[567]|AX\d+|AC\d+|BE\d+|802\.11[a-z0-9/]*)\b",
+    re.IGNORECASE,
+)
+_NUMERIC_UNIT_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:[kmg]?hz|[tgmk]?bps|[kmg]?b|[cm]?m|kg|g|w|v|a|寸|兆|克|毫米|个|口)(?![a-z])",
+    re.IGNORECASE,
+)
+_SCENARIO_NATURAL_RE = re.compile(
+    r"适合|场景|用途|推荐|建议|怎么|如何|排查|为什么|注意|保养|使用|办公|居家|游戏|护眼|稳定|入门|对比|区别|优缺点|体验|噪音|发热|便携"
+)
+
+
+def classify_retrieval_query(
+    query: str,
+    *,
+    base_rrf_k: int = 60,
+    base_sparse_weight: float = 1.0,
+) -> AdaptiveRetrievalProfile:
+    """P36 adaptive query classifier for dynamic BM25 vs Dense RRF weighting."""
+    exact_hits = len(model_codes(query)) + len(_EXACT_PROTOCOL_RE.findall(query)) + len(_NUMERIC_UNIT_RE.findall(query))
+    scenario_hits = len(_SCENARIO_NATURAL_RE.findall(query))
+    if exact_hits >= 2 or (exact_hits >= 1 and scenario_hits == 0):
+        return AdaptiveRetrievalProfile(
+            strategy="exact_spec",
+            dense_weight=1.0,
+            sparse_weight=round(base_sparse_weight * 0.75, 3),
+            rrf_k=min(base_rrf_k, 45),
+            reason=f"exact_hits={exact_hits},scenario_hits={scenario_hits}",
+        )
+    if scenario_hits >= 2 and exact_hits == 0:
+        return AdaptiveRetrievalProfile(
+            strategy="scenario_natural",
+            dense_weight=1.35,
+            sparse_weight=round(base_sparse_weight * 0.40, 3),
+            rrf_k=base_rrf_k,
+            reason=f"exact_hits={exact_hits},scenario_hits={scenario_hits}",
+        )
+    return AdaptiveRetrievalProfile(
+        strategy="balanced",
+        dense_weight=1.15,
+        sparse_weight=round(base_sparse_weight * 0.60, 3),
+        rrf_k=base_rrf_k,
+        reason=f"exact_hits={exact_hits},scenario_hits={scenario_hits}",
+    )
 
 
 def sparse_weight_multiplier(query: str) -> float:
@@ -171,6 +229,7 @@ def fuse_candidate_union(
     max_sparse_additions: int,
     rrf_k: int = 60,
     sparse_weight: float = 1.0,
+    dense_weight: float = 1.0,
 ) -> list[KnowledgeChunk]:
     """Fuse rankings without evicting dense anchors from the admitted set."""
     admitted_chunks = merge_candidate_union(
@@ -181,7 +240,7 @@ def fuse_candidate_union(
     )
     admitted = {chunk_key(chunk): chunk for chunk in admitted_chunks}
     scores = {key: 0.0 for key in admitted}
-    for ranking, weight in ((dense, 1.0), (sparse, sparse_weight)):
+    for ranking, weight in ((dense, dense_weight), (sparse, sparse_weight)):
         seen: set[tuple[str, ...]] = set()
         for chunk in ranking:
             key = chunk_key(chunk)

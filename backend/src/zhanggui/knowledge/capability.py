@@ -19,7 +19,7 @@ from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, classify_retrieval_query, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
@@ -164,6 +164,7 @@ class KnowledgeExecutor:
         self._platform_sessions = platform_sessions
         self._llm: Any = None
         self._embedding_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
+        self.last_retrieval_trace: dict[str, Any] | None = None
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
@@ -536,7 +537,11 @@ class KnowledgeExecutor:
                 with observation_span("knowledge.retrieve", step_id="published" if filters else "legacy", item_count=self._settings.knowledge_candidate_k):
                     return await blocking_io(vector_store.search, vectors, limit=self._settings.knowledge_candidate_k, **filters)
 
+            retrieval_started = time.monotonic()
+            degraded_reason: str | None = None
+
             async def sparse_search() -> list[KnowledgeChunk]:
+                nonlocal degraded_reason
                 if native is None or not self._settings.knowledge_hybrid_retrieval_enabled or not has_ingested or not revisions:
                     return []
                 try:
@@ -544,6 +549,7 @@ class KnowledgeExecutor:
                     return await blocking_io(native.search_bm25, sparse_query or search_query, revision_ids=revisions,
                                              limit=self._settings.knowledge_candidate_k)
                 except Exception as error:
+                    degraded_reason = f"bm25_{type(error).__name__}"
                     logger.warning("knowledge.bm25.dense_fallback", extra={"error_type": type(error).__name__})
                     return []
 
@@ -576,9 +582,13 @@ class KnowledgeExecutor:
             sparse_anchor = None
             lexical_candidates = []
             candidate_additions = 0
+            profile = classify_retrieval_query(
+                query,
+                base_rrf_k=self._settings.knowledge_rrf_k,
+                base_sparse_weight=self._settings.knowledge_rrf_sparse_weight,
+            )
             if self._settings.knowledge_hybrid_retrieval_enabled:
                 scoped = bool(revisions)
-                sparse_weight = self._settings.knowledge_rrf_sparse_weight * sparse_weight_multiplier(query)
                 with measurement("knowledge_lexical_ms"):
                     if native is not None:
                         documents = [document for document in catalog if document["revision_id"] in revisions]
@@ -596,18 +606,22 @@ class KnowledgeExecutor:
                         lexical_candidates,
                         limit=candidate_limit,
                         max_sparse_additions=self._settings.knowledge_hybrid_sparse_additions,
-                        rrf_k=self._settings.knowledge_rrf_k,
-                        sparse_weight=sparse_weight,
+                        rrf_k=profile.rrf_k,
+                        sparse_weight=profile.sparse_weight,
+                        dense_weight=profile.dense_weight,
                     )
                     fused = True
                     candidate_additions = max(0, len(candidates) - len(dense_fallback_candidates))
                     if _goal_anchor_query is not None and technical_query_terms(_goal_anchor_query):
                         sparse_anchor = next((chunk for chunk in lexical_candidates if chunk_key(chunk) in {chunk_key(item) for item in candidates}), None)
                 logger.info("knowledge.retrieval.fused", extra={
+                    "retrieval_strategy": profile.strategy,
+                    "strategy_reason": profile.reason,
                     "dense_candidates": len(dense_fallback_candidates), "candidate_count": len(candidates),
                     "lexical_candidates": len(lexical_candidates), "secondary_additions": candidate_additions,
                     "fusion": ("dense_native_bm25_union_rrf" if native is not None else "dense_lexical_union_rrf") if fused else "dense_only",
-                    "rrf_k": self._settings.knowledge_rrf_k, "sparse_weight": sparse_weight,
+                    "rrf_k": profile.rrf_k, "dense_weight": profile.dense_weight, "sparse_weight": profile.sparse_weight,
+                    "degraded_reason": degraded_reason,
                     "lexical_scope": "published_revisions" if scoped else "no_published_revisions",
                 })
             if self._settings.knowledge_governance_read_enabled and self._settings.knowledge_relations_enabled and candidates:
@@ -636,6 +650,21 @@ class KnowledgeExecutor:
                 sparse_anchor=sparse_anchor,
             )
             filtered = prefer_goal_evidence(filtered, lexical_candidates, _goal_anchor_query, self._settings.knowledge_top_k)
+            self.last_retrieval_trace = {
+                "retrieval_strategy": profile.strategy,
+                "strategy_reason": profile.reason,
+                "recall_counts": {
+                    "dense": len(dense_fallback_candidates),
+                    "sparse": len(lexical_candidates),
+                    "fused": len(candidates),
+                },
+                "rrf_k": profile.rrf_k,
+                "weights": {"dense": profile.dense_weight, "sparse": profile.sparse_weight},
+                "degraded_reason": degraded_reason,
+                "reranker_status": "applied" if filtered else "empty",
+                "final_evidence_count": len(filtered),
+                "elapsed_ms": int((time.monotonic() - retrieval_started) * 1000),
+            }
             if not filtered:
                 logger.info("knowledge.no_evidence", extra={"candidate_count": len(candidates), "selected_count": 0})
                 return []
