@@ -28,7 +28,7 @@ import { runActivityLabel } from '../services/run-events'
 
 const props = defineProps<{ analytics?: boolean; selectedCitationId?: string; selectedCitationKey?: string }>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
-const emit = defineEmits<{ citation: [citation: Citation] }>()
+const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 
 function messageRun(message: Message) {
@@ -366,7 +366,7 @@ watch(
                   </div>
                   <div v-if="messageRun(message)" class="ai-trace-stack">
                     <RunSteps :run="messageRun(message)!" :expanded="outputView === 'deep'" />
-                    <RunDecisionSummary :run="messageRun(message)" />
+                    <RunDecisionSummary :run="messageRun(message)" @citation="emit('citation', $event, messageRun(message), message)" />
                   </div>
                   <div class="answer-card">
                     <ResultBlocks
@@ -380,7 +380,7 @@ watch(
                         !!messageRun(message)?.readDenied ||
                         messageRun(message)?.status === 'cancelling'
                       "
-                      @citation="emit('citation', $event)"
+                      @citation="emit('citation', $event, messageRun(message), message)"
                     />
                   </div>
                   <p

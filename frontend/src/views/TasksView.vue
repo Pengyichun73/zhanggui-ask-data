@@ -11,7 +11,7 @@ import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import { PAGE_SIZE } from '../services/pagination'
 
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
-defineEmits<{ citation: [citation: Citation] }>()
+defineEmits<{ citation: [citation: Citation, run?: import('../types').Run] }>()
 
 const category = ref('all')
 const statusTab = ref<'all' | 'active' | 'completed' | 'attention'>('all')
@@ -291,7 +291,7 @@ onBeforeUnmount(stopCatalogObservation)
         <span>{{ run.note }}</span>
       </div>
 
-      <RunDecisionSummary :run="run" />
+      <RunDecisionSummary :run="run" @citation="$emit('citation', $event, run)" />
 
       <p
         v-if="!run.decisionSummary && run.source === 'backend' && ['completed', 'waiting_input'].includes(run.status) && !run.readDenied && !run.displayFrozen"
@@ -328,7 +328,7 @@ onBeforeUnmount(stopCatalogObservation)
           :selected-citation-key="selectedCitationKey"
           :streaming="run.status === 'running'"
           :display-frozen="!!run.displayFrozen || !!run.readDenied || run.status === 'cancelling'"
-          @citation="$emit('citation', $event)"
+          @citation="$emit('citation', $event, run)"
         />
       </section>
 

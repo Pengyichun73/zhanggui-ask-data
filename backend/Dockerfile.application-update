@@ -2,6 +2,9 @@ ARG BASE_IMAGE=zhanggui-backend:local
 FROM ${BASE_IMAGE}
 
 RUN rm -rf /app/backend/src /app/backend/resources /app/backend/migrations
+USER root
+RUN python -c "import mcp" || python -m pip install --no-cache-dir mcp==2.3.0
+USER zhanggui
 
 COPY --chown=zhanggui:zhanggui pyproject.toml /app/backend/pyproject.toml
 COPY --chown=zhanggui:zhanggui src /app/backend/src

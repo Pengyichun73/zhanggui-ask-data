@@ -9,6 +9,7 @@ import TableBlock from './blocks/TableBlock.vue'
 import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{ table: Extract<Block, { type: 'table' }>; metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
+const selectedRow = ref<number>()
 const showDetailsTable = ref(true)
 const selection = ref('')
 const message = ref('')
@@ -47,11 +48,17 @@ function clearDownload() {
   downloadUrl = undefined
 }
 onBeforeUnmount(clearDownload)
-watch(() => props.table.dataset, () => { showDetailsTable.value = true; selection.value = props.charts[0]?.series[0]?.columnKey ?? ''; message.value = ''; clearDownload() })
+watch(() => props.table.dataset, () => { selectedRow.value = undefined; showDetailsTable.value = true; selection.value = props.charts[0]?.series[0]?.columnKey ?? ''; message.value = ''; clearDownload() })
 watch(() => props.charts, charts => {
   if (!charts.some(block => block.series[0]?.columnKey === selection.value)) selection.value = charts[0]?.series[0]?.columnKey ?? ''
 }, { immediate: true })
-function showTable() {
+function showTable(index?: number) {
+  selectedRow.value = index
+  if (index !== undefined) {
+    showDetailsTable.value = true
+    void nextTick(() => tableSection.value?.querySelector('tr[aria-current="true"]')?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
+    return
+  }
   showDetailsTable.value = true
   void nextTick(() => tableSection.value?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' }))
 }
@@ -98,7 +105,7 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
         </div>
       </div>
       <p v-if="data.truncated" class="bi-notice">结果已被仓储截断，当前图表不代表全部分组。</p>
-      <ChartBlock :block="selected" :dataset="data" @show-table="showTable" />
+      <ChartBlock :block="selected" :dataset="data" @show-table="showTable()" @select="showTable" />
     </section>
 
     <div v-else class="bi-toolbar">
@@ -109,7 +116,7 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
     <p v-if="data.scope.limitSql" class="bi-notice">本次 SQL 包含行数限制，不能据此认定覆盖全部分组；导出仅包含已返回行。</p>
 
     <div v-show="showDetailsTable" :id="regionId" ref="tableSection" class="bi-result-body">
-      <TableBlock :block="displayTable" />
+      <TableBlock :selected-row="selectedRow" :block="displayTable" />
     </div>
 
     <div class="bi-column-notes"><span v-for="column in columns" :key="column.key" class="muted small">{{ column.label }}：{{ column.unit ?? '单位未确认' }} · {{ column.precision === 'approximate' ? '近似值' : '原始精确数值' }}</span></div>

@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import type { Run } from '../types'
+import { computed } from 'vue'
+import type { Citation, Run } from '../types'
 import DecisionSummary from './DecisionSummary.vue'
 
-defineProps<{ run?: Run }>()
+const props = defineProps<{ run?: Run }>()
+const emit = defineEmits<{ citation: [citation: Citation] }>()
+
+const citations = computed<Citation[]>(() => {
+  if (!props.run?.blocks.length) return []
+  const originRunId = props.run.source === 'backend' ? props.run.backendRunId : undefined
+  return props.run.blocks
+    .filter((block): block is Extract<Run['blocks'][number], { type: 'citation' }> => block.type === 'citation')
+    .map((block) => ({
+      ...block.citation,
+      ...(originRunId && !block.citation.originRunId ? { originRunId } : {}),
+    }))
+})
 </script>
 
 <template>
   <DecisionSummary
-    v-if="run?.decisionSummary && !run.readDenied && !run.displayFrozen && ['completed', 'waiting_input'].includes(run.status)"
+    v-if="run && (run.decisionSummary || run.evidenceAssessment || run.evidenceAssessments) && !run.readDenied && !run.displayFrozen && ['completed', 'waiting_input'].includes(run.status)"
     :summary="run.decisionSummary"
+    :evidence-assessment="run.evidenceAssessment"
+    :evidence-assessments="run.evidenceAssessments"
+    :citations="citations"
+    @citation="emit('citation', $event)"
   />
 </template>

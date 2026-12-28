@@ -27,8 +27,8 @@ _DYNAMIC = re.compile(r"(?:实时|当前|昨日|今[天日]|本[周月年]|上[�
 _COUNT = re.compile(r"数量|几个|多少(?:个|口)|几路|how many|number of|口数|有多少(?!兆|[gm])")
 _PROCEDURE = re.compile(r"如何|怎么|步骤|怎样|how to")
 _ACTION = re.compile(r"点击|单击|选择|进入|打开|按下|按住|设置为|启用|输入|保存|连接|\b(?:click|select|go to|enter|enable|press|hold|connect|choose|tap|navigate)\b")
-_CONNECTION_NOUN = re.compile(r"(?:互联网|有线网络|无线网络|网络)连接|连接(?:状态|方式|功能)")
-_ABSENCE_SPAN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|没有(?:提供|记载|给出|说明)|资料不足|暂无|未知|无法(?:确认|核实|判断))(?:(?!但是|但仍|但可|却|不过|然而|\bbut\b|\bhowever\b)[^，,。；;!！?？])*", re.IGNORECASE)
+_CONNECTION_NOUN = re.compile(r"(?:互联网|有线网络|无线网络|网络|无线|有线)连接|连接(?:状态|方式|功能|顺序)")
+_ABSENCE_SPAN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|没有(?:提供|记载|给出|说明|出现|标明)|资料不足|暂无|未知|无法(?:确认|核实|判断|给出|答复)|不在资料中|均未覆盖)(?:(?!但是|但仍|但可|却|不过|然而|\bbut\b|\bhowever\b)[^，,。；;!！?？])*", re.IGNORECASE)
 _RATE = re.compile(r"速率|带宽|网速|速[度率]|千兆|百兆|speed")
 _UNITS = {"重量": r"\d\s*(?:kg|g\b|千克|克)", "厚度": r"\d\s*(?:mm|cm|毫米|厘米)",
           "尺寸": r"\d\s*(?:mm|cm|毫米|厘米|英寸|[x×])", "分辨率": r"\d{3,5}\s*[x×]\s*\d{3,5}",
@@ -37,10 +37,11 @@ _UNITS = {"重量": r"\d\s*(?:kg|g\b|千克|克)", "厚度": r"\d\s*(?:mm|cm|毫
 _CITATION_NUMBER = re.compile(r"(?:\[(\d+)\]|【(\d+)】|［(\d+)］)")
 _MAX_CITATION_DIGITS = 6
 _CITATION_LIKE = re.compile(r"(?:\[|【|［)\s*(?:cite\s*[:：]?\s*)?\d[^\n\]】］]{0,40}(?:\]|】|］|$)", re.IGNORECASE | re.MULTILINE)
-_UNKNOWN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|无法(?:确认|核实|判断)|资料不足|暂无|尚未|未知|待核对|not (?:specified|documented|available))", re.IGNORECASE)
+_UNKNOWN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|没有(?:提供|记载|给出|说明|出现|标明)|无法(?:确认|核实|判断|给出|答复)|资料不足|暂无|尚未|未知|待核对|不在资料中|均未覆盖|not (?:specified|documented|available))", re.IGNORECASE)
 _QUANTITY = re.compile(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(ghz|mhz|hz|gbps|mbps|mm|cm|kg|gb|tb|w|g|千克|毫米|厘米|%)(?![a-z])", re.IGNORECASE)
 _CITATION_BOUNDARY = re.compile(r"((?:\[\d+\]|【\d+】|［\d+］)+)\s*(?=[\u3400-\u9fff]|[a-z])", re.IGNORECASE)
 _CLAUSE_BOUNDARY = re.compile(r"[。！？；;\n!?]+|(?<!\d)\.(?!\d)")
+_URL = re.compile(r"https?://[^\s\]）)】,，;；<>\"']+", re.IGNORECASE)
 _HEADING = re.compile(r"(?:#{1,6}\s+)?(?:\*\*)?[^:：，,。；;！？!?\n]{0,36}(?:信息|说明|步骤|方法|依据|核对项|结论)\s*(?:为)?[:：](?:\*\*)?$")
 _ASSERTIVE = re.compile(r"支持|提供|具备|配备|不少于|不超过|最多|至少|可以|必须|只能|建议|务必|\b(?:supports?|provides?|includes?|must|can)\b", re.IGNORECASE)
 _QUANTITY_UNITS = {"厘米": ("mm", 10), "cm": ("mm", 10), "毫米": ("mm", 1), "千克": ("g", 1000),
@@ -71,6 +72,16 @@ def has_action(text):
 
 def boundary_statement(text):
     text = re.sub(r"^除(?:上述|以上|前述)[^，,。]{0,12}外[，,]", "", text)
+    if re.search(r"请(?:先)?(?:提供|补充|确认)[^。]{0,48}(?:后再|之后再)(?:回答|答复|操作|判断)", text):
+        return True
+    if re.search(r"(?:资料缺口|缺失项|需要补充)", text) and re.search(
+        r"未覆盖|未给出|未说明|无法(?:确认|给出|答复|判断)|不在资料中", text
+    ):
+        return True
+    if re.search(r"(?:现有资料|所给资料|资料).{0,36}(?:未覆盖|未给出|未说明|没有出现|没有标明)", text) and re.search(
+        r"无法(?:确认|给出|答复|判断)|不能(?:确认|给出)|不在资料中", text
+    ):
+        return True
     parts = [part for part in re.split(r"[,，]", text) if part.strip()]
     if re.search(r"但是|但仍|但可|却|不过|然而|\b(?:but|however)\b", text, re.IGNORECASE):
         return False
@@ -85,6 +96,24 @@ def port_count_pattern(pattern):
     return (rf"(?<![\d.]){number}\s*(?:个|路|[x×*])\s*(?:千兆|百兆|gigabit\s+)?{port}"
             rf"|(?<![\d.]){number}\s+(?:{pattern})\s+ports?\b"
             rf"|{port}\s*(?:数量|共有|有|为|共|[:×*x])\s*{number}\s*(?:个|路|$|[,，。;；])")
+
+
+def _split_clauses(text):
+    urls: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        urls.append(match.group(0))
+        return f"«U{len(urls) - 1}»"
+
+    protected = _URL.sub(keep, text or "")
+    clauses = []
+    for part in _CLAUSE_BOUNDARY.split(protected):
+        restored = part
+        for index, url in enumerate(urls):
+            restored = restored.replace(f"«U{index}»", url)
+        if restored.strip():
+            clauses.append(restored)
+    return clauses
 
 
 def matches_fact(text, pattern, label):
@@ -113,8 +142,44 @@ class Assessment:
         return [topic for topic, indices in self.references.items() if not indices]
 
     def summary(self):
+        matrix = self.coverage_matrix()
         return {"status": self.status, "references": self.references, "missing": self.missing, "conflicts": list(self.conflicts),
-                "coverage": (1 - len(self.missing) / len(self.references)) if self.references else None}
+                "coverage": self.coverage(), "weighted_coverage": self.weighted_coverage(), "coverage_matrix": matrix}
+
+    def coverage(self) -> float | None:
+        if not self.references:
+            return None
+        return (len(self.references) - len(self.missing)) / len(self.references)
+
+    def coverage_matrix(self, weights: dict[str, float] | None = None) -> list[dict[str, object]]:
+        """Return one auditable row for every fact requested by the user.
+
+        The matrix deliberately relies on deterministic reference assignment. It does not
+        infer support from semantic similarity or from a model-generated answer.
+        """
+        rows = []
+        for topic, references in self.references.items():
+            conflict = topic in self.conflicts
+            supported = bool(references) and not conflict
+            rows.append({
+                "fact": topic,
+                "references": list(references),
+                "status": "conflict" if conflict else "supported" if supported else "missing",
+                "weight": float((weights or {}).get(topic, 1.0)),
+                "reason": "证据互相冲突" if conflict else "已定位适用证据" if supported else "未定位能够支持该事实的适用证据",
+            })
+        return rows
+
+    def weighted_coverage(self, weights: dict[str, float] | None = None) -> float | None:
+        if not self.references:
+            return None
+        values = []
+        total = 0.0
+        for topic, references in self.references.items():
+            weight = max(0.0, float((weights or {}).get(topic, 1.0)))
+            total += weight
+            values.append(weight if references and topic not in self.conflicts else 0.0)
+        return sum(values) / total if total else 0.0
 
     def guidance(self):
         lines = ["仅根据正文逐项核实，每项结论紧跟对应的 [编号]。候选编号不证明事实。缺少取值或步骤时明确说明资料不足，不推断。"]
@@ -152,14 +217,14 @@ class Assessment:
         if any(not 1 <= number <= size for number in numbers):
             return "out_of_range"
         if not numbers:
-            if all(boundary_statement(line) for line in _CLAUSE_BOUNDARY.split(answer) if line.strip()):
+            if all(boundary_statement(line) for line in _split_clauses(answer)):
                 return None if answer.strip() else "missing_citation"
             return "missing_citation"
         if not re.search(r"[a-z\u3400-\u9fff]", _CITATION_NUMBER.sub("", answer), re.IGNORECASE):
             return "unsupported_claim"
         attached = re.sub(r"([。！？；.!?;])\s*((?:\[\d+\]|【\d+】|［\d+］)+)", r"\2\1", answer)
         attached = _CITATION_BOUNDARY.sub(r"\1\n", attached)
-        for position, clause in enumerate(_CLAUSE_BOUNDARY.split(attached), 1):
+        for position, clause in enumerate(_split_clauses(attached), 1):
             cited = set(citation_numbers(clause))
             claim = canonical_text(_CITATION_NUMBER.sub("", clause))
             values = quantities(claim)

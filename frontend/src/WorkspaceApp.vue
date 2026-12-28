@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { domAnimation, LazyMotion } from 'motion-v'
-import type { Citation } from './types'
-import { activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
+import CitationPager from './components/CitationPager.vue'
+import type { Citation, Message, Run } from './types'
+import { openSearchSession, activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
 import { runViewTransition } from './services/view-transition'
@@ -19,16 +20,7 @@ import { catalogRoute } from './services/navigation'
 import { catalogEnabled } from './features/catalog/features'
 import { claimOverlay, releaseOverlay } from './services/overlays'
 
-const pages = {
-  chat: () => import('./views/ChatView.vue'),
-  knowledge: () => import('./views/KnowledgeView.vue'),
-  knowledgeAdmin: () => import('./views/KnowledgeAdminView.vue'),
-  document: () => import('./views/DocumentView.vue'),
-  tasks: () => import('./views/TasksView.vue'),
-  mcp: () => import('./views/McpView.vue'),
-  catalog: () => import('./views/CatalogView.vue'),
-  catalogPreview: () => import('./views/CatalogSkeletonView.vue'),
-}
+import { pages } from './services/page-loaders'
 
 function readRoute() {
   return window.location.hash.slice(1) || (catalogEnabled ? catalogRoute : '/workspace')
@@ -41,7 +33,7 @@ const catalogMode = computed(() => adminMode.value || catalogPreview.value || ['
 
 const source = ref<Citation>()
 const contextOpen = ref(false)
-const panelOpen = computed(() => (active.value !== '/workspace' && !!source.value) || contextOpen.value)
+const panelOpen = computed(() => !!source.value || contextOpen.value)
 const drawer = ref<HTMLElement>()
 const overlayQuery = window.matchMedia('(max-width: 1280px)')
 const overlayMode = ref(overlayQuery.matches)
@@ -114,21 +106,24 @@ const currentSessionDisplayTitle = computed(() => {
   return m?.customTitle || session.value.title
 })
 
-const sessionCitations = computed<Citation[]>(() => {
-  const seen = new Set<string>()
-  const list: Citation[] = []
-  for (const msg of session.value.messages) {
-    for (const block of msg.blocks) {
-      if (block.type === 'citation') {
-        const key = citationKey(block.citation)
-        if (!seen.has(key)) {
-          seen.add(key)
-          list.push(block.citation)
-        }
-      }
-    }
-  }
-  return list
+const sourceRun = ref<Run>()
+const documentCitation = ref<Citation>()
+const sourceMessage = ref<Message>()
+const sourceBlocks = computed(() => {
+  const run = sourceRun.value
+  if (run?.readDenied || run?.displayFrozen) return []
+  const message = sourceMessage.value
+  if (message && !session.value.messages.includes(message)) return []
+  return run?.blocks ?? message?.blocks ?? []
+})
+function stepSource(target: Citation) {
+  source.value = target
+  drawer.value?.querySelector('.source-body')?.scrollTo({ top: 0 })
+}
+watch(() => sourceBlocks.value.filter(block => block.type === 'citation').map(block => citationKey(block.citation)), keys => {
+  if (!sourceRun.value && !sourceMessage.value) return
+  if (source.value && !keys.includes(citationKey(source.value))) closeSource()
+  if (documentCitation.value && !keys.includes(citationKey(documentCitation.value))) documentCitation.value = undefined
 })
 
 function handleTogglePin(id: string) {
@@ -174,6 +169,21 @@ function closeSource(restoreFocus = true) {
 
 function onSourceKey(event: KeyboardEvent) {
   if (document.querySelector('dialog[open]')) return
+  if (!event.defaultPrevented && !event.repeat && !event.isComposing && !event.altKey && !event.metaKey && !event.ctrlKey
+    && !panelOpen.value && !catalogMode.value && active.value === '/workspace'
+    && !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="combobox"], [role="textbox"], [role="menu"]')))) {
+    if (event.key === '[') { leftRailOpen.value = !leftRailOpen.value; if (isNarrow.value) rightRailOpen.value = false }
+    else if (event.key === ']') { rightRailOpen.value = !rightRailOpen.value; if (isNarrow.value) leftRailOpen.value = false }
+    else if (event.key === '/') {
+      if (isNarrow.value) leftRailOpen.value = rightRailOpen.value = false
+      void nextTick(() => document.getElementById('task-input')?.focus())
+    } else return handleDrawerKey(event)
+    event.preventDefault()
+    return
+  }
+  handleDrawerKey(event)
+}
+function handleDrawerKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     if (isNarrow.value && !panelOpen.value && !openActionMenuId.value) {
       leftRailOpen.value = false
@@ -206,6 +216,8 @@ const onRoute = () => {
   const previous = route.value
   const next = readRoute()
   runViewTransition(previous, next, () => {
+    if (next !== (source.value && citationDocumentHref(source.value).slice(1))) documentCitation.value = undefined
+    else documentCitation.value = source.value
     route.value = next
     applyLegacyMode(next)
     source.value = undefined
@@ -249,6 +261,14 @@ const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.spl
 const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
 
 watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
+watch(route, (value, _, cleanup) => {
+  if (!value.startsWith('/workspace?')) return
+  const id = new URLSearchParams(value.split('?')[1]).get('session')
+  if (!id) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  void openSearchSession(id, controller.signal)
+}, { immediate: true })
 watch(route, async value => {
   if (new URLSearchParams(value.split('?')[1] ?? '').get('focus') !== 'prompt') return
   for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -281,12 +301,11 @@ watch(() => state.sessionId, () => {
   if (hadPanel) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
 })
 
-function showSource(citation: Citation) {
-  if (active.value === '/workspace') {
-    source.value = citation
-    rightRailOpen.value = true
-    return
-  }
+function showSource(citation: Citation, run?: Run, message?: Message) {
+  if (run?.readDenied || run?.displayFrozen) return
+  sourceRun.value = run
+  sourceMessage.value = message
+  if (active.value === '/workspace') rightRailOpen.value = false
   if (document.activeElement instanceof HTMLElement && !drawer.value?.contains(document.activeElement)) sourceTrigger = document.activeElement
   claimOverlay(drawerOverlay, () => closeSource(false))
   contextOpen.value = false
@@ -402,7 +421,7 @@ function showContext() {
           <section class="ws-chat-stage" aria-label="AI 统一工作台">
             <div class="stage-subbar">
               <div class="stage-subbar-left">
-                <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" @click="leftRailOpen = !leftRailOpen">
+                <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" title="切换会话栏 [" @click="leftRailOpen = !leftRailOpen">
                   ☰ 会话栏
                 </button>
                 <strong class="stage-title">{{ currentSessionDisplayTitle }}</strong>
@@ -410,7 +429,7 @@ function showContext() {
               </div>
               <div class="stage-subbar-right">
                 <span class="ws-context-count mono">上下文：{{ session.messages.length }} 条消息</span>
-                <button type="button" class="ws-btn ws-btn-sm" @click="rightRailOpen = !rightRailOpen">
+                <button type="button" class="ws-btn ws-btn-sm" title="切换资料栏 ]" @click="rightRailOpen = !rightRailOpen">
                   {{ rightRailOpen ? '收起溯源面板' : '展开溯源面板' }}
                 </button>
               </div>
@@ -448,16 +467,12 @@ function showContext() {
             <WorkbenchContextPanel
               v-if="rightRailOpen"
               id="workbench-context-panel"
-              :active-citation="source"
-              :citations="sessionCitations"
-              @select-citation="showSource"
-              @close="rightRailOpen = false"
             />
           </div>
         </section>
 
         <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
-        <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" />
+        <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" :citation="documentCitation" />
         <AsyncPage
           v-else-if="active === '/knowledge-governance'"
           key="knowledge-governance"
@@ -494,11 +509,12 @@ function showContext() {
                   <span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ? '已归档文档引用' : '引用来源' }}</span>
                   <button class="quiet" aria-label="关闭来源" @click="closeSource()"><Icon name="x" /></button>
                 </div>
+                <CitationPager :blocks="sourceBlocks" :current="source" @select="stepSource" />
                 <div class="source-body">
                   <span class="file-icon"><Icon name="book-open" :size="24" /></span>
                   <h2 id="source-title">{{ source.title }}</h2>
                   <p class="source-section">{{ source.section }}</p>
-                  <p class="source-pages">{{ citationPages(source) }}</p>
+                  <mark class="source-pages">{{ citationPages(source) }}</mark>
                   <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
                   <blockquote>{{ source.text }}</blockquote>
                   <a class="button secondary" :href="citationDocumentHref(source)">
@@ -544,6 +560,7 @@ function showContext() {
 </template>
 
 <style scoped>
+.source-pages { background: var(--color-selected); color: var(--color-primary); }
 .ws-shell {
   position: relative;
   display: flex;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { catalogClient, catalogMediaUrl, readGallery } from '../../../services/catalog'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { catalogClient, readGallery } from '../../../services/catalog'
 import {
   catalogWriting,
   loadCatalogCommand,
@@ -17,19 +17,18 @@ import { blueprintLabel, blueprintOrder, getSchematicSvg, resolveBlueprintKey } 
 import AppSelect from '../../../components/AppSelect.vue'
 import Icon from '../../../components/Icon.vue'
 import CatalogGovernance from './CatalogGovernance.vue'
-import SpecReview from './SpecReview.vue'
 import ManagedProductList from './ManagedProductList.vue'
-import KnowledgeManagement from '../../../components/KnowledgeManagement.vue'
 import { state } from '../../../platform'
 
 const props = defineProps<{ skuId: string | null }>()
 const creating = ref(false)
 const section = ref('basic')
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
-const documents = useCatalogRead(
-  signal => catalogClient.documents(props.skuId!, signal),
-  () => access.data.value?.can_manage && props.skuId && section.value === 'documents' ? `managed-documents:${props.skuId}` : null,
-)
+const SpecReview = defineAsyncComponent(() => import('./SpecReview.vue'))
+const ManagedDocuments = defineAsyncComponent(() => import('./ManagedDocuments.vue'))
+const ManagedGallery = defineAsyncComponent(() => import('./ManagedGallery.vue'))
+const visited = ref(new Set<string>())
+watch(section, current => visited.value.add(current), { immediate: true })
 const metadata = useCatalogRead(
   signal => catalogClient.metadata(null, signal),
   () => (access.data.value?.can_manage ? 'admin-categories' : null),
@@ -474,19 +473,8 @@ onBeforeUnmount(() => {
       <template v-if="skuId || creating">
       <button v-if="creating && !skuId" class="text-button" type="button" :disabled="blocked" @click="creating = false">返回商品列表</button>
       <nav v-if="skuId" class="maintenance-sections" aria-label="商品维护区域"><button v-for="item in [{id: 'basic', label: '基础信息'}, {id: 'specs', label: '规格与证据'}, {id: 'gallery', label: '商品图库'}, {id: 'documents', label: '关联资料'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.label }}</button></nav>
-      <SpecReview v-if="read.data.value" v-show="section === 'specs'" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
-      <section v-if="skuId" v-show="section === 'documents'" class="cm-panel section-card">
-        <h2>关联资料</h2>
-        <p>资料发布后请刷新核对关联。上传文档中的图示不会替代商品封面。</p>
-        <button type="button" class="cm-btn" :disabled="documents.loading.value" @click="documents.refresh()">刷新关联资料</button>
-        <p v-if="documents.loading.value" role="status">正在读取商品关联资料…</p>
-        <p v-if="documents.error.value" role="alert">{{ documents.error.value.message }}</p>
-        <ul v-if="documents.data.value?.length">
-          <li v-for="item in documents.data.value" :key="item.id"><a :href="`#/knowledge/documents/${encodeURIComponent(item.id)}`">{{ item.title }}</a> · {{ item.confirmed ? '关联已确认' : '关联待核对' }}</li>
-        </ul>
-        <p v-else-if="documents.data.value">当前未取得已关联资料，可从下方上传。</p>
-        <KnowledgeManagement :key="skuId" :linked-sku-id="skuId" upload-only />
-      </section>
+      <SpecReview v-if="read.data.value && visited.has('specs')" v-show="section === 'specs'" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
+      <ManagedDocuments v-if="skuId && visited.has('documents')" v-show="section === 'documents'" :key="skuId" :sku-id="skuId" :active="section === 'documents'" />
 
       <section v-if="pendingCatalogCommand" class="cm-alert warning" role="status">
         <div class="alert-body">
@@ -690,93 +678,12 @@ onBeforeUnmount(() => {
               <p class="muted-small">暂无管理图片，货架仍使用原授权单图或品类示意。</p>
             </div>
 
-            <div v-if="images.length" class="admin-img-grid">
-              <article
-                v-for="(image, index) in images"
-                :key="image.id"
-                :class="['admin-img-card', { 'is-default': image.id === defaultId }]"
-              >
-                <div class="img-thumb-box">
-                  <img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="84" height="64" loading="lazy" />
-                  <span class="img-order-pill mono">#{{ index + 1 }}</span>
-                  <span v-if="image.id === defaultId" class="default-tag">
-                    {{ image.isDefault ? '默认' : '待存' }}
-                  </span>
-                </div>
-                <div class="img-card-body">
-                  <p>{{ image.sourceNote }}</p>
-                  <label class="checkbox-label">
-                    <input
-                      v-model="defaultId"
-                      type="radio"
-                      :value="image.id"
-                      name="catalog-default-image"
-                      :disabled="blocked"
-                    />
-                    <span>{{ image.isDefault ? '当前默认预览' : '设为默认（待保存）' }}</span>
-                  </label>
-                  <div class="img-card-actions">
-                    <button
-                      type="button"
-                      class="cm-btn cm-btn-text"
-                      :disabled="blocked || index === 0"
-                      @click="move(index, -1)"
-                    >
-                      上移
-                    </button>
-                    <button
-                      type="button"
-                      class="cm-btn cm-btn-text"
-                      :disabled="blocked || index === images.length - 1"
-                      @click="move(index, 1)"
-                    >
-                      下移
-                    </button>
-                    <button
-                      type="button"
-                      class="cm-btn cm-btn-text cm-btn-danger-text"
-                      :disabled="blocked"
-                      @click="deleting = image.id"
-                    >
-                      移除图片
-                    </button>
-                  </div>
-                </div>
-              </article>
-            </div>
-
-            <div v-if="images.length" class="gallery-footer">
-              <span :class="['muted-small', { 'dirty-hint': dirtyGallery }]" role="status">
-                {{ dirtyGallery ? '默认图或顺序尚未保存，货架仍以服务器为准' : '当前顺序与服务器一致' }}
-              </span>
-              <button
-                class="cm-btn cm-btn-primary cm-btn-sm"
-                type="button"
-                :disabled="blocked || !dirtyGallery"
-                @click="saveGallery"
-              >
-                保存顺序与默认预览
-              </button>
-            </div>
-
-            <section v-if="deleting" class="cm-alert warning">
-              <div class="alert-body">
-                <strong>确认移除此图片？</strong>
-                <p>从图库移除后，该图片入口失效；删除默认图时使用剩余第一张。</p>
-              </div>
-              <div class="inline-actions">
-                <button type="button" class="cm-btn cm-btn-sm cm-btn-danger" :disabled="blocked" @click="remove">
-                  确认移除
-                </button>
-                <button type="button" class="cm-btn cm-btn-text" :disabled="blocked" @click="deleting = ''">
-                  取消
-                </button>
-              </div>
-            </section>
+            <ManagedGallery v-if="visited.has('gallery')" v-model:default-id="defaultId" v-model:deleting="deleting"
+              :images="images" :blocked="blocked" :dirty-gallery="!!dirtyGallery" @move="move" @save="saveGallery" @remove="remove" />
           </template>
         </section>
 
-        <form
+        <form :aria-busy="catalogWriting"
           v-if="metadata.data.value && (!skuId || read.data.value)"
           v-show="section === 'basic'"
           class="cm-panel section-card admin-product-form"
@@ -1422,102 +1329,6 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.admin-img-grid {
-  display: grid;
-  gap: 10px;
-}
-.admin-img-card {
-  padding: 11px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
-  background: var(--color-canvas);
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
-}
-.admin-img-card:hover {
-  box-shadow: var(--shadow-card-hover);
-}
-.admin-img-card.is-default {
-  border-color: var(--color-primary);
-  background: var(--color-selected);
-}
-.img-thumb-box {
-  width: 88px;
-  height: 66px;
-  border-radius: var(--radius-chip, 6px);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  position: relative;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-}
-.img-thumb-box img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.img-thumb-box img.failed {
-  opacity: 0.25;
-}
-.img-order-pill {
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--color-media-overlay);
-  color: var(--color-media-ink);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-.default-tag {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-size: 10px;
-  font-weight: 600;
-}
-.img-card-body {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.img-card-body p {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--color-text);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.img-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-wrap: wrap;
-}
-.gallery-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 10px;
-  border-top: 1px solid var(--color-border);
-}
-.dirty-hint {
-  color: var(--color-warning);
-  font-weight: 500;
-}
 
 .blueprint-picker {
   display: grid;

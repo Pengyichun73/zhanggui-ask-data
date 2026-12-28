@@ -382,7 +382,7 @@ function applyUnified(target: Session, tracked: Run, result: UnifiedResult & { r
   flushRunRendering(tracked)
   serviceCases[target.id] = result.service_case
   serviceContexts[target.id] = result.service_context
-  commitRunView(tracked, { ...tracked, status: result.status, backendRunId: result.runId, blocks: result.blocks, decisionSummary: result.decisionSummary })
+  commitRunView(tracked, { ...tracked, status: result.status, backendRunId: result.runId, blocks: result.blocks, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
   const reply = target.messages.find(message => message.runId === tracked.id)
   if (reply) reply.blocks = tracked.blocks
   if (result.interaction && result.status === 'waiting_input' && !tracked.displayFrozen) {
@@ -443,7 +443,7 @@ async function sendAuto(target: Session, question: string, input?: PendingInput)
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
     commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status,
-      blocks: result.blocks, decisionSummary: result.decisionSummary })
+      blocks: result.blocks, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
     if (result.error) tracked.error = result.error
     const reply = target.messages.find(item => item.runId === localRunId)
     if (reply) reply.blocks = tracked.blocks
@@ -497,6 +497,29 @@ export async function updateCase(operation: 'confirm-resolution' | 'close', expe
     sessionRecovery[localId] = { status: 'error', message: error instanceof Error ? error.message : '服务状态更新结果待核对。' }
     notify(sessionRecovery[localId]!.message!)
   } finally { delete caseCommandPending[localId]; finishRead(localId, controller) }
+}
+
+export async function openSearchSession(id: string, signal: AbortSignal) {
+  const saved = listSessionReferences().find(item => item.sessionId === id)
+  if (saved && state.sessions.some(item => item.id === saved.localId)) {
+    selectSession(saved.localId)
+    return
+  }
+  try {
+    const detail = await platformApi.getSession(id, signal)
+    if (signal.aborted) return
+    if (detail.session_id !== id || !['auto', 'analytics', 'service', 'knowledge'].includes(detail.mode)) {
+      throw new Error('会话信息不匹配。')
+    }
+    if (detail.catalog_thread) { notify('请在商品目录的伴随助手中查看商品咨询。'); return }
+    const localId = uid('session')
+    rememberReference(localId, detail.mode, id, detail.latest_run?.run_id, detail.case_id)
+    state.sessions.unshift({ id: localId, title: detail.title || '历史会话', mode: detail.mode, messages: [], draft: '', attachments: [] })
+    needsRecovery.add(localId)
+    selectSession(localId)
+  } catch (failure) {
+    if (!signal.aborted) notify(recoveryMessage(failure))
+  }
 }
 
 export async function restoreUnifiedCase() {
@@ -630,7 +653,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
           if (!ownsRead(localId, controller)) return
           flushRunRendering(tracked)
           commitRunView(tracked, { ...tracked, status: result.status, blocks: result.blocks, steps: result.steps,
-            error: result.error, decisionSummary: result.decisionSummary })
+            error: result.error, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
           const reply = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
           if (reply) reply.blocks = tracked.blocks
           if (result.status === 'waiting_input' && result.interaction && !tracked.displayFrozen) state.inputs[localId] = {
@@ -641,7 +664,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
           const result = await readClient(localId, reference.mode).resumeRun(snapshot, receive, controller.signal, reference.mode)
           if (!ownsRead(localId, controller)) return
           flushRunRendering(tracked)
-          commitRunView(tracked, { ...tracked, status: result.status, blocks: result.blocks, steps: result.steps, error: result.error, decisionSummary: result.decisionSummary })
+          commitRunView(tracked, { ...tracked, status: result.status, blocks: result.blocks, steps: result.steps, error: result.error, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
           const reply = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
           if (reply) reply.blocks = tracked.blocks
           if (result.status === 'waiting_input' && result.interaction && !tracked.displayFrozen) state.inputs[localId] = {
@@ -691,7 +714,7 @@ async function sendAnalytics(target: Session, question: string) {
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
     // 保留本地 run id 作为消息关联键，真实 run_id 单独记录，避免消息断链。
-    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks, decisionSummary: result.decisionSummary })
+    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
     if (result.error) tracked.error = result.error
     const reply = target.messages.find(item => item.runId === localRunId)
     if (reply) reply.blocks = tracked.blocks
@@ -730,7 +753,7 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
       : await client.run(question, receive, controller.signal, 'knowledge')
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
-    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks, decisionSummary: result.decisionSummary })
+    commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
     if (result.error) tracked.error = result.error
     const reply = target.messages.find(item => item.runId === localRunId)
     if (reply) reply.blocks = tracked.blocks

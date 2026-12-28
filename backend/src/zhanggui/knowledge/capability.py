@@ -432,7 +432,12 @@ class KnowledgeExecutor:
                 raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED", "知识回答已超过执行时限。", 504)
             if guard:
                 await guard()
-            raise PlatformError("KNOWLEDGE_CITATION_UNVERIFIED", "回答引用未能对应适用资料，请缩小问题范围。", 422)
+            raise PlatformError(
+                "KNOWLEDGE_CITATION_UNVERIFIED",
+                "回答引用未能对应适用资料，请缩小问题范围。",
+                422,
+                details={"answer": locals().get("answer") or "", "citation_reason": reason},
+            )
         except PlatformError as error:
             if (error.code in {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_INTERRUPTED"}
                 or error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None

@@ -20,7 +20,7 @@ import AppSelect from '../components/AppSelect.vue'
 import { PAGE_SIZE } from '../services/pagination'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
-const emit = defineEmits<{ citation: [citation: Citation] }>()
+const emit = defineEmits<{ citation: [citation: Citation, run?: import('../types').Run] }>()
 
 const pageSize = PAGE_SIZE
 const offset = ref(0)
@@ -313,10 +313,10 @@ function usePrompt(prompt: string) {
             :selected-citation-key="selectedCitationKey"
             :streaming="replyRun?.status === 'running'"
             :display-frozen="!!replyRun?.displayFrozen || !!replyRun?.readDenied || replyRun?.status === 'cancelling'"
-            @citation="emit('citation', $event)"
+            @citation="emit('citation', $event, replyRun)"
           />
         </div>
-        <RunDecisionSummary :run="replyRun" />
+        <RunDecisionSummary :run="replyRun" @citation="emit('citation', $event, replyRun)" />
       </div>
     </section>
 

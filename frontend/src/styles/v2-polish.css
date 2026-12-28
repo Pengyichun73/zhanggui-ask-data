@@ -466,7 +466,7 @@
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
-.table-scroll tbody tr:hover td {
+.table-scroll tbody tr:not([aria-current="true"]):hover td {
   background: var(--color-row-hover);
 }
 

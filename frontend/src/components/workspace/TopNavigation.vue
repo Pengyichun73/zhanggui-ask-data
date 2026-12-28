@@ -8,6 +8,7 @@ import { comparisonHref, selection } from '../../features/catalog/selection-stor
 import { useCatalogRead } from '../../features/catalog/useCatalogRead'
 import { readCatalogAccess } from '../../services/catalog-management'
 import { readAdminAccess } from '../../services/admin'
+import { prefetchPage } from '../../services/page-loaders'
 import { administrationLinks, catalogRoute } from '../../services/navigation'
 import { catalogEnabled } from '../../features/catalog/features'
 import { auth, logout } from '../../services/auth'
@@ -195,7 +196,7 @@ watch(() => props.modal, value => {
 </script>
 
 <template>
-  <div ref="root" class="v2-topbar-shell" :inert="modal">
+  <div ref="root" class="v2-topbar-shell" @pointerover="prefetchPage" @focusin="prefetchPage" :inert="modal">
     <header class="topbar v2-topbar">
       <!-- Left: Brand -->
       <div class="v2-topbar-left">

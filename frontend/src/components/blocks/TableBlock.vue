@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { Block } from '../../types'
 
-const props = defineProps<{ block: Extract<Block, { type: 'table' }> }>()
+const props = defineProps<{ selectedRow?: number; block: Extract<Block, { type: 'table' }> }>()
 const numeric = computed(() => new Set(props.block.dataset?.columns
   .filter(column => column.dataType !== 'category').map(column => column.key)))
 function cell(block: Extract<Block, { type: 'table' }>, rowIndex: number, key: string): string {
@@ -22,7 +22,7 @@ function cell(block: Extract<Block, { type: 'table' }>, rowIndex: number, key: s
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(_, rowIndex) in block.rows" :key="rowIndex">
+          <tr v-for="(_, rowIndex) in block.rows" :key="rowIndex" :aria-current="rowIndex === selectedRow ? true : undefined">
             <td v-for="column in block.columns" :key="column.key" :class="{ numeric: numeric.has(column.key) }">
               {{ cell(block, rowIndex, column.key) }}
             </td>
@@ -36,5 +36,6 @@ function cell(block: Extract<Block, { type: 'table' }>, rowIndex: number, key: s
 </template>
 
 <style scoped>
+tr[aria-current="true"] td { background: var(--color-selected); box-shadow: inset 0 -2px var(--color-primary); }
 .bi-sticky-table { max-height: 360px; overflow: auto; border: 1px solid var(--color-border); border-radius: 8px; }
 </style>

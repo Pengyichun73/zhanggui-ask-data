@@ -222,7 +222,7 @@ async def upload(request: Request, owner: str = Depends(administrator)):
         raise PlatformError("KNOWLEDGE_UPLOAD_BUSY", "上传繁忙，请稍后重试。", 429)
     async with gate:
         try:
-            form = await MultiPartParser(request.headers, limited(), max_files=5, max_fields=14, max_part_size=1024**2).parse()
+            form = await MultiPartParser(request.headers, limited(), max_files=5, max_fields=14, max_part_size=BODY_LIMIT).parse()
         except MultiPartException as exc:
             if exc.message == 'upload too large':
                 raise PlatformError("KNOWLEDGE_UPLOAD_TOO_LARGE", "单次请求最多 32 MiB。", 413) from None

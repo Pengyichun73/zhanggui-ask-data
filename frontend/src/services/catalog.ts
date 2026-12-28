@@ -16,6 +16,11 @@ import type {
   CatalogSku,
   CatalogSpecification,
   ProductImage,
+  SelectionRankCheck,
+  SelectionRankItem,
+  SelectionRankMethod,
+  SelectionRankRequestPayload,
+  SelectionRankResponse,
 } from '../features/catalog/types'
 import { specLabel } from '../features/catalog/types'
 
@@ -24,7 +29,7 @@ const record = (value: unknown): value is Record<string, unknown> => value !== n
 const text = (value: unknown): value is string => typeof value === 'string'
 const nullableText = (value: unknown) => value === null || text(value)
 const integer = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0
-const validId = (value: unknown) => text(value) && catalogId.test(value)
+const validId = (value: unknown): value is string => text(value) && catalogId.test(value)
 function invalid(): never { throw new PlatformApiError('目录响应结构无效，请联系维护者核对。', 'CATALOG_RESPONSE_INVALID', 502) }
 export function vendorLink(value: unknown): string | null {
   if (value === null) return null
@@ -296,6 +301,102 @@ export const catalogClient = {
     if (!response.ok) throw new PlatformApiError(data?.error?.message ?? '只读经营参考暂不可读取。', data?.error?.code ?? 'COMPARE_METRICS_FAILED', response.status)
     return data as ComparisonMetricsResponse
   },
+  async rankSelection(payload: SelectionRankRequestPayload, signal?: AbortSignal): Promise<SelectionRankResponse> {
+    return rankCatalogSelection(payload, signal)
+  },
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function parseSelectionRankCheck(value: unknown): SelectionRankCheck {
+  if (!record(value) || !text(value.text)
+    || !['required', 'excluded', 'preferred', 'review'].includes(String(value.priority))
+    || !validId(value.attribute_id) || !finiteNumber(value.weight) || value.weight < 0
+    || !['match', 'mismatch', 'unknown'].includes(String(value.verdict))
+    || !record(value.evidence)) return invalid()
+  const evidence = value.evidence
+  if (!nullableText(evidence.label)
+    || !(evidence.value === null || evidence.value === undefined || text(evidence.value) || typeof evidence.value === 'boolean')
+    || !nullableText(evidence.source_title)
+    || !(evidence.page_start === null || evidence.page_start === undefined || (integer(evidence.page_start) && Number(evidence.page_start) >= 1))) return invalid()
+  return {
+    text: value.text,
+    priority: value.priority as SelectionRankCheck['priority'],
+    attribute_id: value.attribute_id,
+    weight: value.weight,
+    verdict: value.verdict as SelectionRankCheck['verdict'],
+    evidence: {
+      label: (evidence.label ?? null) as string | null,
+      value: (evidence.value ?? null) as string | boolean | null,
+      source_title: (evidence.source_title ?? null) as string | null,
+      page_start: (evidence.page_start ?? null) as number | null,
+    },
+  }
+}
+
+function parseSelectionRankItem(value: unknown): SelectionRankItem {
+  if (!record(value) || !validId(value.sku_id) || !text(value.brand) || !text(value.model_code)
+    || typeof value.eligible !== 'boolean' || !finiteNumber(value.score) || !finiteNumber(value.evidence_coverage)
+    || !Array.isArray(value.checks) || !text(value.reason)) return invalid()
+  return {
+    sku_id: value.sku_id,
+    brand: value.brand,
+    model_code: value.model_code,
+    eligible: value.eligible,
+    score: value.score,
+    evidence_coverage: value.evidence_coverage,
+    checks: value.checks.map(parseSelectionRankCheck),
+    reason: value.reason,
+  }
+}
+
+export async function rankCatalogSelection(
+  payload: SelectionRankRequestPayload,
+  signal?: AbortSignal,
+): Promise<SelectionRankResponse> {
+  const response = await fetch(`${resolveBaseUrl()}/api/v1/catalog/selection/rank`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new PlatformApiError(
+      data?.error?.message ?? '服务端选型排序接口暂不可用。',
+      data?.error?.code ?? 'SELECTION_RANK_FAILED',
+      response.status,
+    )
+  }
+  if (!record(data) || !text(data.algorithm)
+    || !['equal', 'weighted', 'topsis'].includes(String(data.method))
+    || !Array.isArray(data.items) || !integer(data.eligible_count)
+    || data.unknown_is_match !== false) return invalid()
+  const parsedItems = data.items.map(parseSelectionRankItem)
+  const remaining = new Set(payload.sku_ids)
+  const conditions = payload.requirements.filter(item => item.condition && item.priority !== 'review')
+  if (data.method !== payload.method || data.algorithm !== `catalog-selection-${payload.method}-v1`
+    || parsedItems.filter(item => item.eligible).length !== data.eligible_count) return invalid()
+  for (const item of parsedItems) {
+    if (!remaining.delete(item.sku_id) || item.score < 0 || item.score > 1
+      || item.evidence_coverage < 0 || item.evidence_coverage > 1 || item.checks.length !== conditions.length) return invalid()
+    for (const [index, check] of item.checks.entries()) {
+      const requirement = conditions[index]!
+      if (requirement.condition?.attribute_id !== check.attribute_id || requirement.priority !== check.priority
+        || requirement.text !== check.text || requirement.weight !== check.weight) return invalid()
+    }
+  }
+  if (remaining.size) return invalid()
+  return {
+    algorithm: data.algorithm,
+    method: data.method as SelectionRankMethod,
+    items: parsedItems,
+    eligible_count: Number(data.eligible_count),
+    unknown_is_match: false,
+  }
 }
 
 export interface ComparisonAnalysis {

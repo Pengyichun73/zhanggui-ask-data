@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref } from 'vue'
+import { computed, defineAsyncComponent, watch, onMounted, onScopeDispose, ref } from 'vue'
 import { PlatformApi } from '../services/api'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
-import MotionModal from '../components/ui/MotionModal.vue'
 import { prefersReducedMotion } from '../services/motion'
 import Icon from '../components/Icon.vue'
-import ExternalMcpPanel from '../components/mcp/ExternalMcpPanel.vue'
 import { resolveBaseUrl } from '../services/analytics'
 import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
 const section = ref('connect')
+const ExternalMcpPanel = defineAsyncComponent(() => import('../components/mcp/ExternalMcpPanel.vue'))
+const AuditTable = defineAsyncComponent(() => import('../components/mcp/AuditTable.vue'))
+const KeyList = defineAsyncComponent(() => import('../components/mcp/KeyList.vue'))
+const externalVisited = ref(false)
+watch(section, value => { if (value === 'external') externalVisited.value = true })
 const status = ref<McpStatus | null>(null)
 const tools = ref<McpTool[]>([])
 const keys = ref<McpKey[]>([])
@@ -512,7 +515,7 @@ onScopeDispose(() => {
             </p>
           </div>
 
-          <form class="mcp-key-form" @submit.prevent="createKey">
+          <form :aria-busy="busy" class="mcp-key-form" @submit.prevent="createKey">
             <div class="mcp-form-row">
               <div class="field">
                 <label for="mcp-key-label">凭据名称 <span class="req">*</span></label>
@@ -615,43 +618,8 @@ onScopeDispose(() => {
             </div>
           </form>
 
-          <div class="key-list">
-            <h3>已有凭据（{{ keys.length }}）</h3>
-            <div v-if="!keys.length" class="empty-hint-box">
-              <p class="muted-small">暂无个人 API Key，可在上方创建第一把凭据。</p>
-            </div>
-            <article
-              v-for="key in keys"
-              :key="key.id"
-              :class="['key-item', { 'is-revoked': !!key.revoked_at }]"
-            >
-              <div class="key-meta">
-                <div class="key-title-row">
-                  <strong>{{ key.label }}</strong>
-                  <span :class="['mcp-badge', key.revoked_at ? 'failed' : key.active ? 'completed' : 'neutral']">
-                    {{ key.revoked_at ? '已撤销' : key.active ? '有效' : '已过期' }}
-                  </span>
-                </div>
-                <p class="key-prefix">
-                  <code>{{ key.key_prefix }}…</code> · 到期（UTC）：<time class="mono">{{ key.expires_at }}</time>
-                </p>
-                <div class="scope-tags">
-                  <span v-for="scope in key.scopes" :key="scope" class="scope-tag">{{ scope }}</span>
-                </div>
-              </div>
-              <button
-                class="mcp-btn mcp-btn-sm mcp-btn-danger-outline"
-                type="button"
-                :disabled="busy || loading || !!key.revoked_at"
-                @click="pendingRevoke = key"
-              >
-                {{ key.revoked_at ? '已撤销' : '撤销' }}
-              </button>
-            </article>
-            <button v-if="cursor" class="mcp-btn" type="button" :disabled="busy || loading" @click="moreKeys">
-              加载更多凭据
-            </button>
-          </div>
+          <KeyList v-model:pending-revoke="pendingRevoke" :keys="keys" :busy="busy" :loading="loading"
+            :cursor="cursor" @more="moreKeys" @revoke="revoke" />
         </template>
       </section>
 
@@ -851,7 +819,7 @@ onScopeDispose(() => {
       </section>
     </div>
 
-    <ExternalMcpPanel v-show="section === 'external'" />
+    <ExternalMcpPanel v-if="externalVisited" v-show="section === 'external'" />
 
     <section v-show="section === 'audit'" class="mcp-panel mcp-card" aria-labelledby="mcp-audit-heading">
       <div class="card-head">
@@ -867,43 +835,8 @@ onScopeDispose(() => {
       <div v-else-if="!auditLogs.length" class="empty-hint-box">
         <p class="muted-small">暂无调用记录；通过外部客户端或上方调试面板调用工具后会在此展示。</p>
       </div>
-      <div v-else class="audit-table-scroll" tabindex="0" role="region" aria-label="审计记录">
-        <table class="audit-table">
-          <thead>
-            <tr>
-              <th>工具</th>
-              <th>权限</th>
-              <th>结果</th>
-              <th>耗时</th>
-              <th>时间（UTC）</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in auditLogs" :key="item.id">
-              <td><code>{{ item.tool_name }}</code></td>
-              <td><span class="scope-tag">{{ item.scope }}</span></td>
-              <td>
-                <span :class="['mcp-badge', item.outcome === 'completed' ? 'completed' : 'failed']">
-                  {{ item.outcome === 'completed' ? '成功' : item.error_code || item.outcome }}
-                </span>
-              </td>
-              <td class="mono numeric">{{ item.duration_ms }} ms</td>
-              <td class="mono muted-cell"><time>{{ item.created_at }}</time></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <AuditTable v-else-if="section === 'audit'" :audit-logs="auditLogs" />
     </section>
-    <MotionModal :open="!!pendingRevoke" labelled-by="revoke-heading" @close="pendingRevoke = undefined">
-      <section class="confirm-panel">
-        <h2 id="revoke-heading">撤销 Key？</h2>
-        <p>撤销“{{ pendingRevoke?.label }}”后，持有者将无法继续通过该 Key 读取。</p>
-        <div class="inline-actions">
-          <button class="button secondary" type="button" autofocus @click="pendingRevoke = undefined">取消</button>
-          <button class="button danger-action" type="button" :disabled="busy || loading" @click="revoke">确认撤销</button>
-        </div>
-      </section>
-    </MotionModal>
   </section>
 </template>
 
@@ -1440,53 +1373,6 @@ onScopeDispose(() => {
   color: var(--color-secondary);
 }
 
-.key-list {
-  display: grid;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border);
-}
-.key-list h3 {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-.key-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 14px;
-  background: var(--color-canvas);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
-}
-.key-item.is-revoked {
-  opacity: 0.7;
-}
-.key-meta {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.key-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.key-prefix {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-secondary);
-}
-.scope-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
 .scope-tag {
   display: inline-block;
   padding: 1px 7px;
@@ -1728,39 +1614,6 @@ onScopeDispose(() => {
   color: var(--color-muted);
 }
 
-.audit-table-scroll {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 8px);
-}
-.audit-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 620px;
-  font-size: 13px;
-}
-.audit-table thead th {
-  text-align: left;
-  padding: 10px 12px;
-  background: var(--color-canvas);
-  color: var(--color-secondary);
-  font-weight: 600;
-  font-size: 12px;
-  border-bottom: 1px solid var(--color-border);
-}
-.audit-table tbody td {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border);
-  vertical-align: middle;
-  color: var(--color-text);
-}
-.audit-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.audit-table tbody tr:hover td {
-  background: var(--color-canvas);
-}
 
 .inline-actions {
   display: flex;
@@ -1777,9 +1630,6 @@ onScopeDispose(() => {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-}
-.muted-cell {
-  color: var(--color-muted);
 }
 
 @media (max-width: 1020px) {

@@ -31,3 +31,31 @@
 @container (max-width: 850px) { .selection-item { grid-template-columns: minmax(0, 1fr) 84px; } .selection-item label:has(textarea) { grid-column: 1 / -1; } }
 @container (max-width: 480px) { .selection-comparison-scroll { display: none; } .comparison-mobile { display: grid; gap: var(--space-16); } }
 @media (max-width: 480px) { .selection-navigation { gap: var(--space-8); } .selection-navigation a { padding-inline: var(--space-8); } .selection-item { grid-template-columns: minmax(0, 1fr); } }
+
+.plan-weight, .selection-ranking header, .selection-ranking summary, .rank-meter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  font-variant-numeric: tabular-nums;
+}
+.plan-weight, .selection-ranking header { justify-content: space-between; }
+.plan-weight input { width: min(180px, 100%); accent-color: var(--color-primary); min-height: 40px; }
+.selection-ranking { margin-block: 16px; overflow-wrap: anywhere; }
+.selection-ranking [role="group"] { display: inline-flex; background: var(--color-surface-subtle); border-radius: 10px; padding: 3px; }
+.selection-ranking [aria-pressed] { border: 1px solid transparent; background: transparent; color: var(--color-secondary); padding: 6px 12px; border-radius: 7px; }
+.selection-ranking [aria-pressed="true"] { color: var(--color-primary); background: var(--color-surface); border-color: var(--color-border); }
+.selection-ranking details { border: 1px solid var(--color-border); border-radius: 10px; padding: 0 14px; margin-top: 8px; background: var(--color-surface); }
+.selection-ranking summary { cursor: pointer; padding-block: 14px; }
+.selection-ranking summary::before { content: '›'; color: var(--color-secondary); }
+.selection-ranking details[open] summary::before { transform: rotate(90deg); }
+.selection-ranking summary strong { flex: 1 1 130px; }
+.selection-ranking article { border-top: 1px solid var(--color-border); padding-block: 12px; }
+.selection-ranking p, .selection-ranking blockquote, .rank-meter { color: var(--color-secondary); font-size: 13px; }
+.selection-ranking blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--color-primary); }
+.rank-meter progress { width: 64px; height: 8px; accent-color: var(--color-primary); }
+.rank-meter:last-child progress { accent-color: var(--color-success); }
+.requirement-comparison { border-top: 1px solid var(--color-border); padding-block: 12px; overflow-wrap: anywhere; }
+.requirement-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; }
+.requirement-models > div { min-width: 0; padding: 12px; border: 1px solid var(--color-border); background: var(--color-surface-subtle); border-radius: 8px; }
+.requirement-models summary { min-height: 40px; cursor: pointer; line-height: 40px; color: var(--color-primary); }

@@ -124,7 +124,7 @@ onBeforeUnmount(() => abortController?.abort())
             <template v-else-if="isVisualAvailable && viewMode === 'layout' && data?.render">
               <div class="evidence-page-bar">
                 <button type="button" :disabled="currentPage <= 1" @click="changePage(-1)">上一页</button>
-                <span class="evidence-page-num">
+                <span class="evidence-page-num" role="status" :aria-current="currentPage === spec?.page_start ? 'page' : undefined">
                   第 {{ currentPage }} 页{{ data.document.page_count ? ` / 共 ${data.document.page_count} 页` : '' }}
                 </span>
                 <button
@@ -213,7 +213,7 @@ onBeforeUnmount(() => abortController?.abort())
               <table v-if="data?.table_preview?.length" aria-label="原文表格摘要">
                 <tbody><tr v-for="(row, index) in data.table_preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody>
               </table>
-              <blockquote class="inspector-quote">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无摘录' }}</blockquote>
+              <blockquote class="inspector-quote"><mark class="evidence-text-mark">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无摘录' }}</mark></blockquote>
               <a
                 v-if="data?.document.official_url || spec?.source_url"
                 class="inspector-ext-link"

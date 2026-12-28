@@ -31,6 +31,8 @@ export interface ServiceState {
 
 export interface ServiceRunResult {
   decisionSummary?: import('./decision-summary').DecisionSummary
+  evidenceAssessment?: import('./decision-summary').EvidenceAssessment
+  evidenceAssessments?: Record<string, import('./decision-summary').EvidenceAssessment>
   displayFrozen?: boolean
   cancelControl?: CancelControlState
   contentResetSequence?: number
@@ -213,7 +215,9 @@ export class ServiceClient {
         this.current.blocks = []
         this.current.readDenied = true
         this.current.decisionSummary = undefined
-        if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, readDenied: true }
+        this.current.evidenceAssessment = undefined
+        this.current.evidenceAssessments = undefined
+        if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, readDenied: true }
       }
       throw this.wrap(error, '取消请求结果未知，请读取任务快照核对，勿直接重复提交。', {
         code: error instanceof PlatformApiError ? error.code : 'SUBMISSION_UNKNOWN',
@@ -274,8 +278,8 @@ export class ServiceClient {
 
   private wrap(error: unknown, message: string, context: Partial<ServiceErrorContext> = {}): ServiceClientError {
     if ((error instanceof PlatformApiError || error instanceof ServiceClientError) && [401, 403, 404].includes(error.status ?? 0)) {
-      if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.readDenied = true }
-      if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, readDenied: true }
+      if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.evidenceAssessment = undefined; this.current.evidenceAssessments = undefined; this.current.readDenied = true }
+      if (this.eventRun) this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, readDenied: true }
     }
     return new ServiceClientError(error instanceof PlatformApiError ? error.message : message, {
       code: error instanceof PlatformApiError ? error.code : 'READ_FAILED',
@@ -335,8 +339,8 @@ export class ServiceClient {
         if (options.signal?.aborted) throw this.wrap(error, '读取已取消，任务可能仍在服务端执行。', { code: 'ABORTED', runId })
         if (error instanceof PlatformApiError && error.status < 500) {
           if ([401, 403, 404].includes(error.status)) {
-            this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, readDenied: true }
-            if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.readDenied = true }
+            this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, readDenied: true }
+            if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.evidenceAssessment = undefined; this.current.evidenceAssessments = undefined; this.current.readDenied = true }
           }
           throw error
         }
@@ -379,6 +383,8 @@ export class ServiceClient {
     this.current.executionChannel = this.eventRun.executionChannel
     this.current.queueWaitMs = this.eventRun.queueWaitMs
     this.current.decisionSummary = this.eventRun.decisionSummary
+    this.current.evidenceAssessment = this.eventRun.evidenceAssessment
+    this.current.evidenceAssessments = this.eventRun.evidenceAssessments
     this.current.displayFrozen = this.eventRun.displayFrozen
     this.current.cancelControl = this.eventRun.cancelControl
     this.current.contentResetSequence = this.eventRun.contentResetSequence
@@ -408,6 +414,8 @@ export class ServiceClient {
     this.current.executionChannel = this.eventRun.executionChannel
     this.current.queueWaitMs = this.eventRun.queueWaitMs
     this.current.decisionSummary = this.eventRun.decisionSummary
+    this.current.evidenceAssessment = this.eventRun.evidenceAssessment
+    this.current.evidenceAssessments = this.eventRun.evidenceAssessments
     this.current.displayFrozen = this.eventRun.displayFrozen
     this.current.cancelControl = this.eventRun.cancelControl
     this.current.contentResetSequence = this.eventRun.contentResetSequence

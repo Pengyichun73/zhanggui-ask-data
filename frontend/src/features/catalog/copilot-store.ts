@@ -26,7 +26,7 @@ function save() {
 function deny(error: unknown) {
   if (!(error instanceof PlatformApiError) || ![401, 403, 404].includes(error.status)) return
   copilot.messages = []
-  for (const run of Object.values(copilot.runs)) Object.assign(run, { blocks: [], readDenied: true })
+  for (const run of Object.values(copilot.runs)) Object.assign(run, { blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, readDenied: true })
   copilot.liveRuns.clear()
   copilot.pending = null
   save()

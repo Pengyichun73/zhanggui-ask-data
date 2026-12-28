@@ -7,7 +7,7 @@ import Icon from '../components/Icon.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import { auth } from '../services/auth'
 
-const props = defineProps<{ documentId: string; page?: number }>()
+const props = defineProps<{ documentId: string; page?: number; citation?: import('../types').Citation }>()
 const read = useKnowledgeDocument(() => props.documentId)
 const doc = computed(() => read.data.value)
 const libraryRoute = computed(() => auth.user?.permissions.includes('knowledge.manage') ? '/admin/knowledge' : '/catalog')
@@ -212,6 +212,10 @@ const progressPercent = computed(() => {
         <div class="doc-page-hit-main">
           <span class="hit-badge">第 {{ page }} 页</span>
           <strong>命中来源定位：物理第 {{ page }} 页</strong>
+          <blockquote v-if="citation?.documentId === doc?.id && citation?.pageStart === page && citation?.text">
+            <mark>{{ citation.text }}</mark>
+            <small v-if="citation.revisionId !== doc?.published_revision_id">引用版本与当前发布版本需核对</small>
+          </blockquote>
           <span class="doc-page-hit-desc">由 AI 问答引用溯源进入，请结合下方已发布版本与内容指纹核对条款原文。</span>
         </div>
         <button type="button" class="doc-btn doc-btn-sm" @click="copyCitationLink">
@@ -658,6 +662,8 @@ const progressPercent = computed(() => {
 .sk-w100 { width: 100%; }
 
 /* 命中页码定位条 */
+.doc-page-hit mark { background: var(--color-selected); color: var(--color-text); overflow-wrap: anywhere; }
+.doc-page-hit blockquote { margin: 0; max-height: 12rem; overflow: auto; }
 .doc-page-hit {
   padding: 12px 16px;
   background: var(--color-selected);

@@ -13,11 +13,15 @@ export interface PlanCandidate {
 }
 export interface PlanRequirement { priority: string; weight?: number; text: string; categoryId: string; condition: SpecFilter | null }
 
-export function rankSelection(requirements: PlanRequirement[], details: CatalogDetail[], method: 'equal' | 'weighted' | 'topsis' = 'weighted') {
-  const conditions = [...new Map(requirements.filter(item => item.priority !== 'review' && item.condition).map(item => {
+export function selectionConditions(requirements: PlanRequirement[]) {
+  return [...new Map(requirements.filter(item => item.priority !== 'review' && item.condition).map(item => {
     const { attribute_id, operator, value, unit } = item.condition!
     return [JSON.stringify([item.categoryId, item.priority, attribute_id, operator, value, unit]), item] as const
   })).values()]
+}
+
+export function rankSelection(requirements: PlanRequirement[], details: CatalogDetail[], method: 'equal' | 'weighted' | 'topsis' = 'weighted') {
+  const conditions = selectionConditions(requirements)
   if (!conditions.length) return []
   return details.filter(detail => conditions.every(item => item.categoryId === detail.category_id)).map(detail => {
     const checks = conditions.map(item => {

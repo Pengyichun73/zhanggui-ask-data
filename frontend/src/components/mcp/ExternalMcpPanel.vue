@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, ref } from 'vue'
 import { resolveBaseUrl } from '../../services/analytics'
 
 import { PAGE_SIZE } from '../../services/pagination'
@@ -29,6 +29,9 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const jsonDraft = ref('')
+const ImportDialog = defineAsyncComponent(() => import('./ImportDialog.vue'))
+const importOpen = ref(false)
+const importVisited = ref(false)
 const autoSync = ref(true)
 
 const SAMPLE_JSON = JSON.stringify(
@@ -217,39 +220,13 @@ onMounted(() => void loadServers())
   <section class="ext-mcp-stack" aria-label="外接 HTTP MCP 服务管理">
     <div class="ext-card">
       <div class="ext-card-head">
-        <div>
-          <h2>粘贴 HTTP <code>mcp.json</code> 批量接入</h2>
-          <p class="ext-sub">仅放行 <code>streamable-http</code> / <code>sse</code> 协议，自动执行 SSRF 防护与密钥加密；严格拒绝本地 <code>command / args / stdio</code>。</p>
-        </div>
-        <button type="button" class="ext-btn" @click="fillSample">填入示例 JSON</button>
+        <button type="button" class="ext-btn ext-btn-primary" :disabled="busy || loading" @click="importVisited = importOpen = true">导入 HTTP MCP JSON</button>
+        <button type="button" class="ext-btn" :disabled="loading || busy" @click="loadServers()">刷新列表</button>
       </div>
-
-      <div v-if="error" class="ext-alert is-danger" role="alert">{{ error }}</div>
-      <div v-if="notice" class="ext-alert is-success" role="status">{{ notice }}</div>
-
-      <label class="sr-only" for="ext-mcp-json">HTTP MCP JSON 配置</label>
-      <textarea
-        id="ext-mcp-json"
-        v-model="jsonDraft"
-        class="ext-json-input"
-        rows="7"
-        spellcheck="false"
-        :disabled="busy"
-        placeholder='粘贴 {"mcpServers": { "trends-hub": { "type": "streamable-http", "url": "https://..." } }}'
-      ></textarea>
-
-      <div class="ext-form-foot">
-        <label class="ext-check">
-          <input v-model="autoSync" type="checkbox" :disabled="busy" />
-          <span>导入后立即执行一次 <code>tools/list</code> 探测</span>
-        </label>
-        <div class="ext-actions">
-          <button type="button" class="ext-btn" :disabled="loading || busy" @click="loadServers()">刷新列表</button>
-          <button type="button" class="ext-btn ext-btn-primary" :disabled="busy || !jsonDraft.trim()" @click="submitImport">
-            {{ busy ? '导入并探测中…' : '校验并导入 HTTP MCP' }}
-          </button>
-        </div>
-      </div>
+      <div v-if="error && !importOpen" class="ext-alert is-danger" role="alert">{{ error }}</div>
+      <div v-if="notice && !importOpen" class="ext-alert is-success" role="status">{{ notice }}</div>
+      <ImportDialog v-if="importVisited" v-model:draft="jsonDraft" v-model:auto-sync="autoSync" :open="importOpen"
+        :busy="busy" :error="error" :notice="notice" @sample="fillSample" @submit="submitImport" @close="importOpen = false" />
     </div>
 
     <div class="ext-card">
@@ -325,10 +302,6 @@ onMounted(() => void loadServers())
 .ext-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .ext-card-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
 .ext-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.5; }
-.ext-json-input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; color: var(--color-text); resize: vertical; }
-.ext-json-input:focus { outline: none; border-color: var(--color-primary); background: var(--color-surface); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent); }
-.ext-form-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ext-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--color-secondary); cursor: pointer; }
 .ext-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ext-btn { padding: 7px 13px; border-radius: var(--radius-control); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro), transform 110ms var(--ease-micro); }
 .ext-btn:active:not(:disabled) { transform: scale(var(--press-scale)); }

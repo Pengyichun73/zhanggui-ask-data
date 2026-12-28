@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import AppShell from '../layouts/AppShell.vue'
 import { catalogClient } from '../services/catalog'
 import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../features/catalog/catalog-query'
@@ -12,21 +12,22 @@ import ProductDetail from '../features/catalog/components/ProductDetail.vue'
 import CatalogCopilot from '../features/catalog/components/CatalogCopilot.vue'
 import { catalogContext } from '../features/catalog/context-store'
 import { storefrontUi } from '../features/catalog/ui-actions'
-import ProductComparison from '../features/catalog/components/ProductComparison.vue'
-import SelectionList from '../features/catalog/components/SelectionList.vue'
-import SelectionPlanDetail from '../features/catalog/components/SelectionPlanDetail.vue'
 import { planId } from '../features/catalog/selection-plans'
 import CatalogPagination from '../features/catalog/components/CatalogPagination.vue'
-import CatalogAdminView from './CatalogAdminView.vue'
-import AccountAdminView from './AccountAdminView.vue'
-import AdminOverview from './AdminOverview.vue'
-import AdminProposals from './AdminProposals.vue'
-import WorkbenchRecords from './WorkbenchRecords.vue'
 import { comparisonHref, loadSelection, parseComparisonIds, selection } from '../features/catalog/selection-store'
 import { prioritized, requirementsForQuery } from '../features/catalog/requirement-selection'
 import '../features/catalog/catalog.css'
 import '../features/catalog/selection.css'
 import '../features/catalog/management.css'
+
+const ProductComparison = defineAsyncComponent(() => import('../features/catalog/components/ProductComparison.vue'))
+const SelectionList = defineAsyncComponent(() => import('../features/catalog/components/SelectionList.vue'))
+const SelectionPlanDetail = defineAsyncComponent(() => import('../features/catalog/components/SelectionPlanDetail.vue'))
+const CatalogAdminView = defineAsyncComponent(() => import('./CatalogAdminView.vue'))
+const AccountAdminView = defineAsyncComponent(() => import('./AccountAdminView.vue'))
+const AdminOverview = defineAsyncComponent(() => import('./AdminOverview.vue'))
+const AdminProposals = defineAsyncComponent(() => import('./AdminProposals.vue'))
+const WorkbenchRecords = defineAsyncComponent(() => import('./WorkbenchRecords.vue'))
 
 const props = defineProps<{ hashRoute: string }>()
 const workspace = ref<InstanceType<typeof AppShell>>()

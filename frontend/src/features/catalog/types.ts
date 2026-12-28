@@ -105,6 +105,56 @@ export interface CatalogDomain { id: string; name: string; category_ids: string[
 export interface CatalogMetadata { items: CatalogCategory[]; domains: CatalogDomain[]; brands: string[]; total: number }
 export interface CatalogPage { items: CatalogSku[]; total: number; limit: number; offset: number }
 
+export type SelectionRankMethod = 'equal' | 'weighted' | 'topsis'
+
+export interface SelectionRankRequirementPayload {
+  priority: 'required' | 'excluded' | 'preferred' | 'review'
+  text: string
+  condition: SpecFilter | null
+  weight: number
+}
+
+export interface SelectionRankRequestPayload {
+  requirements: SelectionRankRequirementPayload[]
+  sku_ids: string[]
+  method: SelectionRankMethod
+}
+
+export interface SelectionRankCheckEvidence {
+  label: string | null
+  value: string | boolean | null
+  source_title: string | null
+  page_start: number | null
+}
+
+export interface SelectionRankCheck {
+  text: string
+  priority: 'required' | 'excluded' | 'preferred' | 'review'
+  attribute_id: string
+  weight: number
+  verdict: 'match' | 'mismatch' | 'unknown'
+  evidence: SelectionRankCheckEvidence
+}
+
+export interface SelectionRankItem {
+  sku_id: string
+  brand: string
+  model_code: string
+  eligible: boolean
+  score: number
+  evidence_coverage: number
+  checks: SelectionRankCheck[]
+  reason: string
+}
+
+export interface SelectionRankResponse {
+  algorithm: string
+  method: SelectionRankMethod
+  items: SelectionRankItem[]
+  eligible_count: number
+  unknown_is_match: false
+}
+
 export function specLabel(item: CatalogSpecification): string {
   if (item.quality !== 'known') return item.quality === 'unknown' ? '暂无可核实数据' : '该商品不适用'
   const value = typeof item.value === 'boolean' ? item.value ? '是' : '否' : item.value_type === 'number' && typeof item.value === 'string' && item.value.includes('.')

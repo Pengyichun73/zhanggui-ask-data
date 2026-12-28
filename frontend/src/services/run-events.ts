@@ -3,7 +3,7 @@ import { readResultBlocks } from './result-contract'
 import type { RunReference, RunSnapshot, StreamEvent } from './api'
 import { applyContentEvent } from './content-events'
 import { markRendered } from './performance'
-import { readDecisionSummary } from './decision-summary'
+import { readDecisionSummary, readEvidenceAssessment, readEvidenceAssessments } from './decision-summary'
 
 export class RunEventError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -62,12 +62,14 @@ export function freezeRun(current: Run): Run {
 }
 
 export function mergeRunView(current: Run, incoming: Run): Run {
-  if (current.readDenied) return { ...current, blocks: [], decisionSummary: undefined, lastEventSequence: Math.max(current.lastEventSequence ?? 0, incoming.lastEventSequence ?? 0) }
-  if (incoming.readDenied) return { ...incoming, blocks: [], decisionSummary: undefined }
+  if (current.readDenied) return { ...current, blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, lastEventSequence: Math.max(current.lastEventSequence ?? 0, incoming.lastEventSequence ?? 0) }
+  if (incoming.readDenied) return { ...incoming, blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined }
   if (isFinalRun(current.status) && incoming.status !== current.status) return current
   if (isFinalRun(incoming.status)) return { ...incoming, displayFrozen: false, cancelControl: 'idle',
     blocks: incoming.status === 'completed' ? incoming.blocks : [],
     decisionSummary: incoming.status === 'completed' ? incoming.decisionSummary : undefined,
+    evidenceAssessment: incoming.status === 'completed' ? incoming.evidenceAssessment : undefined,
+    evidenceAssessments: incoming.status === 'completed' ? incoming.evidenceAssessments : undefined,
     ...(current.displayFrozen && incoming.status === 'completed' ? { note: '任务在取消生效前已完成。' } : {}) }
   if (current.displayFrozen || incoming.status === 'cancelling') return { ...incoming,
     status: incoming.status === 'waiting_input' && current.status !== 'waiting_input' ? current.status : incoming.status,
@@ -93,6 +95,8 @@ export function createEventRun(reference: RunReference, mode: Mode): Run {
     queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
       && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : null,
     decisionSummary: ['completed', 'waiting_input'].includes(reference.status) ? readDecisionSummary(result?.decision_summary) : undefined,
+    evidenceAssessment: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessment(result?.evidence_assessment) : undefined,
+    evidenceAssessments: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessments(result?.evidence_assessments) : undefined,
     lastEventSequence: reference.last_event_sequence ?? 0, deliveryAttempt: reference.attempt ?? 0,
     deliveryVersions: eventRecord(delivery?.versions) as Record<string, number> | undefined }
 }
@@ -113,6 +117,8 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
     queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
       && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : scheduling?.queue_wait_ms === null ? null : current.queueWaitMs,
     decisionSummary: ['completed', 'waiting_input'].includes(snapshot.status) ? readDecisionSummary(result?.decision_summary) : undefined,
+    evidenceAssessment: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessment(result?.evidence_assessment) : undefined,
+    evidenceAssessments: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessments(result?.evidence_assessments) : undefined,
     lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
     deliveryVersions: (eventRecord(delivery?.versions) ?? {}) as Record<string, number>,
@@ -132,6 +138,11 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
   if (event.type === 'run.cancellation_requested') return { ...next, status: 'cancelling', displayFrozen: true, cancelControl: 'accepted' }
   if (['content.delta', 'content.completed', 'block.upsert', 'block.invalidated', 'blocks.reset'].includes(event.type)) {
     if ((current.displayFrozen || current.readDenied || current.status === 'cancelling') && !['blocks.reset', 'block.invalidated'].includes(event.type)) return next
+    if (event.type === 'blocks.reset' || event.type === 'block.invalidated') {
+      next.decisionSummary = undefined
+      next.evidenceAssessment = undefined
+      next.evidenceAssessments = undefined
+    }
     const value = applyContentEvent(next, event)
     if (event.type === 'blocks.reset') return { ...value, steps: [], executionChannel: undefined, queueWaitMs: null, contentResetSequence: event.sequence }
     return event.type === 'block.invalidated' ? { ...value, contentResetSequence: event.sequence } : value
@@ -144,6 +155,8 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     next.status = 'completed'
     const result = eventRecord(payload.result)
     next.decisionSummary = readDecisionSummary(result?.decision_summary)
+    next.evidenceAssessment = readEvidenceAssessment(result?.evidence_assessment)
+    next.evidenceAssessments = readEvidenceAssessments(result?.evidence_assessments)
     if (Array.isArray(result?.blocks)) next.blocks = readResultBlocks(result)
   } else if (event.type === 'run.failed') {
     next.status = 'failed'
@@ -157,6 +170,8 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     if (event.type === 'run.waiting_input' || event.type === 'input.required') {
       next.status = 'waiting_input'
       next.decisionSummary = readDecisionSummary(payload.decision_summary)
+      next.evidenceAssessment = readEvidenceAssessment(payload.evidence_assessment)
+      next.evidenceAssessments = readEvidenceAssessments(payload.evidence_assessments)
     }
     else if (event.type === 'run.cancellation_requested') next.status = 'cancelling'
     else if (event.type === 'run.queued') {

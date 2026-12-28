@@ -26,6 +26,33 @@ export interface DecisionSummary {
   metrics: DecisionMetrics | null
 }
 
+export interface EvidenceCoverageRow {
+  fact: string
+  references: number[]
+  status: 'supported' | 'conflict' | 'missing'
+  weight: number
+  reason: string
+}
+
+export interface EvidenceAssessmentSource {
+  number: number
+  document_id?: string
+  revision_id?: string
+  chunk_id?: string
+  page?: number | null
+}
+
+export interface EvidenceAssessment {
+  status: string
+  coverage: number | null
+  weighted_coverage: number | null
+  coverage_matrix: EvidenceCoverageRow[]
+  missing: string[]
+  conflicts: string[]
+  model_code?: string
+  sources?: EvidenceAssessmentSource[]
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
@@ -87,4 +114,65 @@ export function readDecisionSummary(value: unknown): DecisionSummary | undefined
     processing_path: processingPath as DecisionSummary['processing_path'], outcomes, rules: item.rules,
     evidence_scope: item.evidence_scope, evidence_count: item.evidence_count, sources,
     fallback: { used: fallback.used, reasons: fallback.reasons }, limitations: item.limitations, metrics }
+}
+
+export function readEvidenceAssessment(value: unknown): EvidenceAssessment | undefined {
+  const item = record(value)
+  if (!item || typeof item.status !== 'string' || !item.status.trim() || !Array.isArray(item.coverage_matrix)) return
+  const coverage = item.coverage === null || item.coverage === undefined ? null : number(item.coverage) ? item.coverage : undefined
+  const weightedCoverage = item.weighted_coverage === null || item.weighted_coverage === undefined ? null : number(item.weighted_coverage) ? item.weighted_coverage : undefined
+  if (coverage === undefined || weightedCoverage === undefined || (coverage ?? 0) > 1 || (weightedCoverage ?? 0) > 1) return
+  const matrix: EvidenceCoverageRow[] = []
+  for (const entry of item.coverage_matrix) {
+    const row = record(entry)
+    if (!row || typeof row.fact !== 'string' || !Array.isArray(row.references)
+      || !row.references.every(ref => count(ref) && ref >= 1)
+      || !['supported', 'conflict', 'missing'].includes(String(row.status))
+      || !number(row.weight) || typeof row.reason !== 'string') return
+    matrix.push({
+      fact: row.fact,
+      references: row.references as number[],
+      status: row.status as EvidenceCoverageRow['status'],
+      weight: row.weight,
+      reason: row.reason,
+    })
+  }
+  const missing = Array.isArray(item.missing) && item.missing.every(entry => typeof entry === 'string') ? item.missing as string[] : []
+  const conflicts = Array.isArray(item.conflicts) && item.conflicts.every(entry => typeof entry === 'string') ? item.conflicts as string[] : []
+  let sources: EvidenceAssessmentSource[] | undefined
+  if (Array.isArray(item.sources)) {
+    sources = []
+    for (const entry of item.sources) {
+      const source = record(entry)
+      if (!source || !count(source.number) || source.number < 1) continue
+      sources.push({
+        number: source.number,
+        ...(typeof source.document_id === 'string' ? { document_id: source.document_id } : {}),
+        ...(typeof source.revision_id === 'string' ? { revision_id: source.revision_id } : {}),
+        ...(typeof source.chunk_id === 'string' ? { chunk_id: source.chunk_id } : {}),
+        ...(source.page === null || count(source.page) ? { page: source.page as number | null } : {}),
+      })
+    }
+  }
+  return {
+    status: item.status,
+    coverage,
+    weighted_coverage: weightedCoverage,
+    coverage_matrix: matrix,
+    missing,
+    conflicts,
+    ...(typeof item.model_code === 'string' ? { model_code: item.model_code } : {}),
+    ...(sources ? { sources } : {}),
+  }
+}
+
+export function readEvidenceAssessments(value: unknown): Record<string, EvidenceAssessment> | undefined {
+  const item = record(value)
+  if (!item) return
+  const parsed: Record<string, EvidenceAssessment> = Object.create(null)
+  for (const [key, entry] of Object.entries(item)) {
+    const assessment = readEvidenceAssessment(entry)
+    if (assessment) parsed[key] = assessment
+  }
+  return Object.keys(parsed).length ? parsed : undefined
 }

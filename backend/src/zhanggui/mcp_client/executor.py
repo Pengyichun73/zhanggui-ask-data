@@ -101,6 +101,16 @@ class ExternalMcpExecutor:
             else:
                 outcome = 'blocked_policy'
             raise
+        except ModuleNotFoundError:
+            error = 'MCP_EXTERNAL_RUNTIME_UNAVAILABLE'
+            if remote_started:
+                await self.breaker(server.id, 'failure')
+            raise PlatformError(error, '当前运行镜像未安装外部 MCP 客户端，未使用其他资料代替。', 503) from None
+        except TimeoutError:
+            error = 'MCP_EXTERNAL_TIMEOUT'
+            if remote_started:
+                await self.breaker(server.id, 'failure')
+            raise PlatformError(error, '外部 MCP 连接或调用超时，未使用其他资料代替。', 504) from None
         except Exception:
             error = 'MCP_EXTERNAL_CALL_FAILED'
             if remote_started:

@@ -47,7 +47,7 @@ async function create() {
 }
 </script>
 <template><section class="section-card"><h2>本机选型方案</h2>
-  <label v-for="item in requirements.filter(row => row.priority === 'preferred' && row.condition)" :key="item.text">
+  <label class="plan-weight" v-for="item in requirements.filter(row => row.priority === 'preferred' && row.condition)" :key="item.text">
     {{ item.text }} · 权重 {{ item.weight }}
     <input type="range" min="1" max="5" step="1" :value="item.weight" @input="weights[item.text] = Number(($event.target as HTMLInputElement).value)">
   </label>
@@ -55,7 +55,7 @@ async function create() {
   <p class="catalog-reading-note">方案只保存在当前浏览器，不是订单，也不会同步到其他设备。保存时保留当时的资料依据，后续可按当前资料核对并另存新版。</p>
   <p v-if="!plans.length" class="catalog-reading-note">尚无本机方案；可将已核对的清单保存为选型记录。</p>
   <ul v-if="plans.length"><li v-for="plan in plans" :key="plan.id"><a :href="`#/catalog/selection?plan=${plan.id}`">{{ plan.purpose }}</a> · {{ new Date(plan.date).toLocaleString() }}</li></ul>
-  <details v-if="details.length"><summary>将当前清单保存为方案</summary><form @submit.prevent="create"><fieldset class="plan-fields" :disabled="busy">
+  <details v-if="details.length"><summary>将当前清单保存为方案</summary><form :aria-busy="busy" @submit.prevent="create"><span role="status" class="sr-only">{{ busy ? '正在核对方案资料' : '' }}</span><fieldset class="plan-fields" :disabled="busy">
     <label>设备用途<textarea v-model="purpose" maxlength="1000" required /></label><button v-if="requirements.length" type="button" class="catalog-text-button" @click="purpose = confirmedRequirements?.description ?? ''">使用已确认的用途</button>
     <label>选定型号<AppSelect v-model="chosen" aria-label="选型方案中的型号" required :options="[{ value: '', label: '请选择', disabled: true }, ...details.map(item => ({ value: item.sku_id, label: `${item.brand} ${item.model_code}` }))]" /></label>
     <label>选择理由<textarea v-model="reason" maxlength="2000" required /></label>

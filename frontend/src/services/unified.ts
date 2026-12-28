@@ -61,6 +61,8 @@ export function serviceCaseLabel(current: ServiceCase): string {
 }
 export interface UnifiedResult {
   decisionSummary?: import('./decision-summary').DecisionSummary
+  evidenceAssessment?: import('./decision-summary').EvidenceAssessment
+  evidenceAssessments?: Record<string, import('./decision-summary').EvidenceAssessment>
   blocks: Block[]
   service_case: ServiceCase
   service_context?: ServiceContext
@@ -199,6 +201,7 @@ export class UnifiedClient {
         }
         return { blocks: Array.isArray(result.blocks) ? readResultBlocks(result) : (run.blocks.length ? run.blocks : [{ type: 'text' as const, text: failure?.message ?? '本次执行已结束。' }]),
           interaction, service_case: serviceCase, decisionSummary: run.decisionSummary,
+          evidenceAssessment: run.evidenceAssessment, evidenceAssessments: run.evidenceAssessments,
           service_context: run.status === 'completed' ? readServiceContext(snapshot.result, serviceCase, reference.run_id) : undefined,
           runId: reference.run_id, status: run.status }
       }

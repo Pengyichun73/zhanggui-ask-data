@@ -1,6 +1,19 @@
 # P26—P32 验收进度
 
+## P33—P40 后续增强进度
+
+- P33：已形成免费优先的公开网页/PDF 资料接入方案，Firecrawl MCP 只作为可选只读连接器。未将外部资料自动写入正式知识库。
+- P34：现有受控图示、页图、OCR 和表格摘要能力保留。运行库仍只有 1 个活跃图示，且与当前已确认商品规格匹配数为 0，真实媒体样本待补。
+- P35：已增加通用商品×事实证据覆盖矩阵和加权覆盖率，回答摘要同时保留事实状态、引用编号和缺失原因。
+- P36：现有 BM25、向量、RRF、Reranker 和范围硬过滤保持不变。自适应权重校准与独立新消融尚未完成。
+- P37：已增加只读后端 `POST /api/v1/catalog/selection/rank`，支持已发布证据硬条件、偏好评分、证据覆盖率和稳定排序。正式人工选型排序实验待执行。
+- P38：RQ2 已用冻结约束证据回放 22 题 × 2 组（44 单元）。关闭组 22 条有正文、0 短路；开启组 1 条有正文、17 短路、4 失败。这是定向样本，不能作为总体过度拒答率。旧包 `rq2-blind-v1` 因缺证据原文且泄露组别，已停用。现用 `.deploy/p38-rq2-rq3/rq2-blind-v2/`：44 条含摘录、`cited`、`current_revisions`，已去掉 arm/status/decision。4 条引用失败旧运行未保存模型正文，包内仅有校验失败说明。RQ3 已对 3 个场景、3 种算法跑通后端 `rank_selection`，NDCG 因用合格 SKU 当相关标签不可作为论文结果。人工排序包见 `.deploy/p38-rq2-rq3/rq3-human-ranking-v1.json`。Firecrawl 项目内只读调用已在安装 MCP 2.3.0 的新 API 镜像后通过 `firecrawl_credit_usage`，剩余额度 1000，日志未出现 Authorization。
+- P39：未新增平行证据接口，继续复用商品详情和 `evidence-preview`。
+- P40：本轮完成代码回归与前端构建，尚未冻结版本或部署公网。
+
 基线 `8d8343f`，工作树未提交，未发布。运行证据位于 `.deploy/p26-p32/`。正式实验使用单独源码副本，早于最后的引用修复，不能作为最终工作树的复验。
+
+P38 独立评分回读已通过：`.deploy/p38-rq2-rq3/review-readback-v1.json` 为 44/44、3/3。指标见 `.deploy/p38-rq2-rq3/reviewed-metrics-v1.json`。关闭组 22 条生成回答：事实正确率 95.45%（21/22 pass，1 partial）、证据支持率 68.18%（15 pass / 6 partial / 1 fail）、型号范围与边界 100%。开启组仅 FTC-02 进入生成回答分母；17 条 refusal 与 4 条无事实正文的 citation_unverified 为 `not_applicable`。RQ3 人工排序覆盖 6/5/8；按完整人工序重算后三算法 NDCG@5 均为 0.9953 且排序相同，只能作预实验。
 
 | 阶段 | 结果与限制 |
 |---|---|
@@ -35,3 +48,13 @@
 正式消融统计已保存至 `.deploy/p26-p32/ablation-reviewed-summary.json`。共审核 722 条评分，未完成题为 0，39 条题目没有正相关候选，实际可计算的配对题为 21 条。A—E 五组在 21 条共同适用题上的指标如下：A `MRR=0.105`、`nDCG=0.085`、`Precision=0.076`、`Recall=0.155`；B `0.121/0.119/0.114/0.201`；C `0.094/0.097/0.114/0.150`；D `0.283/0.243/0.190/0.295`；E `0.621/0.676/0.438/0.867`。39 条无正相关题目单独保留，不纳入这些指标分母。
 
 短路复核只判断本次证据是否支持继续回答。保留 review_id、decision、remark。应澄清或拒答填 `appropriate`；有可用证据却未回答已支持部分填 `over_refusal`；无法判断填 `uncertain`。执行 `python scripts/summarize-p32-boundaries.py boundary-reviewed.json`。过度拒答比例仅针对可判断的短路样本，不代表全部问题的拒答率。
+
+P38 审核包已批准外发（格式与隔离边界通过，不代表模型答案或评分结果通过）：只发送 `rq2-blind-v2/blind-review.json`、`rq3-human-ranking-v2.json` 和 `deploy/rq2-rq3-review-guide.md`。旧包继续停用。独立评分已收回并完成 44/44、3/3 回读；指标见 `.deploy/p38-rq2-rq3/reviewed-metrics-v1.json`。
+
+P38 受控组补跑（不改已批准的 `rq2-blind-v2`）：`FTC-01/03/04/07` 已用冻结证据重跑并保留回答正文。FTC-01、FTC-03 引用校验通过；FTC-04、FTC-07 仍为 `missing_citation`，但回答已落盘。独立盲评包：`.deploy/p38-rq2-rq3/rq2-rerun-blind-v1/blind-review.json`（4 条，含摘录和 `cited`，无组别字段）。说明：`deploy/rq2-rerun-rq3-v3-review-guide.md`。补跑正文未纳入原 44 条分母。
+
+P38 RQ3 v3：已用真实已发布规格重建 3 题，equal / weighted / TOPSIS 排序均不相同。外发 `.deploy/p38-rq2-rq3/rq3-human-ranking-v3.json`（候选 6/8/6，`human_ranking` 为空）。系统排序仅在 `rq3-v3-private-snapshot.json`，不要发给评分员。v1/v2 因三算法无差异停用作对照实验。
+
+P38 补跑独立评分已收回并完成 4/4、3/3 回读：`.deploy/p38-rq2-rq3/review-readback-rerun-v3.json`。本批指标见 `.deploy/p38-rq2-rq3/reviewed-metrics-rerun-v3.json`，不并入原 44 条或 v2 三题。RQ2 补跑 4 条均有正文并计入生成回答分母：事实正确率 100%（4/4）、证据支持率 50%（2 pass / 2 partial）、型号范围与边界 100%。FTC-01/03 运行状态为 `model_answer`；FTC-04/07 仍为 `citation_unverified`/`missing_citation`，按正文评分而非自动 N/A。RQ3 v3 人工排序覆盖 6/8/6，三算法排序均不相同；按完整人工序构造 IDCG、系统预测只用合格候选后，NDCG@5 为 equal 0.9450、weighted 0.9610、TOPSIS 0.9104。这是拉开算法差异的 3 题预实验，不能作为论文正式 NDCG。
+
+P38 FTC-04/07 引用校验：已保存正文回放显示 `missing_citation` 来自缺口说明和补资料请求被当成操作断言，以及 URL 中的 `.` 拆断引用。已调整边界判定、连接名词和 URL 分句。对已保存的 4 条补跑正文重新校验：FTC-01/03/04/07 均不再报 `missing_citation`。未重跑模型，未改 4/4 与 3/3 评分。运行记录里的旧 `citation_unverified` 状态仍保留。

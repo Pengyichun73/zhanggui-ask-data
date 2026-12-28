@@ -23,8 +23,9 @@ from zhanggui.catalog.evidence import (
     list_sku_documents_with_access,
     read_evidence_page_content,
 )
-from zhanggui.catalog.service import translate_catalog_error
+from zhanggui.catalog.service import CatalogService, translate_catalog_error
 from zhanggui.catalog.requirements import RequirementRequest, classify_requirement_category, extract_requirements
+from zhanggui.catalog.selection import SelectionRankRequest, rank_selection
 from zhanggui.core.errors import PlatformError
 
 router = APIRouter(prefix="/catalog")
@@ -224,6 +225,22 @@ async def compare_skus(
     if cache is not None:
         return await cache.get_or_set(f"catalog:compare:{digest}", 120, compute)
     return await compute()
+
+
+@router.post("/selection/rank")
+async def rank_catalog_selection(
+    payload: SelectionRankRequest,
+    request: Request,
+    owner: str = Depends(get_owner_id),
+    session: AsyncSession = Depends(get_database_session),
+):
+    settings = request.app.state.settings
+    details = []
+    async with session.begin():
+        service = CatalogService(session, settings.catalog_media_enabled)
+        for sku_id in dict.fromkeys(payload.sku_ids):
+            details.append(await service.get_sku(sku_id, settings.knowledge_governance_read_enabled))
+    return rank_selection(payload.requirements, details, payload.method)
 
 
 @router.post("/compare/analyze")

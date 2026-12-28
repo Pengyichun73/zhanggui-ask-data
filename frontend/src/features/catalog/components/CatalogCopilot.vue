@@ -6,7 +6,8 @@ import ResultBlocks from '../../../components/ResultBlocks.vue'
 import RunSteps from '../../../components/RunSteps.vue'
 import RunDecisionSummary from '../../../components/RunDecisionSummary.vue'
 import OriginalAccess from '../../../components/OriginalAccess.vue'
-import { citationDocumentHref } from '../../../services/citations'
+import CitationPager from '../../../components/CitationPager.vue'
+import { citationDocumentHref, citationKey } from '../../../services/citations'
 import { catalogContext } from '../context-store'
 import { cancelCatalogRun, catalogCopilotEnabled, copilot, newCatalogThread, restoreCatalogThread, sendCatalogQuestion, stopCatalogObservation } from '../copilot-store'
 import { storefrontUi } from '../ui-actions'
@@ -36,6 +37,8 @@ watch(() => [viewport.value, copilot.messages.length] as const, ([node], _, onCl
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 watch(() => copilot.messages.map(message => message.blocks), async () => { const following = atBottom.value; await nextTick(); if (following) scrollBottom(); else trackScroll() }, { deep: true, flush: 'post' })
+const sourceBlocks = computed(() => copilot.messages.find(message => message.role === 'assistant'
+  && message.runId === source.value?.originRunId)?.blocks ?? [])
 async function showSource(citation: Citation) {
   sourceTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   source.value = citation
@@ -45,7 +48,7 @@ function hideSource() { source.value = undefined; void nextTick(() => sourceTrig
 defineExpose({ backFromSource() { if (!source.value) return false; hideSource(); return true } })
 function onKey(event: KeyboardEvent) { if (event.key === 'Escape' && source.value) { event.preventDefault(); event.stopPropagation(); hideSource() } }
 watch(() => copilot.messages, messages => {
-  if (source.value && !messages.some(message => message.runId === source.value?.originRunId && message.blocks.some(block => block.type === 'citation' && block.citation.id === source.value?.id))) source.value = undefined
+  if (source.value && !messages.some(message => message.runId === source.value?.originRunId && message.blocks.some(block => block.type === 'citation' && source.value && citationKey(block.citation) === citationKey(source.value)))) source.value = undefined
 }, { deep: true })
 onMounted(() => { void restoreCatalogThread() })
 onBeforeUnmount(stopCatalogObservation)
@@ -56,7 +59,8 @@ onBeforeUnmount(stopCatalogObservation)
     <template v-if="source">
       <div id="source-preview" class="copilot-messages" tabindex="0" role="region" aria-label="当前回答的来源摘录">
         <button ref="back" class="reset-link tactile" type="button" @click="hideSource">← 返回咨询</button>
-        <h3>{{ source.title }}</h3>
+        <CitationPager :blocks="sourceBlocks" :current="source" @select="source = $event" />
+        <h3 aria-live="polite">{{ source.title }}</h3>
         <p>{{ source.section }}<span v-if="source.pageStart"> · PDF 物理第{{ source.pageStart }}<template v-if="source.pageEnd && source.pageEnd !== source.pageStart">–{{ source.pageEnd }}</template>页</span></p>
         <blockquote class="catalog-source-quote">{{ source.text }}</blockquote>
         <p class="catalog-reading-note">摘录来自本次回答，资料及原件访问仍须服务端检查，不借用订单权限。</p>
@@ -73,7 +77,7 @@ onBeforeUnmount(stopCatalogObservation)
           <div class="msg-meta"><span>{{ message.role === 'user' ? '你' : '伴随助手' }}</span></div>
           <RunSteps v-if="message.role === 'assistant' && message.runId && copilot.runs[message.runId]" :run="copilot.runs[message.runId]!" />
           <div :class="message.role === 'user' ? 'msg-user-bubble' : 'msg-answer'"><ResultBlocks :blocks="message.blocks" :origin-run-id="message.runId" :streaming="message.runId ? copilot.runs[message.runId]?.status === 'running' : false" :display-frozen="message.runId ? copilot.runs[message.runId]?.displayFrozen : false" @citation="showSource" /></div>
-          <RunDecisionSummary v-if="message.role === 'assistant' && message.runId" :run="copilot.runs[message.runId]" />
+          <RunDecisionSummary v-if="message.role === 'assistant' && message.runId" :run="copilot.runs[message.runId]" @citation="showSource" />
           <p v-if="message.runId && copilot.runs[message.runId]?.error" class="copilot-error">{{ copilot.runs[message.runId]?.error }}</p>
         </article>
       </div>

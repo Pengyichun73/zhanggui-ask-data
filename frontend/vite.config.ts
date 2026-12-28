@@ -7,6 +7,18 @@ const devApiTarget = (globalThis as typeof globalThis & {
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (/\/node_modules\/(echarts|zrender)\//.test(id)) return 'echarts'
+          if (/\/node_modules\/(motion-v|motion-dom|motion-utils|framer-motion)\//.test(id)) return 'motion-v'
+          return id.match(/\/src\/views\/(CatalogView|ChatView|McpView)\.vue(?:\?|$)/)?.[1]
+        },
+      },
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 5190,
