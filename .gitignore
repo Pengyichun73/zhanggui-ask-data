@@ -59,7 +59,7 @@ design/**/screen-readback.json
 *.pt
 *.pth
 *.onnx
-掌柜问数/资料/zgws-docker/elasticsearch/plugins/*.zip
+legacy/掌柜问数/资料/zgws-docker/elasticsearch/plugins/*.zip
 
 /docs
 backend/docs/
