@@ -84,13 +84,28 @@ class CatalogService:
             has_source_url = bool(value.source_url and not value.source_document_sha256)
             is_description_excerpt = bool(value.source_excerpt and value.source_excerpt.strip()
                 and value.source_excerpt in (description or "") and not value.source_document_sha256 and not value.source_url)
-            source_conflict = bool(value.source_document_sha256 and not link)
+            linked_fingerprints = set()
+            linked_urls = set()
+            if link is not None:
+                linked_fingerprints.update(filter(None, (
+                    getattr(link, "source_document_sha256", None),
+                    getattr(link, "document_id", None),
+                )))
+                if getattr(link, "source_url", None):
+                    linked_urls.add(link.source_url)
+            source_conflict = bool(
+                (value.source_document_sha256 and (
+                    link is None or value.source_document_sha256 not in linked_fingerprints
+                ))
+                or (value.source_url and linked_urls and value.source_url not in linked_urls)
+            )
             if value.quality == "known" and not (link or has_source_url or is_description_excerpt):
                 missing = CatalogService.specification(attribute, None)
                 if source_conflict:
                     missing.update({
                         "evidence_origin": "blocked",
                         "evidence_status": "blocked",
+                        "evidence_conflict": True,
                         "conflict_reason": "规格来源修订与当前商品已发布资料不一致或已失效",
                     })
                 return missing
@@ -132,6 +147,7 @@ class CatalogService:
                          "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
                          "page_start": checked.page_start, "page_end": checked.page_end,
                          "evidence_origin": evidence_origin, "evidence_status": evidence_status,
+                         "evidence_conflict": evidence_origin == "blocked",
                          "evidence_preview_available": has_published_evidence, "conflict_reason": conflict_reason})
             if checked.quality == "known" and link:
                 data["source_document_sha256"] = link.source_document_sha256 or link.document_id
@@ -143,7 +159,7 @@ class CatalogService:
             data.update({"quality": "unknown", "value": None, "source_title": None, "source_url": None,
                          "source_excerpt": None, "page_start": None, "page_end": None, "raw_value": None, "raw_unit": None,
                          "evidence_origin": "unknown", "evidence_status": "missing",
-                         "evidence_preview_available": False})
+                         "evidence_conflict": False, "evidence_preview_available": False})
         return data
 
     @staticmethod

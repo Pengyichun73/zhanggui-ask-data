@@ -64,6 +64,7 @@ export interface CatalogSpecification extends CatalogAttribute {
   source_excerpt: string | null; page_start: number | null; page_end: number | null
   evidence_origin?: CatalogEvidenceOrigin
   evidence_status?: 'verified' | 'contextual' | 'missing' | 'not_applicable' | 'blocked'
+  evidence_conflict?: boolean
   conflict_reason?: string | null
   revision_short?: string | null
   evidence_anchor_mode?: EvidenceAnchorMode

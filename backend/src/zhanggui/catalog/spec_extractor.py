@@ -416,23 +416,62 @@ async def extract_and_normalize_sku_specs(
                and other['normalized_value'] != item['normalized_value']
                for other in result['items'])
     }
+    candidate_values = {
+        key: sorted({str(item['normalized_value']) for item in result['items']
+                     if item['canonical_key'] == key and item['normalized_value'] is not None})
+        for key in {item['canonical_key'] for item in result['items']}
+    }
+    existing_conflicts: set[str] = set()
     for item in result['items']:
         matches = [attr for attr in existing if attr['key'] == item['canonical_key'] or attr['label'] == item['display_label']]
         item['previous_value'] = matches[0]['raw_value'] if len(matches) == 1 else None
-        if item['source_excerpt'] in (row['description'] or ''):
+        previous_values = [
+            str(match['raw_value']) for match in matches
+            if match['quality'] == 'known' and match['raw_value'] is not None
+        ]
+        previous_normalized_values = []
+        for previous_value in previous_values:
+            normalized, _ = normalize_spec_value(
+                item['canonical_key'], previous_value, db_value_synonyms=db_value_synonyms
+            )
+            if normalized is not None:
+                previous_normalized_values.append(str(normalized))
+        previous_normalized = previous_normalized_values[0] if len(previous_normalized_values) == 1 else None
+        item['previous_values'] = previous_values
+        item['previous_normalized_value'] = previous_normalized
+        if (len(set(previous_normalized_values)) > 1
+                or (any(value != str(item['normalized_value']) for value in previous_normalized_values)
+                    and item['normalized_value'] is not None)):
+            existing_conflicts.add(item['canonical_key'])
+        if item['source_excerpt'] and item['source_excerpt'] in (row['description'] or ''):
             item['source_url'] = None
-        item['grounding_status'] = 'description_excerpt' if item['source_excerpt'] in (row['description'] or '') else 'document_candidate'
+        has_grounded_excerpt = bool(item['source_excerpt']) and item['source_excerpt'] in (row['description'] or '')
+        item['grounding_status'] = 'description_excerpt' if has_grounded_excerpt else 'document_candidate'
         item['review_required'] = (
             len(matches) != 1
-            or item['source_excerpt'] not in (row['description'] or '')
+            or not has_grounded_excerpt
             or item['canonical_key'] in conflict_keys
+            or item['canonical_key'] in existing_conflicts
         )
         item['review_reason'] = (
-            '同一属性存在互相冲突的候选值' if item['canonical_key'] in conflict_keys
+            '新候选值与已保存属性值冲突，需人工核对' if item['canonical_key'] in existing_conflicts
+            else '同一属性存在互相冲突的候选值' if item['canonical_key'] in conflict_keys
             else '属性未能唯一映射到当前类目字典' if len(matches) != 1
             else '来源摘录不是当前商品简介，需核对资料关联和发布状态'
-            if item['source_excerpt'] not in (row['description'] or '')
+            if not has_grounded_excerpt
             else None
+        )
+        item['conflict_status'] = 'conflict' if (
+            item['canonical_key'] in conflict_keys or item['canonical_key'] in existing_conflicts
+        ) else 'none'
+        item['conflict_values'] = sorted({
+            *candidate_values.get(item['canonical_key'], []),
+            *previous_normalized_values,
+        }) if item['canonical_key'] in conflict_keys or item['canonical_key'] in existing_conflicts else []
+        item['proposal_status'] = (
+            'conflict' if item['conflict_status'] == 'conflict'
+            else 'needs_review' if item['review_required']
+            else 'ready_for_confirmation'
         )
     return {
         "found": True,
@@ -442,4 +481,11 @@ async def extract_and_normalize_sku_specs(
         "domain": domain,
         "catalog_version": row["catalog_version"],
         **result,
+        "review_summary": {
+            "total_candidates": len(result['items']),
+            "ready_for_confirmation": sum(item['proposal_status'] == 'ready_for_confirmation' for item in result['items']),
+            "needs_review": sum(item['proposal_status'] == 'needs_review' for item in result['items']),
+            "conflicts": sum(item['conflict_status'] == 'conflict' for item in result['items']),
+            "unmatched": len(result['unmatched']),
+        },
     }

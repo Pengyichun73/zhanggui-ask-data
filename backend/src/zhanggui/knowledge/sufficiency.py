@@ -148,6 +148,7 @@ class Assessment:
     conflicts: tuple[str, ...] = ()
     evidence: tuple[str, ...] = ()
     action_references: dict[str, list[int]] = field(default_factory=dict)
+    observed_values: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def missing(self):
@@ -156,12 +157,19 @@ class Assessment:
     def summary(self):
         matrix = self.coverage_matrix()
         return {"status": self.status, "references": self.references, "missing": self.missing, "conflicts": list(self.conflicts),
+                "supported_facts": [row["fact"] for row in matrix if row["status"] == "supported"],
+                "missing_facts": [row["fact"] for row in matrix if row["status"] == "missing"],
+                "conflict_facts": [row["fact"] for row in matrix if row["status"] == "conflict"],
                 "coverage": self.coverage(), "weighted_coverage": self.weighted_coverage(), "coverage_matrix": matrix}
 
     def coverage(self) -> float | None:
         if not self.references:
             return None
-        return (len(self.references) - len(self.missing)) / len(self.references)
+        covered = sum(
+            bool(references) and topic not in self.conflicts
+            for topic, references in self.references.items()
+        )
+        return covered / len(self.references)
 
     def coverage_matrix(self, weights: dict[str, float] | None = None) -> list[dict[str, object]]:
         """Return one auditable row for every fact requested by the user.
@@ -179,6 +187,8 @@ class Assessment:
                 "status": "conflict" if conflict else "supported" if supported else "missing",
                 "weight": float((weights or {}).get(topic, 1.0)),
                 "supporting_evidence": list(references),
+                "evidence_count": len(references),
+                "observed_values": list(self.observed_values.get(topic, ())),
                 "missing_reason": None if supported else ("证据互相冲突" if conflict else "未定位能够支持该事实的适用证据"),
                 "conflict": conflict,
                 "reason": "证据互相冲突" if conflict else "已定位适用证据" if supported else "未定位能够支持该事实的适用证据",
@@ -314,6 +324,7 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
     references = {}
     action_references = {}
     conflicts = []
+    observed_values_by_topic: dict[str, tuple[str, ...]] = {}
     evidence = tuple(canonical_text(chunk.content) for chunk in chunks)
     if _DYNAMIC.search(question):
         references["实时或个人记录"] = []
@@ -358,6 +369,8 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
         if len(observed_values) > 1:
             conflicts.append(label)
             indices = []
+        if observed_values:
+            observed_values_by_topic[label] = tuple(sorted(str(value) for value in observed_values))
         if needs_action:
             actions = [index for index in indices if has_action(evidence[index - 1])]
             if actions:
@@ -378,4 +391,4 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
         status = "partial_with_gap"
     else:
         status = "insufficient"
-    return Assessment(status, references, topics, tuple(conflicts), evidence, action_references)
+    return Assessment(status, references, topics, tuple(conflicts), evidence, action_references, observed_values_by_topic)

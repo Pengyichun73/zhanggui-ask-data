@@ -10,8 +10,13 @@ deploy/ssh/*
 .runid
 outputs/
 tmp/
+data/catalog-flagship-manuals/
 知识库/
 *.log
+*.tmp
+*.bak
+*.swp
+*.pid
 
 # Python
 .venv/
