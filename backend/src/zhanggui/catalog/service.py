@@ -142,7 +142,14 @@ class CatalogService:
                 "unknown": "missing",
                 "blocked": "blocked",
             }[evidence_origin]
-            data.update({"quality": "unknown" if evidence_origin == "blocked" else checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and not isinstance(actual, str) and actual is not None and evidence_origin != "blocked" else None,
+            serialized_value = None
+            if evidence_origin != "blocked" and checked.quality == "known" and actual is not None:
+                serialized_value = (
+                    format(actual, "f")
+                    if attribute.value_type == "number" and not isinstance(actual, str)
+                    else actual
+                )
+            data.update({"quality": "unknown" if evidence_origin == "blocked" else checked.quality, "value": serialized_value,
                          "raw_value": checked.raw_value, "raw_unit": checked.raw_unit, "source_title": checked.source_title,
                          "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
                          "page_start": checked.page_start, "page_end": checked.page_end,
