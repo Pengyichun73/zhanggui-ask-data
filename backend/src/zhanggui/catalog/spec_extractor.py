@@ -131,15 +131,14 @@ async def llm_extract_specs_and_tags(
     if not base_url or not model or not source_text.strip():
         return None
 
+    from zhanggui.core.prompts import render_prompt
+
     allowed_tags = [f"{t.tag_key}({t.display_label})" for t in SEMANTIC_TAG_TAXONOMY]
-    prompt = (
-        "你是严谨的商品参数与语义标签抽取引擎。请仅基于以下商品原文，抽取客观硬参数和受控语义标签，严禁编造原文未提及的参数。\n"
-        "严格输出 JSON 对象（不要输出任何额外说明或 Markdown 代码块），格式如下：\n"
-        '{"specs": [{"raw_key": "参数名", "raw_value": "参数值", "source_excerpt": "原文连续片段"}], '
-        '"tags": [{"tag_key": "从允许列表中选择", "source_excerpt": "原文连续片段"}]}\n'
-        f"允许的 tag_key 列表：{', '.join(allowed_tags)}\n"
-        f"商品类目：{category_id or 'unknown'}\n"
-        f"商品原文：\n{source_text[:2500]}"
+    prompt = render_prompt(
+        "catalog/spec_extractor_system",
+        allowed_tags=", ".join(allowed_tags),
+        category_id=category_id or "unknown",
+        source_text=source_text[:2500],
     )
     headers = {"Content-Type": "application/json"}
     if api_key:

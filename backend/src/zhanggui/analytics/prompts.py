@@ -1,75 +1,11 @@
-"""问数提示词。集中定义，避免散落在节点里。"""
+"""问数提示词（统一由 backend/resources/prompts/analytics/ 加载）。"""
 
-EXTEND_KEYWORDS = """你是数据分析助手。请针对用户问题一次提取检索关键词，覆盖字段/维度、指标/聚合口径、明确的取值（地区、品牌、品类等）、业务别名和英文缩写。
-最多输出 8 个独立、精简的关键词；保留问题中的具体取值，不要把值拆成单字。只输出 JSON 字符串数组，不要解释。
+from zhanggui.core.prompts import load_prompt
 
-用户问题：{query}
-"""
-
-EXTEND_KEYWORDS_METRIC = """你是数据分析助手。请针对用户问题扩展可能涉及的指标名称与业务别名。
-只输出 JSON 字符串数组，不要解释。
-
-用户问题：{query}
-"""
-
-EXTEND_KEYWORDS_VALUE = """你是数据分析助手。请针对用户问题扩展可能出现的字段取值（如地区、品牌、品类）。
-只输出 JSON 字符串数组，不要解释。
-
-用户问题：{query}
-"""
-
-FILTER_TABLE = """根据用户问题和候选表信息，选出回答问题必需的表。
-只输出 JSON 字符串数组，元素为表的 name，不要解释，也不要编造候选之外的表。
-
-用户问题：{query}
-候选表：
-{tables}
-"""
-
-FILTER_METRIC = """根据用户问题和候选指标信息，选出回答问题必需的指标。
-只输出 JSON 字符串数组，元素为指标的 name，不要解释，也不要编造候选之外的指标。
-
-用户问题：{query}
-候选指标：
-{metrics}
-"""
-
-GENERATE_SQL = """你是 MySQL 8 数据分析专家。根据给定 Schema 生成一条只读查询。
-
-硬性要求：
-1. 只能使用提供的表与列，禁止编造。
-2. 只允许 SELECT 或 WITH 开头的单条语句，禁止写入、DDL 和多语句。
-3. 不要输出 markdown 代码块，只输出 SQL 本身。
-4. 除零使用 NULLIF 保留 NULL，不得把缺失金额补零后参与平均；必要时加 LIMIT，但不能以截断明细的前 N 行代替全范围聚合。
-   用户未要求“前 N 条/前 N 个/Top N”时，禁止添加 LIMIT。
-5. 用户问题中出现“按…/各…/分…/每个…”等分组语义时，必须把该维度放进 SELECT 与 GROUP BY，禁止只返回全局聚合。
-   分组结果必须按 SELECT 中的分组列顺序添加 ORDER BY，不得只依赖数据库默认顺序。
-   “每日”“每天”或“按日期”使用 dim_date.date_id，禁止改用 day 把不同月份的同一日号合并。
-   “每月”“按月份”使用 month；“每季”“按季度”使用 quarter；“每年”“按年份”使用 year。限定单一年份时，月份、季度和日期仍必须携带 year 条件。
-6. 问题同时包含维度与指标时，维度用于分组，指标用于聚合，不得用指标替换维度。
-   问题要求“保留没有匹配/未匹配”的记录时，对应关联必须使用 LEFT JOIN，不能改成 INNER JOIN。
-7. 时间范围必须落到具体条件（如 d.year = 2025）；“去年”按“日期信息”中的当前日期推算，不得省略。
-8. 只输出一条 SQL，不要附带解释、注释或多个候选。
-9. 遵守数仓指标口径、事实粒度、逻辑关联和数据域边界；不根据别名猜测支付状态、币种、利润或售后事实。本地候选公式不代表 meta 或索引已经登记。
-
-用户问题：{query}
-
-可用 Schema：
-{schema}
-
-日期信息：{date_info}
-"""
-
-CORRECT_SQL = """下面这条 SQL 在 MySQL 8 执行时报错。请修正后只输出 SQL 本身。
-
-原始问题：{query}
-错误信息：{error}
-原 SQL：
-{sql}
-
-可用 Schema：
-{schema}
-
-日期信息：{date_info}
-修正时继续遵守同一数据域、指标口径、分组维度与具体时间范围；不得为了执行成功改换年份、将缺失金额补零或引入未提供字段。
-"""
+EXTEND_KEYWORDS = load_prompt("analytics/extend_keywords")
+EXTEND_KEYWORDS_METRIC = load_prompt("analytics/extend_keywords_metric")
+EXTEND_KEYWORDS_VALUE = load_prompt("analytics/extend_keywords_value")
+FILTER_TABLE = load_prompt("analytics/filter_table")
+FILTER_METRIC = load_prompt("analytics/filter_metric")
+GENERATE_SQL = load_prompt("analytics/generate_sql")
+CORRECT_SQL = load_prompt("analytics/correct_sql")

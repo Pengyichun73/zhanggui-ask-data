@@ -71,9 +71,43 @@ def _session_factory(request: Request):
 def _autocomplete_service(request: Request) -> AutocompleteService:
     svc = getattr(request.app.state, "autocomplete_service", None)
     if svc is None:
+        settings = request.app.state.settings
+
+        async def _default_l3_caller(mode: str, prefix: str) -> str:
+            import httpx
+            from zhanggui.core.prompts import render_prompt
+
+            base_url = getattr(settings, "llm_base_url", None) or ""
+            model = getattr(settings, "suggestion_model_name", None) or getattr(settings, "llm_model", None) or ""
+            raw_key = getattr(settings, "llm_api_key", None)
+            api_key = str(raw_key.get_secret_value()) if hasattr(raw_key, "get_secret_value") else str(raw_key or "")
+            if not base_url or not model:
+                return ""
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            timeout_s = max(0.2, int(getattr(settings, "autocomplete_timeout_ms", 220) or 220) / 1000.0)
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                resp = await client.post(
+                    str(base_url).rstrip("/") + "/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": render_prompt("workspace/typing_autocomplete_system", mode=mode)},
+                            {"role": "user", "content": prefix},
+                        ],
+                        "max_tokens": 36,
+                        "temperature": 0.1,
+                    },
+                )
+                resp.raise_for_status()
+                return str(resp.json()["choices"][0]["message"]["content"])
+
         svc = AutocompleteService(
             getattr(request.app.state, "session_factory", None),
-            request.app.state.settings,
+            settings,
+            llm_caller=_default_l3_caller,
         )
         request.app.state.autocomplete_service = svc
     return svc

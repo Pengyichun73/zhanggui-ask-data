@@ -449,13 +449,10 @@ async def enrich_sku_with_llm(
             r["label"]: (r["raw_value"] or r["text_value"] or (str(r["numeric_value"]) if r["numeric_value"] is not None else ""))
             for r in known_rows
         }
+        from zhanggui.core.prompts import load_prompt
+
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        system_prompt = (
-            "你是企业级商品知识库编目与规格抽取专家。根据给定商品信息严格输出单个 JSON 对象："
-            '{"description": "90~120字客观准确中文简介，含定位、核心规格与适用场景", '
-            '"extracted_specs": [{"key": "标准中文属性名", "value": "规格值"}]}。'
-            "严禁编造虚假参数，只输出纯 JSON。"
-        )
+        system_prompt = load_prompt("catalog/sku_llm_enrich_system")
         user_prompt = (
             f"品牌: {sku_row['brand']}\n商品名称: {sku_row['name']}\n型号: {sku_row['model_code']}\n"
             f"类目: {sku_row['category_name']} ({sku_row['category_id']})\n"

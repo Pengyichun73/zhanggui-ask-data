@@ -158,6 +158,28 @@ export class PlatformApi {
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
   getCatalogEvidenceAudit(signal?: AbortSignal) { return this.request<unknown>('/catalog/admin/evidence-audit', { signal }) }
+  getRunSuggestions(runId: string, signal?: AbortSignal) {
+    return this.request<{ run_id: string; status: string; ghost_prompt: string | null; follow_ups: string[]; model_name?: string | null; latency_ms?: number | null }>(
+      `/runs/${encodeURIComponent(runId)}/suggestions`,
+      { signal },
+    )
+  }
+  autocompleteWorkspaceInput(
+    payload: { session_id?: string | null; last_run_id?: string | null; mode: 'auto' | 'knowledge' | 'analytics' | 'service'; prefix: string },
+    signal?: AbortSignal,
+  ) {
+    return this.request<{ completion: string; source: string; latency_ms: number }>('/workspace/autocomplete', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    })
+  }
+  sendWorkspaceTelemetry(events: { event_type: string; session_id?: string | null; run_id?: string | null; payload?: Record<string, unknown> }[]) {
+    return this.request<{ accepted: number }>('/workspace/telemetry', {
+      method: 'POST',
+      body: JSON.stringify({ events }),
+    })
+  }
   getAdminAccess(signal?: AbortSignal) { return this.request<unknown>('/admin/access', { signal }) }
   getServiceReadiness(signal?: AbortSignal) { return this.request<unknown>('/admin/service-readiness', { signal }) }
   getProposalAccess(signal: AbortSignal) { return this.request<unknown>('/admin/ai/proposals/access', { signal }) }

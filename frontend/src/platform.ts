@@ -82,6 +82,9 @@ export const session = computed(() => state.sessions.find(item => item.id === st
 export const business = computed(() => state.businesses[state.sessionId])
 export const pendingInput = computed(() => state.inputs[state.sessionId])
 export const activeRun = computed(() => state.runs.find(item => item.sessionId === state.sessionId && ['queued', 'running', 'cancelling'].includes(item.status)))
+export const latestCompletedBackendRun = computed(() =>
+  state.runs.find(item => item.sessionId === state.sessionId && item.source === 'backend' && item.status === 'completed'),
+)
 export const caseSessionReadOnly = computed(() => ['resolved', 'closed'].includes(serviceCases[state.sessionId]?.status ?? ''))
 export const caseActionsLocked = computed(() => !!activeRun.value || !!sessionReadBusy[state.sessionId]
   || !!caseCommandPending[state.sessionId] || ['loading', 'error'].includes(sessionRecovery[state.sessionId]?.status ?? ''))

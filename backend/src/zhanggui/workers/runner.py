@@ -14,6 +14,7 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.logging import log_context
 from zhanggui.orchestration.harness import execute_capability
+from zhanggui.orchestration.suggestions import SuggestionGenerator
 from zhanggui.storage.repository import PlatformRepository
 from zhanggui.orchestration.delivery import EventBuffer, bind_delivery, reset_delivery
 
@@ -43,6 +44,18 @@ class RunWorker:
         self._settings = settings
         self._worker_id = f"{socket.gethostname()}:{uuid.uuid4()}"
         self._draining: set[asyncio.Task[Any]] = set()
+        self._suggestion_generator = SuggestionGenerator(repository._sessions, settings)
+
+    def _schedule_suggestions(self, run_id: str) -> None:
+        async def _run() -> None:
+            try:
+                await self._suggestion_generator.generate_for_run(run_id)
+            except Exception:
+                logger.debug("worker.suggestions.background_skipped", extra={"run_id": run_id}, exc_info=True)
+
+        task = asyncio.create_task(_run())
+        self._draining.add(task)
+        task.add_done_callback(self._draining.discard)
 
     async def run_forever(self) -> None:
         async with asyncio.TaskGroup() as task_group:
@@ -139,6 +152,8 @@ class RunWorker:
                 return
             outcome = await self._repository.complete_run(run.id, self._worker_id, run.attempt, result)
             logger.info("run.cancelled" if outcome == "cancelled" else "run.completed")
+            if outcome != "cancelled" and getattr(self._settings, "suggestions_enabled", True):
+                self._schedule_suggestions(run.id)
         except asyncio.CancelledError:
             current = asyncio.current_task()
             if current is not None and current.cancelling():

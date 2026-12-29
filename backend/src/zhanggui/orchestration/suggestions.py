@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from zhanggui.core.prompts import load_prompt
 from zhanggui.storage.models import (
     PlatformRun,
     PlatformRunEvent,
@@ -29,13 +30,21 @@ _BOILERPLATE_PATTERNS = (
     "有任何问题请随时",
 )
 
-_SYSTEM_PROMPT = (
-    "你是企业智能工作台的后续追问预判助手。"
-    "请严格只输出一个 JSON 对象，不要输出任何额外说明或 Markdown 围栏："
-    '{"ghost_prompt": "首选预判问题", "follow_ups": ["问题1", "问题2", "问题3"]}。'
-    "要求：每条问题 6 到 22 个中文字符，必须是用户下一跳可直接发送的具体业务问题；"
-    "严禁输出客套话（如“还有什么我可以帮您”）或与原问题高度重复的句子。"
-)
+_SUGGESTION_CACHE: dict[tuple[str, str, tuple[str, ...]], tuple[float, str | None, list[str]]] = {}
+_SUGGESTION_CACHE_TTL_SECONDS = 600.0
+_SUGGESTION_CACHE_MAX_SIZE = 512
+
+
+def _unwrap_secret(value: Any) -> str:
+    if value is None:
+        return ""
+    if hasattr(value, "get_secret_value"):
+        return str(value.get_secret_value() or "")
+    return str(value)
+
+
+def _system_prompt() -> str:
+    return load_prompt("workspace/input_prefill_system")
 
 
 def _strip_code_fences(text: str) -> str:
@@ -120,17 +129,17 @@ def _extract_run_context(run: PlatformRun) -> tuple[str, str, list[str]]:
 async def _default_llm_caller(settings: Any, system_prompt: str, user_prompt: str) -> str:
     import httpx
 
-    base_url = getattr(settings, "openai_base_url", None) or getattr(settings, "llm_base_url", None)
-    api_key = getattr(settings, "openai_api_key", None) or getattr(settings, "llm_api_key", None) or ""
+    base_url = getattr(settings, "llm_base_url", None) or getattr(settings, "openai_base_url", None) or ""
+    api_key = _unwrap_secret(getattr(settings, "llm_api_key", None) or getattr(settings, "openai_api_key", None))
     model = (
         getattr(settings, "suggestion_model_name", None)
-        or getattr(settings, "openai_model", None)
         or getattr(settings, "llm_model", None)
+        or getattr(settings, "openai_model", None)
         or ""
     )
     if not base_url or not model:
         return ""
-    url = base_url.rstrip("/") + "/chat/completions"
+    url = str(base_url).rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -140,10 +149,11 @@ async def _default_llm_caller(settings: Any, system_prompt: str, user_prompt: st
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-        "max_tokens": 160,
+        "max_tokens": 140,
         "temperature": 0.2,
+        "reasoning_effort": "none",
     }
-    timeout = float(getattr(settings, "suggestion_timeout_seconds", 3.0) or 3.0)
+    timeout = max(12.0, float(getattr(settings, "suggestion_timeout_seconds", 15.0) or 15.0))
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, headers=headers, json=payload)
         resp.raise_for_status()
@@ -179,9 +189,10 @@ class SuggestionGenerator:
 
     async def generate_for_run(self, run_id: str) -> PlatformRunSuggestion | None:
         started = time.perf_counter()
-        timeout_seconds = float(getattr(self.settings, "suggestion_timeout_seconds", 3.0) or 3.0)
+        timeout_seconds = max(12.0, float(getattr(self.settings, "suggestion_timeout_seconds", 15.0) or 15.0))
         model_name = (
             getattr(self.settings, "suggestion_model_name", None)
+            or getattr(self.settings, "llm_model", None)
             or getattr(self.settings, "openai_model", None)
             or "default"
         )
@@ -197,19 +208,29 @@ class SuggestionGenerator:
 
             await self.ensure_pending(run_id, session_id, owner_id)
 
-            user_prompt = json.dumps(
-                {
-                    "mode": mode,
-                    "user_query": user_query[:240],
-                    "answer_excerpt": excerpt,
-                    "hit_entities": entities,
-                },
-                ensure_ascii=False,
-            )
-
-            caller = self.llm_caller or (lambda s, u: _default_llm_caller(self.settings, s, u))
-            raw = await asyncio.wait_for(caller(_SYSTEM_PROMPT, user_prompt), timeout=timeout_seconds)
-            ghost, follow_ups = parse_suggestions_payload(raw, user_query)
+            norm_q = re.sub(r"\s+", " ", user_query.strip()).lower()[:180]
+            cache_key = (str(mode or "auto"), norm_q, tuple(entities))
+            now_mono = time.monotonic()
+            cached = _SUGGESTION_CACHE.get(cache_key)
+            if cached and cached[0] > now_mono:
+                ghost, follow_ups = cached[1], list(cached[2])
+            else:
+                user_prompt = json.dumps(
+                    {
+                        "mode": mode,
+                        "user_query": user_query[:240],
+                        "answer_excerpt": excerpt,
+                        "hit_entities": entities,
+                    },
+                    ensure_ascii=False,
+                )
+                caller = self.llm_caller or (lambda s, u: _default_llm_caller(self.settings, s, u))
+                raw = await asyncio.wait_for(caller(_system_prompt(), user_prompt), timeout=timeout_seconds)
+                ghost, follow_ups = parse_suggestions_payload(raw, user_query)
+                if ghost or follow_ups:
+                    if len(_SUGGESTION_CACHE) >= _SUGGESTION_CACHE_MAX_SIZE:
+                        _SUGGESTION_CACHE.clear()
+                    _SUGGESTION_CACHE[cache_key] = (now_mono + _SUGGESTION_CACHE_TTL_SECONDS, ghost, list(follow_ups))
             latency_ms = int((time.perf_counter() - started) * 1000)
             final_status = "ready" if (ghost or follow_ups) else "empty"
 
