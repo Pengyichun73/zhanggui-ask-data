@@ -215,6 +215,12 @@ watch(changing, value => {
   }
   if (!value) void mountVerification()
 })
+watch(isDarkTheme, () => {
+  if (disposed || changing.value || rendering || widget === undefined || token.value) return
+  window.turnstile?.remove(widget)
+  widget = undefined
+  void renderTurnstileWidget()
+})
 
 onMounted(() => {
   void mountVerification()
@@ -280,69 +286,75 @@ async function submit() {
 <template>
   <main class="login-shell">
     <div class="login-ambient" aria-hidden="true">
+      <span class="ambient-grid"></span>
       <span class="ambient-orb ambient-orb-primary"></span>
       <span class="ambient-orb ambient-orb-secondary"></span>
+      <span class="ambient-beam"></span>
     </div>
 
     <section class="login-frame" aria-labelledby="login-title">
       <LoginPreview />
 
       <section class="auth-pane">
-        <div class="auth-topbar">
-          <a class="mobile-brand" href="#/login">
-            <img class="mobile-brand-logo" src="/zhanggui-icon.png" width="32" height="32" alt="" />
-            <span class="mobile-brand-name">掌柜智元</span>
-          </a>
-          <div class="theme-switcher" role="group" aria-label="切换界面配色">
-            <button
-              v-for="theme in themes"
-              :key="theme.id"
-              type="button"
-              class="theme-dot-btn"
-              :class="{ 'is-active': currentTheme === theme.id }"
-              :aria-pressed="currentTheme === theme.id"
-              :title="theme.label"
-              :aria-label="`切换到${theme.label}主题`"
-              @click="selectTheme(theme.id)"
-            >
-              <span class="theme-swatch" :style="{ background: theme.themeColor }"></span>
-              <span class="theme-dot-label">{{ theme.label.slice(0, 2) }}</span>
-            </button>
+        <div class="auth-inner">
+          <div class="auth-topbar">
+            <a class="mobile-brand" href="#/login">
+              <span class="mobile-brand-mark">
+                <img class="mobile-brand-logo" src="/zhanggui-icon.png" width="28" height="28" alt="" />
+              </span>
+              <span class="mobile-brand-text">
+                <span class="mobile-brand-name">掌柜智元</span>
+                <span class="mobile-brand-sub">WORKSPACE</span>
+              </span>
+            </a>
+            <div class="theme-switcher" role="group" aria-label="切换界面配色">
+              <button
+                v-for="theme in themes"
+                :key="theme.id"
+                type="button"
+                class="theme-dot-btn"
+                :class="{ 'is-active': currentTheme === theme.id }"
+                :aria-pressed="currentTheme === theme.id"
+                :title="theme.label"
+                :aria-label="`切换到${theme.label}主题`"
+                @click="selectTheme(theme.id)"
+              >
+                <span class="theme-swatch" :style="{ background: theme.themeColor }"></span>
+                <span class="theme-dot-label">{{ theme.label.slice(0, 2) }}</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div class="auth-header">
-          <div class="auth-badge-row">
-            <span class="auth-eyebrow">
-              <span class="eyebrow-dot" aria-hidden="true"></span>
-              <span>掌柜智元 · 统一服务入口</span>
-            </span>
-            <span v-if="changing" class="auth-state-pill">首次登录安全加固</span>
-          </div>
-          <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
-          <p class="auth-desc">
-            {{
-              changing
+          <div class="auth-header">
+            <div class="auth-badge-row">
+              <span class="auth-eyebrow">
+                <span class="eyebrow-dot" aria-hidden="true"></span>
+                <span>掌柜智元 · 统一服务入口</span>
+              </span>
+              <span v-if="changing" class="auth-state-pill">首次登录安全加固</span>
+            </div>
+            <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
+            <p class="auth-desc">
+              {{ changing
                 ? '首次登录或重置后需更新密码，完成后旧会话将自动退出，请使用新密码重新登录。'
-                : '使用应用账号，访问商品目录、双轨溯源知识库与经营数据分析。'
-            }}
-          </p>
-        </div>
-
-        <div v-if="!auth.checked" class="auth-loading-card" role="status">
-          <span class="spinner" aria-hidden="true"></span>
-          <span>正在读取登录配置…</span>
-        </div>
-
-        <div v-else-if="auth.error" class="auth-error-state">
-          <div class="alert-banner" role="alert">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="alert-icon"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
-            <span>{{ auth.error }}</span>
+                : '使用应用账号，访问商品目录、双轨溯源知识库与经营数据分析。' }}
+            </p>
           </div>
-          <button type="button" class="retry-link" @click="readLogin">重新读取登录状态</button>
-        </div>
 
-        <form v-else class="auth-form" @submit.prevent="submit">
+          <div v-if="!auth.checked" class="auth-loading-card" role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>正在读取登录配置…</span>
+          </div>
+
+          <div v-else-if="auth.error" class="auth-error-state">
+            <div class="alert-banner" role="alert">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="alert-icon"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+              <span>{{ auth.error }}</span>
+            </div>
+            <button type="button" class="retry-link" @click="readLogin">重新读取登录状态</button>
+          </div>
+
+          <form v-else class="auth-form" @submit.prevent="submit">
           <div v-if="changing" class="account-chip">
             <span class="account-avatar" aria-hidden="true">{{ (auth.user?.display_name || auth.user?.username || 'U').slice(0, 1).toUpperCase() }}</span>
             <div class="account-meta">
@@ -365,6 +377,7 @@ async function submit() {
                 required
                 autocomplete="username"
                 maxlength="64"
+                :autofocus="!changing"
                 :disabled="busy"
                 placeholder="请输入应用账号"
               />
@@ -388,6 +401,7 @@ async function submit() {
                 :type="visible ? 'text' : 'password'"
                 autocomplete="current-password"
                 maxlength="128"
+                :autofocus="changing"
                 :disabled="busy"
                 placeholder="请输入密码"
                 @keyup="updateCapsLock"
@@ -546,6 +560,7 @@ async function submit() {
           </div>
           <small>公网受邀验证与应用账号权限相互独立。</small>
         </footer>
+        </div>
       </section>
     </section>
   </main>
@@ -566,83 +581,114 @@ async function submit() {
 
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow-x: clip;
   min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: clamp(20px, 3.5vw, 44px) clamp(16px, 3vw, 32px);
+  display: flex;
+  flex-direction: column;
+  padding: clamp(16px, 3vh, 36px) clamp(14px, 3vw, 32px);
   box-sizing: border-box;
   color: var(--auth-ink);
-  background:
-    radial-gradient(color-mix(in srgb, var(--color-secondary) 11%, transparent) 1px, transparent 1px) 0 0 / 24px 24px,
-    var(--auth-bg);
+  background: var(--auth-bg);
   font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
 }
 
 .login-ambient {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   overflow: hidden;
 }
+.ambient-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--color-border-strong) 34%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-border-strong) 34%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 82% 76% at 50% 44%, #000 32%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 82% 76% at 50% 44%, #000 32%, transparent 100%);
+  opacity: 0.42;
+}
 .ambient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(72px);
-  opacity: 0.55;
+  filter: blur(88px);
+  opacity: 0.65;
 }
 .ambient-orb-primary {
-  width: 520px;
-  height: 520px;
-  top: -180px;
-  left: -120px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--color-primary) 18%, transparent) 0%, transparent 70%);
+  width: 580px;
+  height: 580px;
+  top: -220px;
+  left: -140px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--color-primary) 22%, transparent) 0%, transparent 68%);
 }
 .ambient-orb-secondary {
-  width: 440px;
-  height: 440px;
-  right: -120px;
-  bottom: -160px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--color-info) 14%, transparent) 0%, transparent 72%);
+  width: 520px;
+  height: 520px;
+  right: -140px;
+  bottom: -200px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--color-info) 16%, transparent) 0%, transparent 70%);
+}
+.ambient-beam {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 960px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-primary) 42%, transparent), transparent);
+  opacity: 0.75;
 }
 
 .login-frame {
-  width: min(100%, 1104px);
+  margin: auto;
+  width: min(100%, 1180px);
   display: grid;
-  grid-template-columns: minmax(0, 1.24fr) minmax(384px, 448px);
-  background: var(--auth-surface);
+  grid-template-columns: minmax(0, 1.26fr) minmax(400px, 456px);
+  background: var(--color-surface-glass, var(--auth-surface));
   border: 1px solid var(--color-border);
-  border-radius: 20px;
-  overflow: hidden;
+  border-radius: 24px;
+  overflow: clip;
   box-shadow:
-    var(--shadow-floating),
-    0 24px 64px -20px color-mix(in srgb, var(--color-shadow) 16%, transparent),
+    0 28px 72px -24px color-mix(in srgb, var(--color-shadow) 22%, transparent),
+    0 6px 20px -6px color-mix(in srgb, var(--color-shadow) 10%, transparent),
     var(--rim-light);
-  animation: login-frame-enter var(--duration-panel) var(--ease-panel) both;
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+  backdrop-filter: blur(18px) saturate(1.08);
+  animation: login-frame-enter 380ms var(--ease-panel) both;
 }
 @keyframes login-frame-enter {
-  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  from { opacity: 0; transform: translateY(12px) scale(0.99); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .auth-pane {
   min-width: 0;
-  padding: clamp(24px, 3.4vw, 38px) clamp(24px, 3.5vw, 40px);
+  padding: clamp(24px, 3.4vw, 42px) clamp(22px, 3.4vw, 42px);
   display: flex;
   flex-direction: column;
   justify-content: center;
+  background: color-mix(in srgb, var(--color-surface-glass, var(--auth-surface)) 94%, transparent);
+  position: relative;
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+.auth-inner {
+  width: 100%;
+  max-width: 376px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
   gap: 20px;
-  border-left: 1px solid var(--color-border);
-  background: var(--auth-surface);
 }
 
 .auth-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
-  min-height: 30px;
+  min-height: 32px;
 }
 
 .mobile-brand {
@@ -651,13 +697,47 @@ async function submit() {
   gap: 10px;
   text-decoration: none;
   color: var(--auth-ink);
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+.mobile-brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-card), var(--rim-light);
+  position: relative;
+}
+.mobile-brand-mark::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
+  opacity: 0.7;
+  pointer-events: none;
 }
 .mobile-brand-logo {
-  border-radius: 8px;
-  box-shadow: var(--shadow-card);
+  display: block;
+  border-radius: 7px;
+}
+.mobile-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.mobile-brand-name {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.mobile-brand-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
 }
 
 .theme-switcher {
@@ -668,14 +748,17 @@ async function submit() {
   padding: 3px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
-  background: var(--color-surface-subtle);
+  background: color-mix(in srgb, var(--color-surface-glass, var(--color-surface-subtle)) 86%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-text) 6%, transparent);
+  backdrop-filter: blur(10px);
+  max-width: 100%;
 }
 .theme-dot-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 7px 0 5px;
+  height: 26px;
+  padding: 0 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -683,6 +766,7 @@ async function submit() {
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
+  flex-shrink: 0;
   transition:
     background-color var(--duration-release) var(--ease-tactile),
     border-color var(--duration-release) var(--ease-tactile),
@@ -694,6 +778,7 @@ async function submit() {
   background: color-mix(in srgb, var(--color-surface) 70%, transparent);
 }
 .theme-dot-btn.is-active {
+  padding: 0 9px 0 6px;
   background: var(--color-surface);
   border-color: var(--color-border-strong);
   color: var(--color-text);
@@ -721,7 +806,7 @@ async function submit() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 11px;
   border-radius: var(--radius-pill);
   background: var(--color-selected);
   border: 1px solid var(--color-primary-border);
@@ -738,8 +823,8 @@ async function submit() {
   box-shadow: 0 0 0 3px var(--color-primary-halo);
 }
 .auth-state-pill { padding: 2px 8px; border-radius: 999px; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); color: var(--color-warning); font-size: 11px; font-weight: 600; }
-.auth-title { margin: 0; font-size: 25px; line-height: 1.28; font-weight: 700; letter-spacing: -0.025em; color: var(--auth-ink); }
-.auth-desc { margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--auth-muted); }
+.auth-title { margin: 2px 0 0; font-size: clamp(23px, 2.2vw, 27px); line-height: 1.24; font-weight: 700; letter-spacing: -0.03em; color: var(--auth-ink); }
+.auth-desc { margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--auth-muted); text-wrap: pretty; }
 
 .auth-loading-card {
   display: flex;
@@ -788,8 +873,9 @@ async function submit() {
   position: relative;
   display: flex;
   align-items: center;
+  min-height: 44px;
   border: 1px solid var(--color-border-strong);
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
   transition:
@@ -823,6 +909,7 @@ async function submit() {
   background: transparent;
   padding: 11px 12px;
   font-size: 14px;
+  line-height: 1.4;
   color: var(--auth-ink);
 }
 .input-box input::placeholder { color: var(--color-placeholder); }
@@ -831,14 +918,15 @@ async function submit() {
 .pwd-toggle {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   margin-right: 4px;
+  flex-shrink: 0;
   border: 0;
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
-  border-radius: 7px;
+  border-radius: 8px;
   transition:
     color var(--duration-micro) var(--ease-micro),
     background-color var(--duration-micro) var(--ease-micro),
@@ -892,12 +980,13 @@ async function submit() {
 
 .turnstile-card {
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 13px;
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
   transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile);
 }
 .turnstile-card[data-state='passed'] { border-color: var(--color-success-border); background: var(--color-success-bg); }
@@ -910,6 +999,7 @@ async function submit() {
 .turnstile-card[data-state='pending'] .status-dot {
   background: var(--color-primary);
   box-shadow: 0 0 0 3px var(--color-primary-halo);
+  animation: turnstile-pulse 1.4s ease-in-out infinite;
 }
 .turnstile-card[data-state='passed'] .status-dot { background: var(--color-success); }
 .turnstile-card[data-state='failed'] .status-dot,
@@ -923,7 +1013,29 @@ async function submit() {
   color: var(--color-text-muted);
   font-family: var(--font-mono, monospace);
 }
-.turnstile-mount { min-height: 65px; }
+.turnstile-mount {
+  min-height: 65px;
+  border-radius: 9px;
+  position: relative;
+}
+.turnstile-card[data-state='loading'] .turnstile-mount:empty {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--color-surface) 76%, transparent) 25%, color-mix(in srgb, var(--color-primary) 8%, var(--color-surface)) 38%, color-mix(in srgb, var(--color-surface) 76%, transparent) 56%);
+  background-size: 220% 100%;
+  animation: turnstile-sheen 1.5s ease-in-out infinite;
+}
+@keyframes turnstile-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes turnstile-sheen {
+  from { background-position: 120% 0; }
+  to { background-position: -40% 0; }
+}
+.turnstile-mount {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
 
 .alert-banner {
   display: flex;
@@ -965,7 +1077,7 @@ async function submit() {
   gap: 8px;
   padding: 12px 18px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--auth-accent);
   background-image: var(--btn-sheen);
   color: var(--color-on-primary);
@@ -974,6 +1086,10 @@ async function submit() {
   font-weight: 600;
   letter-spacing: 0.01em;
   cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  will-change: transform;
   transition: background-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile), opacity var(--duration-micro) var(--ease-tactile);
 }
 .submit-btn .btn-loading-label {
@@ -981,6 +1097,7 @@ async function submit() {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-width: 0;
 }
 .submit-arrow {
   flex-shrink: 0;
@@ -1040,11 +1157,47 @@ async function submit() {
   color: var(--color-text-muted);
 }
 
-@media (max-width: 900px) {
-  .login-frame { grid-template-columns: 1fr; max-width: 464px; }
+@media (max-width: 1040px) {
+  .login-frame { grid-template-columns: 1fr; max-width: 472px; }
   .login-frame :deep(.preview-pane) { display: none; }
-  .auth-pane { border-left: 0; }
+  .auth-inner { max-width: none; }
   .mobile-brand { display: inline-flex; }
+}
+
+@media (max-width: 520px) {
+  .login-shell {
+    padding: 14px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .login-frame {
+    border-radius: 18px;
+  }
+  .auth-pane {
+    padding: 22px 16px 20px;
+  }
+  .auth-topbar {
+    align-items: flex-start;
+  }
+  .theme-switcher {
+    margin-left: auto;
+    max-width: calc(100% - 150px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .theme-switcher::-webkit-scrollbar {
+    display: none;
+  }
+  .theme-dot-btn {
+    min-width: 28px;
+  }
+  .auth-inner {
+    gap: 16px;
+  }
+  .turnstile-card {
+    padding: 10px 10px;
+  }
+  .input-box input {
+    font-size: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1052,5 +1205,8 @@ async function submit() {
   .alert-banner { animation: none; }
   .submit-btn:hover:not(:disabled),
   .submit-btn:hover:not(:disabled) .submit-arrow { transform: none; }
+  .turnstile-card[data-state='loading'] .status-dot,
+  .turnstile-card[data-state='loading'] .turnstile-mount:empty,
+  .btn-loading-overlay { animation: none; }
 }
 </style>

@@ -1,89 +1,65 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, ref } from 'vue'
-import { resolveBaseUrl } from '../../services/analytics'
-
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import {
+  externalMcpApi,
+  SAMPLE_HTTP_MCP_JSON,
+  useExternalMcp,
+  validateHttpMcpJson,
+  type ExternalMcpServerItem,
+} from '../../services/external-mcp'
 import { PAGE_SIZE } from '../../services/pagination'
 
-interface ExternalServer {
-  id: string
-  slug: string
-  display_name: string
-  transport: string
-  endpoint_url: string
-  enabled: boolean
-  readonly_only: boolean
-  health_status: string
-  last_error: string | null
-  last_synced_at: string | null
-  version: number
-  tool_count?: number
-  tools?: { name: string; namespaced_name?: string; enabled?: boolean; description?: string; input_schema: unknown; read_only_hint: boolean; destructive_hint: boolean }[]
-}
-
-const baseUrl = resolveBaseUrl()
-const servers = ref<ExternalServer[]>([])
+const mcp = useExternalMcp()
+const servers = ref<ExternalMcpServerItem[]>([])
 const offset = ref(0)
 const total = ref(0)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const search = ref('')
+const statusFilter = ref<'all' | 'enabled' | 'healthy' | 'degraded'>('all')
 const jsonDraft = ref('')
 const ImportDialog = defineAsyncComponent(() => import('./ImportDialog.vue'))
 const importOpen = ref(false)
 const importVisited = ref(false)
 const autoSync = ref(true)
 
-const SAMPLE_JSON = JSON.stringify(
-  {
-    mcpServers: {
-      'trends-hub': {
-        type: 'streamable-http',
-        url: 'https://mcp.example.com/trends/mcp',
-        secret_env: 'FIRECRAWL_API_KEY',
-        timeout_sec: 20,
-      },
-    },
-  },
-  null,
-  2,
-)
+const callingTool = ref('')
+const callArgsDraft = ref('{}')
+const callResult = ref('')
+const callError = ref('')
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (init.method && init.method !== 'GET') {
-    headers.set('Content-Type', 'application/json')
-    headers.set('x-mcp-intent', 'mcp-keys.v1')
-  }
-  const resp = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
+const filteredServers = computed(() => {
+  const kw = search.value.trim().toLowerCase()
+  return servers.value.filter(srv => {
+    if (statusFilter.value === 'enabled' && !srv.enabled) return false
+    if (statusFilter.value === 'healthy' && srv.health_status !== 'healthy') return false
+    if (statusFilter.value === 'degraded' && srv.health_status === 'healthy') return false
+    if (!kw) return true
+    return (
+      srv.display_name.toLowerCase().includes(kw) ||
+      srv.slug.toLowerCase().includes(kw) ||
+      srv.endpoint_url.toLowerCase().includes(kw)
+    )
   })
-  const text = await resp.text()
-  let parsed: Record<string, unknown> = {}
-  try {
-    parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {}
-  } catch {
-    parsed = {}
-  }
-  if (!resp.ok) {
-    const errObj = parsed.error as { message?: string } | undefined
-    const detail = typeof parsed.detail === 'string' ? parsed.detail : undefined
-    throw new Error(errObj?.message || detail || `请求失败（HTTP ${resp.status}）`)
-  }
-  return parsed as T
-}
+})
+
+const healthyCount = computed(() => servers.value.filter(s => s.health_status === 'healthy').length)
+const approvedToolsTotal = computed(() =>
+  servers.value.reduce((acc, s) => acc + (s.tools?.filter(t => t.enabled).length ?? 0), 0),
+)
 
 async function loadServers(start = offset.value): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const data = await apiFetch<{ items?: ExternalServer[]; total: number }>(`/mcp/external/servers?limit=${PAGE_SIZE}&offset=${start}`)
+    const data = await externalMcpApi.listServers(PAGE_SIZE, start)
     if (start && !data.items?.length) return await loadServers(Math.max(0, start - PAGE_SIZE))
     offset.value = start
     total.value = data.total
     servers.value = data.items ?? []
+    void mcp.refreshAll()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '外接 MCP 服务列表读取失败。'
   } finally {
@@ -92,51 +68,28 @@ async function loadServers(start = offset.value): Promise<void> {
 }
 
 function fillSample() {
-  jsonDraft.value = SAMPLE_JSON
+  jsonDraft.value = SAMPLE_HTTP_MCP_JSON
   error.value = ''
 }
 
 async function submitImport() {
   error.value = ''
   notice.value = ''
-  let parsed: unknown
+  let mcpServers: Record<string, unknown>
   try {
-    parsed = JSON.parse(jsonDraft.value)
-  } catch {
-    error.value = 'JSON 格式无效，请检查括号与引号后重试。'
+    mcpServers = validateHttpMcpJson(jsonDraft.value)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'JSON 格式校验失败。'
     return
-  }
-  const obj = parsed as Record<string, unknown>
-  const mcpServers = obj && typeof obj === 'object' && 'mcpServers' in obj ? obj.mcpServers : obj
-  if (!mcpServers || typeof mcpServers !== 'object' || Array.isArray(mcpServers)) {
-    error.value = '请提供包含 mcpServers 对象的标准 HTTP MCP JSON 配置。'
-    return
-  }
-
-  // Client-side fast feedback for forbidden stdio fields
-  for (const [name, cfg] of Object.entries(mcpServers as Record<string, unknown>)) {
-    if (cfg && typeof cfg === 'object') {
-      const c = cfg as Record<string, unknown>
-      if ('command' in c || 'args' in c || 'env' in c || 'cwd' in c || String(c.type ?? '').toLowerCase() === 'stdio') {
-        error.value = `服务 "${name}" 包含本地进程字段（command/args/stdio）。网页端仅支持 HTTP/HTTPS 协议，请先用 supergateway 转为 HTTP 后接入。`
-        return
-      }
-    }
   }
 
   busy.value = true
   try {
-    const res = await apiFetch<{ imported?: ExternalServer[]; errors?: { name: string; message: string }[] }>(
-      '/mcp/external/import-json',
-      {
-        method: 'POST',
-        body: JSON.stringify({ mcpServers, auto_sync: autoSync.value }),
-      },
-    )
+    const res = await externalMcpApi.importJson(mcpServers, autoSync.value)
     const okCount = res.imported?.length ?? 0
     const errList = res.errors ?? []
     if (okCount > 0) {
-      notice.value = `成功导入 ${okCount} 个外部 HTTP MCP 服务${errList.length ? `（另有 ${errList.length} 项提示）` : ''}。`
+      notice.value = `成功导入 ${okCount} 个 HTTP MCP 服务${errList.length ? `（另有 ${errList.length} 项提示）` : ''}。密钥已 Fernet 加密存储。`
       jsonDraft.value = ''
     }
     await loadServers(0)
@@ -150,12 +103,12 @@ async function submitImport() {
   }
 }
 
-async function syncServer(server: ExternalServer) {
+async function syncServer(server: ExternalMcpServerItem) {
   busy.value = true
   error.value = ''
   notice.value = ''
   try {
-    const updated = await apiFetch<ExternalServer>(`/mcp/external/servers/${server.id}/sync`, { method: 'POST' })
+    const updated = await externalMcpApi.syncServer(server.id)
     await loadServers()
     if (updated.health_status !== 'healthy') throw new Error(updated.last_error || '同步失败，请稍后重试。')
     notice.value = `已重新探测并同步「${server.display_name}」工具清单。`
@@ -166,14 +119,14 @@ async function syncServer(server: ExternalServer) {
   }
 }
 
-async function approveTool(server: ExternalServer, name: string, enabled: boolean) {
+async function approveTool(server: ExternalMcpServerItem, name: string, enabled: boolean) {
   busy.value = true
   notice.value = ''
   error.value = ''
   try {
-    await apiFetch(`/mcp/external/servers/${server.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ expected_version: server.version, tools: [{ name, enabled, readonly: enabled }] }),
+    await externalMcpApi.updateServer(server.id, {
+      expected_version: server.version,
+      tools: [{ name, enabled, readonly: enabled }],
     })
     await loadServers()
   } catch (err) {
@@ -183,13 +136,13 @@ async function approveTool(server: ExternalServer, name: string, enabled: boolea
   }
 }
 
-async function toggleServer(server: ExternalServer) {
+async function toggleServer(server: ExternalMcpServerItem) {
   busy.value = true
   error.value = ''
   try {
-    await apiFetch(`/mcp/external/servers/${server.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ expected_version: server.version, enabled: !server.enabled }),
+    await externalMcpApi.updateServer(server.id, {
+      expected_version: server.version,
+      enabled: !server.enabled,
     })
     await loadServers()
   } catch (err) {
@@ -199,15 +152,46 @@ async function toggleServer(server: ExternalServer) {
   }
 }
 
-async function removeServer(server: ExternalServer) {
+async function removeServer(server: ExternalMcpServerItem) {
   busy.value = true
   error.value = ''
   try {
-    await apiFetch(`/mcp/external/servers/${server.id}`, { method: 'DELETE' })
-    notice.value = `已移除外接服务「${server.display_name}」。`
+    await externalMcpApi.deleteServer(server.id)
+    notice.value = `已移除服务「${server.display_name}」。`
     await loadServers()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '删除失败。'
+  } finally {
+    busy.value = false
+  }
+}
+
+function openToolTest(namespacedName: string) {
+  callingTool.value = namespacedName
+  callArgsDraft.value = '{}'
+  callResult.value = ''
+  callError.value = ''
+}
+
+async function runToolTest() {
+  if (!callingTool.value) return
+  callError.value = ''
+  callResult.value = ''
+  let parsedArgs: Record<string, unknown>
+  try {
+    const val = JSON.parse(callArgsDraft.value)
+    if (!val || typeof val !== 'object' || Array.isArray(val)) throw new Error('参数必须是 JSON 对象。')
+    parsedArgs = val as Record<string, unknown>
+  } catch (err) {
+    callError.value = err instanceof Error ? err.message : '参数格式错误。'
+    return
+  }
+  busy.value = true
+  try {
+    const res = await externalMcpApi.callVisibleTool(callingTool.value, parsedArgs)
+    callResult.value = JSON.stringify(res.result, null, 2)
+  } catch (err) {
+    callError.value = err instanceof Error ? err.message : '工具调用失败。'
   } finally {
     busy.value = false
   }
@@ -217,93 +201,240 @@ onMounted(() => void loadServers())
 </script>
 
 <template>
-  <section class="ext-mcp-stack" aria-label="外接 HTTP MCP 服务管理">
-    <div class="ext-card">
-      <div class="ext-card-head">
-        <button type="button" class="ext-btn ext-btn-primary" :disabled="busy || loading" @click="importVisited = importOpen = true">导入 HTTP MCP JSON</button>
-        <button type="button" class="ext-btn" :disabled="loading || busy" @click="loadServers()">刷新列表</button>
-      </div>
-      <div v-if="error && !importOpen" class="ext-alert is-danger" role="alert">{{ error }}</div>
-      <div v-if="notice && !importOpen" class="ext-alert is-success" role="status">{{ notice }}</div>
-      <ImportDialog v-if="importVisited" v-model:draft="jsonDraft" v-model:auto-sync="autoSync" :open="importOpen"
-        :busy="busy" :error="error" :notice="notice" @sample="fillSample" @submit="submitImport" @close="importOpen = false" />
+  <section class="ext-mcp-stack" aria-label="个人 HTTP MCP 资源库">
+    <!-- 4-Card KPI Summary -->
+    <div class="ext-kpi-grid">
+      <article class="ext-kpi-card">
+        <span>已接入服务</span>
+        <strong class="mono">{{ total }}</strong>
+        <small>支持个人自由添加 HTTP MCP</small>
+      </article>
+      <article class="ext-kpi-card">
+        <span>健康运行中</span>
+        <strong class="mono is-ok">{{ healthyCount }}</strong>
+        <small>已完成 tools/list 探测</small>
+      </article>
+      <article class="ext-kpi-card">
+        <span>已批准只读工具</span>
+        <strong class="mono is-primary">{{ approvedToolsTotal }}</strong>
+        <small>可在工作台直接调用</small>
+      </article>
+      <article class="ext-kpi-card">
+        <span>安全策略</span>
+        <strong class="ext-kpi-policy">Fernet 加密</strong>
+        <small>凭据入库不外显 · 禁 stdio</small>
+      </article>
     </div>
 
+    <!-- Toolbar Card -->
+    <div class="ext-card">
+      <div class="ext-toolbar">
+        <div class="ext-toolbar-left">
+          <input
+            v-model="search"
+            type="text"
+            class="ext-search-input"
+            placeholder="搜索服务名称、标识或 URL…"
+            autocomplete="off"
+          />
+          <div class="ext-filter-pills" role="group" aria-label="按状态筛选">
+            <button type="button" :class="{ active: statusFilter === 'all' }" @click="statusFilter = 'all'">全部</button>
+            <button type="button" :class="{ active: statusFilter === 'enabled' }" @click="statusFilter = 'enabled'">已启用</button>
+            <button type="button" :class="{ active: statusFilter === 'healthy' }" @click="statusFilter = 'healthy'">健康</button>
+            <button type="button" :class="{ active: statusFilter === 'degraded' }" @click="statusFilter = 'degraded'">待探测/异常</button>
+          </div>
+        </div>
+        <div class="ext-actions">
+          <button type="button" class="ext-btn ext-btn-primary" :disabled="busy || loading" @click="importVisited = importOpen = true">
+            ＋ 导入 HTTP MCP JSON
+          </button>
+          <button type="button" class="ext-btn" :disabled="loading || busy" @click="loadServers()">刷新</button>
+        </div>
+      </div>
+
+      <div v-if="error && !importOpen" class="ext-alert is-danger" role="alert">{{ error }}</div>
+      <div v-if="notice && !importOpen" class="ext-alert is-success" role="status">{{ notice }}</div>
+      <ImportDialog
+        v-if="importVisited"
+        v-model:draft="jsonDraft"
+        v-model:auto-sync="autoSync"
+        :open="importOpen"
+        :busy="busy"
+        :error="error"
+        :notice="notice"
+        @sample="fillSample"
+        @submit="submitImport"
+        @close="importOpen = false"
+      />
+    </div>
+
+    <!-- Inline Tool Test Drawer Card -->
+    <div v-if="callingTool" class="ext-card ext-test-card">
+      <div class="ext-card-head">
+        <div>
+          <h2>在线试调只读工具</h2>
+          <p class="ext-sub"><code class="ext-slug">{{ callingTool }}</code></p>
+        </div>
+        <button type="button" class="ext-btn ext-btn-sm" @click="callingTool = ''">关闭</button>
+      </div>
+      <textarea v-model="callArgsDraft" class="ext-json-args mono" rows="4" spellcheck="false"></textarea>
+      <div class="ext-actions">
+        <button type="button" class="ext-btn ext-btn-primary ext-btn-sm" :disabled="busy" @click="runToolTest">
+          {{ busy ? '调用中…' : '执行调用' }}
+        </button>
+      </div>
+      <div v-if="callError" class="ext-alert is-danger">{{ callError }}</div>
+      <pre v-if="callResult" class="schema-preview">{{ callResult }}</pre>
+    </div>
+
+    <!-- Server Resource Grid -->
     <div class="ext-card">
       <div class="ext-card-head">
         <div>
-          <h2>已接入外部 HTTP MCP 服务（{{ total }}）</h2>
-          <p class="ext-sub">同步后请核对工具说明和参数，确认只读并批准，再启用服务。授权账号可通过 <code>external_mcp</code> 显式调用。</p>
+          <h2>服务资源清单（{{ filteredServers.length }} / {{ total }}）</h2>
+          <p class="ext-sub">同步后请核对工具说明与参数，确认只读并批准即可在 <code>#/workspace</code> 工作台中使用。</p>
         </div>
       </div>
 
       <p v-if="loading && !servers.length" class="ext-empty" role="status">正在读取外接 MCP 服务…</p>
-      <p v-else-if="!servers.length" class="ext-empty">尚未接入任何外部 HTTP MCP 服务。可在上方粘贴标准 HTTP <code>mcp.json</code> 完成接入。</p>
+      <p v-else-if="!filteredServers.length" class="ext-empty">
+        {{ servers.length ? '当前筛选条件下没有匹配的服务。' : '尚未接入任何 HTTP MCP 服务，点击「＋ 导入 HTTP MCP JSON」即可自由添加。' }}
+      </p>
 
-      <div v-else class="ext-server-list">
-        <article v-for="srv in servers" :key="srv.id" class="ext-server-item">
+      <div v-else class="ext-server-grid">
+        <article v-for="srv in filteredServers" :key="srv.id" class="ext-server-item">
           <div class="ext-server-top">
             <div class="ext-server-title">
               <strong>{{ srv.display_name }}</strong>
-              <code class="ext-slug">{{ srv.slug }}</code>
+              <span :class="['ext-badge', srv.scope === 'personal' ? 'is-info' : 'is-muted']">
+                {{ srv.scope === 'personal' ? '个人私有' : '平台共享' }}
+              </span>
               <span :class="['ext-badge', srv.enabled ? 'is-ok' : 'is-muted']">{{ srv.enabled ? '已启用' : '已停用' }}</span>
               <span :class="['ext-badge', srv.health_status === 'healthy' ? 'is-ok' : srv.health_status === 'error' ? 'is-danger' : 'is-warn']">
                 {{ srv.health_status }}
               </span>
             </div>
-            <div class="ext-actions">
-              <button type="button" class="ext-btn ext-btn-sm" :disabled="busy" @click="syncServer(srv)">同步工具</button>
-              <button type="button" class="ext-btn ext-btn-sm" :disabled="busy" @click="toggleServer(srv)">{{ srv.enabled ? '停用' : '启用' }}</button>
-              <button type="button" class="ext-btn ext-btn-sm ext-btn-danger" :disabled="busy" @click="removeServer(srv)">删除</button>
-            </div>
+            <span v-if="srv.secret_configured" class="ext-lock-pill">密钥已加密</span>
           </div>
+
           <div class="ext-server-meta">
+            <span>标识：<code class="ext-slug">{{ srv.slug }}</code></span>
             <span>协议：<code>{{ srv.transport }}</code></span>
-            <span>端点：<code>{{ srv.endpoint_url }}</code></span>
-            <span>已发现工具：<strong>{{ srv.tools?.length ?? srv.tool_count ?? 0 }}</strong> 个</span>
+            <span>工具：<strong>{{ srv.tools?.length ?? srv.tool_count ?? 0 }}</strong></span>
           </div>
+          <p class="ext-endpoint mono">{{ srv.endpoint_url }}</p>
           <p v-if="srv.last_error" class="ext-err-line">最近异常：{{ srv.last_error }}</p>
-          <details v-for="tool in srv.tools" :key="tool.name">
-            <summary>{{ tool.namespaced_name || tool.name }} · {{ tool.enabled ? '已批准' : '未启用' }}</summary>
-            <p>{{ tool.description }}</p>
-            <pre class="schema-preview" tabindex="0">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
-            <button v-if="tool.enabled || (tool.read_only_hint && tool.destructive_hint === false)" class="ext-btn" type="button" :disabled="busy || loading" @click="approveTool(srv, tool.name, !tool.enabled)">
-              {{ tool.enabled ? '撤销批准' : '确认只读并批准工具' }}
-            </button>
-            <span v-else>缺少明确的只读及非破坏性声明，无法批准。</span>
-          </details>
+
+          <div class="ext-actions ext-card-actions">
+            <button type="button" class="ext-btn ext-btn-sm" :disabled="busy" @click="syncServer(srv)">同步工具</button>
+            <button type="button" class="ext-btn ext-btn-sm" :disabled="busy" @click="toggleServer(srv)">{{ srv.enabled ? '停用' : '启用' }}</button>
+            <button type="button" class="ext-btn ext-btn-sm ext-btn-danger" :disabled="busy" @click="removeServer(srv)">删除</button>
+          </div>
+
+          <div v-if="srv.tools?.length" class="ext-tools-list">
+            <details v-for="tool in srv.tools" :key="tool.name" class="ext-tool-details">
+              <summary>
+                <span class="mono">{{ tool.name }}</span>
+                <span :class="['ext-badge', tool.enabled ? 'is-ok' : 'is-muted']">{{ tool.enabled ? '已批准' : '未启用' }}</span>
+              </summary>
+              <p class="ext-tool-desc">{{ tool.description || '暂无工具说明。' }}</p>
+              <pre class="schema-preview" tabindex="0">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+              <div class="ext-actions">
+                <button
+                  v-if="tool.enabled || (tool.read_only_hint && tool.destructive_hint === false)"
+                  class="ext-btn ext-btn-sm"
+                  type="button"
+                  :disabled="busy || loading"
+                  @click="approveTool(srv, tool.name, !tool.enabled)"
+                >
+                  {{ tool.enabled ? '撤销批准' : '确认只读并批准' }}
+                </button>
+                <button
+                  v-if="tool.enabled && srv.enabled"
+                  class="ext-btn ext-btn-sm ext-btn-primary"
+                  type="button"
+                  :disabled="busy"
+                  @click="openToolTest(tool.namespaced_name || `ext__${srv.slug}__${tool.name}`)"
+                >
+                  在线试调
+                </button>
+                <span v-if="!tool.enabled && !(tool.read_only_hint && tool.destructive_hint === false)" class="ext-sub">
+                  缺少明确的只读及非破坏性声明，无法批准。
+                </span>
+              </div>
+            </details>
+          </div>
         </article>
       </div>
-      <nav v-if="total > PAGE_SIZE || offset" aria-label="服务分页">
-        <button class="ext-btn" :disabled="busy || loading || !offset" @click="loadServers(offset - PAGE_SIZE)">上一页</button>
-        <button class="ext-btn" :disabled="busy || loading || offset + PAGE_SIZE >= total" @click="loadServers(offset + PAGE_SIZE)">下一页</button>
+
+      <nav v-if="total > PAGE_SIZE || offset" class="ext-pager" aria-label="服务分页">
+        <button class="ext-btn ext-btn-sm" :disabled="busy || loading || !offset" @click="loadServers(offset - PAGE_SIZE)">上一页</button>
+        <span class="ext-sub mono">第 {{ Math.floor(offset / PAGE_SIZE) + 1 }} 页 · 共 {{ total }} 项</span>
+        <button class="ext-btn ext-btn-sm" :disabled="busy || loading || offset + PAGE_SIZE >= total" @click="loadServers(offset + PAGE_SIZE)">下一页</button>
       </nav>
     </div>
   </section>
 </template>
 
 <style scoped>
-.schema-preview {
-  max-height: min(42dvh, 360px);
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: var(--space-16);
-  font: var(--font-auxiliary)/1.7 var(--font-mono);
-  tab-size: 2;
-  font-variant-numeric: tabular-nums;
-  background: var(--color-code-bg);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-}
 .ext-mcp-stack { display: grid; gap: 16px; }
+.ext-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ext-kpi-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  gap: 4px;
+}
+.ext-kpi-card span { font-size: 12px; color: var(--color-muted); }
+.ext-kpi-card strong { font-size: 22px; font-weight: 700; color: var(--color-text); }
+.ext-kpi-card strong.is-ok { color: var(--color-success); }
+.ext-kpi-card strong.is-primary { color: var(--color-primary); }
+.ext-kpi-policy { font-size: 17px !important; color: var(--color-success) !important; }
+.ext-kpi-card small { font-size: 11px; color: var(--color-secondary); }
+
 .ext-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-card); padding: 18px 20px; display: grid; gap: 12px; }
+.ext-test-card { border-color: var(--color-primary-border); }
 .ext-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .ext-card-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
 .ext-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.5; }
+
+.ext-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ext-toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 240px; }
+.ext-search-input {
+  height: 34px;
+  min-width: 210px;
+  max-width: 300px;
+  flex: 1;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-subtle);
+  font-size: 12.5px;
+  color: var(--color-text);
+}
+.ext-search-input:focus { outline: none; border-color: var(--color-primary); background: var(--color-surface); }
+.ext-filter-pills { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
+.ext-filter-pills button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--color-secondary);
+  cursor: pointer;
+}
+.ext-filter-pills button.active { background: var(--color-surface); color: var(--color-primary); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 8%, transparent); }
+
 .ext-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ext-btn { padding: 7px 13px; border-radius: var(--radius-control); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
+.ext-card-actions { padding-top: 2px; }
+.ext-btn { padding: 7px 13px; border-radius: var(--radius-control); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .ext-btn:hover:not(:disabled) { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
 .ext-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ext-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
@@ -314,17 +445,70 @@ onMounted(() => void loadServers())
 .ext-alert { padding: 10px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; }
 .ext-alert.is-danger { background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); }
 .ext-alert.is-success { background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); }
-.ext-empty { margin: 0; padding: 18px; text-align: center; background: var(--color-surface-subtle); border: 1px dashed var(--color-border-strong); border-radius: 8px; font-size: 13px; color: var(--color-secondary); }
-.ext-server-list { display: grid; gap: 10px; }
-.ext-server-item { padding: 14px 16px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-subtle); display: grid; gap: 8px; }
-.ext-server-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ext-server-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--color-text); }
-.ext-slug { padding: 2px 7px; border-radius: 6px; background: var(--color-border); font-size: 11.5px; color: var(--color-secondary); }
+.ext-empty { margin: 0; padding: 24px; text-align: center; background: var(--color-surface-subtle); border: 1px dashed var(--color-border-strong); border-radius: 10px; font-size: 13px; color: var(--color-secondary); }
+
+.ext-server-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ext-server-item {
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-canvas);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.ext-server-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.ext-server-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; color: var(--color-text); }
+.ext-lock-pill { font-size: 10.5px; font-weight: 600; color: var(--color-success); background: var(--color-success-bg); border: 1px solid var(--color-success-border); padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.ext-slug { padding: 2px 6px; border-radius: 6px; background: var(--color-border); font-size: 11px; color: var(--color-secondary); }
 .ext-badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .ext-badge.is-ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+.ext-badge.is-info { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
 .ext-badge.is-warn { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
 .ext-badge.is-danger { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
 .ext-badge.is-muted { background: var(--color-surface-subtle); color: var(--color-secondary); border: 1px solid var(--color-border-strong); }
-.ext-server-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--color-secondary); word-break: break-all; }
+.ext-server-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--color-secondary); }
+.ext-endpoint { margin: 0; font-size: 11.5px; color: var(--color-muted); word-break: break-all; }
 .ext-err-line { margin: 0; font-size: 12px; color: var(--color-danger); }
+
+.ext-tools-list { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--color-border); }
+.ext-tool-details { border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); padding: 6px 10px; }
+.ext-tool-details summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ext-tool-desc { margin: 6px 0; font-size: 12px; color: var(--color-secondary); }
+.schema-preview {
+  max-height: min(36dvh, 280px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  font: var(--font-auxiliary)/1.6 var(--font-mono);
+  background: var(--color-code-bg);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+.ext-json-args {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-subtle);
+  font-size: 12px;
+  color: var(--color-text);
+}
+.ext-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 6px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 960px) {
+  .ext-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ext-server-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .ext-kpi-grid { grid-template-columns: 1fr; }
+}
 </style>

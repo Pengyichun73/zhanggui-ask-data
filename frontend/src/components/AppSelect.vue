@@ -30,7 +30,7 @@ function positionMenu() {
   const anchor = button.value?.getBoundingClientRect()
   if (!anchor) return
   const gap = 6
-  const width = Math.min(anchor.width, Math.max(0, window.innerWidth - 24))
+  const width = Math.min(Math.max(anchor.width, 148), Math.max(0, window.innerWidth - 24))
   const maxHeight = Math.min(280, window.innerHeight - 24)
   const below = window.innerHeight - anchor.bottom - 12
   const above = anchor.top - 12
@@ -110,12 +110,18 @@ onBeforeUnmount(() => closeMenu())
 <template>
   <div ref="root" class="app-select" :class="[`app-select--${size}`, { 'is-open': open }]" @focusout="focusLeft">
     <button ref="button" type="button" class="app-select__trigger" role="combobox" :aria-label="ariaLabel" :aria-expanded="open" :aria-controls="menuId" :aria-activedescendant="open && active >= 0 ? `${menuId}-option-${active}` : undefined" aria-haspopup="listbox" :aria-disabled="disabled" :disabled="disabled" :aria-required="required" @click="open ? closeMenu() : openMenu()" @keydown="keydown">
-      <span>{{ current?.label ?? placeholder }}</span><span class="app-select__chevron" aria-hidden="true">⌄</span>
+      <span class="app-select__label">{{ current?.label ?? placeholder }}</span>
+      <svg class="app-select__chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 6l4 4 4-4" />
+      </svg>
     </button>
     <MotionPopover :open="open" :origin="openingUpward ? 'bottom' : 'top'" class="app-select__menu" :style="menuStyle">
       <div :id="menuId" ref="menu" class="app-select__list" role="listbox" :aria-label="ariaLabel">
         <button v-for="(option, index) in options" :id="`${menuId}-option-${index}`" :key="option.value" type="button" role="option" tabindex="-1" class="app-select__option" :class="{ 'is-active': active === index, 'is-selected': option.value === modelValue }" :aria-selected="option.value === modelValue" :disabled="option.disabled" @mousedown.prevent @keydown="keydown" @mouseenter="active = index" @click="choose(option)">
-          <span><strong>{{ option.label }}</strong><small v-if="option.description">{{ option.description }}</small></span><span v-if="option.value === modelValue" aria-hidden="true">✓</span>
+          <span class="app-select__option-text"><strong>{{ option.label }}</strong><small v-if="option.description">{{ option.description }}</small></span>
+          <svg v-if="option.value === modelValue" class="app-select__check" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+          </svg>
         </button>
       </div>
     </MotionPopover>

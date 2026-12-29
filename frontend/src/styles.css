@@ -54,18 +54,24 @@ strong { font-weight: 500; }
 .quiet:hover { color: var(--color-text); }
 
 .app-select { position: relative; min-width: 0; }
-.app-select__trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); width: 100%; min-height: var(--layout-control-height); padding: var(--space-8) var(--space-12); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); text-align: left; transition: border-color var(--duration-micro) var(--ease-micro), box-shadow var(--duration-micro) var(--ease-micro); }
+.app-select__trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); width: 100%; min-height: var(--layout-control-height); padding: var(--space-8) var(--space-12); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font-size: 13px; font-weight: 500; line-height: 1.3; text-align: left; transition: border-color var(--duration-micro) var(--ease-micro), box-shadow var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro); }
+.app-select__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-select__trigger:hover:not(:disabled) { border-color: var(--color-primary-border); }
 .app-select.is-open .app-select__trigger, .app-select__trigger:focus-visible { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-halo); outline: none; }
-.app-select__chevron { color: var(--color-secondary); transition: transform var(--duration-micro) var(--ease-micro); }
-.app-select.is-open .app-select__chevron { transform: rotate(180deg); }
-.app-select__menu { position: fixed; z-index: var(--z-drawer); max-height: 280px; overflow: auto; padding: var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-overlay-glass); backdrop-filter: blur(var(--blur-header)); -webkit-backdrop-filter: blur(var(--blur-header)); box-shadow: var(--shadow-floating), var(--rim-light); }
+.app-select__chevron { flex-shrink: 0; display: inline-flex; color: var(--color-secondary); transition: transform var(--duration-release) var(--ease-tactile), color var(--duration-micro) var(--ease-micro); }
+.app-select.is-open .app-select__chevron { transform: rotate(180deg); color: var(--color-primary); }
+.app-select__menu { position: fixed; z-index: var(--z-drawer); max-height: 280px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-panel); background: var(--color-overlay-glass); backdrop-filter: blur(var(--blur-header)); -webkit-backdrop-filter: blur(var(--blur-header)); box-shadow: var(--shadow-floating), var(--rim-light); scrollbar-width: thin; }
 .app-select__list { display: grid; gap: 2px; }
-.app-select__option { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); width: 100%; padding: 7px var(--space-10); border-radius: var(--radius-small); color: var(--color-text); font-size: 13px; text-align: left; transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
-.app-select__option:hover, .app-select__option.is-active { background: var(--color-surface-subtle); transform: translateX(2px); }
-.app-select__option.is-selected { background: var(--color-selected); color: var(--color-primary-hover); font-weight: 600; }
-.app-select__option small { display: block; color: var(--color-secondary); }
-.app-select__option:disabled { color: var(--color-disabled); background: transparent; }
+.app-select__option { display: flex; align-items: center; justify-content: space-between; gap: var(--space-10); width: 100%; min-height: 34px; padding: 7px 10px; border: 0; border-radius: calc(var(--radius-panel) - 4px); background: transparent; color: var(--color-text); font-size: 13px; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile); }
+.app-select__option-text { min-width: 0; flex: 1; }
+.app-select__option strong { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-select__option:hover:not(:disabled), .app-select__option.is-active:not(:disabled) { background: var(--color-surface-subtle); }
+.app-select__option.is-selected { background: var(--color-selected); color: var(--color-primary-hover); }
+.app-select__option.is-selected strong { font-weight: 600; }
+.app-select__option.is-selected:hover:not(:disabled), .app-select__option.is-selected.is-active:not(:disabled) { background: color-mix(in srgb, var(--color-selected) 84%, var(--color-primary) 16%); }
+.app-select__check { flex-shrink: 0; color: var(--color-primary); }
+.app-select__option small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--color-secondary); }
+.app-select__option:disabled { color: var(--color-disabled); background: transparent; cursor: not-allowed; }
 .select-pop-enter-active, .select-pop-leave-active { transition: opacity var(--duration-micro) var(--ease-micro), transform var(--duration-micro) var(--ease-micro); }
 .select-pop-enter-from, .select-pop-leave-to { opacity: 0; transform: translateY(-4px); }
 
@@ -597,7 +603,7 @@ tbody tr:hover { background: var(--color-sidebar); }
   animation: scrim-enter 160ms var(--ease-micro);
 }
 :is(.v2-account-panel, .v2-mobile-drawer, .manage-drawer, .upload-step-fields, .recovery-preview,
-    .case-state-labels, .case-command-review, .login-frame, .task-panel, .result-block, .evidence-text-mark),
+    .case-state-labels, .case-command-review, .task-panel, .result-block, .evidence-text-mark),
 :is(.spec-filters-fold, .trace-card, .readiness-details, .spec-drawer)[open] > :not(summary) {
   animation: result-block-enter var(--duration-panel) var(--ease-panel);
 }
@@ -732,6 +738,11 @@ table thead th.numeric, table tbody td.numeric { text-align: right; font-variant
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
+  animation: submit-loading-enter var(--duration-micro) var(--ease-tactile) both;
+}
+@keyframes submit-loading-enter {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .btn-spinner {
   width: 14px;

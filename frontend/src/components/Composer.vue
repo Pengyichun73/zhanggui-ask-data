@@ -1,5 +1,27 @@
 <script setup lang="ts">
 import MotionPopover from './ui/MotionPopover.vue'
+import { estimateSessionTokenBudget, formatTokenCount } from '../services/token-budget'
+import { useExternalMcp } from '../services/external-mcp'
+import { createSession } from '../platform'
+
+const emit = defineEmits<{ openMcpImport: [] }>()
+const mcp = useExternalMcp()
+const showMcpMenu = ref(false)
+const tokenBudget = computed(() => estimateSessionTokenBudget(session.value))
+const tokenOverLimit = computed(() => tokenBudget.value.level === 'exceeded')
+const tokenFillWidth = computed(() => `${Math.min(100, Math.max(2, tokenBudget.value.percent))}%`)
+
+function insertMcpPrompt(toolName: string, serverName: string) {
+  const snippet = `请调用外接工具 ${toolName}（来源：${serverName}）协助查询：`
+  session.value.draft = session.value.draft ? `${session.value.draft.trim()}\n${snippet}` : snippet
+  showMcpMenu.value = false
+  document.getElementById('task-input')?.focus()
+}
+
+function toggleMcpMenu() {
+  showMcpMenu.value = !showMcpMenu.value
+  if (showMcpMenu.value && !mcp.loaded.value) void mcp.refreshAll()
+}
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   activeRun,
@@ -250,7 +272,11 @@ function onInputKeydown(event: KeyboardEvent) {
 
 <template>
   <div class="composer-dock">
-    <div class="composer-inner" @keydown.esc="closeTemplates">
+    <div class="composer-inner" @keydown.esc="closeTemplates($event); showMcpMenu = false">
+      <div v-if="tokenOverLimit" class="token-limit-banner" role="alert">
+        <span>当前会话已达到 {{ formatTokenCount(tokenBudget.totalTokens) }} / 36K Token 上限，请精简输入或新建会话继续。</span>
+        <button type="button" class="token-reset-btn" @click="createSession()">新建会话</button>
+      </div>
       <div v-if="!session.draft && !activeRun && !locked" class="quick-pills" aria-label="快捷追问">
         <button
           v-for="prompt in quickPrompts"
@@ -348,26 +374,73 @@ function onInputKeydown(event: KeyboardEvent) {
               :options="modes.map(mode => ({ value: mode, label: modeLabels[mode] }))"
             />
             <span v-else class="route-pill">自动路由</span>
+            <div class="mcp-tool-wrap">
+              <button
+                class="tool-btn"
+                type="button"
+                :class="{ 'is-active': showMcpMenu }"
+                :aria-expanded="showMcpMenu"
+                @click="toggleMcpMenu"
+              >
+                <span class="mcp-mini-dot" :class="{ 'is-live': mcp.approvedToolCount.value > 0 }" aria-hidden="true"></span>
+                <span>个人 MCP{{ mcp.approvedToolCount.value ? ` · ${mcp.approvedToolCount.value}` : '' }}</span>
+              </button>
+              <MotionPopover origin="bottom" :open="showMcpMenu" class="mcp-popover" role="region" aria-label="个人 HTTP MCP 工具">
+                <div class="mcp-pop-head">
+                  <strong>个人 HTTP MCP</strong>
+                  <span class="mcp-pop-lock">密钥已加密</span>
+                </div>
+                <p v-if="!mcp.visibleTools.value.length" class="mcp-pop-empty">
+                  暂无已启用的个人工具，可导入 HTTP JSON 或前往资源库管理。
+                </p>
+                <button
+                  v-for="tool in mcp.visibleTools.value.slice(0, 8)"
+                  :key="tool.name"
+                  type="button"
+                  class="mcp-pop-item"
+                  @click="insertMcpPrompt(tool.name, tool.server)"
+                >
+                  <span class="mcp-pop-tool">{{ tool.name }}</span>
+                  <span class="mcp-pop-server">{{ tool.server }}</span>
+                </button>
+                <div class="mcp-pop-actions">
+                  <button type="button" class="mcp-pop-link" @click="showMcpMenu = false; emit('openMcpImport')">＋ 添加 HTTP MCP</button>
+                  <a class="mcp-pop-link" href="#/mcp?tab=external" @click="showMcpMenu = false">资源库 ↗</a>
+                </div>
+              </MotionPopover>
+            </div>
           </div>
 
-          <button
-            v-if="activeRun"
-            class="button secondary"
-            type="button"
-            :disabled="['requesting', 'accepted'].includes(activeRun.cancelControl ?? '')"
-            @click="cancelRun(activeRun)"
-          >
-            {{ cancelLabel(activeRun) }}
-          </button>
-          <button
-            v-else
-            class="button primary composer-send-btn"
-            type="submit"
-            :disabled="locked || (!!serviceCases[session.id] && caseActionsLocked) || !session.draft.trim()"
-          >
-            <span>发送</span>
-            <Icon name="arrow-up" :size="14" />
-          </button>
+          <div class="composer-right-actions">
+            <div
+              class="token-meter"
+              :class="`is-${tokenBudget.level}`"
+              :title="`上下文容量：${tokenBudget.totalTokens.toLocaleString('en-US')} / 36,000 tokens（含历史消息与当前草稿）`"
+            >
+              <span class="token-meter-track" aria-hidden="true">
+                <span class="token-meter-fill" :style="{ width: tokenFillWidth }"></span>
+              </span>
+              <span class="token-meter-text mono">{{ formatTokenCount(tokenBudget.totalTokens) }} / 36K</span>
+            </div>
+            <button
+              v-if="activeRun"
+              class="button secondary"
+              type="button"
+              :disabled="['requesting', 'accepted'].includes(activeRun.cancelControl ?? '')"
+              @click="cancelRun(activeRun)"
+            >
+              {{ cancelLabel(activeRun) }}
+            </button>
+            <button
+              v-else
+              class="button primary composer-send-btn"
+              type="submit"
+              :disabled="locked || tokenOverLimit || (!!serviceCases[session.id] && caseActionsLocked) || !session.draft.trim()"
+            >
+              <span>发送</span>
+              <Icon name="arrow-up" :size="14" />
+            </button>
+          </div>
         </div>
       </form>
 
@@ -385,17 +458,164 @@ function onInputKeydown(event: KeyboardEvent) {
 <style scoped>
 .composer-dock {
   flex-shrink: 0;
-  padding: 8px 24px 16px;
-  background: var(--color-surface);
-  border-top: 1px solid var(--color-border);
+  padding: 6px clamp(14px, 2.5vw, 32px) calc(14px + env(safe-area-inset-bottom, 0px));
+  background: transparent;
+  border-top: 0;
+  pointer-events: none;
 }
 .composer-inner {
   width: 100%;
-  max-width: 840px;
+  max-width: min(100%, 940px);
   margin: 0 auto;
   display: grid;
   gap: 8px;
+  pointer-events: none;
 }
+.composer-inner > * {
+  pointer-events: auto;
+}
+.token-limit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-danger-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  font-size: 12px;
+  font-weight: 500;
+}
+.token-reset-btn {
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-danger-border);
+  background: var(--color-surface);
+  color: var(--color-danger);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.composer-right-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.token-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface-subtle) 85%, transparent);
+  border: 1px solid var(--color-border);
+  font-size: 11px;
+  color: var(--color-muted);
+}
+.token-meter-track {
+  width: 42px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.token-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width 180ms ease, background-color 180ms ease;
+}
+.token-meter.is-warn { color: var(--color-warning); border-color: var(--color-warning-border); }
+.token-meter.is-warn .token-meter-fill { background: var(--color-warning); }
+.token-meter.is-critical,
+.token-meter.is-exceeded { color: var(--color-danger); border-color: var(--color-danger-border); background: var(--color-danger-bg); }
+.token-meter.is-critical .token-meter-fill,
+.token-meter.is-exceeded .token-meter-fill { background: var(--color-danger); }
+
+.mcp-tool-wrap { position: relative; }
+.mcp-mini-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-disabled);
+}
+.mcp-mini-dot.is-live { background: var(--color-success); }
+.mcp-tool-wrap :deep(.mcp-popover) {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: 280px;
+  max-width: 82vw;
+  padding: 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-surface) 95%, transparent);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-floating);
+  display: grid;
+  gap: 6px;
+}
+.mcp-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--color-text);
+}
+.mcp-pop-lock {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-success);
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.mcp-pop-empty {
+  margin: 4px 0;
+  font-size: 11.5px;
+  color: var(--color-muted);
+  line-height: 1.5;
+}
+.mcp-pop-item {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  text-align: left;
+  display: grid;
+  gap: 2px;
+  cursor: pointer;
+}
+.mcp-pop-item:hover { border-color: var(--color-primary-border); background: var(--color-selected); }
+.mcp-pop-tool { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-pop-server { font-size: 10.5px; color: var(--color-muted); }
+.mcp-pop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+.mcp-pop-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+  cursor: pointer;
+}
+.mcp-pop-link:hover { text-decoration: underline; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .quick-pills {
   display: flex;
   flex-wrap: wrap;
@@ -501,14 +721,16 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 .composer-box {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 14px;
-  padding: 12px 14px 10px;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid color-mix(in srgb, var(--color-border-strong) 84%, transparent);
+  border-radius: 18px;
+  padding: 12px 15px 10px;
   display: grid;
   gap: 8px;
-  box-shadow: var(--shadow-card), var(--rim-light);
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  box-shadow: 0 12px 34px -8px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 .composer-box:hover {
   border-color: var(--color-secondary);
@@ -612,8 +834,14 @@ function onInputKeydown(event: KeyboardEvent) {
   gap: 5px;
 }
 .composer-foot {
-  margin: 0;
-  font-size: 11.5px;
+  margin: 0 auto;
+  padding: 2px 10px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-canvas) 62%, transparent);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
   color: var(--color-muted);
   text-align: center;
 }

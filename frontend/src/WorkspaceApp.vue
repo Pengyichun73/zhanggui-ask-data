@@ -6,20 +6,24 @@ import type { Citation, Message, Run } from './types'
 import { catalogClient } from './services/catalog'
 import type { CatalogSpecification } from './features/catalog/types'
 const EvidencePreviewModal = defineAsyncComponent(() => import('./features/catalog/components/EvidencePreviewModal.vue'))
-import { dismissNotice, openSearchSession, activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
+import { dismissNotice, openSearchSession, activeRun, copy, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { motionSprings } from './services/motion'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
 import { runViewTransition } from './services/view-transition'
 import { workspaceSessionClient } from './services/workspaceSessionClient'
+import { estimateSessionTokenBudget, formatTokenCount } from './services/token-budget'
+import { externalMcpApi, SAMPLE_HTTP_MCP_JSON, useExternalMcp, validateHttpMcpJson } from './services/external-mcp'
+import { LEFT_RAIL, RIGHT_RAIL, useDualWorkspaceRails } from './composables/useDualWorkspaceRails'
 import MotionModal from './components/ui/MotionModal.vue'
-import MotionPopover from './components/ui/MotionPopover.vue'
 import Icon from './components/Icon.vue'
 import OriginalAccess from './components/OriginalAccess.vue'
 import ServiceContextPanel from './components/ServiceContextPanel.vue'
 import AsyncPage from './components/AsyncPage.vue'
 import AppShell from './layouts/AppShell.vue'
 import WorkbenchContextPanel from './components/workspace/WorkbenchContextPanel.vue'
+import WorkspaceSessionRail from './components/workspace/WorkspaceSessionRail.vue'
+const ImportDialog = defineAsyncComponent(() => import('./components/mcp/ImportDialog.vue'))
 import { catalogRoute } from './services/navigation'
 import { catalogEnabled } from './features/catalog/features'
 import { claimOverlay, releaseOverlay } from './services/overlays'
@@ -46,27 +50,119 @@ const drawerOverlay = Symbol('source-drawer')
 const updateOverlayMode = () => { overlayMode.value = overlayQuery.matches }
 overlayQuery.addEventListener('change', updateOverlayMode)
 
-// 3-Pane Workspace Rails
-const isNarrow = ref(window.innerWidth < 1024)
-const leftRailOpen = ref(window.innerWidth >= 1024)
-const rightRailOpen = ref(window.innerWidth >= 1120)
+// 3-Pane Resizable Workspace Rails
+const {
+  isNarrow,
+  leftWidth,
+  rightWidth,
+  leftOpen: leftRailOpen,
+  rightOpen: rightRailOpen,
+  isResizing,
+  toggleLeft,
+  toggleRight,
+  setLeftOpen,
+  setRightOpen,
+  resetWidth,
+  nudgeWidth,
+  startDrag,
+} = useDualWorkspaceRails()
 const sessionSearch = ref('')
 const metaTick = ref(0)
 const openActionMenuId = ref('')
 const pendingDelete = ref('')
 const renamingId = ref('')
 const renameDraft = ref('')
+const outputView = ref<'structured' | 'compact' | 'deep'>('structured')
+const exportCopied = ref(false)
+let exportTimer: number | undefined
 
-function syncWorkspaceRails() {
-  const narrow = window.innerWidth < 1024
-  if (narrow === isNarrow.value) return
-  isNarrow.value = narrow
-  if (narrow) {
-    leftRailOpen.value = false
-    rightRailOpen.value = false
-  } else {
-    leftRailOpen.value = true
-    rightRailOpen.value = window.innerWidth >= 1120
+const workspaceTokenBudget = computed(() => estimateSessionTokenBudget(session.value))
+const sessionCitations = computed(() => {
+  const seen = new Set<string>()
+  const list: Citation[] = []
+  for (const msg of session.value.messages) {
+    if (msg.role !== 'assistant') continue
+    for (const block of msg.blocks) {
+      if (block.type !== 'citation') continue
+      const k = citationKey(block.citation)
+      if (!seen.has(k)) {
+        seen.add(k)
+        list.push(block.citation)
+      }
+    }
+  }
+  return list
+})
+const inspectorCitation = ref<Citation>()
+watch(() => state.sessionId, () => { inspectorCitation.value = undefined })
+
+async function exportSessionMarkdown() {
+  const lines = [`# ${currentSessionDisplayTitle.value}`, '']
+  for (const msg of session.value.messages) {
+    lines.push(msg.role === 'user' ? '## 提问' : '## 掌柜智元回复')
+    for (const block of msg.blocks) {
+      if (block.type === 'text') lines.push(block.text)
+      else if (block.type === 'citation') lines.push(`- [来源] ${block.citation.title} / ${block.citation.section}`)
+      else if (block.type === 'table') {
+        lines.push(block.columns.map(c => c.label).join(' | '))
+        for (const row of block.rows) lines.push(block.columns.map(c => String(row[c.key] ?? '')).join(' | '))
+      }
+    }
+    lines.push('')
+  }
+  await copy(lines.join('\n').trim())
+  exportCopied.value = true
+  window.clearTimeout(exportTimer)
+  exportTimer = window.setTimeout(() => { exportCopied.value = false }, 2000)
+}
+
+// Quick HTTP MCP Import Modal inside Workspace
+const mcp = useExternalMcp()
+const mcpImportOpen = ref(false)
+const mcpImportDraft = ref('')
+const mcpAutoSync = ref(true)
+const mcpImportBusy = ref(false)
+const mcpImportError = ref('')
+const mcpImportNotice = ref('')
+
+function openMcpImport() {
+  mcpImportError.value = ''
+  mcpImportNotice.value = ''
+  mcpImportOpen.value = true
+}
+
+function fillMcpSample() {
+  mcpImportDraft.value = SAMPLE_HTTP_MCP_JSON
+  mcpImportError.value = ''
+}
+
+async function submitMcpImport() {
+  mcpImportError.value = ''
+  mcpImportNotice.value = ''
+  let mcpServers: Record<string, unknown>
+  try {
+    mcpServers = validateHttpMcpJson(mcpImportDraft.value)
+  } catch (err) {
+    mcpImportError.value = err instanceof Error ? err.message : 'JSON 校验失败。'
+    return
+  }
+  mcpImportBusy.value = true
+  try {
+    const res = await externalMcpApi.importJson(mcpServers, mcpAutoSync.value)
+    const okCount = res.imported?.length ?? 0
+    const errList = res.errors ?? []
+    if (okCount > 0) {
+      mcpImportNotice.value = `成功导入 ${okCount} 个 HTTP MCP 服务${errList.length ? `（另有 ${errList.length} 项提示）` : ''}。`
+      mcpImportDraft.value = ''
+    }
+    await mcp.refreshAll()
+    if (errList.length) {
+      mcpImportError.value = errList.map(item => `${item.name}: ${item.message}`).join('；')
+    }
+  } catch (err) {
+    mcpImportError.value = err instanceof Error ? err.message : '导入失败，请核对配置。'
+  } finally {
+    mcpImportBusy.value = false
   }
 }
 
@@ -85,7 +181,16 @@ const sessionGroups = computed(() => {
       const title = m?.customTitle || item.title
       const pinned = !!m?.pinned
       const updatedAt = m?.updatedAt ?? now
-      return { id: item.id, title, pinned, updatedAt }
+      const tokenCount = estimateSessionTokenBudget(item).historyTokens
+      return {
+        id: item.id,
+        title,
+        pinned,
+        updatedAt,
+        mode: item.mode,
+        messageCount: item.messages.length,
+        tokenCount,
+      }
     })
     .filter(item => !kw || item.title.toLowerCase().includes(kw))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
@@ -271,7 +376,7 @@ onBeforeUnmount(() => {
   stopSessionRead()
   window.removeEventListener('hashchange', onRoute)
   window.removeEventListener('keydown', onSourceKey)
-  window.removeEventListener('resize', syncWorkspaceRails)
+  window.clearTimeout(exportTimer)
   overlayQuery.removeEventListener('change', updateOverlayMode)
 })
 
@@ -319,7 +424,6 @@ watch(route, async value => {
 })
 
 onMounted(() => {
-  window.addEventListener('resize', syncWorkspaceRails)
   if (!window.location.hash) window.location.hash = catalogEnabled ? catalogRoute : '/workspace'
   if (!catalogMode.value) void restoreSession().then(() => applyLegacyMode(route.value))
 })
@@ -344,7 +448,11 @@ function showSource(citation: Citation, run?: Run, message?: Message) {
   if (run?.readDenied || run?.displayFrozen) return
   sourceRun.value = run
   sourceMessage.value = message
-  if (active.value === '/workspace') rightRailOpen.value = false
+  if (active.value === '/workspace') {
+    inspectorCitation.value = citation
+    setRightOpen(true)
+    return
+  }
   if (document.activeElement instanceof HTMLElement && !drawer.value?.contains(document.activeElement)) sourceTrigger = document.activeElement
   claimOverlay(drawerOverlay, () => closeSource(false))
   contextOpen.value = false
@@ -385,91 +493,104 @@ function showContext() {
       </template>
 
       <main id="main-content" tabindex="-1">
-        <section v-if="active === '/workspace'" class="ws-shell">
+        <section v-if="active === '/workspace'" :class="['ws-shell', { 'is-resizing': isResizing }]">
           <!-- Narrow Screen Backdrop -->
           <div
             v-if="isNarrow && (leftRailOpen || rightRailOpen)"
             class="ws-scrim"
-            @click="leftRailOpen = false; rightRailOpen = false"
+            @click="setLeftOpen(false); setRightOpen(false)"
           ></div>
 
-          <!-- Left Collapsible Session Rail (260px) -->
-          <aside :class="['ws-session-rail', { 'is-collapsed': !leftRailOpen, 'is-floating': isNarrow }]" :inert="!leftRailOpen" aria-label="会话历史侧边栏">
-            <div class="ws-rail-head">
-              <button type="button" class="ws-btn ws-btn-primary ws-btn-full" @click="createSession(); if (isNarrow) leftRailOpen = false">
-                ＋ 新建会话
-              </button>
-              <div class="ws-search-box">
-                <input v-model="sessionSearch" type="text" placeholder="搜索历史会话…" autocomplete="off" />
-              </div>
-            </div>
+          <!-- Left Resizable & Collapsible Session Rail -->
+          <WorkspaceSessionRail
+            :groups="sessionGroups"
+            :active-id="state.sessionId"
+            :open="leftRailOpen"
+            :is-narrow="isNarrow"
+            :width="leftWidth"
+            :is-resizing="isResizing"
+            :search="sessionSearch"
+            :open-action-menu-id="openActionMenuId"
+            :renaming-id="renamingId"
+            :rename-draft="renameDraft"
+            @create="createSession(); if (isNarrow) setLeftOpen(false)"
+            @select="selectSession($event); if (isNarrow) setLeftOpen(false)"
+            @collapse="setLeftOpen(false)"
+            @update:search="sessionSearch = $event"
+            @update:open-action-menu-id="openActionMenuId = $event"
+            @update:rename-draft="renameDraft = $event"
+            @toggle-pin="handleTogglePin"
+            @start-rename="startRename"
+            @commit-rename="commitRename"
+            @cancel-rename="renamingId = ''"
+            @request-delete="pendingDelete = $event"
+            @open-mcp-import="openMcpImport"
+          />
 
-            <div class="ws-rail-list">
-              <div v-for="group in sessionGroups" :key="group.label" class="ws-rail-group">
-                <span class="ws-rail-group-label">{{ group.label }}</span>
-                <div
-                  v-for="item in group.items"
-                  :key="item.id"
-                  :class="['ws-session-row', { 'is-active': item.id === state.sessionId }]"
-                >
-                  <template v-if="renamingId === item.id">
-                    <div class="ws-search-box ws-rename-box">
-                      <input
-                        v-model="renameDraft"
-                        type="text"
-                        maxlength="80"
-                        @keydown.enter.prevent="commitRename(item.id)"
-                        @keydown.esc.prevent="renamingId = ''"
-                        @blur="commitRename(item.id)"
-                      />
-                    </div>
-                  </template>
-                  <template v-else>
-                    <button
-                      type="button"
-                      class="ws-session-btn"
-                      @click="selectSession(item.id); if (isNarrow) leftRailOpen = false"
-                    >
-                      <span class="ws-session-title">{{ item.title }}</span>
-                      <span v-if="item.pinned" class="ws-pin-tag">置顶</span>
-                    </button>
-                    <div class="ws-session-menu-wrap">
-                      <button
-                        type="button"
-                        class="ws-more-btn"
-                        aria-label="会话操作"
-                        :aria-expanded="openActionMenuId === item.id"
-                        @click.stop="openActionMenuId = openActionMenuId === item.id ? '' : item.id"
-                      >
-                        ⋮
-                      </button>
-                      <MotionPopover :open="openActionMenuId === item.id" class="ws-action-popover">
-                        <button type="button" @click="handleTogglePin(item.id)">{{ item.pinned ? '取消置顶' : '置顶会话' }}</button>
-                        <button type="button" @click="startRename(item.id, item.title)">重命名</button>
-                        <button type="button" class="is-danger" @click="pendingDelete = item.id">删除会话</button>
-                      </MotionPopover>
-                    </div>
-                  </template>
-                </div>
-              </div>
-              <p v-if="!sessionGroups.length" class="ws-empty-hint">未找到匹配会话</p>
-            </div>
-          </aside>
+          <!-- Left Drag Resizer -->
+          <div
+            v-if="!isNarrow && leftRailOpen"
+            class="ws-splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整会话栏宽度"
+            :aria-valuemin="LEFT_RAIL.min"
+            :aria-valuemax="LEFT_RAIL.max"
+            :aria-valuenow="leftWidth"
+            tabindex="0"
+            @pointerdown="startDrag('left', $event)"
+            @dblclick="resetWidth('left')"
+            @keydown.left.prevent="nudgeWidth('left', -16)"
+            @keydown.right.prevent="nudgeWidth('left', 16)"
+          >
+            <span class="ws-splitter-pill"></span>
+          </div>
+
+          <!-- Edge Reopen Tab (Left) -->
+          <button
+            v-if="!isNarrow && !leftRailOpen"
+            type="button"
+            class="ws-edge-reopen is-left"
+            title="展开会话栏 ["
+            aria-label="展开会话栏"
+            @click="setLeftOpen(true)"
+          >
+            <Icon name="chevron-right" :size="14" />
+          </button>
 
           <!-- Center Conversation Stage -->
           <section class="ws-chat-stage" aria-label="AI 统一工作台">
             <div class="stage-subbar">
               <div class="stage-subbar-left">
-                <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" title="切换会话栏 [" @click="leftRailOpen = !leftRailOpen">
-                  ☰ 会话栏
+                <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" title="切换会话栏 [" @click="toggleLeft">
+                  ☰
                 </button>
                 <strong class="stage-title">{{ currentSessionDisplayTitle }}</strong>
                 <span class="ws-badge info">{{ modeLabels[session.mode] }}</span>
               </div>
               <div class="stage-subbar-right">
-                <span class="ws-context-count mono">上下文：{{ session.messages.length }} 条消息</span>
-                <button type="button" class="ws-btn ws-btn-sm" title="切换资料栏 ]" @click="rightRailOpen = !rightRailOpen">
-                  {{ rightRailOpen ? '收起溯源面板' : '展开溯源面板' }}
+                <div class="ws-view-seg" role="group" aria-label="AI 输出展示密度">
+                  <button type="button" :class="{ active: outputView === 'structured' }" @click="outputView = 'structured'">标准</button>
+                  <button type="button" :class="{ active: outputView === 'compact' }" @click="outputView = 'compact'">紧凑</button>
+                  <button type="button" :class="{ active: outputView === 'deep' }" @click="outputView = 'deep'">深度</button>
+                </div>
+                <span
+                  class="ws-token-pill mono"
+                  :class="`is-${workspaceTokenBudget.level}`"
+                  :title="`上下文容量：${workspaceTokenBudget.totalTokens.toLocaleString('en-US')} / 36,000 tokens`"
+                >
+                  {{ formatTokenCount(workspaceTokenBudget.totalTokens) }} / 36K
+                </span>
+                <button
+                  v-if="session.messages.length"
+                  type="button"
+                  class="ws-btn ws-btn-sm"
+                  @click="exportSessionMarkdown"
+                >
+                  {{ exportCopied ? '已复制' : '导出' }}
+                </button>
+                <button type="button" class="ws-btn ws-btn-sm" title="切换检查器 ]" @click="toggleRight">
+                  {{ rightRailOpen ? '收起检查器' : '展开检查器' }}
                 </button>
               </div>
             </div>
@@ -494,19 +615,63 @@ function showContext() {
                 v-else
                 key="unified-chat"
                 :loader="pages.chat"
-                :selected-citation-id="source?.id"
-                :selected-citation-key="source ? citationKey(source) : undefined"
+                :output-view="outputView"
+                :selected-citation-id="inspectorCitation?.id ?? source?.id"
+                :selected-citation-key="inspectorCitation ? citationKey(inspectorCitation) : (source ? citationKey(source) : undefined)"
                 @citation="showSource"
                 @preview="openEvidencePreview"
+                @open-mcp-import="openMcpImport"
               />
             </div>
           </section>
 
-          <!-- Right Collapsible Evidence & Published Docs Drawer (320px) -->
-          <div :inert="!rightRailOpen" :class="['ws-right-wrap', { 'is-collapsed': !rightRailOpen, 'is-floating': isNarrow }]">
+          <!-- Edge Reopen Tab (Right) -->
+          <button
+            v-if="!isNarrow && !rightRailOpen"
+            type="button"
+            class="ws-edge-reopen is-right"
+            title="展开检查器 ]"
+            aria-label="展开检查器"
+            @click="setRightOpen(true)"
+          >
+            <Icon name="arrow-left" :size="14" />
+          </button>
+
+          <!-- Right Drag Resizer -->
+          <div
+            v-if="!isNarrow && rightRailOpen"
+            class="ws-splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整检查器宽度"
+            :aria-valuemin="RIGHT_RAIL.min"
+            :aria-valuemax="RIGHT_RAIL.max"
+            :aria-valuenow="rightWidth"
+            tabindex="0"
+            @pointerdown="startDrag('right', $event)"
+            @dblclick="resetWidth('right')"
+            @keydown.left.prevent="nudgeWidth('right', -16)"
+            @keydown.right.prevent="nudgeWidth('right', 16)"
+          >
+            <span class="ws-splitter-pill"></span>
+          </div>
+
+          <!-- Right Resizable & Collapsible Inspector Studio -->
+          <div
+            :inert="!rightRailOpen"
+            :class="['ws-right-wrap', { 'is-collapsed': !rightRailOpen, 'is-floating': isNarrow, 'is-resizing': isResizing }]"
+            :style="isNarrow ? undefined : { width: rightRailOpen ? `${rightWidth}px` : '0px' }"
+          >
             <WorkbenchContextPanel
               v-if="rightRailOpen"
               id="workbench-context-panel"
+              :selected-citation="inspectorCitation"
+              :session-citations="sessionCitations"
+              :token-budget="workspaceTokenBudget"
+              @select-citation="inspectorCitation = $event"
+              @preview="openEvidencePreview"
+              @open-mcp-import="openMcpImport"
+              @collapse="setRightOpen(false)"
             />
           </div>
         </section>
@@ -604,6 +769,18 @@ function showContext() {
       @close="chatPreview.open = false"
       @select-spec="selectPreviewSpec"
       @consult-manual="chatPreview.open = false"
+    />
+    <ImportDialog
+      v-if="mcpImportOpen"
+      v-model:draft="mcpImportDraft"
+      v-model:auto-sync="mcpAutoSync"
+      :open="mcpImportOpen"
+      :busy="mcpImportBusy"
+      :error="mcpImportError"
+      :notice="mcpImportNotice"
+      @sample="fillMcpSample"
+      @submit="submitMcpImport"
+      @close="mcpImportOpen = false"
     />
     <MotionModal :open="!!pendingDelete" labelled-by="delete-heading" @close="pendingDelete = ''">
       <section class="confirm-panel">
@@ -874,10 +1051,13 @@ function showContext() {
 
 /* Right Rail Wrapper */
 .ws-right-wrap {
-  width: 320px;
   flex-shrink: 0;
   height: 100%;
   overflow: hidden;
+  transition: width 220ms var(--ease-panel);
+}
+.ws-right-wrap.is-resizing {
+  transition: none;
 }
 .ws-right-wrap.is-collapsed {
   width: 0;
@@ -885,9 +1065,10 @@ function showContext() {
 .ws-right-wrap.is-floating.is-collapsed {
   transform: translateX(100%);
   opacity: 0;
+  pointer-events: none;
 }
 .ws-right-wrap.is-floating {
-  width: min(320px, 94vw);
+  width: min(380px, 94vw);
   transition: transform var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
   position: absolute;
   top: 0;
@@ -896,6 +1077,93 @@ function showContext() {
   z-index: 30;
   box-shadow: -8px 0 24px color-mix(in srgb, var(--color-shadow) 14%, transparent);
 }
+.ws-splitter {
+  position: relative;
+  width: 6px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  z-index: 18;
+  touch-action: none;
+  margin: 0 -3px;
+}
+.ws-splitter-pill {
+  width: 2px;
+  height: 36px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 140ms ease, width 140ms ease, height 140ms ease;
+}
+.ws-splitter:hover .ws-splitter-pill,
+.ws-splitter:focus-visible .ws-splitter-pill,
+.ws-shell.is-resizing .ws-splitter-pill {
+  width: 3px;
+  height: 52px;
+  background: var(--color-primary);
+}
+.ws-edge-reopen {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 16;
+  width: 18px;
+  height: 46px;
+  border: 1px solid var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--color-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: width 140ms ease, color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+.ws-edge-reopen.is-left { left: 0; border-left: 0; border-radius: 0 8px 8px 0; }
+.ws-edge-reopen.is-right { right: 0; border-right: 0; border-radius: 8px 0 0 8px; }
+.ws-edge-reopen:hover {
+  width: 24px;
+  color: var(--color-primary);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+}
+.ws-view-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 7px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+}
+.ws-view-seg button {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ws-view-seg button.active {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 8%, transparent);
+}
+.ws-token-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ws-token-pill.is-warn { color: var(--color-warning); border-color: var(--color-warning-border); background: var(--color-warning-bg); }
+.ws-token-pill.is-critical,
+.ws-token-pill.is-exceeded { color: var(--color-danger); border-color: var(--color-danger-border); background: var(--color-danger-bg); }
 
 /* Buttons & Badges */
 .ws-btn {

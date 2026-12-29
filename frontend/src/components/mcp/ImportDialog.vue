@@ -12,8 +12,8 @@ const emit = defineEmits<{ close: []; submit: []; sample: [] }>()
     <div class="import-card" :aria-busy="busy">
       <div class="ext-card-head">
         <div>
-          <h2 id="import-heading">粘贴 HTTP <code>mcp.json</code> 批量接入</h2>
-          <p class="ext-sub">仅放行 <code>streamable-http</code> / <code>sse</code> 协议，自动执行 SSRF 防护与密钥加密；严格拒绝本地 <code>command / args / stdio</code>。</p>
+          <h2 id="import-heading">粘贴 HTTP <code>mcp.json</code> 添加个人服务</h2>
+          <p class="ext-sub">仅放行 <code>streamable-http</code> / <code>sse</code> 协议；Authorization / API Key 请求头将在服务端经 Fernet 加密入库，保存后永不展示明文。严格拒绝本地 <code>command / args / stdio</code>。</p>
         </div>
         <button type="button" class="button secondary" :disabled="busy" @click="emit('sample')">填入示例 JSON</button>
       </div>

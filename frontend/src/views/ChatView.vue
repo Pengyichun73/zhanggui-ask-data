@@ -7,7 +7,6 @@ import {
   activeRun,
   askSideQuestion,
   business,
-  copy,
   modeLabels,
   navigate,
   pendingInput,
@@ -26,9 +25,14 @@ import ServiceCaseCard from '../components/ServiceCaseCard.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import { runActivityLabel } from '../services/run-events'
 
-const props = defineProps<{ analytics?: boolean; selectedCitationId?: string; selectedCitationKey?: string }>()
+const props = defineProps<{
+  analytics?: boolean
+  selectedCitationId?: string
+  selectedCitationKey?: string
+  outputView?: 'structured' | 'compact' | 'deep'
+}>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
-const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation] }>()
+const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation]; openMcpImport: [] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 
 function messageRun(message: Message) {
@@ -39,9 +43,7 @@ function citationRunId(message: Message) {
   return run?.source === 'backend' ? run.backendRunId : undefined
 }
 
-const outputView = ref<'structured' | 'compact' | 'deep'>('structured')
-const exportCopied = ref(false)
-let exportTimer: number | undefined
+const currentOutputView = computed(() => props.outputView ?? 'structured')
 
 const scrollRegion = ref<HTMLElement>()
 const scrollContent = ref<HTMLElement>()
@@ -96,28 +98,6 @@ function followContent() {
   })
 }
 
-async function exportSessionMarkdown() {
-  const lines = [`# ${session.value.title}`, '']
-  for (const msg of session.value.messages) {
-    lines.push(msg.role === 'user' ? '## 提问' : '## 掌柜智元回复')
-    for (const block of msg.blocks) {
-      if (block.type === 'text') lines.push(block.text)
-      else if (block.type === 'citation') lines.push(`- [来源] ${block.citation.title} / ${block.citation.section}`)
-      else if (block.type === 'table') {
-        lines.push(block.columns.map(c => c.label).join(' | '))
-        for (const row of block.rows) lines.push(block.columns.map(c => String(row[c.key] ?? '')).join(' | '))
-      }
-    }
-    lines.push('')
-  }
-  await copy(lines.join('\n').trim())
-  exportCopied.value = true
-  window.clearTimeout(exportTimer)
-  exportTimer = window.setTimeout(() => {
-    exportCopied.value = false
-  }, 2000)
-}
-
 onMounted(() => {
   resizeObserver = new ResizeObserver(followContent)
   if (scrollContent.value) resizeObserver.observe(scrollContent.value)
@@ -127,7 +107,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   cancelAnimationFrame(scrollFrame)
-  window.clearTimeout(exportTimer)
 })
 
 const landing = computed(() => !session.value.messages.length)
@@ -255,49 +234,7 @@ watch(
 </script>
 
 <template>
-  <section :class="['chat-column', { 'is-landing': landing, 'is-compact': outputView === 'compact' }]">
-    <header v-if="!landing" class="chat-subheader">
-      <div class="chat-subheader-left">
-        <h1>{{ session.title }}</h1>
-        <span class="badge info">统一路由会话</span>
-      </div>
-      <div class="chat-subheader-right">
-        <div class="view-seg" role="group" aria-label="AI 输出展示密度">
-          <button
-            type="button"
-            :class="{ active: outputView === 'structured' }"
-            @click="outputView = 'structured'"
-          >
-            标准结构化
-          </button>
-          <button
-            type="button"
-            :class="{ active: outputView === 'compact' }"
-            @click="outputView = 'compact'"
-          >
-            紧凑视图
-          </button>
-          <button
-            type="button"
-            :class="{ active: outputView === 'deep' }"
-            @click="outputView = 'deep'"
-          >
-            深度溯源
-          </button>
-        </div>
-        <button
-          type="button"
-          class="sub-action-btn"
-          :disabled="!session.messages.length"
-          @click="exportSessionMarkdown"
-        >
-          <Icon :name="exportCopied ? 'check' : 'download'" :size="13" />
-          <span>{{ exportCopied ? '已复制摘要' : '导出摘要' }}</span>
-        </button>
-        <span class="badge success safety-pill">只读安全边界</span>
-      </div>
-    </header>
-
+  <section :class="['chat-column', { 'is-landing': landing, 'is-compact': currentOutputView === 'compact' }]">
     <div ref="scrollRegion" class="chat-scroll" role="region" aria-label="会话消息" tabindex="0" @scroll.passive="trackScroll" @wheel.passive="onWheel">
       <div ref="scrollContent" class="chat-inner">
         <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">
@@ -405,7 +342,7 @@ watch(
                     <span v-if="messageSource(message)" class="ai-source-pill">{{ messageSource(message) }}</span>
                   </div>
                   <div v-if="messageRun(message)" class="ai-trace-stack">
-                    <RunSteps :run="messageRun(message)!" :expanded="outputView === 'deep'" />
+                    <RunSteps :run="messageRun(message)!" :expanded="currentOutputView === 'deep'" />
                     <RunDecisionSummary :run="messageRun(message)" @citation="emit('citation', $event, messageRun(message), message)" />
                   </div>
                   <div class="answer-card">
@@ -469,18 +406,20 @@ watch(
           <Icon name="arrow-up" :size="16" />
         </m.button>
       </AnimatePresence>
-      <Composer :show-mode-picker="false" />
+      <Composer :show-mode-picker="false" @open-mcp-import="emit('openMcpImport')" />
     </div>
   </section>
 </template>
 
 <style scoped>
 .chat-column {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
+  overflow: hidden;
   background: var(--color-canvas);
 }
 
@@ -570,14 +509,15 @@ watch(
 .chat-scroll {
   flex: 1;
   min-height: 0;
+  height: 100%;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
-  padding: 22px 24px 16px;
+  padding: 20px clamp(16px, 2.8vw, 36px) 220px;
 }
 .chat-inner {
   width: 100%;
-  max-width: var(--layout-reading-max);
+  max-width: min(100%, 1040px);
   margin: 0 auto;
   display: grid;
   gap: 18px;
@@ -902,16 +842,22 @@ watch(
 }
 
 .composer-area-wrap {
-  position: relative;
-  flex-shrink: 0;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  background: transparent;
+  pointer-events: none;
 }
 .scroll-to-bottom {
   position: absolute;
   left: 50%;
   right: auto;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 10px);
   translate: -50% 0;
-  z-index: 4;
+  z-index: 14;
+  pointer-events: auto;
   box-shadow: var(--shadow-floating);
 }
 .scroll-to-bottom :deep(svg) {

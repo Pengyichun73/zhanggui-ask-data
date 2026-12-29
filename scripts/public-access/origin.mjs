@@ -37,9 +37,9 @@ export const server = http.createServer(async (request, response) => {
   const route = classifyRequest(request.method, target.pathname);
   if (!route) { reject(404); return; }
   const claims = await verifyAccessToken(request.headers['x-zhanggui-access-assertion'], configuration);
-  if (!claims) { reject(403); return; }
+  if (!claims && !route.anonymous) { reject(403); return; }
   const leasedStream = request.method === 'GET' && route.upstreamPath.endsWith('/events');
-  const leaseMs = leasedStream ? streamLeaseMs(claims) : null;
+  const leaseMs = leasedStream && claims ? streamLeaseMs(claims) : null;
   if (leaseMs === 0) { reject(401); return; }
   const length = request.headers['content-length'];
   const requestBytes = route.maximumRequestBytes ?? maximumRequestBytes;
@@ -47,7 +47,7 @@ export const server = http.createServer(async (request, response) => {
   const incomingHeaders = new Headers(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, Array.isArray(value) ? value.join(', ') : value]]));
   const headers = businessHeaders(incomingHeaders, route.upstreamPath);
   headers.set('X-Zhanggui-Gateway-Key', configuration.gatewaySecret);
-  headers.set('X-Zhanggui-Subject', claims.sub);
+  headers.set('X-Zhanggui-Subject', route.anonymous ? 'anonymous-requirements' : claims.sub);
   let leaseEnded = false;
   let incomingStream;
   const upstream = http.request({ hostname: '127.0.0.1', port: backend.port, method: request.method,

@@ -45,6 +45,55 @@ class RequirementExtractionDraft(StrictModel):
     keyword_quotes: list[str] = Field(default_factory=list, max_length=8)
 
 
+def fallback_search_keyword(description: str) -> str:
+    value = re.sub(r'^\s*(?:请问|帮我(?:找|查找)?|我想(?:找|买)|想找|有没有|当前的|目前的|现在的|查询|查找)+', '', description.strip())
+    value = re.sub(r'(?:有哪些|有什么|有多少|吗|呢)[？?。！!，,]*\s*$', '', value).strip(' ，,。；;、\n\t')
+    return value[:200]
+
+
+def fallback_requirement_extraction(description: str, brands=()):
+    keyword = fallback_search_keyword(description)
+    mentioned_brands = [brand for brand in brands if brand and brand in description]
+    return {
+        'items': [Requirement(quote=description, priority='review').model_dump()],
+        'suggested_brands': list(dict.fromkeys(mentioned_brands))[:8],
+        'suggested_q': keyword,
+    }
+
+
+def fallback_category_classification(description: str, categories, domain_id=None):
+    text = description.casefold()
+    exact = [item for item in categories
+             if item['name'].casefold() in text or item['domain_name'].casefold() in text]
+    if len(exact) == 1:
+        item = exact[0]
+        return {'mode': 'auto', 'confidence': 'medium', 'domain_id': item['domain_id'],
+                'domain_name': item['domain_name'], 'category_id': item['id'],
+                'category_name': item['name'], 'reason': '根据原文与目录名称的直接匹配。',
+                'candidates': []}
+
+    category_text = lambda item: f"{item['name']} {item['domain_name']}".casefold()
+    hints = []
+    if re.search(r'鞋|跑步|跑鞋|运动鞋', text):
+        shoe_hints = [item for item in categories if '鞋' in category_text(item)]
+        hints = shoe_hints or [item for item in categories if re.search(r'运动|服饰', category_text(item))]
+    if domain_id:
+        hints = [item for item in (hints or categories) if item['domain_id'] == domain_id]
+    unique = list({item['id']: item for item in hints}.values())[:3]
+    if len(unique) == 1:
+        item = unique[0]
+        return {'mode': 'auto', 'confidence': 'medium', 'domain_id': item['domain_id'],
+                'domain_name': item['domain_name'], 'category_id': item['id'],
+                'category_name': item['name'], 'reason': '根据原文中的商品关键词匹配目录领域，建议核对类目。',
+                'candidates': []}
+    return {'mode': 'auto', 'confidence': 'low', 'domain_id': None, 'domain_name': None,
+            'category_id': None, 'category_name': None,
+            'reason': '模型暂不可用，已保留原文关键词，请手动确认目录类目。',
+            'candidates': [{'domain_id': item['domain_id'], 'domain_name': item['domain_name'],
+                           'category_id': item['id'], 'category_name': item['name']}
+                          for item in unique]}
+
+
 def usable(condition, attribute):
     if not condition or not attribute or condition.unit != attribute['canonical_unit']:
         return False

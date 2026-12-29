@@ -176,7 +176,7 @@ def prepare_import(payload, settings):
 
 
 @router.post('/import-json', status_code=201)
-async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: str = Depends(get_owner_id)):
     reg = registry(request)
     imported: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
@@ -203,27 +203,27 @@ async def import_mcp_json(payload: ImportJsonRequest, request: Request, owner: s
 
 
 @router.get('/servers')
-async def list_servers(request: Request, owner: str = Depends(require_admin_permission('admin.access')), offset: int = Query(0, ge=0), limit: int = Query(15, ge=1, le=50)):
+async def list_servers(request: Request, owner: str = Depends(get_owner_id), offset: int = Query(0, ge=0), limit: int = Query(15, ge=1, le=50)):
     return await registry(request).list(owner, offset, limit)
 
 
 @router.post('/servers', status_code=201)
-async def create_server(payload: CreateServer, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+async def create_server(payload: CreateServer, request: Request, owner: str = Depends(get_owner_id)):
     return await registry(request).create(owner, payload)
 
 
 @router.patch('/servers/{server_id}')
-async def update_server(server_id: ServerId, payload: UpdateServer, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+async def update_server(server_id: ServerId, payload: UpdateServer, request: Request, owner: str = Depends(get_owner_id)):
     return await registry(request).update(owner, server_id, payload)
 
 
 @router.post('/servers/{server_id}/sync')
-async def sync_server(server_id: ServerId, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+async def sync_server(server_id: ServerId, request: Request, owner: str = Depends(get_owner_id)):
     return await registry(request).sync(owner, server_id)
 
 
 @router.delete('/servers/{server_id}')
-async def delete_server(server_id: ServerId, request: Request, owner: str = Depends(require_admin_permission('admin.access'))):
+async def delete_server(server_id: ServerId, request: Request, owner: str = Depends(get_owner_id)):
     return await registry(request).delete(owner, server_id)
 
 
@@ -231,8 +231,8 @@ async def delete_server(server_id: ServerId, request: Request, owner: str = Depe
 async def visible_tools(request: Request, owner: str = Depends(get_owner_id)):
     async with request.app.state.session_factory() as session:
         access = await active_access(session, owner)
-    items = await ExternalMcpRegistry(request.app.state.session_factory, request.app.state.settings).enabled_tools(access['roles'])
-    return {'items': [{'name': item['namespaced_name'], 'description': item.get('description') or '', 'server': item['display_name'], 'readonly': bool(item.get('read_only_hint'))} for item in items]}
+    items = await ExternalMcpRegistry(request.app.state.session_factory, request.app.state.settings).enabled_tools(access['roles'], owner=owner)
+    return {'items': [{'name': item['namespaced_name'], 'description': item.get('description') or '', 'server': item['display_name'], 'readonly': bool(item.get('read_only_hint')), 'scope': item.get('scope', 'shared')} for item in items]}
 
 
 @router.post('/tools/call')

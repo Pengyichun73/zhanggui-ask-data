@@ -1916,8 +1916,7 @@ textarea.bom-note-input { min-height: 40px; max-height: 160px; resize: vertical;
 .workspace .theme-popover,
 .workspace .app-select__menu,
 .workspace .account-menu nav,
-.workspace .catalog-mobile-navigation nav,
-.workspace .source-drawer,
+.workspace .catalog-mobile-navigation nav { border-radius: var(--radius-panel); }
 .workspace .toast { border-radius: var(--radius-pill); }
 .workspace .composer,
 .workspace .input-shell,

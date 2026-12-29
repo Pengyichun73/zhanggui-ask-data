@@ -9,6 +9,7 @@ import type { SessionDetail, StreamEvent } from './services/api'
 import { PlatformApi, PlatformApiError, RequestNotSentError } from './services/api'
 import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
+import { estimateSessionTokenBudget, MAX_CHAT_TOKENS } from './services/token-budget'
 import { listSessionReferences, removeSessionReference, saveSessionReference, type SessionReference } from './services/session-references'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
@@ -281,6 +282,10 @@ export async function send(text?: string, forcedMode?: Mode) {
   const target = session.value
   const question = (text ?? target.draft).trim()
   if (!question) return
+  if (estimateSessionTokenBudget(target, question).totalTokens > MAX_CHAT_TOKENS) {
+    notify('当前会话上下文已超过 36K Token 上限，请精简输入或点击「新建会话」释放容量。')
+    return
+  }
   if ((target.catalogSkuHint || serviceCases[target.id]?.catalog_sku_hint) && (forcedMode ?? target.mode) !== 'auto') {
     notify('已购设备查询请使用统一服务模式；咨询手册可返回型号资料。'); return
   }

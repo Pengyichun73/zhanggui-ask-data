@@ -63,7 +63,10 @@ class ExternalMcpExecutor:
         try:
             async with self.sessions() as session:
                 access = await active_access(session, owner)
-            if not set(access['roles']).intersection(roles_of(server)):
+            if server.slug.startswith('u_'):
+                if server.created_by != owner and not {'super_admin', 'platform_admin'}.intersection(access['roles']):
+                    raise PlatformError('MCP_EXTERNAL_ROLE_DENIED', '当前账号无权调用他人的个人 MCP 服务。', 403)
+            elif not set(access['roles']).intersection(roles_of(server)):
                 raise PlatformError('MCP_EXTERNAL_ROLE_DENIED', '当前角色不能调用该外部服务。', 403)
             tool = next((item for item in tools_of(server) if item.get('name') == tool_name and item.get('enabled') is True), None)
             if tool is None:

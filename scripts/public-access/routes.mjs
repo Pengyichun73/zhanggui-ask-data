@@ -1,4 +1,5 @@
 export const maximumRequestBytes = 1024 * 1024;
+const anonymousRequirementDraftPath = '/api/v1/catalog/requirements/draft';
 const identifier = '[A-Za-z0-9_-]{1,128}';
 const routes = [
   ['GET', '/auth/(status|me)'], ['POST', '/auth/(login|logout|password)'],
@@ -79,7 +80,11 @@ export function classifyRequest(method, pathname, external = false) {
   if (method === 'POST' && upstreamPath === '/api/v1/admin/knowledge/uploads') return { upstreamPath, maximumRequestBytes: 32 * 1024 * 1024 };
   const upload = method === 'POST' && /^\/api\/v1\/catalog\/admin\/skus\/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\/images$/.test(upstreamPath);
   const avatarUpload = method === 'POST' && upstreamPath === '/api/v1/auth/avatar';
-  return { upstreamPath, maximumRequestBytes: avatarUpload ? 2 * 1024 * 1024 + 64 * 1024 : upload ? 2 * 1024 * 1024 : maximumRequestBytes };
+  return {
+    upstreamPath,
+    anonymous: method === 'POST' && upstreamPath === anonymousRequirementDraftPath,
+    maximumRequestBytes: avatarUpload ? 2 * 1024 * 1024 + 64 * 1024 : upload ? 2 * 1024 * 1024 : maximumRequestBytes,
+  };
 }
 
 export function businessHeaders(incoming, upstreamPath) {

@@ -104,6 +104,7 @@ async function application(body) {
 const website = await application({ name: 'Zhanggui invited website', type: 'self_hosted', domain: manifest.publicHost,
   destinations: [{ type: 'public', uri: manifest.publicHost, overrides: [
     { behavior: 'public', path_pattern: '/.well-known/acme-challenge/*' }, { behavior: 'public', path_pattern: '/.well-known/vercel/*' },
+    { behavior: 'public', path_pattern: '/backend/api/v1/catalog/requirements/draft' },
   ] }], session_duration: '24h', allowed_idps: [otp.id], auto_redirect_to_identity: true,
   policies: [{ name: 'Explicit invited emails', decision: 'allow', session_duration: '24h', include: manifest.invitedEmails.map(email => ({ email: { email } })) }],
 });

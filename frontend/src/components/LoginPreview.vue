@@ -235,6 +235,7 @@ onScopeDispose(() => {
 
 <style scoped>
 .preview-pane {
+  container-type: inline-size;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -428,14 +429,17 @@ onScopeDispose(() => {
 
 /* Strictly Fixed-Height Stage (Zero Layout Shift) */
 .mini-stage {
-  position: relative;
-  height: 316px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
   overflow: hidden;
+  min-height: 316px;
   background: var(--color-surface);
 }
 .mini-scene {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 316px;
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
@@ -450,6 +454,9 @@ onScopeDispose(() => {
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
+}
+.mini-scene > * {
+  min-width: 0;
 }
 
 /* Scene 01 */
@@ -483,6 +490,10 @@ onScopeDispose(() => {
   gap: 6px;
   font-weight: 600;
   color: var(--color-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .trace-green-dot {
   width: 6px;
@@ -511,6 +522,13 @@ onScopeDispose(() => {
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text);
+  min-width: 0;
+}
+.mini-answer-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mini-answer-card p {
   margin: 0;
@@ -605,6 +623,12 @@ onScopeDispose(() => {
   gap: 10px;
   font-size: 11.5px;
   color: var(--color-secondary);
+  min-width: 0;
+}
+.bi-bar-item > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .bi-bar-track { height: 8px; border-radius: 999px; background: var(--color-surface-subtle); overflow: hidden; }
 .bi-bar-fill { height: 100%; border-radius: 999px; background: var(--color-primary); transform-origin: left center; animation: preview-bar-enter 520ms var(--ease-panel) backwards; }
@@ -625,6 +649,14 @@ onScopeDispose(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.cat-search-pill > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .cat-card {
@@ -634,10 +666,18 @@ onScopeDispose(() => {
   background: var(--color-surface);
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
 .cat-card.is-picked { border-color: var(--color-primary-border); background: var(--color-surface-subtle); }
 .cat-card-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: var(--color-secondary); }
 .cat-card strong { font-size: 12px; color: var(--color-text); }
+.cat-card strong,
+.cat-card-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cat-card-meta { font-size: 11px; color: var(--color-secondary); }
 .cat-compare-bar {
   display: flex;
@@ -723,6 +763,107 @@ onScopeDispose(() => {
   font-size: 11px;
   color: var(--color-text-muted);
 }
+
+@container (max-width: 760px) {
+  .preview-pane {
+    padding-inline: 22px;
+  }
+  .mini-route {
+    display: none;
+  }
+  .mini-nav {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mini-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .mini-nav-btn {
+    flex: 0 0 auto;
+  }
+  .mini-stage {
+    min-height: 332px;
+  }
+  .mini-scene {
+    min-height: 332px;
+    padding: 14px;
+  }
+  .mini-verify-strip,
+  .bi-kpi-row {
+    grid-template-columns: 1fr;
+  }
+  .cat-grid {
+    grid-template-columns: 1fr;
+  }
+  .cat-grid .cat-card:nth-child(n + 3) {
+    display: none;
+  }
+  .cat-compare-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+}
+
+@container (max-width: 470px) {
+  .preview-pane {
+    padding-inline: 16px;
+  }
+  .preview-top {
+    gap: 7px;
+  }
+  .brand-name {
+    font-size: 14px;
+  }
+  .version-pill {
+    font-size: 10px;
+    padding-inline: 7px;
+  }
+  .autoplay-btn {
+    margin-left: 0;
+  }
+  .preview-headline {
+    font-size: 20px;
+  }
+  .mini-chrome {
+    padding-inline: 9px;
+  }
+  .window-dots {
+    display: none;
+  }
+  .mini-nav-btn {
+    padding-inline: 7px;
+    font-size: 10.5px;
+  }
+  .mini-stage {
+    min-height: 356px;
+  }
+  .mini-scene {
+    min-height: 356px;
+    padding: 12px;
+  }
+  .trace-compact {
+    align-items: flex-start;
+  }
+  .trace-tag {
+    flex: 0 0 auto;
+  }
+  .bi-bar-item {
+    grid-template-columns: 58px minmax(0, 1fr) 34px;
+    gap: 7px;
+  }
+  .scene-tabs {
+    gap: 6px;
+  }
+  .scene-tab {
+    padding: 9px;
+  }
+  .scene-tab small {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mini-scene {
     transition: none;

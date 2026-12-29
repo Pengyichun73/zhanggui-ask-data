@@ -11,14 +11,27 @@ import { resolveBaseUrl } from '../services/analytics'
 import type { McpAuditItem, McpKey, McpKeyCounts, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
-const section = ref('connect')
+function readSectionFromHash(): string {
+  const query = window.location.hash.split('?')[1] ?? ''
+  const tab = new URLSearchParams(query).get('tab')
+  if (tab && ['connect', 'tools', 'external', 'audit'].includes(tab)) return tab
+  return 'connect'
+}
+const section = ref(readSectionFromHash())
 const sectionNav = ref<HTMLElement>()
 const sectionIndicator = useSlidingIndicator(sectionNav, 'button[aria-pressed="true"]', [section])
 const ExternalMcpPanel = defineAsyncComponent(() => import('../components/mcp/ExternalMcpPanel.vue'))
 const AuditTable = defineAsyncComponent(() => import('../components/mcp/AuditTable.vue'))
 const KeyList = defineAsyncComponent(() => import('../components/mcp/KeyList.vue'))
-const externalVisited = ref(false)
+const externalVisited = ref(section.value === 'external')
 watch(section, value => { if (value === 'external') externalVisited.value = true })
+const onHashSync = () => {
+  const next = readSectionFromHash()
+  if (window.location.hash.startsWith('#/mcp') && next !== section.value) {
+    section.value = next
+  }
+}
+window.addEventListener('hashchange', onHashSync)
 const status = ref<McpStatus | null>(null)
 const tools = ref<McpTool[]>([])
 const keys = ref<McpKey[]>([])
@@ -450,6 +463,7 @@ async function callTool() {
 onMounted(refresh)
 onScopeDispose(() => {
   disposed = true
+  window.removeEventListener('hashchange', onHashSync)
   controller.abort()
   issuedKey.value = ''
   callKey.value = ''
@@ -475,6 +489,7 @@ onScopeDispose(() => {
             {{ loading ? '读取中' : !status ? '状态不可读取' : status.enabled ? 'MCP 服务已启用' : 'MCP 服务未启用' }}
           </span>
         </span>
+        <a class="mcp-btn" href="#/workspace">← 返回工作台</a>
         <button class="mcp-btn" type="button" :disabled="loading || busy" @click="refresh">
           {{ loading ? '刷新中…' : '刷新状态' }}
         </button>
@@ -495,7 +510,7 @@ onScopeDispose(() => {
         :style="sectionIndicator.style.value"
         aria-hidden="true"
       ></span>
-      <button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'external', title: '外接 HTTP MCP'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button>
+      <button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'external', title: '个人 HTTP MCP 资源库'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button>
     </nav>
     <p v-if="issuedKey && section !== 'connect'" role="status">有新签发的凭据尚在快速接入页展示，请确认保存后关闭。</p>
     <section v-show="section === 'connect'" class="mcp-stats-grid" aria-label="MCP 运行概览">

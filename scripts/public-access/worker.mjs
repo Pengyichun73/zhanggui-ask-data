@@ -45,14 +45,17 @@ export default {
     const url = new URL(request.url);
     if (env.MCP_HOST && url.hostname === env.MCP_HOST) return machineGateway(request, env);
     if (url.hostname !== env.PUBLIC_HOST || !safePath(url.pathname)) return failure(404, 'Not found');
+    const routePath = /^\/api\/v1\/auth\/(status|login|me|password|logout)$/.test(url.pathname) ? '/backend' + url.pathname : url.pathname;
+    const route = classifyRequest(request.method, routePath, true);
+    const anonymousRoute = Boolean(route?.anonymous);
     const certificate = ['GET', 'HEAD'].includes(request.method)
       && /^\/\.well-known\/(acme-challenge|vercel)\/[A-Za-z0-9._-]+$/.test(url.pathname);
     const assertion = request.headers.get('Cf-Access-Jwt-Assertion');
-    const inspection = certificate ? { claims: null } : await inspectAccessToken(assertion, env);
+    const inspection = certificate || anonymousRoute ? { claims: null } : await inspectAccessToken(assertion, env);
     const claims = inspection.claims;
-    if (!certificate && !claims) return failure(403, 'Access required', inspection.reason);
+    if (!certificate && !anonymousRoute && !claims) return failure(403, 'Access required', inspection.reason);
     if (!env.ORIGIN_CLIENT_ID || !env.ORIGIN_CLIENT_SECRET || !env.VERCEL_ORIGIN_KEY) return failure(503, 'Gateway unavailable');
-    if (!certificate) {
+    if (!certificate && !anonymousRoute) {
       if (!env.TURNSTILE_SECRET || !/^[A-Za-z0-9_-]{10,}$/.test(env.TURNSTILE_SITE_KEY ?? '') || !env.TURNSTILE_HOSTNAMES) return failure(503, 'Login verification unavailable');
       if (url.pathname === '/__access/turnstile-config') {
         if (request.method !== 'GET' || url.search) return failure(404, 'Not found');
@@ -75,8 +78,6 @@ export default {
         return Response.json({ error: { code: 'ENTRY_VERIFICATION_REQUIRED', message: '请先完成页面安全核验后登录。' } }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
       }
     }
-    const routePath = /^\/api\/v1\/auth\/(status|login|me|password|logout)$/.test(url.pathname) ? '/backend' + url.pathname : url.pathname;
-    const route = classifyRequest(request.method, routePath, true);
     if (request.headers.has('upgrade')) return failure(404, 'Not found');
     if (!route && (!['GET', 'HEAD'].includes(request.method)
       || /^\/(backend|api|media|docs|redoc|openapi\.json|healthz|admin|actuator)(\/|$)/.test(url.pathname)
@@ -84,10 +85,11 @@ export default {
     if (route) {
       if (!env.API_RATE_LIMITER || !env.RUN_RATE_LIMITER) return failure(503, 'Rate protection unavailable');
       try {
-        const requestLimit = await env.API_RATE_LIMITER.limit({ key: 'api:' + claims.sub });
+        const rateSubject = claims?.sub ?? request.headers.get('CF-Connecting-IP') ?? 'anonymous';
+        const requestLimit = await env.API_RATE_LIMITER.limit({ key: 'api:' + rateSubject });
         if (!requestLimit.success) return failure(429, 'Too many requests');
         if (request.method === 'POST' && (/\/(runs|actions|inputs)$/.test(route.upstreamPath) || ['/api/v1/catalog/requirements/draft', '/api/v1/admin/ai/proposals'].includes(route.upstreamPath))) {
-          const runLimit = await env.RUN_RATE_LIMITER.limit({ key: 'run:' + claims.sub });
+          const runLimit = await env.RUN_RATE_LIMITER.limit({ key: 'run:' + rateSubject });
           if (!runLimit.success) return failure(429, 'Too many task submissions');
         }
       } catch { return failure(503, 'Rate protection unavailable'); }
@@ -132,7 +134,7 @@ export default {
     if (route) {
       headers.set('CF-Access-Client-Id', env.ORIGIN_CLIENT_ID);
       headers.set('CF-Access-Client-Secret', env.ORIGIN_CLIENT_SECRET);
-      headers.set('X-Zhanggui-Access-Assertion', assertion);
+      if (assertion) headers.set('X-Zhanggui-Access-Assertion', assertion);
     } else {
       headers.delete('authorization');
       headers.delete('cookie');

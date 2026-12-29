@@ -24,7 +24,13 @@ from zhanggui.catalog.evidence import (
     read_evidence_page_content,
 )
 from zhanggui.catalog.service import CatalogService, translate_catalog_error
-from zhanggui.catalog.requirements import RequirementRequest, classify_requirement_category, extract_requirements
+from zhanggui.catalog.requirements import (
+    RequirementRequest,
+    classify_requirement_category,
+    extract_requirements,
+    fallback_category_classification,
+    fallback_requirement_extraction,
+)
 from zhanggui.catalog.selection import SelectionRankRequest, rank_selection
 from zhanggui.core.errors import PlatformError
 
@@ -98,10 +104,14 @@ async def requirement_draft(payload: RequirementRequest, request: Request, sessi
             async with asyncio.timeout(60):
                 if payload.category_id is None:
                     candidates = [item for item in categories if payload.domain_id is None or item['domain_id'] == payload.domain_id]
-                    classification = await classify_requirement_category(settings, payload.description, candidates, payload.domain_id)
+                    try:
+                        classification = await classify_requirement_category(settings, payload.description, candidates, payload.domain_id)
+                    except PlatformError as error:
+                        if error.status_code not in (502, 503):
+                            raise
+                        classification = fallback_category_classification(payload.description, candidates, payload.domain_id)
                     if classification['category_id'] is None:
-                        return {'classification': classification, 'suggested_brands': [], 'suggested_q': '',
-                                'items': [{'quote': payload.description, 'priority': 'review', 'condition': None}]}
+                        return {'classification': classification, **fallback_requirement_extraction(payload.description)}
                     category_id = classification['category_id']
                 category = next(item for item in categories if item['id'] == category_id)
                 attributes = attributes_by_category.get(category_id, [])
@@ -116,9 +126,10 @@ async def requirement_draft(payload: RequirementRequest, request: Request, sessi
                     raise PlatformError('CATALOG_DATA_LIMIT', '类目品牌数量超过当前读取上限。', 503)
                 try:
                     extracted = await extract_requirements(settings, payload.description, attributes, brands)
-                except PlatformError:
-                    extracted = {'items': [{'quote': payload.description, 'priority': 'review', 'condition': None}],
-                                 'suggested_brands': [], 'suggested_q': ''}
+                except PlatformError as error:
+                    if error.status_code not in (502, 503):
+                        raise
+                    extracted = fallback_requirement_extraction(payload.description, brands)
                 return {'classification': classification, **extracted}
     except TimeoutError:
         raise PlatformError('CATALOG_DRAFT_UNAVAILABLE', '需求整理超时，可手动选择类目和筛选条件。', 503) from None
