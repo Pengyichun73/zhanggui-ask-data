@@ -178,10 +178,104 @@ export function knowledgeReadError(error: unknown): KnowledgeClientError {
   return new KnowledgeClientError('知识库未连接，未取得真实数据。', 'CONNECTION_FAILED')
 }
 
+export interface AdminDocumentChunk {
+  chunk_id: string | null
+  section: string
+  page_start: number
+  page_end: number
+  content: string
+}
+
+export interface AdminDocumentContent {
+  document_id: string
+  revision_id: string | null
+  title: string
+  name: string
+  page_count: number
+  current_page: number
+  original_available: boolean
+  original_mime: string | null
+  page_text: string
+  total_chunks: number
+  page_chunks: AdminDocumentChunk[]
+  has_parsed_artifact: boolean
+}
+
+export interface CitationVisualHighlight {
+  page: number
+  bbox: [number, number, number, number]
+  text?: string
+  confidence?: number
+  kind?: string
+}
+
+export interface CitationVisualPreview {
+  document_id: string
+  revision_id: string | null
+  page: number
+  page_count: number | null
+  preview_mode: 'bbox' | 'page_image' | 'excerpt_only'
+  signed_page_url: string | null
+  expires_at: string | null
+  page_dimensions: { width: number; height: number } | null
+  highlights: CitationVisualHighlight[]
+  fallback_reason: string | null
+}
+
 export class KnowledgeClient {
   private readonly api: PlatformApi
+  private readonly baseUrl: string
 
-  constructor(baseUrl: string = resolveBaseUrl()) { this.api = new PlatformApi(baseUrl) }
+  constructor(baseUrl: string = resolveBaseUrl()) {
+    this.baseUrl = baseUrl
+    this.api = new PlatformApi(baseUrl)
+  }
+
+  adminOriginalUrl(documentId: string): string {
+    return `${this.baseUrl}/api/v1/knowledge/documents/${encodeURIComponent(documentId)}/admin-original`
+  }
+
+  async getCitationPreview(
+    documentId: string,
+    payload: {
+      revision_id?: string | null
+      run_id?: string | null
+      page?: number
+      excerpt?: string | null
+      citation_id?: string | null
+    },
+    signal?: AbortSignal,
+  ): Promise<CitationVisualPreview> {
+    const resp = await fetch(
+      `${this.baseUrl}/api/v1/knowledge/documents/${encodeURIComponent(documentId)}/citation-preview`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+        signal,
+      },
+    )
+    if (!resp.ok) {
+      throw new KnowledgeClientError(`原件预览请求失败（HTTP ${resp.status}）`, 'CITATION_PREVIEW_ERROR', resp.status)
+    }
+    const data = (await resp.json()) as CitationVisualPreview
+    if (data.signed_page_url && data.signed_page_url.startsWith('/api/')) {
+      data.signed_page_url = `${this.baseUrl}${data.signed_page_url}`
+    }
+    return data
+  }
+
+  async getAdminContent(documentId: string, page = 1, signal?: AbortSignal): Promise<AdminDocumentContent> {
+    const resp = await fetch(
+      `${this.baseUrl}/api/v1/knowledge/documents/${encodeURIComponent(documentId)}/admin-content?page=${Math.max(1, Math.floor(page))}`,
+      { credentials: 'include', signal },
+    )
+    if (!resp.ok) {
+      throw new KnowledgeClientError(`原件内容读取失败（HTTP ${resp.status}）`, 'ADMIN_CONTENT_ERROR', resp.status)
+    }
+    return (await resp.json()) as AdminDocumentContent
+  }
 
   async listDocuments(query: KnowledgeDocumentQuery = {}, signal?: AbortSignal): Promise<KnowledgeDocumentPage> {
     const parameters = new URLSearchParams({ limit: String(query.limit ?? PAGE_SIZE), offset: String(query.offset ?? 0) })

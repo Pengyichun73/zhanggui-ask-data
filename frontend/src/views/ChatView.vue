@@ -30,6 +30,7 @@ const props = defineProps<{
   selectedCitationId?: string
   selectedCitationKey?: string
   outputView?: 'structured' | 'compact' | 'deep'
+  locateCitationTarget?: { key: string; seq: number }
 }>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
 const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation]; openMcpImport: [] }>()
@@ -213,6 +214,26 @@ function sourceLabel(source: Run['source'], message = false): string {
   return '来源未标注'
 }
 
+watch(
+  () => props.locateCitationTarget?.seq,
+  async () => {
+    const key = props.locateCitationTarget?.key
+    if (!key) return
+    await nextTick()
+    const region = scrollRegion.value
+    if (!region) return
+    pauseFollow()
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(key) : key
+    const match = region.querySelector<HTMLElement>(`[data-citation-key="${escaped}"]`)
+    if (!match) return
+    match.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' })
+    const host = match.closest<HTMLElement>('.answer-card') ?? match
+    host.classList.remove('is-citation-located')
+    void host.offsetWidth
+    host.classList.add('is-citation-located')
+    window.setTimeout(() => { host.classList.remove('is-citation-located') }, 1650)
+  },
+)
 watch(
   () => session.value.id,
   async id => {
@@ -403,7 +424,7 @@ watch(
           @click="scrollToBottom(true)"
         >
           <span>回到底部</span>
-          <Icon name="arrow-up" :size="16" />
+          <Icon name="arrow-down" :size="16" />
         </m.button>
       </AnimatePresence>
       <Composer :show-mode-picker="false" @open-mcp-import="emit('openMcpImport')" />
@@ -809,6 +830,15 @@ watch(
   box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 3%, transparent);
   min-width: 0;
 }
+.answer-card.is-citation-located,
+:deep(.is-citation-located) {
+  animation: citation-locate-glow 1.6s ease-out;
+}
+@keyframes citation-locate-glow {
+  0% { border-color: var(--color-primary); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 38%, transparent); }
+  55% { border-color: var(--color-primary); box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-primary) 0%, transparent); }
+  100% { border-color: var(--color-border); box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 3%, transparent); }
+}
 .chat-column.is-compact .answer-card {
   padding: 13px 15px;
 }
@@ -859,9 +889,6 @@ watch(
   z-index: 14;
   pointer-events: auto;
   box-shadow: var(--shadow-floating);
-}
-.scroll-to-bottom :deep(svg) {
-  transform: rotate(180deg);
 }
 
 @media (max-width: 760px) {

@@ -94,7 +94,15 @@ const sessionCitations = computed(() => {
   return list
 })
 const inspectorCitation = ref<Citation>()
-watch(() => state.sessionId, () => { inspectorCitation.value = undefined })
+const locateCitationTarget = ref<{ key: string; seq: number }>({ key: '', seq: 0 })
+function handleInspectorSelectCitation(item: Citation) {
+  inspectorCitation.value = item
+  locateCitationTarget.value = { key: citationKey(item), seq: locateCitationTarget.value.seq + 1 }
+}
+watch(() => state.sessionId, () => {
+  inspectorCitation.value = undefined
+  locateCitationTarget.value = { key: '', seq: 0 }
+})
 
 async function exportSessionMarkdown() {
   const lines = [`# ${currentSessionDisplayTitle.value}`, '']
@@ -616,6 +624,7 @@ function showContext() {
                 key="unified-chat"
                 :loader="pages.chat"
                 :output-view="outputView"
+                :locate-citation-target="locateCitationTarget"
                 :selected-citation-id="inspectorCitation?.id ?? source?.id"
                 :selected-citation-key="inspectorCitation ? citationKey(inspectorCitation) : (source ? citationKey(source) : undefined)"
                 @citation="showSource"
@@ -668,7 +677,7 @@ function showContext() {
               :selected-citation="inspectorCitation"
               :session-citations="sessionCitations"
               :token-budget="workspaceTokenBudget"
-              @select-citation="inspectorCitation = $event"
+              @select-citation="handleInspectorSelectCitation"
               @preview="openEvidencePreview"
               @open-mcp-import="openMcpImport"
               @collapse="setRightOpen(false)"

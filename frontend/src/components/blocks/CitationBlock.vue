@@ -10,5 +10,5 @@ const selected = computed(() => props.selectedCitationKey ? props.selectedCitati
 </script>
 
 <template>
-  <button type="button" :class="['citation-chip', { selected }]" :aria-pressed="selected" :aria-expanded="selected" aria-controls="source-preview" :aria-label="`查看来源 ${index}：${block.citation.title}，${citationPages(block.citation)}`" :title="`${block.citation.title} · ${citationPages(block.citation)}`" @click="$emit('citation', { ...block.citation, originRunId: originRunId ?? undefined })"><span class="citation-chip-face"><Icon name="file-text" :size="14" /><span>{{ index }}</span></span></button>
+  <button type="button" :class="['citation-chip', { selected }]" :data-citation-key="citationKey(block.citation)" :aria-pressed="selected" :aria-expanded="selected" aria-controls="source-preview" :aria-label="`查看来源 ${index}：${block.citation.title}，${citationPages(block.citation)}`" :title="`${block.citation.title} · ${citationPages(block.citation)}`" @click="$emit('citation', { ...block.citation, originRunId: originRunId ?? undefined })"><span class="citation-chip-face"><Icon name="file-text" :size="14" /><span>{{ index }}</span></span></button>
 </template>

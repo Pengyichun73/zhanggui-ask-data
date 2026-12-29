@@ -1,14 +1,24 @@
 import asyncio
 import hmac
 import time
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from zhanggui.api.dependencies import get_owner_id
+from zhanggui.api.routes.knowledge_uploads import can_manage_knowledge
 from zhanggui.core.errors import PlatformError
+from zhanggui.knowledge.ingestion.artifacts import Artifacts, source_path
+from zhanggui.knowledge.ingestion.models import KnowledgeSource
+from zhanggui.knowledge.visual_evidence import (
+    CitationPreviewRequest,
+    build_citation_preview,
+    read_knowledge_page_content,
+)
 from zhanggui.knowledge.originals import ORIGINAL_HEADERS, OriginalResponse, authorize_original, byte_range, open_original
 from zhanggui.knowledge.originals import authorize_evidence
 from zhanggui.knowledge.figures import read_asset, signature as figure_signature, ticket, unavailable
@@ -168,6 +178,184 @@ async def document_original(
             stream.close()
         if acquired:
             state.original_gate.release()
+
+
+@router.get("/documents/{document_id}/admin-content")
+async def document_admin_content(
+    document_id: str,
+    request: Request,
+    page: int = Query(1, ge=1),
+    owner_id: str = Depends(get_owner_id),
+):
+    if not await can_manage_knowledge(request, owner_id):
+        raise PlatformError("FORBIDDEN", "仅知识管理员或超级管理员可查看原件内容。", 403)
+    settings = request.app.state.settings
+    document = await _repository(request).get_document(document_id)
+    if document is None:
+        raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
+
+    async def _resolve_original():
+        orig_dir = Path(settings.knowledge_original_dir)
+        pdf_candidate = Artifacts(orig_dir).original(document_id)
+        if pdf_candidate.is_file():
+            return pdf_candidate, "application/pdf"
+        if request.app.state.session_factory is not None:
+            async with request.app.state.session_factory() as session:
+                sources = list(
+                    await session.scalars(
+                        select(KnowledgeSource).where(KnowledgeSource.published_sha256 == document_id)
+                    )
+                )
+            src_root = Path(settings.knowledge_source_dir)
+            for src in sources:
+                try:
+                    resolved = source_path(src_root, src.relative_path)
+                    suffix = resolved.suffix.lower()
+                    if suffix == ".pdf":
+                        return resolved, "application/pdf"
+                    if suffix in {".md", ".txt"}:
+                        return resolved, "text/markdown; charset=utf-8"
+                except Exception:
+                    continue
+        return None, None
+
+    orig_path, orig_mime = await _resolve_original()
+    rev_id = document.get("published_revision_id") or document.get("revision_id")
+    parsed_pages: list[dict] = []
+    chunks_list: list[dict] = []
+    has_parsed = False
+
+    if rev_id and len(rev_id) == 64:
+        artifacts = Artifacts(Path(settings.knowledge_artifacts_dir))
+        parsed = await blocking_io(artifacts.read, document_id, rev_id, "parsed.json")
+        if isinstance(parsed, dict) and isinstance(parsed.get("pages"), list):
+            parsed_pages = parsed["pages"]
+            has_parsed = True
+        chunks = await blocking_io(artifacts.read, document_id, rev_id, "chunks.json")
+        if isinstance(chunks, list):
+            chunks_list = chunks
+
+    page_count = max(int(document.get("page_count") or 0), len(parsed_pages), 1)
+    current_page = min(page, page_count)
+    page_text = ""
+    for item in parsed_pages:
+        if isinstance(item, dict) and int(item.get("page") or item.get("page_number") or 0) == current_page:
+            page_text = str(item.get("text") or "")
+            break
+    if not page_text and orig_path is not None and orig_mime and orig_mime.startswith("text/"):
+        raw = await blocking_io(lambda: orig_path.read_text(encoding="utf-8", errors="replace")[:200_000])
+        page_text = raw
+
+    page_chunks = []
+    for chunk in chunks_list:
+        if not isinstance(chunk, dict):
+            continue
+        p_start = int(chunk.get("page_start") or 1)
+        p_end = int(chunk.get("page_end") or p_start)
+        if p_start <= current_page <= p_end:
+            page_chunks.append({
+                "chunk_id": chunk.get("chunk_id"),
+                "section": chunk.get("section") or "",
+                "page_start": p_start,
+                "page_end": p_end,
+                "content": str(chunk.get("content") or ""),
+            })
+
+    return JSONResponse(
+        {
+            "document_id": document_id,
+            "revision_id": rev_id,
+            "title": document.get("title") or document.get("name"),
+            "name": document.get("name"),
+            "page_count": page_count,
+            "current_page": current_page,
+            "original_available": orig_path is not None,
+            "original_mime": orig_mime,
+            "page_text": page_text,
+            "total_chunks": len(chunks_list),
+            "page_chunks": page_chunks,
+            "has_parsed_artifact": has_parsed,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/documents/{document_id}/admin-original")
+async def document_admin_original(
+    document_id: str,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+):
+    if not await can_manage_knowledge(request, owner_id):
+        raise PlatformError("FORBIDDEN", "仅知识管理员或超级管理员可查看原件。", 403)
+    settings = request.app.state.settings
+    target_path: Path | None = None
+    media_type = "application/pdf"
+    pdf_candidate = Artifacts(Path(settings.knowledge_original_dir)).original(document_id)
+    if pdf_candidate.is_file():
+        target_path = pdf_candidate
+    elif request.app.state.session_factory is not None:
+        async with request.app.state.session_factory() as session:
+            sources = list(
+                await session.scalars(
+                    select(KnowledgeSource).where(KnowledgeSource.published_sha256 == document_id)
+                )
+            )
+        src_root = Path(settings.knowledge_source_dir)
+        for src in sources:
+            try:
+                resolved = source_path(src_root, src.relative_path)
+                suffix = resolved.suffix.lower()
+                if suffix == ".pdf":
+                    target_path = resolved
+                    media_type = "application/pdf"
+                    break
+                if suffix in {".md", ".txt"}:
+                    target_path = resolved
+                    media_type = "text/markdown; charset=utf-8"
+                    break
+            except Exception:
+                continue
+    if target_path is None:
+        raise PlatformError("ORIGINAL_UNAVAILABLE", "当前文档原件文件未在本机持久化。", 404)
+    return FileResponse(
+        target_path,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "SAMEORIGIN",
+            "Content-Disposition": f'inline; filename="{document_id[:12]}{target_path.suffix}"',
+        },
+    )
+
+
+@router.post("/documents/{document_id}/citation-preview")
+async def knowledge_citation_preview(
+    document_id: str,
+    payload: CitationPreviewRequest,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+):
+    data = await build_citation_preview(request, owner_id, document_id, payload)
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/evidence-pages/{document_id}/{page}/content")
+async def knowledge_evidence_page_content(
+    document_id: str,
+    page: int,
+    request: Request,
+    rev: str = Query(..., pattern=r"^[0-9a-f]{64}$"),
+    expires: int = Query(..., ge=1),
+    sig: str = Query(..., pattern=r"^[0-9a-f]{64}$"),
+    run_id: str = Query("", max_length=128),
+    owner_id: str = Depends(get_owner_id),
+):
+    data, headers = await read_knowledge_page_content(
+        request, owner_id, document_id, page, rev, run_id, expires, sig
+    )
+    return Response(data, media_type="image/webp", headers=headers)
 
 
 @router.get("/ingestion")

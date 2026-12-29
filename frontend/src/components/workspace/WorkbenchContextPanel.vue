@@ -3,12 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Citation } from '../../types'
 import { isArchivedDocumentId, knowledgeClient, type IngestedDocument } from '../../services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from '../../services/citations'
+import { prefersReducedMotion } from '../../services/motion'
 import { formatTokenCount, type SessionTokenBudget } from '../../services/token-budget'
 import { externalMcpApi, useExternalMcp, type ExternalMcpServerItem } from '../../services/external-mcp'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
 import { createSession, currentServiceContext, modeLabels, navigate, prepare, session, state } from '../../platform'
 import OriginalAccess from '../OriginalAccess.vue'
+import VisualEvidenceViewer from './VisualEvidenceViewer.vue'
 import Icon from '../Icon.vue'
 
 type InspectorTab = 'evidence' | 'docs' | 'mcp' | 'context'
@@ -32,6 +34,9 @@ const docSearch = ref('')
 const loadingDocs = ref(true)
 const docsError = ref('')
 const canManageKnowledge = ref(false)
+const evidenceScrollRef = ref<HTMLElement>()
+const focusPulsing = ref(false)
+let focusPulseTimer: number | undefined
 const mcp = useExternalMcp()
 const mcpBusyId = ref('')
 const mcpNotice = ref('')
@@ -39,6 +44,20 @@ const mcpError = ref('')
 
 let controller: AbortController | undefined
 let requestId = 0
+
+function handleSelectCitation(item: Citation) {
+  emit('selectCitation', item)
+  evidenceScrollRef.value?.scrollTo({
+    top: 0,
+    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+  })
+  focusPulsing.value = false
+  window.clearTimeout(focusPulseTimer)
+  requestAnimationFrame(() => {
+    focusPulsing.value = true
+    focusPulseTimer = window.setTimeout(() => { focusPulsing.value = false }, 1250)
+  })
+}
 
 watch(
   () => props.selectedCitation,
@@ -153,6 +172,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   requestId += 1
   controller?.abort()
+  window.clearTimeout(focusPulseTimer)
 })
 </script>
 
@@ -228,9 +248,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Tab 1: Evidence & Reranked Citations -->
-    <div v-if="tab === 'evidence'" class="inspector-scroll">
+    <div v-if="tab === 'evidence'" ref="evidenceScrollRef" class="inspector-scroll">
       <template v-if="activeCitation">
-        <article class="focus-evidence-card">
+        <article :class="['focus-evidence-card', { 'is-focus-pulsing': focusPulsing }]">
           <div class="focus-evidence-badges">
             <span class="badge info">{{ isArchivedDocumentId(activeCitation.documentId) ? '已归档' : '引用证据' }}</span>
             <span v-if="activeCitation.rerankRank" class="badge subtle mono">#{{ activeCitation.rerankRank }}</span>
@@ -240,6 +260,8 @@ onBeforeUnmount(() => {
 
           <h3 class="focus-evidence-title">{{ activeCitation.title }}</h3>
           <p v-if="activeCitation.section" class="focus-evidence-section">{{ activeCitation.section }}</p>
+
+          <VisualEvidenceViewer :key="citationKey(activeCitation)" :citation="activeCitation" />
 
           <div v-if="activeCitation.rerankScore !== undefined" class="score-bar-wrap">
             <div class="score-bar-label">
@@ -281,7 +303,7 @@ onBeforeUnmount(() => {
             :key="citationKey(item)"
             type="button"
             :class="['citation-list-item', { 'is-active': citationKey(item) === citationKey(activeCitation) }]"
-            @click="emit('selectCitation', item)"
+            @click="handleSelectCitation(item)"
           >
             <span class="citation-idx mono">{{ idx + 1 }}</span>
             <span class="citation-item-body">
@@ -625,6 +647,14 @@ onBeforeUnmount(() => {
   background: linear-gradient(180deg, color-mix(in srgb, var(--color-selected) 45%, var(--color-surface)) 0%, var(--color-surface) 100%);
   display: grid;
   gap: 9px;
+}
+.focus-evidence-card.is-focus-pulsing {
+  animation: focus-evidence-pulse 1.15s ease-out;
+}
+@keyframes focus-evidence-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 42%, transparent); border-color: var(--color-primary); }
+  55% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-primary) 0%, transparent); border-color: var(--color-primary); }
+  100% { box-shadow: none; }
 }
 .focus-evidence-badges {
   display: flex;

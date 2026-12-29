@@ -134,6 +134,12 @@ class Pipeline:
                 chunk_pages, parsed, lease.revision_id, lease.document_id, document["name"],
                 chars=self.chars, overlap=self.overlap,
             )
+            if original is not None and original.is_file() and original.suffix.lower() == ".pdf":
+                try:
+                    from zhanggui.knowledge.visual_evidence import enrich_chunks_with_bboxes
+                    chunks, _ = await asyncio.to_thread(enrich_chunks_with_bboxes, original, chunks)
+                except Exception:
+                    pass
             await self._write(lease, "chunks.json", chunks)
         await self.repository.advance(lease, "embedding", chunk_count=len(chunks))
         await asyncio.to_thread(self.writer.ensure_collection)
