@@ -77,7 +77,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json')
     headers.set('x-mcp-intent', 'mcp-keys.v1')
   }
-  const resp = await fetch(`${baseUrl}${path}`, {
+  const resp = await fetch(`${baseUrl}/api/v1${path}`, {
     ...init,
     headers,
     credentials: 'include',
