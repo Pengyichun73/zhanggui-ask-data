@@ -47,6 +47,7 @@ function resolveInteractiveTarget(node: EventTarget | null): HTMLElement | null 
   if (node.closest('input, textarea, select')) return null
   const target = node.closest<HTMLElement>(INTERACTIVE_SELECTOR)
   if (!target || target.matches(IGNORED_SELECTOR)) return null
+  if (target.closest('[data-no-tap-feedback]')) return null
   if (target instanceof HTMLButtonElement && target.disabled) return null
   if (target.getAttribute('aria-disabled') === 'true') return null
   if (target.getAttribute('aria-busy') === 'true' || target.closest('[aria-busy="true"]')) return null

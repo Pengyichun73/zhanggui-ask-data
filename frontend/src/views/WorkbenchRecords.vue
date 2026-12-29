@@ -1077,43 +1077,103 @@ function restart() {
 }
 
 .order-progress {
+  position: relative;
   list-style: none;
   margin: 0;
-  padding: 13px 15px;
+  padding: 16px 18px;
   background: var(--rec-canvas);
   border: 1px solid var(--rec-border);
-  border-radius: 10px;
+  border-radius: 12px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+  overflow: hidden;
 }
 
 .order-progress li {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 9px;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
   font-size: 12.5px;
 }
 
+.order-progress li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: calc(50% + 14px);
+  right: calc(-50% + 14px);
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-border-strong);
+  overflow: hidden;
+}
+
+.order-progress li.complete:not(:last-child)::after {
+  background: linear-gradient(90deg, #10b981 0%, #34d399 45%, #2563eb 75%, #10b981 100%);
+  background-size: 200% 100%;
+  animation: logistics-flow 2.4s linear infinite;
+}
+
+.order-progress li.next:not(:last-child)::after {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--rec-brand) 55%, transparent) 0 6px,
+    transparent 6px 12px
+  );
+  background-size: 24px 100%;
+  animation: logistics-dash 1.2s linear infinite;
+}
+
 .progress-node {
-  width: 20px;
-  height: 20px;
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--color-border);
   color: var(--color-on-primary);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  margin-top: 1px;
 }
 
 .order-progress li.complete .progress-node {
-  background: var(--color-success);
+  background: #059669;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
 }
 
 .order-progress li.next .progress-node {
   background: var(--rec-brand-soft);
   border: 2px solid var(--rec-brand);
+  animation: logistics-pulse 2s ease-out infinite;
+}
+
+@keyframes logistics-flow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes logistics-dash {
+  0% { background-position: 0 0; }
+  100% { background-position: 24px 0; }
+}
+
+@keyframes logistics-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.42); }
+  70% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-progress li.complete:not(:last-child)::after,
+  .order-progress li.next:not(:last-child)::after,
+  .order-progress li.next .progress-node {
+    animation: none;
+  }
 }
 
 .progress-dot {

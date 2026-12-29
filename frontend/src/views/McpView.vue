@@ -8,7 +8,7 @@ import Icon from '../components/Icon.vue'
 import CodeBlock from '../components/blocks/CodeBlock.vue'
 import { useSlidingIndicator } from '../services/sliding-indicator'
 import { resolveBaseUrl } from '../services/analytics'
-import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
+import type { McpAuditItem, McpKey, McpKeyCounts, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
 const section = ref('connect')
@@ -22,6 +22,13 @@ watch(section, value => { if (value === 'external') externalVisited.value = true
 const status = ref<McpStatus | null>(null)
 const tools = ref<McpTool[]>([])
 const keys = ref<McpKey[]>([])
+const keyStatus = ref<'all' | 'active' | 'revoked' | 'expired'>('all')
+const keySearch = ref('')
+const keyPage = ref(1)
+const keyPageSize = 4
+const keyTotal = ref(0)
+const keyTotalPages = ref(1)
+const keyCounts = ref<McpKeyCounts>({ all: 0, active: 0, revoked: 0, expired: 0 })
 const auditLogs = ref<McpAuditItem[]>([])
 const auditNote = ref('')
 const cursor = ref<string | null>(null)
@@ -219,12 +226,69 @@ let disposed = false
 const controller = new AbortController()
 const message = (value: unknown) => (value instanceof Error ? value.message : '请求未完成，请重新读取状态。')
 
-async function readKeys(append = false) {
-  const value = await api.getMcpKeys(append && cursor.value ? { before: cursor.value } : {}, controller.signal)
+async function readKeys() {
+  const value = await api.getMcpKeys(
+    { status: keyStatus.value, q: keySearch.value.trim() || undefined, page: keyPage.value, page_size: keyPageSize },
+    controller.signal,
+  )
   if (disposed) return
-  keys.value = append ? [...keys.value, ...value.items] : value.items
+  keys.value = value.items
+  keyTotal.value = value.total ?? value.items.length
+  keyTotalPages.value = value.total_pages ?? 1
+  if (value.counts) keyCounts.value = value.counts
   cursor.value = value.next_cursor
-  if (!append) issuanceUncertain.value = false
+  issuanceUncertain.value = false
+}
+
+async function onKeyFilterChange(next: 'all' | 'active' | 'revoked' | 'expired') {
+  keyStatus.value = next
+  keyPage.value = 1
+  try { await readKeys() } catch (value) { if (!disposed) keyError.value = message(value) }
+}
+
+async function onKeySearchChange(next: string) {
+  keySearch.value = next
+  keyPage.value = 1
+  try { await readKeys() } catch (value) { if (!disposed) keyError.value = message(value) }
+}
+
+async function onKeyPageChange(next: number) {
+  keyPage.value = next
+  try { await readKeys() } catch (value) { if (!disposed) keyError.value = message(value) }
+}
+
+async function deleteKey(key: McpKey) {
+  if (busy.value || loading.value) return
+  busy.value = true
+  keyError.value = ''
+  try {
+    await api.deleteMcpKey(key.id)
+    if (!disposed) {
+      if (keys.value.length <= 1 && keyPage.value > 1) keyPage.value -= 1
+      await readKeys()
+    }
+  } catch (value) {
+    if (!disposed) keyError.value = message(value)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function purgeInactiveKeys() {
+  if (busy.value || loading.value) return
+  busy.value = true
+  keyError.value = ''
+  try {
+    await api.purgeRevokedMcpKeys(true)
+    if (!disposed) {
+      keyPage.value = 1
+      await readKeys()
+    }
+  } catch (value) {
+    if (!disposed) keyError.value = message(value)
+  } finally {
+    busy.value = false
+  }
 }
 
 async function refresh() {
@@ -330,15 +394,7 @@ async function revoke() {
 }
 
 async function moreKeys() {
-  if (busy.value || !cursor.value) return
-  busy.value = true
-  try {
-    await readKeys(true)
-  } catch (value) {
-    if (!disposed) keyError.value = message(value)
-  } finally {
-    busy.value = false
-  }
+  if (keyPage.value < keyTotalPages.value) await onKeyPageChange(keyPage.value + 1)
 }
 
 async function callTool() {
@@ -624,12 +680,39 @@ onScopeDispose(() => {
               </button>
             </div>
           </form>
-
-          <KeyList v-model:pending-revoke="pendingRevoke" :keys="keys" :busy="busy" :loading="loading"
-            :cursor="cursor" @more="moreKeys" @revoke="revoke" />
         </template>
       </section>
 
+      <section class="mcp-panel mcp-card" aria-labelledby="mcp-existing-keys-heading">
+        <div class="card-head">
+          <div>
+            <h2 id="mcp-existing-keys-heading">已有 API 凭据</h2>
+            <p class="mcp-card-sub">每页最多展示 4 条，支持按状态筛选、撤销有效密钥及永久删除失效旧密钥。</p>
+          </div>
+          <span class="mcp-badge neutral mono">{{ keyTotal }} 条</span>
+        </div>
+        <KeyList
+          v-model:pending-revoke="pendingRevoke"
+          :keys="keys"
+          :counts="keyCounts"
+          :status-filter="keyStatus"
+          :search-query="keySearch"
+          :page="keyPage"
+          :total-pages="keyTotalPages"
+          :total="keyTotal"
+          :busy="busy"
+          :loading="loading"
+          @update:status-filter="onKeyFilterChange"
+          @update:search-query="onKeySearchChange"
+          @page-change="onKeyPageChange"
+          @revoke="revoke"
+          @delete="deleteKey"
+          @purge="purgeInactiveKeys"
+        />
+      </section>
+    </div>
+
+    <div v-show="section === 'connect'" class="mcp-main-grid" style="margin-top: 16px;">
       <section class="mcp-panel mcp-card" aria-labelledby="mcp-templates-heading">
         <div>
           <h2 id="mcp-templates-heading">外部客户端快速接入</h2>
@@ -664,7 +747,9 @@ onScopeDispose(() => {
           <Icon name="check" :size="13" />
           <span>{{ copyMessage }}</span>
         </p>
+      </section>
 
+      <section class="mcp-panel mcp-card" aria-label="安全边界与接入说明">
         <div class="safety-box">
           <div class="safety-head">
             <Icon name="list-checks" :size="15" />

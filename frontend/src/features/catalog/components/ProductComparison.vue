@@ -60,7 +60,7 @@ const quickScenarios = [
 
 const read = useCatalogRead(
   signal => readSelectionDetails(props.ids, signal),
-  () => (props.ids.length >= 2 ? props.ids.join(',') : null),
+  () => (props.ids.length >= 1 ? props.ids.join(',') : null),
 )
 const metricsRead = useCatalogRead(
   signal => catalogClient.comparisonMetrics(props.ids, signal),
@@ -224,18 +224,62 @@ function exportMarkdown() {
 
     <p v-if="exportNotice" class="export-toast" role="status">{{ exportNotice }}</p>
 
-    <section v-if="ids.length < 2" class="compare-empty-state">
-      <h2>还需要同类型号</h2>
-      <p>请选择 2 至 4 条同类目录记录；不会用占位商品补齐。</p>
+    <section v-if="ids.length === 0" class="compare-empty-state">
+      <h2>还没有选择对比型号</h2>
+      <p>请选择 1 至 4 条目录记录；单品可先预览核心参数，选满 2–4 款后开启横向差异对比。</p>
       <a class="btn-secondary" href="#/catalog">前往目录挑选中意型号</a>
     </section>
 
-    <div v-else-if="read.loading.value" class="catalog-read-skeleton detail" role="status" aria-label="正在并行读取所选型号"></div>
+    <div v-else-if="read.loading.value" class="catalog-read-skeleton detail" role="status" aria-label="正在读取所选型号"></div>
 
     <section v-else-if="read.error.value" class="compare-empty-state" role="alert">
       <h2>对比资料暂不可读取</h2>
       <p>{{ read.error.value.message }}</p>
       <button type="button" class="btn-secondary" @click="read.refresh">重新读取</button>
+    </section>
+
+    <section v-else-if="ids.length === 1 && read.data.value?.[0]" class="single-compare-stage" aria-label="已选单品预览">
+      <article class="single-item-card">
+        <div class="single-card-top">
+          <span class="model-brand">{{ read.data.value[0].brand }}</span>
+          <button
+            type="button"
+            class="model-remove-btn"
+            :aria-label="`移出对比：${read.data.value[0].model_code}`"
+            @click="remove(read.data.value[0].sku_id)"
+          >×</button>
+        </div>
+        <div class="single-card-body">
+          <div class="single-thumb">
+            <img
+              v-if="thumbUrl(read.data.value[0].image_path) && !brokenThumbs[read.data.value[0].sku_id]"
+              :src="thumbUrl(read.data.value[0].image_path)"
+              :alt="read.data.value[0].name"
+              @error="markThumbBroken(read.data.value[0].sku_id)"
+            />
+            <span v-else class="single-thumb-fallback">{{ read.data.value[0].brand.slice(0, 2) }}</span>
+          </div>
+          <div class="single-info">
+            <h2>{{ read.data.value[0].name }}</h2>
+            <p class="single-meta">
+              <code>{{ read.data.value[0].model_code }}</code>
+              <span>· {{ read.data.value[0].category_name }}</span>
+              <span>· v{{ read.data.value[0].catalog_version }}</span>
+            </p>
+            <p class="single-desc">{{ read.data.value[0].description }}</p>
+            <div class="single-actions">
+              <a class="btn-secondary" :href="`#/catalog/sku/${encodeURIComponent(read.data.value[0].sku_id)}`">查看完整详情 ↗</a>
+              <button type="button" class="btn-secondary" @click="remove(read.data.value[0].sku_id)">移出对比栏</button>
+            </div>
+          </div>
+        </div>
+      </article>
+      <aside class="single-invite-slot">
+        <h3>再挑选 1–3 款同类型号</h3>
+        <p>当前已锁定 1 款商品（暂不展示差异对比表与 AI 对比结论），前往目录继续添加即可开启横向对比。</p>
+        <a class="btn-primary" href="#/catalog">前往目录挑选对比商品 →</a>
+        <small>不会使用占位商品自动补齐。</small>
+      </aside>
     </section>
 
     <div v-else-if="read.data.value" class="comparison-sections">
@@ -455,6 +499,56 @@ function exportMarkdown() {
 </template>
 
 <style scoped>
+.single-compare-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+.single-item-card {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  padding: 20px 22px;
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05);
+  display: grid;
+  gap: 14px;
+}
+.single-card-top { display: flex; justify-content: space-between; align-items: center; }
+.single-card-body { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 18px; align-items: center; }
+.single-thumb {
+  width: 160px;
+  height: 120px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.single-thumb img { width: 100%; height: 100%; object-fit: contain; padding: 8px; }
+.single-thumb-fallback { font-size: 22px; font-weight: 700; color: var(--color-primary); }
+.single-info { display: grid; gap: 8px; min-width: 0; }
+.single-info h2 { margin: 0; font-size: 19px; color: var(--color-text); }
+.single-meta { margin: 0; font-size: 13px; color: var(--color-secondary); display: flex; flex-wrap: wrap; gap: 6px; }
+.single-desc { margin: 0; font-size: 13px; color: var(--color-secondary); line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.single-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.single-invite-slot {
+  border: 2px dashed var(--color-primary-border);
+  border-radius: 14px;
+  background: var(--color-selected);
+  padding: 24px;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 10px;
+}
+.single-invite-slot h3 { margin: 0; font-size: 17px; color: var(--color-text); }
+.single-invite-slot p { margin: 0; font-size: 13px; color: var(--color-secondary); line-height: 1.6; }
+.single-invite-slot small { font-size: 12px; color: var(--color-muted); }
+@media (max-width: 820px) {
+  .single-compare-stage, .single-card-body { grid-template-columns: 1fr; }
+}
 .comparison-sections { display: flex; flex-direction: column; gap: 24px; }
 .compare-page { max-width: 1280px; width: 100%; margin: 0 auto; display: grid; gap: 18px; padding-bottom: 32px; }
 

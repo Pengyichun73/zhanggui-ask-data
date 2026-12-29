@@ -52,7 +52,7 @@ const routes = [
   ['POST', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/extract-specs'],
   ['POST', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/apply-specs'],
   ['POST', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/enrich'],
-  ['GET', '/catalog/admin/governance'], ['PUT', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/(specifications|documents)/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'],
+  ['GET', '/catalog/admin/governance'], ['GET', '/catalog/admin/evidence-audit'], ['PUT', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/(specifications|documents)/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'],
   ['GET', '/catalog/admin/commands/[A-Za-z0-9_-]{1,128}'],
   ['PUT', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}'],
   ['GET', '/catalog/admin/skus/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/gallery'],

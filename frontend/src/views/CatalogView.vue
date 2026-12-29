@@ -21,6 +21,7 @@ import '../features/catalog/selection.css'
 import '../features/catalog/management.css'
 
 const ProductComparison = defineAsyncComponent(() => import('../features/catalog/components/ProductComparison.vue'))
+const CompareOverflowModal = defineAsyncComponent(() => import('../features/catalog/components/CompareOverflowModal.vue'))
 const SelectionList = defineAsyncComponent(() => import('../features/catalog/components/SelectionList.vue'))
 const SelectionPlanDetail = defineAsyncComponent(() => import('../features/catalog/components/SelectionPlanDetail.vue'))
 const CatalogAdminView = defineAsyncComponent(() => import('./CatalogAdminView.vue'))
@@ -351,6 +352,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
       </div>
     </template>
   </AppShell>
+  <CompareOverflowModal />
 </template>
 
 <style scoped>

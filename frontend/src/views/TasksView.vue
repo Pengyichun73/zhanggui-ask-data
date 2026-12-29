@@ -80,7 +80,7 @@ onBeforeUnmount(stopCatalogObservation)
 </script>
 
 <template>
-  <section class="page-view tasks-shell">
+  <section class="page-view tasks-shell" data-no-tap-feedback>
     <div v-if="!runId" class="list-stack">
       <header class="page-heading">
         <div>
@@ -347,6 +347,36 @@ onBeforeUnmount(stopCatalogObservation)
 </template>
 
 <style scoped>
+/* Localized tactile feedback without global wave ripple */
+.v2-volume-card {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
+}
+.v2-volume-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: var(--color-primary);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 180ms ease;
+}
+.v2-volume-card.active::before {
+  transform: scaleX(1);
+}
+.v2-volume-card:active {
+  transform: scale(0.99);
+}
+.action-pill {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+.action-pill:hover {
+  transform: translateX(2px);
+}
 .tasks-shell {
   max-width: 1200px;
   width: 100%;

@@ -7,7 +7,14 @@ export { detailFingerprint } from './decision-facts'
 
 export interface SelectionEntry { skuId: string; name: string; model: string; quantity: number; note: string; version: number; fingerprint: string; factIndex?: Record<string, string> }
 const key = ['zhanggui', 'catalog-selection', 'v1'].join('.')
-export const selection = reactive({ items: [] as SelectionEntry[], compareIds: [] as string[], notice: '', persistence: 'not_loaded' as 'not_loaded' | 'saved' | 'unavailable' | 'conflict', revision: 0 })
+export const selection = reactive({
+  items: [] as SelectionEntry[],
+  compareIds: [] as string[],
+  compareOverflow: { open: false, pendingSkuId: null as string | null },
+  notice: '',
+  persistence: 'not_loaded' as 'not_loaded' | 'saved' | 'unavailable' | 'conflict',
+  revision: 0,
+})
 let loaded = false
 let storedValue: string | null | undefined
 function parse(raw: string | null): SelectionEntry[] {
@@ -88,7 +95,20 @@ export function toggleComparison(id: string) {
   if (!catalogId.test(id)) return
   if (selection.compareIds.includes(id)) selection.compareIds = selection.compareIds.filter(value => value !== id)
   else if (selection.compareIds.length < 4) selection.compareIds.push(id)
-  else selection.notice = '最多同时对比4个型号，请先移除一项。'
+  else selection.compareOverflow = { open: true, pendingSkuId: id }
+}
+export function removeComparison(id: string) {
+  selection.compareIds = selection.compareIds.filter(value => value !== id)
+}
+export function closeCompareOverflow() {
+  selection.compareOverflow = { open: false, pendingSkuId: null }
+}
+export function confirmCompareOverflow(goToCompare = false) {
+  const pending = selection.compareOverflow.pendingSkuId
+  if (!pending || selection.compareIds.length >= 4) return
+  if (!selection.compareIds.includes(pending)) selection.compareIds.push(pending)
+  closeCompareOverflow()
+  if (goToCompare) window.location.hash = comparisonHref(selection.compareIds).slice(1)
 }
 export function comparisonHref(ids = selection.compareIds) { return '#/catalog/compare' + (ids.length ? '?ids=' + ids.map(encodeURIComponent).join(',') : '') }
 export function parseComparisonIds(params: URLSearchParams): string[] {
