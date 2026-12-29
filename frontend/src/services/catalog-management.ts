@@ -63,3 +63,40 @@ export async function readCatalogAccess(signal: AbortSignal): Promise<{ can_mana
   if (!value || typeof value !== 'object' || !('can_manage' in value) || typeof value.can_manage !== 'boolean' || !('media_enabled' in value) || typeof value.media_enabled !== 'boolean') throw new Error('管理权限响应不可确认。')
   return value as { can_manage: boolean; media_enabled: boolean }
 }
+
+export interface CatalogEvidenceAudit {
+  schema_version: string
+  total_skus: number
+  zero_spec_skus: number
+  spec_coverage_rate: number
+  semantic_tag_coverage_rate: number
+  specifications: {
+    total_spec_rows: number
+    known_rows: number
+    with_document_sha256: number
+    with_page_number: number
+    semantic_extracted_rows: number
+    unknown_rows: number
+  }
+  evidence_anchors: {
+    total_anchors: number
+    skus_with_anchors: number
+    bbox_anchors: number
+  }
+  semantic_tags: {
+    total_tag_links: number
+    skus_with_tags: number
+  }
+  matched_media_figures: {
+    matched_active_figures: number
+    skus_with_figures: number
+  }
+}
+
+export async function readCatalogEvidenceAudit(signal: AbortSignal): Promise<CatalogEvidenceAudit> {
+  const value = await managementApi.getCatalogEvidenceAudit(signal)
+  if (!value || typeof value !== 'object' || !('total_skus' in value) || typeof (value as Record<string, unknown>).total_skus !== 'number') {
+    throw new Error('证据健康度审计响应不可确认。')
+  }
+  return value as CatalogEvidenceAudit
+}

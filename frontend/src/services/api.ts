@@ -157,6 +157,7 @@ export class PlatformApi {
   getCatalogSku(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}`, { signal }) }
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
+  getCatalogEvidenceAudit(signal?: AbortSignal) { return this.request<unknown>('/catalog/admin/evidence-audit', { signal }) }
   getAdminAccess(signal?: AbortSignal) { return this.request<unknown>('/admin/access', { signal }) }
   getServiceReadiness(signal?: AbortSignal) { return this.request<unknown>('/admin/service-readiness', { signal }) }
   getProposalAccess(signal: AbortSignal) { return this.request<unknown>('/admin/ai/proposals/access', { signal }) }

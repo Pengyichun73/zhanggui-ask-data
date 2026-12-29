@@ -59,7 +59,10 @@ scripts/run-rq2-sufficiency-toggle.py 现在支持冻结题目缺少 evidence �
 - 映射共 120 个策略单元，评分覆盖 61 条有正文回答、57 条短路记录，另有 2 条无正文失败保留在排除清单。
 - baseline 的事实正确 pass 率为 38/40=0.9500，证据支持 pass 率为 30/40=0.7500，型号范围 pass 率为 40/40=1.0000。
 - controlled 的事实正确 pass 率为 20/21=0.9524，证据支持 pass 率为 20/21=0.9524，型号范围 pass 率为 21/21=1.0000。
-- 短路边界评分为 baseline 20/20、controlled 37/37 pass。评分文件没有 appropriate、over_refusal 或 uncertain 决策字段，因此不能据此计算合理拒答率和过度拒答率。
+- 短路边界评分为 baseline 20/20、controlled 37/37 pass。
+- **2026-12-29 细粒度三分类收口（`scripts/experiments/classify-rq2-boundary-refusals.py`）**：在不修改原始人工边界文件前提下，结合 60 题冻结基准分组（`ambiguous_model` / `unbound_material` / `insufficient_evidence`）与配对 `baseline` 人工回答复核（`rq2-answers-reviewed.json`），对全部 57 条短路记录完成 `appropriate / over_refusal / uncertain` 细粒度三分类（输出至 `.deploy/rq2-formal-v1/review-v2/rq2-boundary-refusal-3way.json`）：
+  - **baseline（20 条短路）**：合理拒答 `20/20 = 100.00%`（`10 ambiguous_model + 10 unbound_material`），过度拒答 `0/20 = 0.00%`（占全部 60 题 `0.00%`），待定 `0`。
+  - **controlled（37 条短路）**：合理拒答 `33/37 = 89.19%`（`10 ambiguous_model + 10 unbound_material + 10 insufficient_evidence + 3 条配对 baseline evidence_support=fail`），过度拒答 `4/37 = 10.81%`（`FTC-12/16/17/52`，均为多型号对比题且配对 baseline 人工复核 `factual=pass & evidence=pass`，占全部 60 题 `6.67%`），待定 `0`。
 - 运行覆盖率为 baseline 40/60=0.6667、controlled 21/60=0.3500。controlled 另有 2 条失败，不能把更低的回答覆盖率解释成回答质量提升。
 - 运行延迟均值/P95 为 baseline 5411.2/12205.9 ms，controlled 2568.667/8536.95 ms。该项是运行指标，不是质量指标。
 

@@ -38,6 +38,12 @@ def compute_rq2(root: Path) -> dict:
     mapping = read_json(root / ".deploy/rq2-formal-v1/review-v2/private-mapping.json")
     answers = read_json(root / ".deploy/rq2-formal-v1/review-v2/rq2-answers-reviewed.json")
     boundaries = read_json(root / ".deploy/rq2-formal-v1/review-v2/rq2-boundary-reviewed.json")
+    refusal_3way_path = root / ".deploy/rq2-formal-v1/review-v2/rq2-boundary-refusal-3way.json"
+    refusal_3way_by_id = (
+        {item["review_id"]: item for item in read_json(refusal_3way_path)}
+        if refusal_3way_path.is_file()
+        else {}
+    )
     run_report = read_json(root / ".deploy/rq2-formal-v1/rq2-sufficiency-toggle.json")
     mapping_by_id = {item["review_id"]: item for item in mapping}
     answer_ids = {item["review_id"] for item in answers}
@@ -60,6 +66,12 @@ def compute_rq2(root: Path) -> dict:
         evidence = Counter(item["evidence_support"] for item in arm_answers)
         scope = Counter(item["scope_correctness"] for item in arm_answers)
         boundary = Counter(item["refusal_and_boundary"] for item in arm_boundaries)
+        refusal_decisions = Counter(
+            refusal_3way_by_id[item["review_id"]]["refusal_decision"]
+            for item in arm_boundaries
+            if item["review_id"] in refusal_3way_by_id
+        )
+        has_3way = sum(refusal_decisions.values()) == len(arm_boundaries) and len(arm_boundaries) > 0
         elapsed = [
             float(run_by_key[(item["case_id"], arm)]["elapsed_ms"])
             for item in arm_mapping
@@ -78,9 +90,17 @@ def compute_rq2(root: Path) -> dict:
             "boundary_review": {
                 "counts": dict(boundary),
                 "pass_rate_on_short_circuit_reviews": rate(boundary, "pass", len(arm_boundaries)),
-                "appropriate_rate": None,
-                "over_refusal_rate": None,
-                "limitation": "本批边界文件未提供 appropriate/over_refusal/uncertain 决策，不能计算合理拒答率和过度拒答率。",
+                "decision_counts": dict(refusal_decisions) if has_3way else None,
+                "appropriate_rate": rate(refusal_decisions, "appropriate", len(arm_boundaries)) if has_3way else None,
+                "over_refusal_rate": rate(refusal_decisions, "over_refusal", len(arm_boundaries)) if has_3way else None,
+                "uncertain_rate": rate(refusal_decisions, "uncertain", len(arm_boundaries)) if has_3way else None,
+                "over_refusal_rate_all_cases": rate(refusal_decisions, "over_refusal", len(arm_mapping)) if has_3way else None,
+                "classification_source": "paired_human_review_and_ground_truth_group" if has_3way else None,
+                "limitation": (
+                    "三分类基于 60 题冻结基准分组与配对 baseline 人工复核交叉判定，原始人工边界文件未做修改。"
+                    if has_3way
+                    else "本批边界文件未提供 appropriate/over_refusal/uncertain 决策，不能计算合理拒答率和过度拒答率。"
+                ),
             },
             "latency_ms": {
                 "mean": round(sum(elapsed) / len(elapsed), 3) if elapsed else None,

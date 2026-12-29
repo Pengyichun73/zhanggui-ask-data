@@ -66,7 +66,7 @@ flowchart TB
 | **PDF BBox 高亮锚点** | **22** 条 PyMuPDF 归一化 `[x1, y1, x2, y2]` 真实坐标（4 款 SKU），模式 A 端到端通过 | `backend/src/zhanggui/catalog/evidence.py` |
 | **真实媒体资产闭环** | **13** 张活跃图示覆盖 5 款 SKU（结构图 + 规格表 + 明纬 IRM-20-24 减额曲线图） | [P40 论文交付物总览](deploy/thesis/thesis-p40-final-deliverables.md) |
 | **RQ1 检索消融（722 条人工评分）** | 范围约束组 E：`MRR = 0.6206`、`nDCG@5 = 0.6759`、`Recall@5 = 0.8669` | [RQ1–RQ3 正式结果台账](deploy/thesis/rq1-rq3-formal-results-20261228.md) |
-| **RQ2 证据充分性对照（120 单元）** | 开启证据判断组：事实正确率 `95.24%`（20/21）、证据支持率 `95.24%`（20/21）、范围 `100%` | [RQ1–RQ3 实验状态与复核](deploy/thesis/rq1-rq3-formal-experiment-status-20261228.md) |
+| **RQ2 证据充分性对照（120 单元）** | 开启证据判断组：事实正确 `95.24%`、证据支持 `95.24%`（+20.24pp）、合理拒答 `89.19%`（33/37）、过度拒答 `10.81%`（4/37，全集 `6.67%`） | [RQ1–RQ3 实验状态与复核](deploy/thesis/rq1-rq3-formal-experiment-status-20261228.md) |
 | **RQ3 多属性选型（24 题人工排序）** | Weighted / TOPSIS `NDCG@5 = 0.6584`、硬约束违反率 `0%`、解释覆盖率 `100%`、未知属性误判 `0` | [RQ1–RQ3 实验状态与复核](deploy/thesis/rq1-rq3-formal-experiment-status-20261228.md) |
 
 ---

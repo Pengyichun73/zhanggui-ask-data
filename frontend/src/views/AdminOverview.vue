@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readAdminAudit, readServiceReadiness, permissionLabels, roleLabels } from '../services/admin'
-import { readCatalogAccess } from '../services/catalog-management'
+import { readCatalogAccess, readCatalogEvidenceAudit } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import Icon from '../components/Icon.vue'
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-overview-access')
 const readiness = useCatalogRead(readServiceReadiness, () => access.data.value?.permissions.includes('audit.read') ? 'admin-service-readiness' : null)
 const catalog = useCatalogRead(readCatalogAccess, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-overview-catalog' : null)
+const evidenceAudit = useCatalogRead(readCatalogEvidenceAudit, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-evidence-audit' : null)
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
 const audit = useCatalogRead(signal => readAdminAudit(cursor.value, signal), () => access.data.value?.permissions.includes('audit.read') ? cursor.value ?? 'latest' : null)
@@ -37,6 +38,44 @@ function actionBadgeTone(action: string): string {
 }
 
 const roleNames = computed(() => access.data.value?.roles.map(role => roleLabels[role]).join('、'))
+
+const evidenceCards = computed(() => {
+  const ev = evidenceAudit.data.value
+  if (!ev) return []
+  const specPct = Math.round(ev.spec_coverage_rate * 1000) / 10
+  const tagPct = Math.round(ev.semantic_tag_coverage_rate * 1000) / 10
+  const coveredSkus = ev.total_skus - ev.zero_spec_skus
+  return [
+    {
+      label: '全库规格覆盖率',
+      value: `${specPct.toFixed(1)}%`,
+      sub: `${coveredSkus} / ${ev.total_skus} SKU · 0 规格 ${ev.zero_spec_skus} 款 · 已核实 ${ev.specifications.known_rows.toLocaleString()} 条`,
+      pct: Math.min(100, Math.max(0, specPct)),
+      tone: ev.zero_spec_skus === 0 ? 'success' : 'warn',
+    },
+    {
+      label: '受控语义标签覆盖',
+      value: `${tagPct.toFixed(1)}%`,
+      sub: `${ev.semantic_tags.skus_with_tags} / ${ev.total_skus} SKU · 共 ${ev.semantic_tags.total_tag_links.toLocaleString()} 条标签关联`,
+      pct: Math.min(100, Math.max(0, tagPct)),
+      tone: tagPct >= 90 ? 'success' : 'info',
+    },
+    {
+      label: 'PDF BBox 高亮锚点',
+      value: `${ev.evidence_anchors.bbox_anchors}`,
+      sub: `覆盖 ${ev.evidence_anchors.skus_with_anchors} 款 SKU · 模式 A 原件坐标框选就绪`,
+      pct: ev.evidence_anchors.bbox_anchors > 0 ? 100 : 0,
+      tone: ev.evidence_anchors.bbox_anchors > 0 ? 'info' : 'warn',
+    },
+    {
+      label: '已确认活跃图示',
+      value: `${ev.matched_media_figures.matched_active_figures}`,
+      sub: `覆盖 ${ev.matched_media_figures.skus_with_figures} 款 SKU · 含结构图 / 规格表 / 曲线图`,
+      pct: ev.matched_media_figures.matched_active_figures > 0 ? 100 : 0,
+      tone: ev.matched_media_figures.matched_active_figures > 0 ? 'info' : 'warn',
+    },
+  ]
+})
 
 const dataCards = computed(() => {
   const data = readiness.data.value?.data
@@ -111,6 +150,54 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 
     <div v-else class="admin-body">
       <AdminModuleNavigation :permissions="access.data.value.permissions" current="/admin" />
+
+      <section v-if="access.data.value.permissions.includes('catalog.manage')" class="adm-panel section-card" aria-labelledby="evidence-health-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="evidence-health-heading">
+              <Icon name="check" :size="15" class="sec-icon" />
+              <span>证据健康度总览</span>
+            </h2>
+            <p class="section-sub">实时聚合商品目录规格、受控语义标签、PDF BBox 归一化坐标锚点与已确认知识库图示资产。</p>
+          </div>
+          <div class="inline-actions">
+            <a class="adm-btn adm-btn-sm" href="#/catalog/manage">进入目录维护</a>
+            <button type="button" class="adm-btn adm-btn-sm" :disabled="evidenceAudit.loading.value" @click="evidenceAudit.refresh">
+              {{ evidenceAudit.loading.value ? '审计中…' : '刷新证据审计' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="evidenceAudit.loading.value" class="ev-health-grid" role="status" aria-label="正在读取证据健康度">
+          <div v-for="n in 4" :key="n" class="sk-card">
+            <div class="sk-line sk-w40"></div>
+            <div class="sk-line sk-w56 sk-lg"></div>
+            <div class="sk-line sk-w80"></div>
+          </div>
+        </div>
+        <p v-else-if="evidenceAudit.error.value" class="adm-error" role="alert">{{ evidenceAudit.error.value.message }}</p>
+        <template v-else-if="evidenceAudit.data.value">
+          <div class="ev-health-grid">
+            <article v-for="card in evidenceCards" :key="card.label" :class="['ev-health-card', `tone-${card.tone}`]">
+              <div class="ev-card-top">
+                <span class="ev-card-label">{{ card.label }}</span>
+                <strong class="ev-card-val">{{ card.value }}</strong>
+              </div>
+              <div class="ev-bar-track" aria-hidden="true">
+                <div class="ev-bar-fill" :style="{ width: `${card.pct}%` }"></div>
+              </div>
+              <p class="ev-card-sub">{{ card.sub }}</p>
+            </article>
+          </div>
+          <div class="ev-meta-strip">
+            <span>规格总行 <strong>{{ evidenceAudit.data.value.specifications.total_spec_rows.toLocaleString() }}</strong></span>
+            <span>绑定文档 SHA-256 <strong>{{ evidenceAudit.data.value.specifications.with_document_sha256.toLocaleString() }}</strong></span>
+            <span>带页码定位 <strong>{{ evidenceAudit.data.value.specifications.with_page_number.toLocaleString() }}</strong></span>
+            <span>语义归并抽取 <strong>{{ evidenceAudit.data.value.specifications.semantic_extracted_rows.toLocaleString() }}</strong></span>
+            <span>未知项保护 <strong>{{ evidenceAudit.data.value.specifications.unknown_rows.toLocaleString() }}</strong></span>
+          </div>
+        </template>
+      </section>
 
       <section v-if="access.data.value.permissions.includes('audit.read')" class="adm-panel section-card" aria-labelledby="service-readiness-heading">
         <div class="section-head">
@@ -316,7 +403,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .adm-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -527,6 +614,97 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   font-size: 11.5px;
   color: var(--color-muted);
   line-height: 1.45;
+}
+
+/* 证据健康度总览卡片 */
+.ev-health-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ev-health-card {
+  padding: 15px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-top: 3px solid var(--color-primary);
+  border-radius: var(--radius-panel);
+  display: grid;
+  gap: 8px;
+}
+.ev-health-card.tone-success {
+  border-top-color: var(--color-success);
+}
+.ev-health-card.tone-warn {
+  border-top-color: var(--color-warning);
+}
+.ev-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ev-card-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.ev-card-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.ev-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-canvas);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+}
+.ev-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+  transition: width 260ms ease;
+}
+.ev-health-card.tone-success .ev-bar-fill {
+  background: var(--color-success);
+}
+.ev-health-card.tone-warn .ev-bar-fill {
+  background: var(--color-warning);
+}
+.ev-card-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+.ev-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.ev-meta-strip strong {
+  margin-left: 4px;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1080px) {
+  .ev-health-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .ev-health-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 策略详情折叠 */
