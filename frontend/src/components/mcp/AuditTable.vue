@@ -46,9 +46,15 @@ defineProps<{ auditLogs: McpAuditItem[] }>()
   font-size: 13px;
 }
 .audit-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   text-align: left;
   padding: 10px 12px;
-  background: var(--color-canvas);
+  background: var(--color-table-header-glass);
+  backdrop-filter: blur(var(--blur-overlay));
+  -webkit-backdrop-filter: blur(var(--blur-overlay));
+  box-shadow: inset 0 -1px 0 var(--color-border), var(--rim-light);
   color: var(--color-secondary);
   font-weight: 600;
   font-size: 12px;

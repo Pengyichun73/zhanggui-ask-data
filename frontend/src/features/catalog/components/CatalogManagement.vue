@@ -19,10 +19,13 @@ import Icon from '../../../components/Icon.vue'
 import CatalogGovernance from './CatalogGovernance.vue'
 import ManagedProductList from './ManagedProductList.vue'
 import { state } from '../../../platform'
+import { useSlidingIndicator } from '../../../services/sliding-indicator'
 
 const props = defineProps<{ skuId: string | null }>()
 const creating = ref(false)
 const section = ref('basic')
+const sectionNav = ref<HTMLElement>()
+const sectionIndicator = useSlidingIndicator(sectionNav, 'button[aria-pressed="true"]', [section, () => props.skuId])
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
 const SpecReview = defineAsyncComponent(() => import('./SpecReview.vue'))
 const ManagedDocuments = defineAsyncComponent(() => import('./ManagedDocuments.vue'))
@@ -472,7 +475,15 @@ onBeforeUnmount(() => {
       <ManagedProductList v-if="!skuId && !creating" @create="creating = true" />
       <template v-if="skuId || creating">
       <button v-if="creating && !skuId" class="text-button" type="button" :disabled="blocked" @click="creating = false">返回商品列表</button>
-      <nav v-if="skuId" class="maintenance-sections" aria-label="商品维护区域"><button v-for="item in [{id: 'basic', label: '基础信息'}, {id: 'specs', label: '规格与证据'}, {id: 'gallery', label: '商品图库'}, {id: 'documents', label: '关联资料'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.label }}</button></nav>
+      <nav v-if="skuId" ref="sectionNav" class="maintenance-sections has-sliding-indicator" aria-label="商品维护区域">
+        <span
+          class="sliding-indicator maintenance-indicator"
+          :class="{ 'is-animated': sectionIndicator.animated.value }"
+          :style="sectionIndicator.style.value"
+          aria-hidden="true"
+        ></span>
+        <button v-for="item in [{id: 'basic', label: '基础信息'}, {id: 'specs', label: '规格与证据'}, {id: 'gallery', label: '商品图库'}, {id: 'documents', label: '关联资料'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.label }}</button>
+      </nav>
       <SpecReview v-if="read.data.value && visited.has('specs')" v-show="section === 'specs'" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
       <ManagedDocuments v-if="skuId && visited.has('documents')" v-show="section === 'documents'" :key="skuId" :sku-id="skuId" :active="section === 'documents'" />
 
@@ -868,9 +879,10 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 16px;
 }
-.maintenance-sections { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-subtle); width: fit-content; max-width: 100%; }
-.maintenance-sections button { border-color: transparent; background: transparent; min-height: 34px; padding: 0 12px; }
-.maintenance-sections button[aria-pressed="true"] { color: var(--color-primary-hover); border-color: var(--color-primary-border); background: var(--color-surface); box-shadow: var(--shadow-card); font-weight: 600; }
+.maintenance-sections { position: relative; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-subtle); width: fit-content; max-width: 100%; }
+.maintenance-sections button { position: relative; z-index: 1; border-color: transparent; background: transparent; box-shadow: none; min-height: 34px; padding: 0 12px; }
+.maintenance-sections button[aria-pressed="true"] { color: var(--color-primary-hover); border-color: transparent; background: transparent; box-shadow: none; font-weight: 600; }
+.maintenance-indicator { border-radius: var(--radius-small); background: var(--color-surface); border: 1px solid var(--color-primary-border); box-shadow: var(--shadow-card), var(--rim-light); }
 
 .cm-panel {
   background: var(--color-surface);
@@ -894,7 +906,7 @@ onBeforeUnmount(() => {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .cm-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -1057,7 +1069,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   opacity: 0.7;
   flex-shrink: 0;
-  transition: opacity 140ms ease, background-color 140ms ease;
+  transition: opacity var(--duration-micro) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .alert-close:hover {
   opacity: 1;
@@ -1313,7 +1325,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--color-muted);
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .queued-remove-btn:hover:not(:disabled) {
   background: var(--color-danger-bg);

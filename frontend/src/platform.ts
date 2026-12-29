@@ -67,6 +67,7 @@ export const state = reactive({
   businesses: {} as Record<string, ServiceBusiness>,
   inputs: {} as Record<string, PendingInput>,
   notice: '',
+  notices: [] as { id: number; text: string }[],
 })
 export const sessionRecovery = reactive<Record<string, { status: 'loading' | 'ready' | 'error'; message?: string }>>({})
 for (const reference of listSessionReferences()) {
@@ -102,10 +103,34 @@ export const knowledgeRuns = computed(() => state.runs.filter(run => run.session
 export const knowledgeReply = computed(() => session.value.messages.filter(message => message.role === 'assistant'
   && message.blocks.length && knowledgeRuns.value.some(run => run.id === message.runId)).at(-1))
 let noticeTimer: number | undefined
+let noticeSeq = 0
+const noticeTimers = new Map<number, number>()
+export function dismissNotice(id: number) {
+  const timer = noticeTimers.get(id)
+  if (timer) window.clearTimeout(timer)
+  noticeTimers.delete(id)
+  const index = state.notices.findIndex(item => item.id === id)
+  if (index >= 0) state.notices.splice(index, 1)
+  state.notice = state.notices.at(-1)?.text ?? ''
+}
 export function notify(message: string) {
-  state.notice = message
+  const trimmed = message.trim()
+  if (!trimmed) return
+  state.notice = trimmed
   window.clearTimeout(noticeTimer)
-  noticeTimer = window.setTimeout(() => { state.notice = '' }, 4500)
+  const existing = state.notices.find(item => item.text === trimmed)
+  if (existing) dismissNotice(existing.id)
+  const id = ++noticeSeq
+  state.notices.push({ id, text: trimmed })
+  while (state.notices.length > 3) {
+    const oldest = state.notices[0]
+    if (oldest) dismissNotice(oldest.id)
+  }
+  const timer = window.setTimeout(() => dismissNotice(id), 4500)
+  noticeTimers.set(id, timer)
+  noticeTimer = window.setTimeout(() => {
+    if (!state.notices.length) state.notice = ''
+  }, 4600)
 }
 export function navigate(path: string) { window.location.hash = path }
 export function selectSession(id: string) { if (state.sessions.some(item => item.id === id)) state.sessionId = id; navigate(`/sessions/${state.sessionId}`) }

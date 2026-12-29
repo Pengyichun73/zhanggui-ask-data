@@ -82,14 +82,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="bi-chart">
-    <p class="bi-chart-caption">{{ column?.label }} · {{ column?.unit ? `单位：${column.unit}` : '单位未确认' }}<span v-if="column?.precision === 'approximate'"> · 近似值</span></p>
-    <div class="inline-actions wrap chart-controls" role="group" aria-label="图表显示方式">
-      <button type="button" class="button secondary" :aria-pressed="horizontal" @click="horizontal = !horizontal">{{ horizontal ? '横向条形' : '竖向柱状' }}</button>
-      <select v-model="order" aria-label="按数值排序">
-        <option value="original">原序</option><option value="asc">升序</option><option value="desc">降序</option>
-      </select>
-      <button type="button" class="button secondary" :aria-pressed="labels" @click="labels = !labels">数值标签</button>
-      <button type="button" class="button secondary" :disabled="loading || failed" @click="downloadChart">导出 PNG</button>
+    <div class="bi-chart-head">
+      <p class="bi-chart-caption">{{ column?.label }} · {{ column?.unit ? `单位：${column.unit}` : '单位未确认' }}<span v-if="column?.precision === 'approximate'"> · 近似值</span></p>
+      <div class="chart-capsule-bar" role="group" aria-label="图表显示方式">
+        <button type="button" class="capsule-item" :class="{ 'is-active': horizontal }" :aria-pressed="horizontal" @click="horizontal = !horizontal">{{ horizontal ? '横向条形' : '竖向柱状' }}</button>
+        <span class="capsule-sep" aria-hidden="true"></span>
+        <select v-model="order" class="capsule-select" aria-label="按数值排序">
+          <option value="original">原序</option><option value="asc">升序</option><option value="desc">降序</option>
+        </select>
+        <span class="capsule-sep" aria-hidden="true"></span>
+        <button type="button" class="capsule-item" :class="{ 'is-active': labels }" :aria-pressed="labels" @click="labels = !labels">数值标签</button>
+        <span class="capsule-sep" aria-hidden="true"></span>
+        <button type="button" class="capsule-item" :disabled="loading || failed" @click="downloadChart">导出 PNG</button>
+      </div>
     </div>
     <p v-if="exportError" role="alert">{{ exportError }}</p>
     <div class="bi-chart-stage" :aria-busy="loading">
@@ -101,6 +106,65 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
-.chart-controls { margin-block: 8px; }
-.chart-controls select, .chart-controls [aria-pressed="true"] { background: var(--color-surface); color: var(--color-primary); border: 1px solid var(--color-border-strong); border-radius: 8px; padding: 6px 10px; }
+.bi-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.bi-chart-head .bi-chart-caption {
+  margin: 0;
+}
+.chart-capsule-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  box-shadow: var(--rim-light);
+}
+.capsule-item,
+.capsule-select {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 5px 11px;
+  cursor: pointer;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile);
+}
+.capsule-item:hover:not(:disabled),
+.capsule-select:hover {
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-surface) 75%, transparent);
+}
+.capsule-item.is-active,
+.capsule-item[aria-pressed="true"] {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-shadow) 14%, transparent);
+}
+.capsule-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.capsule-select {
+  padding-right: 18px;
+  color: var(--color-text);
+}
+.capsule-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--color-border);
+  flex: none;
+}
 </style>

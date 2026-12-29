@@ -14,23 +14,42 @@ const INTERACTIVE_SELECTOR = [
   'a.gov-btn',
   'a.mcp-btn',
   'a.acct-btn',
+  'a.kb-btn',
+  'a.doc-btn',
+  'a.prop-btn',
+  'a.adm-btn',
+  'a.rec-btn',
+  'a.pg-btn',
+  'a.domain-btn',
+  'a.action-pill',
+  'a.subnav-link',
+  'a.skel-btn-outline',
+  '.v2-account-trigger',
   '.admin-segmented-tabs a',
 ].join(',')
 
 const IGNORED_SELECTOR = [
   '.catalog-resize-handle',
+  '.resize-handle',
   '.resize-handle-full',
+  '.gallery-thumb[data-unavailable]',
+  '.gallery-thumbnails button[data-unavailable]',
+  '.admin-segmented-tabs a[aria-current="page"]',
   '[data-no-tap-feedback]',
 ].join(',')
 
 const PULSE_DURATION_MS = 380
+const PULSE_DEBOUNCE_MS = 60
 
 function resolveInteractiveTarget(node: EventTarget | null): HTMLElement | null {
   if (!(node instanceof Element)) return null
+  if (node instanceof HTMLElement && node.isContentEditable) return null
+  if (node.closest('input, textarea, select')) return null
   const target = node.closest<HTMLElement>(INTERACTIVE_SELECTOR)
   if (!target || target.matches(IGNORED_SELECTOR)) return null
   if (target instanceof HTMLButtonElement && target.disabled) return null
   if (target.getAttribute('aria-disabled') === 'true') return null
+  if (target.getAttribute('aria-busy') === 'true' || target.closest('[aria-busy="true"]')) return null
   return target
 }
 
@@ -38,9 +57,15 @@ export function installButtonFeedback(root: Document = document): () => void {
   if (typeof window === 'undefined') return () => {}
 
   const timers = new WeakMap<HTMLElement, number>()
+  const lastTriggeredAt = new WeakMap<HTMLElement, number>()
 
   const triggerPulse = (target: HTMLElement, clientX?: number, clientY?: number) => {
     if (prefersReducedMotion()) return
+
+    const now = performance.now()
+    const previous = lastTriggeredAt.get(target)
+    if (previous !== undefined && now - previous < PULSE_DEBOUNCE_MS) return
+    lastTriggeredAt.set(target, now)
 
     const rect = target.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
@@ -49,9 +74,13 @@ export function installButtonFeedback(root: Document = document): () => void {
     const offsetY = typeof clientY === 'number' ? clientY - rect.top : rect.height / 2
     const clampedX = Math.max(0, Math.min(rect.width, offsetX))
     const clampedY = Math.max(0, Math.min(rect.height, offsetY))
+    const maxDx = Math.max(clampedX, rect.width - clampedX)
+    const maxDy = Math.max(clampedY, rect.height - clampedY)
+    const radius = Math.ceil(Math.hypot(maxDx, maxDy))
 
     target.style.setProperty('--tap-x', `${Math.round(clampedX)}px`)
     target.style.setProperty('--tap-y', `${Math.round(clampedY)}px`)
+    target.style.setProperty('--tap-r', `${radius}px`)
 
     const activeTimer = timers.get(target)
     if (activeTimer !== undefined) {
@@ -81,6 +110,7 @@ export function installButtonFeedback(root: Document = document): () => void {
     if (event.key !== 'Enter' && event.key !== ' ') return
     const target = resolveInteractiveTarget(event.target)
     if (!target) return
+    if (event.key === ' ' && target.tagName === 'A' && target.getAttribute('role') !== 'button') return
     triggerPulse(target)
   }
 

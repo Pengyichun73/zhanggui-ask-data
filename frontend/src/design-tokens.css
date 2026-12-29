@@ -53,13 +53,22 @@
   --color-link: var(--color-primary);
   --color-text: #09090b;
   --color-secondary: #3f3f46;
-  --color-text-muted: #71717a;
-  --color-placeholder: #71717a;
+  --color-text-muted: #5c6370;
+  --color-placeholder: #6b7280;
   --color-border: rgba(9, 9, 11, .08);
   --color-border-strong: #d4d4d8;
-  --color-muted: var(--color-secondary);
+  --color-muted: var(--color-text-muted);
   --color-surface-hover: var(--color-surface-subtle);
   --color-surface-glass: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  --color-header-glass: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  --color-table-header-glass: color-mix(in srgb, var(--color-table-header) 88%, transparent);
+  --color-overlay-glass: color-mix(in srgb, var(--color-surface-elevated) 92%, transparent);
+  --blur-header: 12px;
+  --blur-overlay: 8px;
+  --meter-low: var(--color-danger);
+  --meter-mid: var(--color-warning);
+  --meter-high: var(--color-success);
+  --meter-track: color-mix(in srgb, var(--color-border-strong) 44%, transparent);
   --color-diff-bg: var(--color-selected);
   --color-diff-border: var(--color-primary-border);
   --color-shadow: #09090b;
@@ -91,7 +100,7 @@
   --color-info: #1d4ed8;
   --color-info-bg: #eff6ff;
   --color-info-border: #bfdbfe;
-  --color-disabled: #71717a;
+  --color-disabled: #6b7280;
   --color-disabled-bg: #f4f5f7;
   --color-disabled-border: #d4d4d8;
   --color-scrim: rgba(9, 9, 11, .28);
@@ -216,4 +225,19 @@
   --r-md: var(--radius-control);
   --warning: var(--color-warning);
   --danger: var(--color-danger);
+  --dur-press: var(--duration-press);
+  --dur-micro: var(--duration-micro);
+  --dur-panel: var(--duration-panel);
+  --ease-spring: var(--ease-tactile);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --color-surface-glass: var(--color-surface);
+    --color-header-glass: var(--color-surface);
+    --color-table-header-glass: var(--color-table-header);
+    --color-overlay-glass: var(--color-surface-elevated);
+    --blur-header: 0px;
+    --blur-overlay: 0px;
+  }
 }

@@ -628,7 +628,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .prop-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -688,7 +688,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   padding: 6px 14px;
   border-radius: 7px;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .prop-tab:hover:not(.active) {
   color: var(--color-text);

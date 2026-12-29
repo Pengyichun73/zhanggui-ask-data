@@ -53,6 +53,10 @@ function formatPct(value: number | null): string {
   return value === null ? '未返回' : `${Math.round(value * 100)}%`
 }
 
+function meterTier(value: number): 'low' | 'mid' | 'high' {
+  return value < 0.4 ? 'low' : value < 0.8 ? 'mid' : 'high'
+}
+
 function resolveCitation(refNumber: number, assessment: EvidenceAssessment): Citation | undefined {
   const list = props.citations ?? []
   const sources = assessment.sources?.filter(source => source.number === refNumber)
@@ -138,7 +142,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
             :aria-label="`加权证据覆盖率 ${formatPct(group.assessment.weighted_coverage)}`"
           >
             <div
-              class="coverage-bar-fill"
+              :class="['coverage-bar-fill', `tier-${meterTier(group.assessment.weighted_coverage)}`]"
               :style="{ transform: `scaleX(${Math.min(1, Math.max(0, group.assessment.weighted_coverage))})` }"
             ></div>
           </div>
@@ -305,7 +309,7 @@ ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--color-
 .coverage-bar-track {
   height: 6px;
   border-radius: 999px;
-  background: var(--color-border);
+  background: var(--meter-track);
   overflow: hidden;
 }
 .coverage-bar-fill {
@@ -313,7 +317,13 @@ ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--color-
   width: 100%;
   transform-origin: left center;
   background: var(--color-primary);
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile);
+}
+.coverage-bar-fill.tier-low { background: var(--meter-low); }
+.coverage-bar-fill.tier-mid { background: var(--meter-mid); }
+.coverage-bar-fill.tier-high { background: var(--meter-high); }
+@media (prefers-reduced-motion: reduce) {
+  .coverage-bar-fill { transition: none; }
 }
 .coverage-table-scroll {
   overflow-x: auto;
@@ -336,7 +346,13 @@ ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--color-
   border-bottom: 1px solid var(--color-border);
 }
 .coverage-table th {
-  background: var(--color-surface-subtle);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-table-header-glass);
+  backdrop-filter: blur(var(--blur-overlay));
+  -webkit-backdrop-filter: blur(var(--blur-overlay));
+  box-shadow: inset 0 -1px 0 var(--color-border), var(--rim-light);
   color: var(--color-secondary);
   font-weight: 600;
   white-space: nowrap;
@@ -377,7 +393,7 @@ ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--color-
   color: var(--color-primary);
   border-color: var(--color-primary-border);
   background: var(--color-selected);
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .coverage-ref-pill.is-interactive:hover {
   background: var(--color-primary);

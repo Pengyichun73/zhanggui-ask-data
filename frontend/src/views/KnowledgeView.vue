@@ -638,7 +638,7 @@ function usePrompt(prompt: string) {
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .kb-btn-primary {
   background: var(--color-primary);
@@ -875,7 +875,7 @@ function usePrompt(prompt: string) {
   color: var(--color-secondary);
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .prompt-chip:hover:not(:disabled) {
   border-color: var(--color-primary-border);
@@ -941,7 +941,7 @@ function usePrompt(prompt: string) {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .filter-nav button:hover {
   background: var(--color-surface-subtle);
@@ -1210,7 +1210,7 @@ table.doc-table {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .action-pill:hover {
   background: var(--color-primary);

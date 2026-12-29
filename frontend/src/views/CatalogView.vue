@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppShell from '../layouts/AppShell.vue'
 import { catalogClient } from '../services/catalog'
 import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../features/catalog/catalog-query'
@@ -33,6 +33,26 @@ const props = defineProps<{ hashRoute: string }>()
 const workspace = ref<InstanceType<typeof AppShell>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
 const previewId = ref<string | null>(null)
+const dockPulse = ref(false)
+let dockPulseTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  () => selection.compareIds.join(','),
+  (next, prev) => {
+    if (!next || next === prev) return
+    dockPulse.value = false
+    if (dockPulseTimer) clearTimeout(dockPulseTimer)
+    requestAnimationFrame(() => {
+      dockPulse.value = true
+      dockPulseTimer = setTimeout(() => {
+        dockPulse.value = false
+      }, 260)
+    })
+  },
+)
+onBeforeUnmount(() => {
+  if (dockPulseTimer) clearTimeout(dockPulseTimer)
+})
 const modelLabels = ref<Record<string, string>>({})
 const gridDensity = ref<'comfortable' | 'compact'>('comfortable')
 
@@ -215,8 +235,12 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
               <div class="sk-line sk-title shimmer"></div>
               <div class="sk-line shimmer"></div>
               <div class="sk-line shimmer"></div>
+              <div class="sk-line sk-spec shimmer"></div>
             </div>
-            <div class="sk-footer shimmer"></div>
+            <div class="sk-footer">
+              <div class="sk-btn shimmer"></div>
+              <div class="sk-btn sk-btn-wide shimmer"></div>
+            </div>
           </div>
         </div>
 
@@ -291,9 +315,9 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
         </template>
 
         <Transition name="compare-dock">
-          <aside v-if="selection.compareIds.length" class="compare-dock" aria-label="已选对比型号">
+          <aside v-if="selection.compareIds.length" class="compare-dock" :class="{ 'is-pulsing': dockPulse }" aria-label="已选对比型号">
             <span class="dock-count">已选对比 {{ selection.compareIds.length }}/4</span>
-            <div class="dock-chips">
+            <TransitionGroup name="dock-chip" tag="div" class="dock-chips">
               <button
                 v-for="id in selection.compareIds"
                 :key="id"
@@ -305,7 +329,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
                 <span>{{ modelLabels[id] ?? id }}</span>
                 <span class="dock-chip-x" aria-hidden="true">×</span>
               </button>
-            </div>
+            </TransitionGroup>
             <div class="dock-actions">
               <button class="dock-clear" type="button" @click="selection.compareIds = []">清空</button>
               <a v-if="selection.compareIds.length >= 2" class="dock-primary" :href="comparisonHref()">立即对比 →</a>
@@ -436,7 +460,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   display: inline-flex;
   border: 1px solid var(--color-border-strong);
   border-radius: 8px;
-  overflow: hidden;
+  overflow: visible;
   background: var(--color-surface-subtle);
 }
 .density-switch button {
@@ -446,6 +470,17 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   font-size: 12px;
   color: var(--color-secondary);
   cursor: pointer;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
+}
+.density-switch button:first-child {
+  border-radius: 7px 0 0 7px;
+}
+.density-switch button:last-child {
+  border-radius: 0 7px 7px 0;
+}
+.density-switch button:hover:not(.active):not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 .density-switch button.active {
   background: var(--color-primary-hover);
@@ -485,13 +520,26 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  min-height: 368px;
 }
 .sk-stage { height: 176px; }
-.sk-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sk-body { padding: 15px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
 .sk-line { height: 12px; border-radius: 6px; }
 .sk-short { width: 42%; }
 .sk-title { height: 18px; width: 78%; }
-.sk-footer { height: 42px; margin-top: auto; border-top: 1px solid var(--color-surface-subtle); }
+.sk-spec { width: 64%; }
+.sk-footer {
+  min-height: 52px;
+  padding: 10px 14px 12px;
+  margin-top: auto;
+  border-top: 1px solid var(--color-surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sk-btn { height: 28px; width: 68px; border-radius: 8px; }
+.sk-btn-wide { width: 88px; }
 .shimmer {
   background: var(--skeleton-fill) 0 0 / 200% 100%;
   animation: var(--skeleton-motion);
@@ -555,6 +603,35 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   color: var(--color-text);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-floating), var(--rim-light);
+  transition: transform 0.24s var(--ease-panel), box-shadow 0.24s var(--ease-panel);
+}
+.compare-dock.is-pulsing {
+  transform: translateX(-50%) scale(1.024);
+  box-shadow: var(--shadow-floating), 0 0 0 2px color-mix(in srgb, var(--color-primary) 24%, transparent);
+}
+.dock-chip-enter-active,
+.dock-chip-leave-active {
+  transition: transform 0.22s var(--ease-panel), opacity 0.18s var(--ease-panel);
+}
+.dock-chip-move {
+  transition: transform 0.22s var(--ease-panel);
+}
+.dock-chip-enter-from,
+.dock-chip-leave-to {
+  opacity: 0;
+  transform: scale(0.84);
+}
+@media (prefers-reduced-motion: reduce) {
+  .compare-dock,
+  .compare-dock.is-pulsing,
+  .dock-chip-enter-active,
+  .dock-chip-leave-active,
+  .dock-chip-move {
+    transition: none;
+  }
+  .compare-dock.is-pulsing {
+    transform: translateX(-50%);
+  }
 }
 .dock-count {
   font-size: 12px;

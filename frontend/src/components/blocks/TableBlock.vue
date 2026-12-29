@@ -1,8 +1,33 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Block } from '../../types'
 
-const props = defineProps<{ selectedRow?: number; block: Extract<Block, { type: 'table' }> }>()
+const props = defineProps<{ selectedRow?: number; highlightKey?: number; block: Extract<Block, { type: 'table' }> }>()
+const pulsingRow = ref<number>()
+let pulseTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(
+  [() => props.selectedRow, () => props.highlightKey],
+  ([row]) => {
+    if (pulseTimer) clearTimeout(pulseTimer)
+    if (row === undefined) {
+      pulsingRow.value = undefined
+      return
+    }
+    pulsingRow.value = undefined
+    requestAnimationFrame(() => {
+      pulsingRow.value = row
+      pulseTimer = setTimeout(() => {
+        pulsingRow.value = undefined
+      }, 1250)
+    })
+  },
+)
+
+onBeforeUnmount(() => {
+  if (pulseTimer) clearTimeout(pulseTimer)
+})
+
 const numeric = computed(() => new Set(props.block.dataset?.columns
   .filter(column => column.dataType !== 'category').map(column => column.key)))
 function cell(block: Extract<Block, { type: 'table' }>, rowIndex: number, key: string): string {
@@ -22,8 +47,8 @@ function cell(block: Extract<Block, { type: 'table' }>, rowIndex: number, key: s
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(_, rowIndex) in block.rows" :key="rowIndex" :aria-current="rowIndex === selectedRow ? true : undefined">
-            <td v-for="column in block.columns" :key="column.key" :class="{ numeric: numeric.has(column.key) }">
+          <tr v-for="(_, rowIndex) in block.rows" :key="rowIndex" :aria-current="rowIndex === selectedRow ? true : undefined" :class="{ 'is-pulse-highlight': rowIndex === pulsingRow }">
+            <td v-for="column in block.columns" :key="column.key" :class="{ numeric: numeric.has(column.key) }" :title="cell(block, rowIndex, column.key).length > 24 ? cell(block, rowIndex, column.key) : undefined">
               {{ cell(block, rowIndex, column.key) }}
             </td>
           </tr>
@@ -37,5 +62,15 @@ function cell(block: Extract<Block, { type: 'table' }>, rowIndex: number, key: s
 
 <style scoped>
 tr[aria-current="true"] td { background: var(--color-selected); box-shadow: inset 0 -2px var(--color-primary); }
+tr[aria-current="true"] td:first-child { box-shadow: inset 3px 0 0 var(--color-primary), inset 0 -2px var(--color-primary); }
+tr.is-pulse-highlight td { animation: table-row-pulse 1.25s var(--ease-panel); }
 .bi-sticky-table { max-height: 360px; overflow: auto; border: 1px solid var(--color-border); border-radius: 8px; }
+@keyframes table-row-pulse {
+  0% { background: color-mix(in srgb, var(--color-primary) 28%, var(--color-selected)); }
+  45% { background: color-mix(in srgb, var(--color-primary) 18%, var(--color-selected)); }
+  100% { background: var(--color-selected); }
+}
+@media (prefers-reduced-motion: reduce) {
+  tr.is-pulse-highlight td { animation: none; }
+}
 </style>

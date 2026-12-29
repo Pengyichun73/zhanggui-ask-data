@@ -3,23 +3,27 @@ import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type { FigureAsset } from '../../types'
 import type { FigureLoadStatus } from '../../services/figures'
 import MotionModal from '../ui/MotionModal.vue'
+import Icon from '../Icon.vue'
 
 const props = defineProps<{ open: boolean; figure: FigureAsset | null; status: FigureLoadStatus; version: number }>()
 const emit = defineEmits<{ close: []; locate: []; retry: []; loaded: [version: number]; failed: [version: number] }>()
 const titleId = useId()
 const notice = ref('')
+const urlCopied = ref(false)
 const zoom = ref(100)
 const lastFigure = ref<FigureAsset | null>(props.figure)
 let alive = true
+let copyTimer: number | undefined
 const activeFigure = computed(() => props.figure ?? lastFigure.value)
 watch(() => props.figure, value => {
   if (value) {
     lastFigure.value = value
     zoom.value = 100
     notice.value = ''
+    urlCopied.value = false
   }
 })
-onBeforeUnmount(() => { alive = false })
+onBeforeUnmount(() => { alive = false; if (copyTimer) window.clearTimeout(copyTimer) })
 function imageVersion(event: Event) { return Number((event.currentTarget as HTMLImageElement).dataset.version) }
 function adjustZoom(delta: number) {
   zoom.value = Math.min(200, Math.max(75, zoom.value + delta))
@@ -29,7 +33,12 @@ async function copyUrl() {
   if (!url) return
   try {
     await navigator.clipboard.writeText(new URL(url, window.location.origin).href)
-    if (alive && activeFigure.value?.url === url) notice.value = '已复制图示链接。'
+    if (alive && activeFigure.value?.url === url) {
+      notice.value = '已复制图示链接。'
+      urlCopied.value = true
+      if (copyTimer) window.clearTimeout(copyTimer)
+      copyTimer = window.setTimeout(() => { urlCopied.value = false }, 1800)
+    }
   } catch {
     if (alive) notice.value = '复制失败，请从上方地址条手动复制。'
   }
@@ -66,7 +75,13 @@ async function copyUrl() {
         </div>
         <details v-if="status === 'ready'"><summary>查看图示链接</summary><div class="figure-url">{{ activeFigure.url }}</div></details>
         <p class="signature-note">图示仅限具有当前资料读取权限的会话访问。</p>
-        <footer><button type="button" :disabled="status !== 'ready'" @click="copyUrl">复制图示链接</button><button type="button" @click="emit('locate')">定位原手册</button></footer>
+        <footer>
+          <button type="button" :class="['copy-feedback-btn', { 'is-copied': urlCopied }]" :disabled="status !== 'ready'" @click="copyUrl">
+            <Icon :name="urlCopied ? 'check' : 'file-text'" :size="13" />
+            <span>{{ urlCopied ? '已复制链接' : '复制图示链接' }}</span>
+          </button>
+          <button type="button" @click="emit('locate')">定位原手册</button>
+        </footer>
         <p v-if="notice" class="signature-note" role="status">{{ notice }}</p>
       </section>
     </MotionModal>
@@ -74,7 +89,7 @@ async function copyUrl() {
 </template>
 
 <style scoped>
-.figure-lightbox-card { box-sizing: border-box; padding: 18px 20px; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface-elevated); color: var(--color-text); }
+.figure-lightbox-card { box-sizing: border-box; padding: 18px 20px; color: var(--color-text); }
 header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 header > div { min-width: 0; }
 .lightbox-head-tools { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -92,8 +107,10 @@ header p, .signature-note { margin: 6px 0 10px; color: var(--ink-muted); font-si
 .figure-degraded p { color: var(--ink-secondary); }
 .figure-url { max-height: 72px; overflow: auto; overscroll-behavior: contain; padding: 8px; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--r-md); color: var(--ink-secondary); font: 11px/1.5 var(--font-mono); word-break: break-all; user-select: text; }
 footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-button { padding: 6px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 140ms; }
+button { padding: 6px 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
+.copy-feedback-btn { display: inline-flex; align-items: center; gap: 5px; }
+.copy-feedback-btn.is-copied { background: var(--color-success-bg); border-color: var(--color-success-border); color: var(--color-success); }
 button:hover, button:focus-visible { border-color: var(--accent); }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 button:disabled { color: var(--ink-muted); cursor: not-allowed; }
 </style>

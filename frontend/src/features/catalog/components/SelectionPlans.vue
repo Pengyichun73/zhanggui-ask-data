@@ -48,7 +48,7 @@ async function create() {
 </script>
 <template><section class="section-card"><h2>本机选型方案</h2>
   <label class="plan-weight" v-for="item in requirements.filter(row => row.priority === 'preferred' && row.condition)" :key="item.text">
-    {{ item.text }} · 权重 {{ item.weight }}
+    <span>{{ item.text }} <span class="plan-weight-badge">权重 {{ item.weight }}</span></span>
     <input type="range" min="1" max="5" step="1" :value="item.weight" @input="weights[item.text] = Number(($event.target as HTMLInputElement).value)">
   </label>
   <SelectionRanking :requirements="requirements" :details="details" />
@@ -60,6 +60,17 @@ async function create() {
     <label>选定型号<AppSelect v-model="chosen" aria-label="选型方案中的型号" required :options="[{ value: '', label: '请选择', disabled: true }, ...details.map(item => ({ value: item.sku_id, label: `${item.brand} ${item.model_code}` }))]" /></label>
     <label>选择理由<textarea v-model="reason" maxlength="2000" required /></label>
     <ul v-if="requirements.length"><li v-for="(row,index) in requirements" :key="index">{{ {required:'必需',excluded:'排除',preferred:'偏好',review:'待核对'}[row.priority] }} · {{ row.text }}</li></ul>
-    <button class="btn-primary tactile" :disabled="!chosen || !purpose.trim() || !reason.trim()">{{ busy ? '核对资料中…' : '保存方案' }}</button>
-  </fieldset></form></details><p v-if="error" role="alert">{{ error }}</p>
+    <button
+      type="submit"
+      :class="['btn-primary', 'tactile', 'btn-loading-wrap', { 'is-loading': busy }]"
+      :disabled="!chosen || !purpose.trim() || !reason.trim()"
+      :aria-busy="busy || undefined"
+    >
+      <span class="btn-loading-label">保存方案</span>
+      <span v-if="busy" class="btn-loading-overlay" aria-hidden="true">
+        <span class="btn-spinner"></span>
+        <span>核对中…</span>
+      </span>
+    </button>
+  </fieldset></form></details><p v-if="error" class="form-error-hint" role="alert">{{ error }}</p>
 </section></template>

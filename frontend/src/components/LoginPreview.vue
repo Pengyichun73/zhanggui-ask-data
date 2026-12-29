@@ -241,8 +241,9 @@ onScopeDispose(() => {
   justify-content: space-between;
   padding: 28px 32px 24px;
   background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--color-primary) 7.5%, transparent), transparent 46%),
-    radial-gradient(color-mix(in srgb, var(--color-primary) 7.5%, transparent) 1px, transparent 1px) 0 0 / 20px 20px,
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 48%),
+    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--color-info) 7%, transparent), transparent 46%),
+    radial-gradient(color-mix(in srgb, var(--color-primary) 8%, transparent) 1px, transparent 1px) 0 0 / 20px 20px,
     var(--color-canvas);
   border-right: 1px solid var(--color-border);
 }
@@ -266,6 +267,7 @@ onScopeDispose(() => {
   height: 30px;
   border-radius: 8px;
   flex-shrink: 0;
+  box-shadow: var(--shadow-card);
 }
 .brand-name {
   font-size: 15.5px;
@@ -296,11 +298,18 @@ onScopeDispose(() => {
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease;
+  transition: border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .autoplay-btn:hover {
   border-color: var(--color-primary-border);
   color: var(--color-primary);
+}
+.autoplay-btn:active {
+  transform: scale(var(--press-scale-sm));
+}
+.autoplay-btn:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: 2px;
 }
 .autoplay-dot {
   width: 6px;
@@ -332,11 +341,12 @@ onScopeDispose(() => {
 
 .mini-workbench {
   background: var(--color-surface);
-  border: 1px solid color-mix(in srgb, var(--color-shadow) 11%, transparent);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  box-shadow: var(--shadow-card), var(--rim-light);
 }
 .mini-chrome {
   display: flex;
@@ -383,7 +393,7 @@ onScopeDispose(() => {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .mini-nav-btn:hover {
   background: var(--color-surface-subtle);
@@ -394,6 +404,13 @@ onScopeDispose(() => {
   border-color: var(--color-primary-border);
   color: var(--color-primary);
   font-weight: 600;
+}
+.mini-nav-btn:active {
+  transform: scale(var(--press-scale-sm));
+}
+.mini-nav-btn:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: 1px;
 }
 .mini-route {
   font-family: var(--font-mono);
@@ -427,7 +444,7 @@ onScopeDispose(() => {
   opacity: 0;
   transform: translateY(6px);
   pointer-events: none;
-  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity var(--duration-panel) var(--ease-panel), transform var(--duration-panel) var(--ease-panel);
 }
 .mini-scene.is-active {
   opacity: 1;
@@ -446,6 +463,7 @@ onScopeDispose(() => {
   font-size: 12px;
   line-height: 1.5;
   font-weight: 500;
+  box-shadow: var(--shadow-card);
 }
 .trace-compact {
   display: flex;
@@ -483,6 +501,7 @@ onScopeDispose(() => {
   background: var(--color-surface);
   display: grid;
   gap: 8px;
+  box-shadow: var(--shadow-card);
 }
 .mini-answer-head {
   display: flex;
@@ -650,10 +669,29 @@ onScopeDispose(() => {
   background: color-mix(in srgb, var(--color-surface) 78%, transparent);
   font-family: inherit;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition:
+    border-color var(--duration-release) var(--ease-tactile),
+    background-color var(--duration-release) var(--ease-tactile),
+    box-shadow var(--duration-release) var(--ease-tactile),
+    transform var(--duration-release) var(--ease-tactile);
 }
-.scene-tab:hover { background: var(--color-surface); border-color: var(--color-border-strong); }
-.scene-tab.is-active { background: var(--color-surface); border-color: var(--color-primary-border); }
+.scene-tab:hover {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card);
+}
+.scene-tab.is-active {
+  background: var(--color-surface);
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-card), var(--rim-light);
+}
+.scene-tab:active {
+  transform: scale(var(--press-scale-sm));
+}
+.scene-tab:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: 2px;
+}
 .scene-tab-num {
   display: block;
   font-family: var(--font-mono);
@@ -683,6 +721,17 @@ onScopeDispose(() => {
 .preview-foot {
   margin: 12px 0 0;
   font-size: 11px;
-  color: var(--color-secondary);
+  color: var(--color-text-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-scene {
+    transition: none;
+    transform: none;
+  }
+  .autoplay-btn:active,
+  .mini-nav-btn:active,
+  .scene-tab:active {
+    transform: none;
+  }
 }
 </style>

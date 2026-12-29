@@ -659,7 +659,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .acct-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -824,7 +824,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .side-nav-btn:hover {
   background: var(--color-surface-subtle);
@@ -956,7 +956,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
-  transition: transform 140ms ease;
+  transition: transform var(--duration-release) var(--ease-tactile);
 }
 .preset-dot:hover { transform: scale(1.1); }
 .preset-dot.active {

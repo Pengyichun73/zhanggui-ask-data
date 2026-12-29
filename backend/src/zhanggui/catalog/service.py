@@ -84,8 +84,16 @@ class CatalogService:
             has_source_url = bool(value.source_url and not value.source_document_sha256)
             is_description_excerpt = bool(value.source_excerpt and value.source_excerpt.strip()
                 and value.source_excerpt in (description or "") and not value.source_document_sha256 and not value.source_url)
+            source_conflict = bool(value.source_document_sha256 and not link)
             if value.quality == "known" and not (link or has_source_url or is_description_excerpt):
-                return CatalogService.specification(attribute, None)
+                missing = CatalogService.specification(attribute, None)
+                if source_conflict:
+                    missing.update({
+                        "evidence_origin": "blocked",
+                        "evidence_status": "blocked",
+                        "conflict_reason": "规格来源修订与当前商品已发布资料不一致或已失效",
+                    })
+                return missing
             try:
                 if is_description_excerpt and raw.get("quality") == "known":
                     raw_check = {**raw, "source_title": raw.get("source_title") or "商品目录简介",
@@ -99,7 +107,11 @@ class CatalogService:
             if checked.quality == "known" and actual is None:
                 return CatalogService.specification(attribute, None)
             evidence_origin = "unknown"
-            if checked.quality == "not_applicable":
+            conflict_reason = None
+            if source_conflict:
+                evidence_origin = "blocked"
+                conflict_reason = "规格来源修订与当前商品已发布资料不一致或已失效"
+            elif checked.quality == "not_applicable":
                 evidence_origin = "not_applicable"
             elif checked.quality == "known" and has_published_evidence:
                 evidence_origin = "published_document"
@@ -113,13 +125,14 @@ class CatalogService:
                 "description_excerpt": "contextual",
                 "not_applicable": "not_applicable",
                 "unknown": "missing",
+                "blocked": "blocked",
             }[evidence_origin]
-            data.update({"quality": checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and not isinstance(actual, str) and actual is not None else actual,
+            data.update({"quality": "unknown" if evidence_origin == "blocked" else checked.quality, "value": format(actual, "f") if attribute.value_type == "number" and not isinstance(actual, str) and actual is not None and evidence_origin != "blocked" else None,
                          "raw_value": checked.raw_value, "raw_unit": checked.raw_unit, "source_title": checked.source_title,
                          "source_url": checked.source_url, "source_excerpt": checked.source_excerpt,
                          "page_start": checked.page_start, "page_end": checked.page_end,
                          "evidence_origin": evidence_origin, "evidence_status": evidence_status,
-                         "evidence_preview_available": has_published_evidence})
+                         "evidence_preview_available": has_published_evidence, "conflict_reason": conflict_reason})
             if checked.quality == "known" and link:
                 data["source_document_sha256"] = link.source_document_sha256 or link.document_id
                 data["revision_short"] = link.revision_id[:12]

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/admin'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
+import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import Icon from '../components/Icon.vue'
 import { prepareOrderLookup } from '../platform'
 
@@ -15,6 +16,7 @@ const draft = ref(props.orderId ?? '')
 const exact = ref(props.orderId ?? '')
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
+const tableDensity = ref<'standard' | 'compact'>('standard')
 const notice = ref('')
 const copiedOrderId = ref('')
 let copyTimer: number | undefined
@@ -223,21 +225,23 @@ function restart() {
       <p>正在校验当前身份的只读台账权限范围。</p>
     </section>
 
-    <section v-else-if="admin && access.error.value" class="rec-panel state-panel state-danger" role="alert">
-      <h2>管理权限暂不可读</h2>
-      <p>{{ access.error.value.message }}</p>
-      <div class="state-actions">
+    <WorkbenchEmptyState
+      v-else-if="admin && access.error.value"
+      tone="error"
+      title="管理权限暂不可读"
+      :description="access.error.value.message"
+    >
         <button class="rec-btn" type="button" @click="access.refresh">重新读取权限</button>
-      </div>
-    </section>
+    </WorkbenchEmptyState>
 
-    <section v-else-if="!allowed" class="rec-panel state-panel">
-      <h2>{{ access.data.value?.enabled ? '当前身份没有此读取权限' : '管理后台尚未开放' }}</h2>
-      <p>登录身份不会自动获得管理权限，刷新权限前不会保留上一批记录。</p>
-      <div class="state-actions">
+    <WorkbenchEmptyState
+      v-else-if="!allowed"
+      tone="warning"
+      :title="access.data.value?.enabled ? '当前身份没有此读取权限' : '管理后台尚未开放'"
+      description="登录身份不会自动获得管理权限，刷新权限前不会保留上一批记录。"
+    >
         <button class="rec-btn" type="button" @click="access.refresh">重新读取权限</button>
-      </div>
-    </section>
+    </WorkbenchEmptyState>
 
     <template v-else>
       <details v-if="kind === 'users'" class="scope-note">
@@ -298,29 +302,47 @@ function restart() {
       <section v-if="page.loading.value" class="rec-skeleton" role="status" aria-label="正在读取记录">
         <div v-if="kind === 'orders'" class="skeleton-orders">
           <div v-for="n in 2" :key="n" class="rec-panel sk-order-card">
-            <div class="sk-line sk-w36"></div>
-            <div class="sk-line sk-w100 sk-bar"></div>
-            <div class="sk-line sk-w70"></div>
+            <div class="sk-order-head">
+              <span class="sk-line sk-w36"></span>
+              <span class="sk-line sk-w16"></span>
+            </div>
+            <div class="sk-order-progress">
+              <span v-for="s in 4" :key="s" class="sk-line sk-step"></span>
+            </div>
+            <div class="sk-order-lines">
+              <span class="sk-line sk-w70"></span>
+              <span class="sk-line sk-w56"></span>
+            </div>
           </div>
         </div>
-        <div v-else class="rec-panel sk-table">
-          <div v-for="n in 5" :key="n" class="sk-row">
-            <span class="sk-line sk-w24"></span>
-            <span class="sk-line sk-w36"></span>
-            <span class="sk-line sk-w20"></span>
-            <span class="sk-line sk-w16"></span>
-          </div>
+        <div v-else class="rec-panel sk-table-card">
+          <table class="records-table is-skeleton" :class="{ 'is-compact': tableDensity === 'compact' }">
+            <thead>
+              <tr>
+                <th v-for="c in 4" :key="c" scope="col"><span class="sk-line sk-head"></span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="n in 5" :key="n">
+                <td><span class="sk-line sk-w70"></span></td>
+                <td><span class="sk-line sk-w100"></span></td>
+                <td><span class="sk-line sk-w70"></span></td>
+                <td><span class="sk-line sk-w56"></span></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
-      <section v-else-if="page.error.value" class="rec-panel state-panel state-danger" role="alert">
-        <h2>记录暂不可读</h2>
-        <p>{{ page.error.value.message }}</p>
-        <div class="state-actions">
+      <WorkbenchEmptyState
+        v-else-if="page.error.value"
+        tone="error"
+        title="记录暂不可读"
+        :description="page.error.value.message"
+      >
           <button class="rec-btn" type="button" @click="page.refresh">重读本页</button>
           <button class="rec-btn" type="button" @click="restart">返回第一页</button>
-        </div>
-      </section>
+      </WorkbenchEmptyState>
 
       <template v-else-if="page.data.value">
         <div v-if="kind === 'orders' && orderGroups.length" class="orders-view">
@@ -356,8 +378,9 @@ function restart() {
               <header class="order-card-head">
                 <div class="order-head-left">
                   <span class="order-id-code">{{ group.id }}</span>
-                  <button type="button" class="rec-btn rec-btn-sm" @click="copyOrder(group.id)">
-                    {{ copiedOrderId === group.id ? '已复制编号' : '复制订单编号' }}
+                  <button type="button" :class="['rec-btn', 'rec-btn-sm', { 'is-copied': copiedOrderId === group.id }]" @click="copyOrder(group.id)">
+                    <Icon :name="copiedOrderId === group.id ? 'check' : 'file-text'" :size="12" />
+                    <span>{{ copiedOrderId === group.id ? '已复制编号' : '复制订单编号' }}</span>
                   </button>
                   <span class="muted-small mono">{{ group.items[0]?.values[5] ?? '时间未登记' }}</span>
                 </div>
@@ -444,7 +467,13 @@ function restart() {
         >
           <div class="table-card-head">
             <h2>{{ title }}明细</h2>
-            <span class="count-pill mono">第 {{ currentPageNumber }} 页 · {{ page.data.value.items.length }} 条</span>
+            <div class="table-head-controls">
+              <div class="density-switch" role="group" aria-label="表格行密度">
+                <button type="button" :class="{ active: tableDensity === 'standard' }" :aria-pressed="tableDensity === 'standard'" @click="tableDensity = 'standard'">标准</button>
+                <button type="button" :class="{ active: tableDensity === 'compact' }" :aria-pressed="tableDensity === 'compact'" @click="tableDensity = 'compact'">紧凑</button>
+              </div>
+              <span class="count-pill mono">第 {{ currentPageNumber }} 页 · {{ page.data.value.items.length }} 条</span>
+            </div>
           </div>
           <div
             class="table-scroll"
@@ -452,7 +481,7 @@ function restart() {
             role="region"
             :aria-label="`${title}，可横向滚动`"
           >
-            <table class="records-table">
+            <table class="records-table" :class="{ 'is-compact': tableDensity === 'compact' }">
               <thead>
                 <tr>
                   <th v-for="column in columns" :key="column" scope="col" :class="{ numeric: column === '数量' }">{{ column }}</th>
@@ -469,7 +498,7 @@ function restart() {
                     >
                       {{ cell }}
                     </span>
-                    <template v-else>{{ cell }}</template>
+                    <span v-else class="cell-ellipsis" :title="cell.length > 20 ? cell : undefined">{{ cell }}</span>
                   </td>
                   <td v-if="kind === 'products'">
                     <a class="action-pill" :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">
@@ -482,10 +511,12 @@ function restart() {
           </div>
         </section>
 
-        <section v-else class="rec-panel state-panel">
-          <h2>当前范围暂无记录</h2>
-          <p>{{ kind === 'orders' ? '可能尚未授权业务客户或没有匹配订单；不会自动读取默认演示客户。' : '可以调整完整编号条件或返回第一页。' }}</p>
-        </section>
+        <WorkbenchEmptyState
+          v-else
+          icon="list-checks"
+          title="当前范围暂无记录"
+          :description="kind === 'orders' ? '可能尚未授权业务客户或没有匹配订单；不会自动读取默认演示客户。' : '可以调整完整编号条件或返回第一页。'"
+        />
       </template>
 
       <footer class="rec-panel pagination-bar">
@@ -607,7 +638,7 @@ function restart() {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 
 .rec-btn:hover:not(:disabled) {
@@ -616,9 +647,8 @@ function restart() {
 }
 
 .rec-btn:focus-visible {
-  outline: none;
-  border-color: var(--rec-brand);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
 }
 
 .rec-btn-primary {
@@ -829,16 +859,32 @@ function restart() {
   display: grid;
   gap: 14px;
 }
-.sk-order-card,
-.sk-table {
+.sk-order-card {
+  min-height: 224px;
   padding: 18px 20px;
   display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.sk-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
-.sk-row {
-  display: flex;
-  gap: 14px;
-  padding: 6px 0;
+.sk-order-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 0;
+}
+.sk-order-lines {
+  display: grid;
+  gap: 10px;
+}
+.sk-table-card {
+  overflow-x: auto;
+  padding: 0;
 }
 .sk-line {
   height: 14px;
@@ -846,11 +892,15 @@ function restart() {
   background: var(--skeleton-fill) 0 0 / 200% 100%;
   animation: var(--skeleton-motion);
 }
-.sk-bar { height: 42px; }
+.sk-step { height: 32px; }
+.sk-head { display: inline-block; width: 64px; height: 12px; vertical-align: middle; }
+.records-table.is-skeleton .sk-line { display: inline-block; vertical-align: middle; }
+.records-table.is-compact.is-skeleton .sk-line { height: 12px; }
 .sk-w16 { width: 16%; }
 .sk-w20 { width: 20%; }
 .sk-w24 { width: 24%; }
 .sk-w36 { width: 36%; }
+.sk-w56 { width: 56%; }
 .sk-w70 { width: 70%; }
 .sk-w100 { width: 100%; }
 
@@ -1190,6 +1240,39 @@ function restart() {
   color: var(--rec-text);
 }
 
+.table-head-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.density-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--rec-border-strong);
+  background: var(--rec-surface);
+}
+
+.density-switch button {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rec-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile);
+}
+
+.density-switch button.active {
+  background: var(--rec-brand-soft);
+  color: var(--rec-brand);
+  font-weight: 600;
+}
+
 .table-scroll {
   width: 100%;
   overflow-x: auto;
@@ -1212,6 +1295,7 @@ function restart() {
   font-size: 12px;
   border-bottom: 1px solid var(--rec-border);
   white-space: nowrap;
+  transition: padding 0.16s var(--ease-panel);
 }
 
 .records-table tbody td {
@@ -1219,6 +1303,28 @@ function restart() {
   border-bottom: 1px solid var(--rec-border);
   vertical-align: middle;
   color: var(--rec-text);
+  transition: padding 0.16s var(--ease-panel);
+}
+
+.records-table.is-compact {
+  font-size: 12.5px;
+}
+
+.records-table.is-compact thead th {
+  padding: 7px 12px;
+}
+
+.records-table.is-compact tbody td {
+  padding: 6px 12px;
+}
+
+.cell-ellipsis {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .records-table tbody tr:last-child td {
@@ -1246,7 +1352,7 @@ function restart() {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 
 .action-pill:hover {

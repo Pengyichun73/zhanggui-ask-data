@@ -247,10 +247,15 @@ class KnowledgeExecutor:
         task_guidance = multi_goal_answer_guidance(query, scope, catalog, selected)
         assessment = assess(query, selected, scope.documents) if scope.status == "specific" else None
         if assessment:
-            if assessment.status in {"insufficient", "withheld"}:
-                await publish_progress({"step_id": "knowledge_answer", "step": "适用资料依据不足", "status": "success"})
+            if assessment.status in {"insufficient", "withheld", "conflict"}:
+                step = "资料存在冲突，暂停确定性回答" if assessment.status == "conflict" else "适用资料依据不足"
+                await publish_progress({"step_id": "knowledge_answer", "step": step, "status": "success"})
+                summary = assessment.summary()
                 return {"blocks": to_blocks("", []), "evidence_status": assessment.status,
-                        "evidence_assessment": assessment.summary()}
+                        "evidence_assessment": summary,
+                        "coverage_matrix": summary["coverage_matrix"],
+                        "missing_facts": summary["missing"],
+                        "evidence_conflicts": summary["conflicts"]}
             task_guidance += "\n" + assessment.guidance()
         answer_blocks, fallback = await self.answer_blocks(
             answer_query,
@@ -269,8 +274,18 @@ class KnowledgeExecutor:
                 await publish("content.completed" if index == 0 else "block.upsert", {
                     "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
         await publish_progress({"step_id": "knowledge_fallback" if fallback else "knowledge_answer", "step": "核对资料摘录" if fallback else "依据资料生成答复", "status": "success"})
+        evidence_fields = {}
+        if assessment:
+            summary = assessment.summary()
+            evidence_fields = {
+                "evidence_assessment": summary,
+                "coverage_matrix": summary["coverage_matrix"],
+                "missing_facts": summary["missing"],
+                "evidence_conflicts": summary["conflicts"],
+            }
         return {"blocks": blocks, "answer_kind": "extractive_fallback" if fallback else "model",
-                **({"evidence_status": assessment.status, "evidence_assessment": assessment.summary()} if assessment else {}),
+                **({"evidence_status": assessment.status} if assessment else {}),
+                **evidence_fields,
                 "knowledge_scope": {
             "status": scope.status, "revision_ids": scope.revision_ids,
         }}

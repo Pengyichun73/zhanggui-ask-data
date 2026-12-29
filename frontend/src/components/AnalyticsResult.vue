@@ -10,6 +10,7 @@ import AppSelect from './AppSelect.vue'
 
 const props = defineProps<{ table: Extract<Block, { type: 'table' }>; metrics: Extract<Block, { type: 'metric' }>[]; charts: Extract<Block, { type: 'chart' }>[] }>()
 const selectedRow = ref<number>()
+const highlightKey = ref(0)
 const showDetailsTable = ref(true)
 const selection = ref('')
 const message = ref('')
@@ -55,6 +56,7 @@ watch(() => props.charts, charts => {
 function showTable(index?: number) {
   selectedRow.value = index
   if (index !== undefined) {
+    highlightKey.value += 1
     showDetailsTable.value = true
     void nextTick(() => tableSection.value?.querySelector('tr[aria-current="true"]')?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
     return
@@ -116,7 +118,7 @@ function seriesLabel(block: Extract<Block, { type: 'chart' }>) {
     <p v-if="data.scope.limitSql" class="bi-notice">本次 SQL 包含行数限制，不能据此认定覆盖全部分组；导出仅包含已返回行。</p>
 
     <div v-show="showDetailsTable" :id="regionId" ref="tableSection" class="bi-result-body">
-      <TableBlock :selected-row="selectedRow" :block="displayTable" />
+      <TableBlock :selected-row="selectedRow" :highlight-key="highlightKey" :block="displayTable" />
     </div>
 
     <div class="bi-column-notes"><span v-for="column in columns" :key="column.key" class="muted small">{{ column.label }}：{{ column.unit ?? '单位未确认' }} · {{ column.precision === 'approximate' ? '近似值' : '原始精确数值' }}</span></div>

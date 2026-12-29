@@ -104,9 +104,9 @@ const emit = defineEmits<{
 .diff-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; background: var(--color-surface-subtle); border-top: 1px solid var(--color-border); }
 .review-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-secondary); cursor: pointer; }
 .diff-actions { display: flex; gap: 10px; }
-.btn-danger-outline { padding: 8px 14px; border: 1px solid var(--color-danger-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-danger); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro); }
+.btn-danger-outline { padding: 8px 14px; border: 1px solid var(--color-danger-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-danger); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
 .btn-danger-outline:hover:not(:disabled) { background: var(--color-danger-bg); border-color: var(--color-danger); }
-.btn-approve { padding: 8px 16px; border: 0; border-radius: var(--radius-control); background: var(--color-primary); color: var(--color-on-primary); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro); }
+.btn-approve { padding: 8px 16px; border: 0; border-radius: var(--radius-control); background: var(--color-primary); color: var(--color-on-primary); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
 .btn-approve:hover:not(:disabled) { background: var(--color-primary-hover); }
 .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

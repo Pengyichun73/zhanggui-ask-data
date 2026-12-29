@@ -51,7 +51,7 @@ _PROSE_THICKNESS_RE = re.compile(
 )
 _PROSE_WEIGHT_RE = re.compile(
     r"((?:自重|净重|裸重|单只重?量?|整机重?量?|重约|重量)\s*[:：约]?\s*\d[\d,]*(?:\.\d+)?\s*(?:kg|千克|公斤|g|克)"
-    r")(?:[，,、]\s*含[^，,。；;\n]{1,24}\d[\d,]*(?:\.\d+)?\s*(?:kg|千克|公斤|g|克))?",
+    r")",
     re.IGNORECASE,
 )
 _PROSE_MATERIAL_RE = re.compile(
@@ -64,6 +64,16 @@ def pre_extract_pairs(source_text: str) -> list[dict[str, str]]:
     """Stage 1: Deterministic KV + natural-language prose pre-extraction."""
     if not source_text:
         return []
+    # 商品简介可能被目录导入和模型上下文重复拼接。保留段落顺序，去除完全重复段落，
+    # 使摘录定位稳定，也避免同一属性被重复计入冲突候选。
+    paragraphs = []
+    seen_paragraphs = set()
+    for paragraph in re.split(r"\r?\n+", source_text):
+        normalized = re.sub(r"\s+", " ", paragraph).strip()
+        if normalized and normalized not in seen_paragraphs:
+            seen_paragraphs.add(normalized)
+            paragraphs.append(paragraph)
+    source_text = "\n".join(paragraphs)
     pairs: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
 
@@ -399,14 +409,31 @@ async def extract_and_normalize_sku_specs(
           ON val.attribute_id=attr.id AND val.sku_id=:sku
         WHERE attr.category_id=:category
     """), dict(sku=sku_id, category=row['category_id']))).mappings().all()
+    conflict_keys = {
+        item['canonical_key']
+        for item in result['items']
+        if any(other['canonical_key'] == item['canonical_key']
+               and other['normalized_value'] != item['normalized_value']
+               for other in result['items'])
+    }
     for item in result['items']:
         matches = [attr for attr in existing if attr['key'] == item['canonical_key'] or attr['label'] == item['display_label']]
         item['previous_value'] = matches[0]['raw_value'] if len(matches) == 1 else None
         if item['source_excerpt'] in (row['description'] or ''):
             item['source_url'] = None
-        item['review_required'] = len(matches) != 1 or item['source_excerpt'] not in (row['description'] or '') or any(
-            other['canonical_key'] == item['canonical_key'] and other['normalized_value'] != item['normalized_value']
-            for other in result['items'])
+        item['grounding_status'] = 'description_excerpt' if item['source_excerpt'] in (row['description'] or '') else 'document_candidate'
+        item['review_required'] = (
+            len(matches) != 1
+            or item['source_excerpt'] not in (row['description'] or '')
+            or item['canonical_key'] in conflict_keys
+        )
+        item['review_reason'] = (
+            '同一属性存在互相冲突的候选值' if item['canonical_key'] in conflict_keys
+            else '属性未能唯一映射到当前类目字典' if len(matches) != 1
+            else '来源摘录不是当前商品简介，需核对资料关联和发布状态'
+            if item['source_excerpt'] not in (row['description'] or '')
+            else None
+        )
     return {
         "found": True,
         "sku_id": sku_id,

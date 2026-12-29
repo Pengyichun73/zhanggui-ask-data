@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Block, Citation } from '../../types'
 import { citationKey, citationSegments, type CitationSegment } from '../../services/citations'
+import { parseProseBlocks } from '../../services/prose'
 import InlineCitation from './InlineCitation.vue'
+import CodeBlock from './CodeBlock.vue'
 import { createTextReveal } from '../../services/text-reveal'
 
 const props = defineProps<{ block: Extract<Block, { type: 'text' }>; citations?: Citation[]; selectedCitationId?: string; selectedCitationKey?: string; streaming?: boolean; displayFrozen?: boolean }>()
@@ -39,11 +41,52 @@ const segments = computed(() => {
   }
   return visible
 })
+const proseBlocks = computed(() => parseProseBlocks(segments.value))
 function selected(citation: Citation) {
   return props.selectedCitationKey ? props.selectedCitationKey === citationKey(citation) : props.selectedCitationId === citation.id
 }
 </script>
 
 <template>
-  <div :class="['answer-text', { 'is-streaming-text': streaming && block.deliveryState === 'streaming' && !displayFrozen }]" :aria-busy="streaming && block.deliveryState === 'streaming' && !displayFrozen ? true : undefined"><template v-for="segment in segments" :key="segment.offset"><InlineCitation v-if="segment.citation && segment.number" :citation="segment.citation" :number="segment.number" :selected="selected(segment.citation)" @citation="$emit('citation', $event)" /><template v-else>{{ segment.text }}</template></template></div>
+  <div :class="['answer-text', 'answer-prose', { 'is-streaming-text': streaming && block.deliveryState === 'streaming' && !displayFrozen }]" :aria-busy="streaming && block.deliveryState === 'streaming' && !displayFrozen ? true : undefined">
+    <template v-for="item in proseBlocks" :key="item.key">
+      <component :is="item.level === 1 ? 'h2' : item.level === 2 ? 'h3' : 'h4'" v-if="item.kind === 'heading'" :class="['prose-heading', `prose-h${item.level}`]">
+        <template v-for="tok in item.tokens" :key="tok.key">
+          <InlineCitation v-if="tok.kind === 'citation' && tok.segment.citation && tok.segment.number" :citation="tok.segment.citation" :number="tok.segment.number" :selected="selected(tok.segment.citation)" @citation="$emit('citation', $event)" />
+          <code v-else-if="tok.kind === 'code'" class="prose-inline-code">{{ tok.text }}</code>
+          <strong v-else-if="tok.kind === 'strong'">{{ tok.text }}</strong>
+          <template v-else>{{ tok.kind === 'citation' ? tok.segment.text : tok.text }}</template>
+        </template>
+      </component>
+      <CodeBlock v-else-if="item.kind === 'code'" :code="item.code" :language="item.language" />
+      <blockquote v-else-if="item.kind === 'blockquote'" class="prose-quote">
+        <p v-for="(lineTokens, lineIdx) in item.lines" :key="`${item.key}-${lineIdx}`">
+          <template v-for="tok in lineTokens" :key="tok.key">
+            <InlineCitation v-if="tok.kind === 'citation' && tok.segment.citation && tok.segment.number" :citation="tok.segment.citation" :number="tok.segment.number" :selected="selected(tok.segment.citation)" @citation="$emit('citation', $event)" />
+            <code v-else-if="tok.kind === 'code'" class="prose-inline-code">{{ tok.text }}</code>
+            <strong v-else-if="tok.kind === 'strong'">{{ tok.text }}</strong>
+            <template v-else>{{ tok.kind === 'citation' ? tok.segment.text : tok.text }}</template>
+          </template>
+        </p>
+      </blockquote>
+      <component :is="item.ordered ? 'ol' : 'ul'" v-else-if="item.kind === 'list'" :class="['prose-list', item.ordered ? 'is-ordered' : 'is-unordered']">
+        <li v-for="(liTokens, liIdx) in item.items" :key="`${item.key}-${liIdx}`">
+          <template v-for="tok in liTokens" :key="tok.key">
+            <InlineCitation v-if="tok.kind === 'citation' && tok.segment.citation && tok.segment.number" :citation="tok.segment.citation" :number="tok.segment.number" :selected="selected(tok.segment.citation)" @citation="$emit('citation', $event)" />
+            <code v-else-if="tok.kind === 'code'" class="prose-inline-code">{{ tok.text }}</code>
+            <strong v-else-if="tok.kind === 'strong'">{{ tok.text }}</strong>
+            <template v-else>{{ tok.kind === 'citation' ? tok.segment.text : tok.text }}</template>
+          </template>
+        </li>
+      </component>
+      <p v-else class="prose-p">
+        <template v-for="tok in item.tokens" :key="tok.key">
+          <InlineCitation v-if="tok.kind === 'citation' && tok.segment.citation && tok.segment.number" :citation="tok.segment.citation" :number="tok.segment.number" :selected="selected(tok.segment.citation)" @citation="$emit('citation', $event)" />
+          <code v-else-if="tok.kind === 'code'" class="prose-inline-code">{{ tok.text }}</code>
+          <strong v-else-if="tok.kind === 'strong'">{{ tok.text }}</strong>
+          <template v-else>{{ tok.kind === 'citation' ? tok.segment.text : tok.text }}</template>
+        </template>
+      </p>
+    </template>
+  </div>
 </template>

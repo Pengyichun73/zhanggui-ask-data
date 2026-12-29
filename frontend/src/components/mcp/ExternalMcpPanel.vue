@@ -303,8 +303,7 @@ onMounted(() => void loadServers())
 .ext-card-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-text); }
 .ext-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.5; }
 .ext-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ext-btn { padding: 7px 13px; border-radius: var(--radius-control); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 140ms var(--ease-micro), border-color 140ms var(--ease-micro), transform 110ms var(--ease-micro); }
-.ext-btn:active:not(:disabled) { transform: scale(var(--press-scale)); }
+.ext-btn { padding: 7px 13px; border-radius: var(--radius-control); border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
 .ext-btn:hover:not(:disabled) { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
 .ext-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ext-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }

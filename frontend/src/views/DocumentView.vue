@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createSession, navigate, prepare } from '../platform'
 import { knowledgePipelineStages, knowledgeStatusDescription, knowledgeStatusLabel } from '../services/knowledge'
 import { useKnowledgeDocument } from '../composables/useKnowledge'
@@ -13,10 +13,124 @@ const doc = computed(() => read.data.value)
 const libraryRoute = computed(() => auth.user?.permissions.includes('knowledge.manage') ? '/admin/knowledge' : '/catalog')
 
 const copiedTarget = ref<'citation' | 'sha' | ''>('')
+const shellRef = ref<HTMLElement | null>(null)
+const hitRef = ref<HTMLElement | null>(null)
+const readProgress = ref(0)
+const activeSection = ref('doc-overview')
+const hitPulsing = ref(false)
 let copyTimer: number | undefined
+let hitPulseTimer: number | undefined
+let scrollRaf: number | undefined
+let scrollTarget: HTMLElement | Window | null = null
+
+const outlineSections = computed(() => {
+  if (!doc.value) return []
+  const items: { id: string; label: string; badge?: string }[] = []
+  if (props.page) items.push({ id: 'doc-hit', label: '来源摘录定位', badge: `P${props.page}` })
+  items.push({ id: 'doc-overview', label: '文档概览' })
+  items.push({ id: 'doc-revisions', label: '处理版本记录', badge: String(doc.value.revisions.length) })
+  items.push({ id: 'doc-sources', label: '来源引用摘要', badge: String(doc.value.sources.length) })
+  items.push({ id: 'doc-advanced', label: '关联与维护' })
+  return items
+})
+
+function resolveScrollTarget(el: HTMLElement | null): HTMLElement | Window {
+  let current = el?.parentElement ?? null
+  while (current) {
+    const style = window.getComputedStyle(current)
+    if (/(auto|scroll)/.test(style.overflowY)) return current
+    current = current.parentElement
+  }
+  return window
+}
+
+function updateReadingState() {
+  if (!doc.value || !shellRef.value) {
+    readProgress.value = 0
+    return
+  }
+  const target = scrollTarget ?? resolveScrollTarget(shellRef.value)
+  let scrollTop = 0
+  let maxScroll = 0
+  let containerTop = 0
+  if (target === window) {
+    scrollTop = window.scrollY || document.documentElement.scrollTop
+    maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+    containerTop = 0
+  } else {
+    const container = target as HTMLElement
+    scrollTop = container.scrollTop
+    maxScroll = Math.max(0, container.scrollHeight - container.clientHeight)
+    containerTop = container.getBoundingClientRect().top
+  }
+  readProgress.value = maxScroll > 4 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0
+
+  const sections = outlineSections.value
+  if (!sections.length) return
+  let currentId = sections[0]!.id
+  for (const item of sections) {
+    const sectionEl = shellRef.value.querySelector<HTMLElement>(`#${item.id}`)
+    if (!sectionEl) continue
+    if (sectionEl.getBoundingClientRect().top - containerTop <= 128) {
+      currentId = item.id
+    }
+  }
+  activeSection.value = currentId
+}
+
+function scheduleReadingUpdate() {
+  if (scrollRaf !== undefined) return
+  scrollRaf = window.requestAnimationFrame(() => {
+    scrollRaf = undefined
+    updateReadingState()
+  })
+}
+
+function scrollToSection(id: string) {
+  const sectionEl = shellRef.value?.querySelector<HTMLElement>(`#${id}`)
+  if (!sectionEl) return
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  sectionEl.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+  activeSection.value = id
+}
+
+async function triggerHitPulse() {
+  if (!props.page || !doc.value) return
+  hitPulsing.value = false
+  await nextTick()
+  if (hitRef.value) {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    hitRef.value.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' })
+  }
+  hitPulsing.value = true
+  if (hitPulseTimer !== undefined) window.clearTimeout(hitPulseTimer)
+  hitPulseTimer = window.setTimeout(() => { hitPulsing.value = false }, 1550)
+}
+
+onMounted(() => {
+  scrollTarget = resolveScrollTarget(shellRef.value)
+  scrollTarget.addEventListener('scroll', scheduleReadingUpdate, { passive: true })
+  window.addEventListener('resize', scheduleReadingUpdate, { passive: true })
+  void nextTick(() => updateReadingState())
+})
+
+watch(
+  () => [props.documentId, props.page, props.citation?.text, doc.value?.id] as const,
+  () => {
+    void nextTick(() => {
+      updateReadingState()
+      if (props.page && doc.value) void triggerHitPulse()
+    })
+  },
+  { immediate: true },
+)
 
 onBeforeUnmount(() => {
   if (copyTimer !== undefined) window.clearTimeout(copyTimer)
+  if (hitPulseTimer !== undefined) window.clearTimeout(hitPulseTimer)
+  if (scrollRaf !== undefined) window.cancelAnimationFrame(scrollRaf)
+  scrollTarget?.removeEventListener('scroll', scheduleReadingUpdate)
+  window.removeEventListener('resize', scheduleReadingUpdate)
 })
 
 function copyText(value: string, target: 'citation' | 'sha') {
@@ -139,7 +253,10 @@ const progressPercent = computed(() => {
 </script>
 
 <template>
-  <section class="page-view doc-shell">
+  <section ref="shellRef" class="page-view doc-shell">
+    <div v-if="doc" class="doc-read-progress" aria-hidden="true">
+      <span class="doc-read-progress-fill" :style="{ transform: `scaleX(${readProgress})` }"></span>
+    </div>
     <div class="breadcrumb-row">
       <div class="breadcrumb-left">
         <button class="doc-btn" type="button" @click="navigate(libraryRoute)">
@@ -151,8 +268,9 @@ const progressPercent = computed(() => {
       </div>
       <div class="breadcrumb-right">
         <span v-if="doc" class="muted-note">最近更新：{{ formatTime(doc.updated_at) }}</span>
-        <button v-if="doc" type="button" class="doc-btn doc-btn-sm" @click="copyCitationLink">
-          {{ copiedTarget === 'citation' ? '已复制链接' : '复制文档定位' }}
+        <button v-if="doc" type="button" :class="['doc-btn', 'doc-btn-sm', { 'is-copied': copiedTarget === 'citation' }]" @click="copyCitationLink">
+          <Icon :name="copiedTarget === 'citation' ? 'check' : 'file-text'" :size="12" />
+          <span>{{ copiedTarget === 'citation' ? '已复制链接' : '复制文档定位' }}</span>
         </button>
       </div>
     </div>
@@ -208,7 +326,7 @@ const progressPercent = computed(() => {
     </section>
 
     <template v-else-if="doc">
-      <div v-if="page" class="doc-page-hit" role="status">
+      <div v-if="page" id="doc-hit" ref="hitRef" :class="['doc-page-hit', { 'is-hit-pulse': hitPulsing }]" role="status">
         <div class="doc-page-hit-main">
           <span class="hit-badge">第 {{ page }} 页</span>
           <strong>命中来源定位：物理第 {{ page }} 页</strong>
@@ -218,12 +336,13 @@ const progressPercent = computed(() => {
           </blockquote>
           <span class="doc-page-hit-desc">由 AI 问答引用溯源进入，请结合下方已发布版本与内容指纹核对条款原文。</span>
         </div>
-        <button type="button" class="doc-btn doc-btn-sm" @click="copyCitationLink">
-          {{ copiedTarget === 'citation' ? '已复制定位' : '复制溯源定位' }}
+        <button type="button" :class="['doc-btn', 'doc-btn-sm', { 'is-copied': copiedTarget === 'citation' }]" @click="copyCitationLink">
+          <Icon :name="copiedTarget === 'citation' ? 'check' : 'file-text'" :size="12" />
+          <span>{{ copiedTarget === 'citation' ? '已复制定位' : '复制溯源定位' }}</span>
         </button>
       </div>
 
-      <section :class="['doc-panel', 'doc-header-panel', `accent-${statusBadgeTone(doc.status)}`]">
+      <section id="doc-overview" :class="['doc-panel', 'doc-header-panel', `accent-${statusBadgeTone(doc.status)}`]">
         <div class="doc-header-top">
           <div class="doc-header-info">
             <span class="doc-eyebrow">
@@ -326,6 +445,24 @@ const progressPercent = computed(() => {
 
       <div class="doc-detail-grid">
         <aside class="doc-panel doc-meta-sidebar" aria-label="文档概览与索引状态">
+          <nav v-if="outlineSections.length" class="doc-outline" aria-label="文档章节大纲">
+            <div class="doc-outline-head">
+              <span>章节大纲</span>
+              <span class="doc-outline-pct">{{ Math.round(readProgress * 100) }}%</span>
+            </div>
+            <button
+              v-for="item in outlineSections"
+              :key="item.id"
+              type="button"
+              :class="['doc-outline-link', { 'is-active': activeSection === item.id }]"
+              :aria-current="activeSection === item.id ? 'location' : undefined"
+              @click="scrollToSection(item.id)"
+            >
+              <span class="doc-outline-label">{{ item.label }}</span>
+              <span v-if="item.badge" class="doc-outline-badge">{{ item.badge }}</span>
+            </button>
+          </nav>
+
           <h2 class="sidebar-title">文档概览与索引状态</h2>
 
           <div class="pipeline-box" aria-label="入库管线阶段">
@@ -369,8 +506,9 @@ const progressPercent = computed(() => {
               <dt>内容指纹 (SHA-256)</dt>
               <dd>
                 <span class="mono-text" :title="doc.sha256">{{ shortHash(doc.sha256) }}</span>
-                <button v-if="doc.sha256" type="button" class="doc-btn doc-btn-ghost doc-btn-sm" @click="copySha">
-                  {{ copiedTarget === 'sha' ? '已复制' : '复制' }}
+                <button v-if="doc.sha256" type="button" :class="['doc-btn', 'doc-btn-ghost', 'doc-btn-sm', { 'is-copied': copiedTarget === 'sha' }]" @click="copySha">
+                  <Icon :name="copiedTarget === 'sha' ? 'check' : 'file-text'" :size="12" />
+                  <span>{{ copiedTarget === 'sha' ? '已复制' : '复制' }}</span>
                 </button>
               </dd>
             </div>
@@ -393,7 +531,7 @@ const progressPercent = computed(() => {
         </aside>
 
         <div class="doc-detail-main">
-          <section class="doc-panel doc-table-card">
+          <section id="doc-revisions" class="doc-panel doc-table-card">
             <div class="doc-section-heading">
               <h2>
                 <span>处理版本记录</span>
@@ -436,7 +574,7 @@ const progressPercent = computed(() => {
             </div>
           </section>
 
-          <section class="doc-panel doc-table-card">
+          <section id="doc-sources" class="doc-panel doc-table-card">
             <div class="doc-section-heading">
               <h2>
                 <span>来源引用摘要</span>
@@ -473,7 +611,7 @@ const progressPercent = computed(() => {
             </div>
           </section>
 
-          <details class="document-advanced"><summary>关联及适用范围 / 高级维护</summary><p>日常阅读无需使用维护工具。资料补充、勘误、替代与恢复保留原有预览及确认步骤。</p><KnowledgeManagement :key="documentId" :document-id="documentId" /></details>
+          <details id="doc-advanced" class="document-advanced"><summary>关联及适用范围 / 高级维护</summary><p>日常阅读无需使用维护工具。资料补充、勘误、替代与恢复保留原有预览及确认步骤。</p><KnowledgeManagement :key="documentId" :document-id="documentId" /></details>
         </div>
       </div>
     </template>
@@ -487,6 +625,34 @@ const progressPercent = computed(() => {
   margin: 0 auto;
   display: grid;
   gap: 16px;
+}
+
+.doc-read-progress {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  height: 3px;
+  margin: -16px 0 -8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-border) 70%, transparent);
+  overflow: hidden;
+  pointer-events: none;
+}
+.doc-read-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-primary);
+  transform-origin: left;
+  transition: transform 120ms linear;
+}
+
+#doc-hit,
+#doc-overview,
+#doc-revisions,
+#doc-sources,
+#doc-advanced {
+  scroll-margin-top: 20px;
 }
 
 .doc-panel {
@@ -511,7 +677,7 @@ const progressPercent = computed(() => {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .doc-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -662,8 +828,37 @@ const progressPercent = computed(() => {
 .sk-w100 { width: 100%; }
 
 /* 命中页码定位条 */
-.doc-page-hit mark { background: var(--color-selected); color: var(--color-text); overflow-wrap: anywhere; }
-.doc-page-hit blockquote { margin: 0; max-height: 12rem; overflow: auto; }
+.doc-page-hit mark { background: color-mix(in srgb, var(--color-primary) 16%, transparent); color: var(--color-text); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; transition: background-color 400ms var(--ease-panel); }
+.doc-page-hit blockquote { margin: 4px 0 0; width: 100%; max-height: 12rem; overflow: auto; padding: 10px 14px; border-left: 3px solid var(--color-primary); border-radius: 0 var(--radius-small) var(--radius-small) 0; background: var(--color-surface); color: var(--color-text); line-height: 1.65; transition: box-shadow 400ms var(--ease-panel), background-color 400ms var(--ease-panel); }
+.doc-page-hit blockquote small { display: block; margin-top: 6px; color: var(--color-warning); font-size: 11.5px; }
+@keyframes doc-hit-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-primary) 36%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 22%, var(--color-surface));
+  }
+  35% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-primary) 14%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    background: var(--color-selected);
+  }
+}
+@keyframes doc-mark-pulse {
+  0%, 30% {
+    background: color-mix(in srgb, var(--color-primary) 34%, transparent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  }
+}
+.doc-page-hit.is-hit-pulse {
+  animation: doc-hit-pulse 1.5s var(--ease-panel) forwards;
+}
+.doc-page-hit.is-hit-pulse mark {
+  animation: doc-mark-pulse 1.5s var(--ease-panel) forwards;
+}
 .doc-page-hit {
   padding: 12px 16px;
   background: var(--color-selected);
@@ -693,7 +888,7 @@ const progressPercent = computed(() => {
   font-weight: 700;
 }
 .doc-page-hit strong {
-  color: var(--color-info);
+  color: var(--color-text);
   font-weight: 600;
 }
 .doc-page-hit-desc {
@@ -868,6 +1063,73 @@ const progressPercent = computed(() => {
   gap: 16px;
   position: sticky;
   top: 16px;
+  background: var(--color-sidebar);
+  box-shadow: var(--rim-light);
+}
+.doc-outline {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.doc-outline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+  margin-bottom: 4px;
+}
+.doc-outline-pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-primary);
+}
+.doc-outline-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--color-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile);
+}
+.doc-outline-link:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+.doc-outline-link.is-active {
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.doc-outline-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-outline-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-canvas);
+  color: var(--color-muted);
+}
+.doc-outline-link.is-active .doc-outline-badge {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-primary);
 }
 .sidebar-title {
   margin: 0;
@@ -997,8 +1259,13 @@ const progressPercent = computed(() => {
 }
 .mono-text {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-code-bg);
+  color: var(--color-text);
 }
 
 /* 右侧记录表 */
@@ -1052,9 +1319,15 @@ const progressPercent = computed(() => {
   font-size: 13px;
 }
 .doc-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   text-align: left;
   padding: 10px 12px;
-  background: var(--color-canvas);
+  background: var(--color-table-header-glass);
+  backdrop-filter: blur(var(--blur-overlay));
+  -webkit-backdrop-filter: blur(var(--blur-overlay));
+  box-shadow: inset 0 -1px 0 var(--color-border), var(--rim-light);
   color: var(--color-secondary);
   font-weight: 600;
   font-size: 12px;
@@ -1150,6 +1423,17 @@ const progressPercent = computed(() => {
 @media (max-width: 560px) {
   .doc-kpi-row {
     grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-read-progress-fill,
+  .doc-page-hit mark,
+  .doc-page-hit blockquote {
+    transition: none;
+  }
+  .doc-page-hit.is-hit-pulse,
+  .doc-page-hit.is-hit-pulse mark {
+    animation: none;
   }
 }
 </style>

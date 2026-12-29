@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { domAnimation, LazyMotion } from 'motion-v'
+import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion-v'
 import CitationPager from './components/CitationPager.vue'
 import type { Citation, Message, Run } from './types'
-import { openSearchSession, activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
+import { dismissNotice, openSearchSession, activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
+import { motionSprings } from './services/motion'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
 import { runViewTransition } from './services/view-transition'
@@ -551,11 +552,27 @@ function showContext() {
         </div>
       </section>
     </MotionModal>
-    <Transition name="toast">
-      <div v-if="state.notice" :class="['toast', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]" role="status" aria-live="polite">
-        {{ state.notice }}
-      </div>
-    </Transition>
+    <div
+      :class="['toast-stack', { 'toast-workspace': catalogMode, 'toast-reference': !catalogMode && panelOpen && !overlayMode }]"
+      role="status"
+      aria-live="polite"
+    >
+      <AnimatePresence>
+        <m.div
+          v-for="item in state.notices"
+          :key="item.id"
+          layout
+          :initial="{ opacity: 0, y: 14, scale: 0.96 }"
+          :animate="{ opacity: 1, y: 0, scale: 1 }"
+          :exit="{ opacity: 0, y: 8, scale: 0.96 }"
+          :transition="motionSprings.snappy"
+          class="toast-item"
+        >
+          <span class="toast-text">{{ item.text }}</span>
+          <button type="button" class="toast-close" aria-label="关闭通知" @click="dismissNotice(item.id)">×</button>
+        </m.div>
+      </AnimatePresence>
+    </div>
   </LazyMotion>
 </template>
 

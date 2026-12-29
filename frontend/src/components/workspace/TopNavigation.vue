@@ -13,6 +13,7 @@ import { administrationLinks, catalogRoute } from '../../services/navigation'
 import { catalogEnabled } from '../../features/catalog/features'
 import { auth, logout } from '../../services/auth'
 import { claimOverlay, releaseOverlay } from '../../services/overlays'
+import { useSlidingIndicator } from '../../services/sliding-indicator'
 
 const props = withDefaults(defineProps<{ opened?: boolean; modal?: boolean; assistantAvailable?: boolean }>(), {
   opened: false,
@@ -22,6 +23,7 @@ const props = withDefaults(defineProps<{ opened?: boolean; modal?: boolean; assi
 defineEmits<{ toggle: [event: MouseEvent] }>()
 
 const root = ref<HTMLElement>()
+const navCenter = ref<HTMLElement>()
 const selectionOpen = ref(false)
 const accountOpen = ref(false)
 const selectionBtn = ref<HTMLButtonElement>()
@@ -59,6 +61,12 @@ const activeGroup = computed(() => {
   if (path.startsWith('/catalog')) return 'catalog'
   return ''
 })
+
+const navIndicator = useSlidingIndicator(
+  navCenter,
+  ':scope > a[aria-current="page"], :scope > .v2-nav-dropdown.is-active > .v2-nav-dropdown-trigger',
+  [currentPath, activeGroup, selectionTotal],
+)
 
 function isPathActive(target: string) {
   const path = currentPath.value
@@ -209,7 +217,13 @@ watch(() => props.modal, value => {
       </div>
 
       <!-- Center: 6 Domain-Grouped Primary Items (Zero Wrap on >= 1024px) -->
-      <nav class="v2-nav-center" aria-label="主导航">
+      <nav ref="navCenter" class="v2-nav-center has-sliding-indicator" aria-label="主导航">
+        <span
+          class="sliding-indicator v2-nav-indicator"
+          :class="{ 'is-animated': navIndicator.animated.value }"
+          :style="navIndicator.style.value"
+          aria-hidden="true"
+        ></span>
         <a
           v-if="catalogEnabled"
           :class="['v2-nav-item', 'tactile', { 'is-active': activeGroup === 'catalog' }]"
@@ -460,6 +474,7 @@ watch(() => props.modal, value => {
 }
 
 .v2-nav-center {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -467,6 +482,29 @@ watch(() => props.modal, value => {
   flex: 1 1 auto;
   min-width: 0;
   flex-wrap: nowrap;
+}
+
+.v2-nav-center > .v2-nav-item,
+.v2-nav-center > .v2-nav-dropdown {
+  position: relative;
+  z-index: 1;
+}
+
+.v2-nav-indicator {
+  border-radius: 6px;
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  box-shadow: var(--rim-light);
+}
+
+.v2-nav-indicator::after {
+  content: '';
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--color-primary);
 }
 
 .v2-nav-item,
@@ -488,7 +526,7 @@ watch(() => props.modal, value => {
   flex-shrink: 0;
   cursor: pointer;
   user-select: none;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .v2-nav-item:hover,
 .v2-nav-dropdown-trigger:hover {
@@ -496,11 +534,18 @@ watch(() => props.modal, value => {
   color: var(--color-text);
 }
 .v2-nav-item.is-active,
+.v2-nav-item[aria-current="page"],
 .v2-nav-dropdown.is-active > .v2-nav-dropdown-trigger {
   background: var(--color-selected);
   color: var(--color-primary-hover);
   border-color: var(--color-primary-border);
   font-weight: 600;
+}
+.v2-nav-center.has-sliding-indicator > .v2-nav-item.is-active,
+.v2-nav-center.has-sliding-indicator > .v2-nav-item[aria-current="page"],
+.v2-nav-center.has-sliding-indicator > .v2-nav-dropdown.is-active > .v2-nav-dropdown-trigger {
+  background: transparent;
+  border-color: transparent;
 }
 
 .v2-nav-badge {
@@ -525,7 +570,7 @@ watch(() => props.modal, value => {
   width: 13px;
   height: 13px;
   color: var(--color-muted);
-  transition: transform 140ms ease;
+  transition: transform var(--duration-release) var(--ease-tactile);
   flex-shrink: 0;
 }
 .v2-nav-dropdown.is-open .v2-chevron,
@@ -625,7 +670,7 @@ watch(() => props.modal, value => {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .v2-tool-btn:hover {
   background: var(--color-canvas);
@@ -653,7 +698,7 @@ watch(() => props.modal, value => {
   background: var(--color-surface);
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .v2-account-trigger:hover {
   border-color: var(--color-secondary);

@@ -55,7 +55,7 @@ onBeforeUnmount(() => observer?.disconnect())
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .domain-btn:hover {
   background: var(--color-surface-subtle);

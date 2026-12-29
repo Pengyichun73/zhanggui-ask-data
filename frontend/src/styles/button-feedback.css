@@ -1,0 +1,582 @@
+/* Unified tactile button interaction & click-ripple feedback */
+
+@keyframes btn-tap-ripple {
+  0% {
+    opacity: 0.92;
+    clip-path: circle(0% at var(--tap-x, 50%) var(--tap-y, 50%));
+  }
+  100% {
+    opacity: 0;
+    clip-path: circle(var(--tap-r, 150%) at var(--tap-x, 50%) var(--tap-y, 50%));
+  }
+}
+
+:is(
+  .button,
+  .btn-primary,
+  .btn-secondary,
+  .btn-soft,
+  .btn-pager,
+  .btn-quiet,
+  .mcp-btn,
+  .cm-btn,
+  .acct-btn,
+  .gov-btn,
+  .sel-btn,
+  .kb-btn,
+  .task-btn,
+  .doc-btn,
+  .prop-btn,
+  .prop-tab,
+  .adm-btn,
+  .rec-btn,
+  .ext-btn,
+  .btn-approve,
+  .btn-danger-outline,
+  .skel-btn-outline,
+  .action-pill,
+  .prompt-chip,
+  .filter-nav button,
+  .view-seg button,
+  .sub-action-btn,
+  .mini-copy-btn,
+  .preset-pills button,
+  .scope-chip,
+  .mode-tabs button,
+  .code-copy-btn,
+  .side-nav-btn,
+  .preset-dot,
+  .subnav-link,
+  .context-tab,
+  .coverage-ref-pill.is-interactive,
+  .pg-btn,
+  .domain-btn,
+  .autoplay-btn,
+  .mini-nav-btn,
+  .scene-tab,
+  .filter-submit-btn,
+  .chip-remove,
+  .filter-seg button,
+  .evidence-seg button,
+  .evidence-zoom button,
+  .evidence-close,
+  .tool-btn,
+  .quick-pill,
+  .template-item,
+  .composer-send-btn,
+  .v2-nav-item,
+  .v2-nav-dropdown-trigger,
+  .v2-dropdown-link,
+  .v2-tool-btn,
+  .v2-account-trigger,
+  .pill-btn,
+  .icon-btn,
+  .density-switch button,
+  .dock-primary,
+  .dock-clear,
+  .evidence-btn-primary,
+  .evidence-btn-secondary,
+  .tabs > button,
+  .new-conversation,
+  .submit-btn
+) {
+  position: relative;
+  overflow: visible;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+  transition-duration: var(--duration-release), var(--duration-release), var(--duration-release), var(--duration-release), var(--duration-release), var(--duration-micro);
+  transition-timing-function: var(--ease-tactile);
+}
+
+:is(
+  .button,
+  .btn-primary,
+  .btn-secondary,
+  .btn-soft,
+  .btn-pager,
+  .btn-quiet,
+  .mcp-btn,
+  .cm-btn,
+  .acct-btn,
+  .gov-btn,
+  .sel-btn,
+  .kb-btn,
+  .task-btn,
+  .doc-btn,
+  .prop-btn,
+  .prop-tab,
+  .adm-btn,
+  .rec-btn,
+  .ext-btn,
+  .btn-approve,
+  .btn-danger-outline,
+  .skel-btn-outline,
+  .action-pill,
+  .prompt-chip,
+  .filter-nav button,
+  .view-seg button,
+  .sub-action-btn,
+  .mini-copy-btn,
+  .preset-pills button,
+  .scope-chip,
+  .mode-tabs button,
+  .code-copy-btn,
+  .side-nav-btn,
+  .preset-dot,
+  .subnav-link,
+  .context-tab,
+  .coverage-ref-pill.is-interactive,
+  .pg-btn,
+  .domain-btn,
+  .autoplay-btn,
+  .mini-nav-btn,
+  .scene-tab,
+  .filter-submit-btn,
+  .chip-remove,
+  .filter-seg button,
+  .evidence-seg button,
+  .evidence-zoom button,
+  .evidence-close,
+  .tool-btn,
+  .quick-pill,
+  .template-item,
+  .composer-send-btn,
+  .v2-nav-item,
+  .v2-nav-dropdown-trigger,
+  .v2-dropdown-link,
+  .v2-tool-btn,
+  .v2-account-trigger,
+  .pill-btn,
+  .icon-btn,
+  .density-switch button,
+  .dock-primary,
+  .dock-clear,
+  .evidence-btn-primary,
+  .evidence-btn-secondary,
+  .tabs > button,
+  .new-conversation,
+  .submit-btn
+):active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  transition-duration: var(--duration-press);
+  transform: scale(var(--press-scale)) translateY(0.5px);
+}
+
+:is(
+  .button,
+  .btn-primary,
+  .btn-secondary,
+  .btn-soft,
+  .btn-pager,
+  .btn-quiet,
+  .mcp-btn,
+  .cm-btn,
+  .acct-btn,
+  .gov-btn,
+  .sel-btn,
+  .kb-btn,
+  .task-btn,
+  .doc-btn,
+  .prop-btn,
+  .prop-tab,
+  .adm-btn,
+  .rec-btn,
+  .ext-btn,
+  .btn-approve,
+  .btn-danger-outline,
+  .skel-btn-outline,
+  .action-pill,
+  .prompt-chip,
+  .filter-nav button,
+  .view-seg button,
+  .sub-action-btn,
+  .mini-copy-btn,
+  .preset-pills button,
+  .scope-chip,
+  .mode-tabs button,
+  .code-copy-btn,
+  .side-nav-btn,
+  .preset-dot,
+  .subnav-link,
+  .context-tab,
+  .coverage-ref-pill.is-interactive,
+  .pg-btn,
+  .domain-btn,
+  .autoplay-btn,
+  .mini-nav-btn,
+  .scene-tab,
+  .filter-submit-btn,
+  .chip-remove,
+  .filter-seg button,
+  .evidence-seg button,
+  .evidence-zoom button,
+  .evidence-close,
+  .tool-btn,
+  .quick-pill,
+  .template-item,
+  .composer-send-btn,
+  .v2-nav-item,
+  .v2-nav-dropdown-trigger,
+  .v2-dropdown-link,
+  .v2-tool-btn,
+  .v2-account-trigger,
+  .pill-btn,
+  .icon-btn,
+  .density-switch button,
+  .dock-primary,
+  .dock-clear,
+  .evidence-btn-primary,
+  .evidence-btn-secondary,
+  .tabs > button,
+  .new-conversation,
+  .submit-btn
+):focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+  z-index: 2;
+}
+
+:is(
+  .icon-btn,
+  .v2-tool-btn.icon-only,
+  .density-switch button,
+  .evidence-seg button,
+  .evidence-zoom button,
+  .evidence-close,
+  .filter-seg button,
+  .view-seg button,
+  .mini-copy-btn,
+  .code-copy-btn,
+  .chip-remove,
+  .preset-dot,
+  .alert-close,
+  .queued-remove-btn,
+  .msg-tool-btn,
+  .modal-close-btn,
+  .ws-more-btn
+):active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  transition-duration: var(--duration-press);
+  transform: scale(var(--press-scale-sm));
+}
+
+/* Primary surface sheen, elevation & tactile press */
+:is(
+  .button.primary,
+  .btn-primary,
+  .mcp-btn-primary,
+  .cm-btn-primary,
+  .acct-btn-primary,
+  .kb-btn-primary,
+  .doc-btn-primary,
+  .prop-btn-primary,
+  .rec-btn-primary,
+  .adm-btn-primary,
+  .ext-btn-primary,
+  .btn-approve,
+  .filter-submit-btn,
+  .evidence-btn-primary,
+  .dock-primary,
+  .composer-send-btn,
+  .submit-btn
+):not(:disabled):not([aria-disabled='true']) {
+  background-image: var(--btn-sheen);
+  box-shadow: var(--shadow-btn-primary);
+}
+
+:is(
+  .button.primary,
+  .btn-primary,
+  .mcp-btn-primary,
+  .cm-btn-primary,
+  .acct-btn-primary,
+  .kb-btn-primary,
+  .doc-btn-primary,
+  .prop-btn-primary,
+  .rec-btn-primary,
+  .adm-btn-primary,
+  .ext-btn-primary,
+  .btn-approve,
+  .filter-submit-btn,
+  .evidence-btn-primary,
+  .dock-primary,
+  .composer-send-btn,
+  .submit-btn
+):hover:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-btn-primary-hover);
+}
+
+:is(
+  .button.primary,
+  .btn-primary,
+  .mcp-btn-primary,
+  .cm-btn-primary,
+  .acct-btn-primary,
+  .kb-btn-primary,
+  .doc-btn-primary,
+  .prop-btn-primary,
+  .rec-btn-primary,
+  .adm-btn-primary,
+  .ext-btn-primary,
+  .btn-approve,
+  .filter-submit-btn,
+  .evidence-btn-primary,
+  .dock-primary,
+  .composer-send-btn,
+  .submit-btn
+):active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  transform: scale(var(--press-scale)) translateY(0.5px);
+  box-shadow: var(--shadow-btn-primary-active);
+}
+
+/* Secondary & outlined controls */
+:is(
+  .button.secondary,
+  .btn-secondary,
+  .btn-pager,
+  .mcp-btn:not(.mcp-btn-primary),
+  .cm-btn:not(.cm-btn-primary),
+  .acct-btn:not(.acct-btn-primary),
+  .kb-btn:not(.kb-btn-primary),
+  .doc-btn:not(.doc-btn-primary),
+  .prop-btn:not(.prop-btn-primary),
+  .rec-btn:not(.rec-btn-primary),
+  .adm-btn:not(.adm-btn-primary),
+  .ext-btn:not(.ext-btn-primary),
+  .task-btn,
+  .skel-btn-outline,
+  .v2-tool-btn,
+  .pg-btn,
+  .btn-danger-outline,
+  .gov-btn,
+  .sel-btn,
+  .tool-btn,
+  .quick-pill,
+  .evidence-btn-secondary
+):not(:disabled):not([aria-disabled='true']) {
+  box-shadow: var(--shadow-btn-secondary);
+}
+
+:is(
+  .button.secondary,
+  .btn-secondary,
+  .btn-pager,
+  .mcp-btn:not(.mcp-btn-primary),
+  .cm-btn:not(.cm-btn-primary),
+  .acct-btn:not(.acct-btn-primary),
+  .kb-btn:not(.kb-btn-primary),
+  .doc-btn:not(.doc-btn-primary),
+  .prop-btn:not(.prop-btn-primary),
+  .rec-btn:not(.rec-btn-primary),
+  .adm-btn:not(.adm-btn-primary),
+  .ext-btn:not(.ext-btn-primary),
+  .task-btn,
+  .skel-btn-outline,
+  .v2-tool-btn,
+  .pg-btn,
+  .btn-danger-outline,
+  .gov-btn,
+  .sel-btn,
+  .tool-btn,
+  .quick-pill,
+  .evidence-btn-secondary
+):hover:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  transform: translateY(-0.5px);
+  box-shadow: var(--shadow-btn-secondary-hover);
+}
+
+:is(
+  .button.secondary,
+  .btn-secondary,
+  .btn-pager,
+  .mcp-btn:not(.mcp-btn-primary),
+  .cm-btn:not(.cm-btn-primary),
+  .acct-btn:not(.acct-btn-primary),
+  .kb-btn:not(.kb-btn-primary),
+  .doc-btn:not(.doc-btn-primary),
+  .prop-btn:not(.prop-btn-primary),
+  .rec-btn:not(.rec-btn-primary),
+  .adm-btn:not(.adm-btn-primary),
+  .ext-btn:not(.ext-btn-primary),
+  .task-btn,
+  .skel-btn-outline,
+  .v2-tool-btn,
+  .pg-btn,
+  .btn-danger-outline,
+  .gov-btn,
+  .sel-btn,
+  .tool-btn,
+  .quick-pill,
+  .evidence-btn-secondary
+):active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  transform: scale(var(--press-scale)) translateY(0.5px);
+  box-shadow: var(--shadow-btn-secondary-active);
+}
+
+/* Danger hover glow */
+:is(
+  .danger-action,
+  .mcp-btn-danger-outline,
+  .acct-btn-danger-ghost,
+  .btn-danger-outline
+):hover:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  box-shadow: var(--shadow-btn-danger-hover);
+}
+
+/* Busy & disabled guardrails */
+:is(button, a)[aria-busy='true'],
+[aria-busy='true'] :is(button, a) {
+  cursor: wait;
+  transform: none;
+}
+:is(
+  .button,
+  .btn-primary,
+  .btn-secondary,
+  .mcp-btn,
+  .cm-btn,
+  .acct-btn,
+  .kb-btn,
+  .task-btn,
+  .doc-btn,
+  .prop-btn,
+  .adm-btn,
+  .rec-btn,
+  .ext-btn,
+  .btn-approve,
+  .btn-danger-outline,
+  .skel-btn-outline,
+  .pg-btn,
+  .gov-btn,
+  .sel-btn,
+  .tool-btn,
+  .btn-pager,
+  .submit-btn
+):is(:disabled, [aria-disabled='true'], [aria-busy='true']),
+[aria-busy='true'] :is(
+  .button,
+  .btn-primary,
+  .btn-secondary,
+  .mcp-btn,
+  .cm-btn,
+  .acct-btn,
+  .kb-btn,
+  .task-btn,
+  .doc-btn,
+  .prop-btn,
+  .adm-btn,
+  .rec-btn,
+  .ext-btn,
+  .btn-approve,
+  .btn-danger-outline,
+  .skel-btn-outline,
+  .pg-btn,
+  .gov-btn,
+  .sel-btn,
+  .tool-btn,
+  .btn-pager,
+  .submit-btn
+) {
+  transform: none;
+  box-shadow: none;
+  background-image: none;
+}
+
+/* Coordinate-aware tap ripple (driven by services/button-feedback.ts) */
+[data-tap-pulse='active']:not(.gallery-thumb[data-unavailable]):not(.gallery-thumbnails button[data-unavailable]):not(.admin-segmented-tabs a[aria-current='page']):not([aria-busy='true'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--tap-x, 50%) var(--tap-y, 50%), var(--btn-tap-ripple-subtle) 0%, transparent 72%);
+  clip-path: circle(0% at var(--tap-x, 50%) var(--tap-y, 50%));
+  animation: btn-tap-ripple 380ms var(--ease-tactile) forwards;
+}
+
+[aria-busy='true'] [data-tap-pulse='active']::after {
+  display: none;
+  animation: none;
+}
+
+:is(
+  .button.primary,
+  .btn-primary,
+  .mcp-btn-primary,
+  .cm-btn-primary,
+  .acct-btn-primary,
+  .kb-btn-primary,
+  .doc-btn-primary,
+  .prop-btn-primary,
+  .rec-btn-primary,
+  .adm-btn-primary,
+  .ext-btn-primary,
+  .btn-approve,
+  .filter-submit-btn,
+  .evidence-btn-primary,
+  .dock-primary,
+  .composer-send-btn,
+  .submit-btn,
+  .density-switch button.active,
+  .evidence-seg button.active,
+  .filter-seg button.active,
+  .view-seg button.active,
+  .prop-tab.active,
+  .mode-tabs button.active,
+  .tabs > button.selected
+)[data-tap-pulse='active']:not([aria-busy='true'])::after {
+  background: radial-gradient(circle at var(--tap-x, 50%) var(--tap-y, 50%), var(--btn-tap-ripple) 0%, transparent 72%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .button,
+    .btn-primary,
+    .btn-secondary,
+    .btn-soft,
+    .btn-pager,
+    .mcp-btn,
+    .cm-btn,
+    .acct-btn,
+    .kb-btn,
+    .task-btn,
+    .doc-btn,
+    .prop-btn,
+    .prop-tab,
+    .adm-btn,
+    .rec-btn,
+    .ext-btn,
+    .btn-approve,
+    .btn-danger-outline,
+    .skel-btn-outline,
+    .action-pill,
+    .prompt-chip,
+    .pg-btn,
+    .domain-btn,
+    .v2-tool-btn,
+    .v2-account-trigger,
+    .subnav-link,
+    .gov-btn,
+    .sel-btn,
+    .tool-btn,
+    .quick-pill,
+    .v2-nav-item,
+    .v2-nav-dropdown-trigger,
+    .pill-btn,
+    .icon-btn,
+    .density-switch button,
+    .evidence-seg button,
+    .evidence-zoom button,
+    .filter-seg button,
+    .view-seg button,
+    .mode-tabs button,
+    .submit-btn
+  ):is(:hover, :active) {
+    transform: none !important;
+  }
+  [data-tap-pulse='active']::after {
+    display: none !important;
+    animation: none !important;
+  }
+}

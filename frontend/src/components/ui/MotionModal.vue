@@ -63,7 +63,8 @@ function dismiss() {
   height: 100%;
   padding: 16px;
   background: var(--color-scrim);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(var(--blur-overlay));
+  -webkit-backdrop-filter: blur(var(--blur-overlay));
 }
 .motion-scrim:is(.left, .right) { padding: 0; align-items: stretch; }
 .left { justify-content: flex-start; }
@@ -74,7 +75,10 @@ function dismiss() {
   overflow: auto;
   overscroll-behavior: contain;
   border-radius: var(--radius-panel);
-  background: var(--color-surface-elevated);
+  background: var(--color-overlay-glass);
+  backdrop-filter: blur(var(--blur-header));
+  -webkit-backdrop-filter: blur(var(--blur-header));
+  border: 1px solid var(--color-border);
   box-shadow: var(--shadow-floating), var(--rim-light);
 }
 :is(.left, .right) .motion-content {

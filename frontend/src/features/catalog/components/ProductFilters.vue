@@ -203,14 +203,16 @@ function submit() {
       <button type="button" class="text-link add-spec-btn" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">+ 添加规格条件</button>
     </details>
 
-    <div v-if="chips.length" class="active-chips" role="group" aria-label="已生效筛选条件">
+    <TransitionGroup v-if="chips.length" name="filter-chip" tag="div" class="active-chips" role="group" aria-label="已生效筛选条件">
       <button v-for="chip in chips" :key="chip.id" type="button" class="chip-remove" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">
         {{ chip.label }} <span aria-hidden="true">×</span>
       </button>
-      <a class="text-link reset-all-link" href="#/catalog">重置全部筛选</a>
-    </div>
+      <a key="__reset__" class="text-link reset-all-link" href="#/catalog">重置全部筛选</a>
+    </TransitionGroup>
 
-    <p v-if="error" class="filter-error" role="alert">{{ error }}</p>
+    <Transition name="slide-fade">
+      <p v-if="error" class="filter-error form-error-hint" role="alert">{{ error }}</p>
+    </Transition>
   </form>
 </template>
 <style scoped>
@@ -343,7 +345,7 @@ function submit() {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .filter-submit-btn:hover {
   background: var(--color-primary-hover);
@@ -418,10 +420,34 @@ function submit() {
 }
 
 .active-chips {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+.filter-chip-enter-active,
+.filter-chip-leave-active {
+  transition: opacity var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
+}
+.filter-chip-move {
+  transition: transform var(--duration-panel) var(--ease-tactile);
+}
+.filter-chip-enter-from,
+.filter-chip-leave-to {
+  opacity: 0;
+  transform: scale(0.92) translateY(2px);
+}
+.filter-chip-leave-active {
+  position: absolute;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .filter-chip-enter-active,
+  .filter-chip-leave-active,
+  .filter-chip-move {
+    transition: none;
+  }
 }
 .chip-remove {
   display: inline-flex;
@@ -435,7 +461,7 @@ function submit() {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .chip-remove:hover {
   background: var(--color-selected);

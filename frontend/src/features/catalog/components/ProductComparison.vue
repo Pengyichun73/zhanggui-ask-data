@@ -1,22 +1,55 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCatalogRead } from '../useCatalogRead'
 import { readSelectionDetails } from '../selection-export'
 import { compareSemanticTags, compareSpecifications } from '../comparison'
 import { comparisonHref, selection } from '../selection-store'
-import { catalogClient, type ComparisonAnalysis } from '../../../services/catalog'
+import { catalogClient, catalogMediaUrl, type ComparisonAnalysis } from '../../../services/catalog'
 import { createSession, navigate, prepare } from '../../../platform'
 import SelectionButtons from './SelectionButtons.vue'
 import RequirementComparison from './RequirementComparison.vue'
 
 const props = defineProps<{ ids: string[] }>()
 const filterMode = ref<'all' | 'different' | 'gaps'>('all')
+const highlightDiff = ref(true)
+const compactHeader = ref(false)
+const tableWrapRef = ref<HTMLElement | null>(null)
+const brokenThumbs = ref<Record<string, boolean>>({})
 const scenario = ref('')
 const analyzing = ref(false)
 const analysisError = ref('')
 const analysis = ref<ComparisonAnalysis | null>(null)
 let analysisRequest: AbortController | undefined
-onBeforeUnmount(() => analysisRequest?.abort())
+
+function updateCompactHeader() {
+  const wrap = tableWrapRef.value
+  if (!wrap) {
+    compactHeader.value = false
+    return
+  }
+  const scrolledInside = wrap.scrollTop > 20
+  const rect = wrap.getBoundingClientRect()
+  const scrolledPage = rect.top < 72 && rect.bottom > 160
+  compactHeader.value = scrolledInside || scrolledPage
+}
+
+onMounted(() => {
+  window.addEventListener('scroll', updateCompactHeader, { passive: true })
+  updateCompactHeader()
+})
+
+onBeforeUnmount(() => {
+  analysisRequest?.abort()
+  window.removeEventListener('scroll', updateCompactHeader)
+})
+
+function thumbUrl(path: string | null | undefined): string {
+  return path ? catalogMediaUrl(path) : ''
+}
+
+function markThumbBroken(skuId: string) {
+  brokenThumbs.value = { ...brokenThumbs.value, [skuId]: true }
+}
 const exportNotice = ref('')
 
 const quickScenarios = [
@@ -250,7 +283,10 @@ function exportMarkdown() {
         <div class="table-head-bar">
           <div class="table-head-left">
             <strong class="table-title">横向规格参数对比（{{ rows.length }} / {{ rowStats.total }} 项）</strong>
-            <span class="legend-chip">蓝底高亮 = 存在差异</span>
+            <label class="diff-toggle-chip">
+              <input v-model="highlightDiff" type="checkbox" />
+              <span>突出差异行 ({{ rowStats.diff }})</span>
+            </label>
           </div>
 
           <div class="table-head-right">
@@ -269,15 +305,30 @@ function exportMarkdown() {
           </div>
         </div>
 
-        <div class="compare-table-wrap" role="region" aria-label="商品规格对比表，可横向滚动" tabindex="0">
+        <div ref="tableWrapRef" class="compare-table-wrap" :class="{ 'is-compact-head': compactHeader, 'is-highlight-diff': highlightDiff }" role="region" aria-label="商品规格对比表，可横向滚动" tabindex="0" @scroll.passive="updateCompactHeader">
           <table class="compare-table">
             <caption class="sr-only">仅使用厂商资料整理的同类规格，不给出优劣或兼容性保证</caption>
             <thead>
               <tr>
                 <th scope="col" class="sticky-corner">规格项</th>
                 <th v-for="item in read.data.value" :key="item.sku_id" scope="col">
-                  <div class="th-name">{{ item.name }}</div>
-                  <div class="th-meta">{{ item.brand }} · <code>{{ item.model_code }}</code></div>
+                  <div class="th-sku-head">
+                    <span class="th-thumb" aria-hidden="true">
+                      <img
+                        v-if="thumbUrl(item.image_path) && !brokenThumbs[item.sku_id]"
+                        :src="thumbUrl(item.image_path)"
+                        :alt="item.name"
+                        loading="lazy"
+                        decoding="async"
+                        @error="markThumbBroken(item.sku_id)"
+                      />
+                      <span v-else class="th-thumb-fallback">{{ (item.brand || item.name).slice(0, 1) }}</span>
+                    </span>
+                    <div class="th-sku-text">
+                      <div class="th-name" :title="item.name">{{ item.name }}</div>
+                      <div class="th-meta">{{ item.brand }} · <code>{{ item.model_code }}</code></div>
+                    </div>
+                  </div>
                 </th>
               </tr>
             </thead>
@@ -489,26 +540,102 @@ function exportMarkdown() {
 .table-head-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border); }
 .table-head-left, .table-head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .table-title { font-size: 15px; color: var(--color-text); }
-.legend-chip { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--color-selected); color: var(--color-primary-hover); }
-.filter-seg { display: inline-flex; border: 1px solid var(--color-border-strong); border-radius: 8px; overflow: hidden; background: var(--color-surface); }
-.filter-seg button { border: 0; background: transparent; padding: 5px 10px; font-size: 12px; color: var(--color-secondary); cursor: pointer; font-variant-numeric: tabular-nums; }
+.diff-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
+  border: 1px solid var(--color-primary-border);
+  cursor: pointer;
+  user-select: none;
+}
+.diff-toggle-chip input {
+  accent-color: var(--color-primary);
+  margin: 0;
+}
+.filter-seg { display: inline-flex; border: 1px solid var(--color-border-strong); border-radius: 8px; overflow: visible; background: var(--color-surface); }
+.filter-seg button { border: 0; background: transparent; padding: 5px 10px; font-size: 12px; color: var(--color-secondary); cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
+.filter-seg button:first-child { border-radius: 7px 0 0 7px; }
+.filter-seg button:last-child { border-radius: 0 7px 7px 0; }
 .filter-seg button.active { background: var(--color-primary-hover); color: var(--color-on-primary); font-weight: 600; }
 
 .compare-table-wrap { overflow: auto; max-height: 72vh; }
 .compare-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .compare-table th, .compare-table td { padding: 13px 16px; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
-.compare-table thead th { position: sticky; top: 0; z-index: 2; background: var(--color-surface); border-bottom: 2px solid var(--color-border-strong); }
+.compare-table thead th { position: sticky; top: 0; z-index: 2; background: var(--color-surface); border-bottom: 2px solid var(--color-border-strong); transition: padding 0.2s var(--ease-panel), background-color 0.2s var(--ease-panel), box-shadow 0.2s var(--ease-panel); }
 .compare-table thead th.sticky-corner { left: 0; z-index: 3; background: var(--color-surface-subtle); border-right: 1px solid var(--color-border); box-shadow: 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent); }
 .compare-table tbody th.sticky-col { position: sticky; left: 0; z-index: 1; width: 196px; background: var(--color-surface-subtle); border-right: 1px solid var(--color-border); font-weight: 600; color: var(--color-secondary); box-shadow: 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent); }
-.th-name { font-size: 13.5px; font-weight: 700; color: var(--color-text); }
-.th-meta { font-size: 11.5px; color: var(--color-secondary); margin-top: 3px; }
+.th-sku-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.th-thumb {
+  flex: none;
+  width: 0;
+  height: 28px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  background: var(--color-surface-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: width 0.2s var(--ease-panel), opacity 0.2s var(--ease-panel), transform 0.2s var(--ease-panel), border-color 0.2s var(--ease-panel);
+}
+.th-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.th-thumb-fallback { font-size: 11px; font-weight: 700; color: var(--color-primary); }
+.th-sku-text { min-width: 0; flex: 1; }
+.th-name { font-size: 13.5px; font-weight: 700; color: var(--color-text); transition: font-size 0.2s var(--ease-panel); }
+.th-meta { font-size: 11.5px; color: var(--color-secondary); margin-top: 3px; max-height: 24px; opacity: 1; overflow: hidden; transition: max-height 0.2s var(--ease-panel), opacity 0.16s var(--ease-panel), margin-top 0.2s var(--ease-panel); }
 .th-meta code { background: var(--color-surface-subtle); padding: 1px 5px; border-radius: 4px; color: var(--color-secondary); }
+.compare-table-wrap.is-compact-head .compare-table thead th {
+  padding-block: 8px;
+  background: var(--color-surface-glass);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 14px -10px color-mix(in srgb, var(--color-shadow) 26%, transparent);
+}
+.compare-table-wrap.is-compact-head .th-thumb {
+  width: 28px;
+  opacity: 1;
+  transform: scale(1);
+  border-color: var(--color-border);
+}
+.compare-table-wrap.is-compact-head .th-name {
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compare-table-wrap.is-compact-head .th-meta {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+}
 .row-label-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .row-badge { padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
 .row-badge.is-diff { background: var(--color-selected); color: var(--color-primary-hover); }
 .row-badge.is-gap { background: var(--color-warning-bg); color: var(--color-warning); }
-.compare-table tbody tr.is-diff th, .compare-table tbody tr.is-diff td { background: var(--color-selected); }
-.compare-table tbody tr.is-diff th.sticky-col { box-shadow: inset 3px 0 0 var(--color-primary), 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent); }
+.compare-table-wrap.is-highlight-diff .compare-table tbody tr.is-diff th,
+.compare-table-wrap.is-highlight-diff .compare-table tbody tr.is-diff td {
+  background: color-mix(in srgb, var(--color-selected) 88%, var(--color-primary) 12%);
+}
+.compare-table-wrap.is-highlight-diff .compare-table tbody tr.is-diff td .cell-val:not(.is-unknown) {
+  color: var(--color-primary-hover);
+  font-weight: 700;
+}
+.compare-table-wrap.is-highlight-diff .compare-table tbody tr.is-diff th.sticky-col {
+  box-shadow: inset 4px 0 0 var(--color-primary), 4px 0 12px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent);
+}
+.compare-table-wrap.is-highlight-diff .compare-table tbody tr:not(.is-diff):not(.is-gap) {
+  opacity: 0.86;
+}
+.compare-table-wrap.is-highlight-diff .compare-table tbody tr:not(.is-diff):not(.is-gap):hover {
+  opacity: 1;
+}
 .compare-table tbody tr.is-gap th, .compare-table tbody tr.is-gap td { background: var(--color-warning-bg); }
 .cell-val { font-weight: 600; color: var(--color-text); font-variant-numeric: tabular-nums; margin-bottom: 4px; }
 .cell-val.is-unknown { color: var(--color-secondary); font-weight: 400; }

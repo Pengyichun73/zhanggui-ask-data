@@ -131,9 +131,36 @@ def rank_selection(requirements: list[SelectionRequirement], details: list[dict[
                 item["score"] = round(worst / (best + worst), 6) if best + worst else 0.0
 
     results.sort(key=lambda row: (not row["eligible"], -row["score"], -row["evidence_coverage"], row["sku_id"] or ""))
+    requirement_snapshot = [item.model_dump(mode="json") for item in requirements]
+    hard_filter = [item.model_dump(mode="json") for item in requirements
+                   if item.condition is not None and item.priority in {"required", "excluded"}]
+    ranking = [
+        {
+            "sku_id": item["sku_id"],
+            "score": item["score"],
+            "eligible": item["eligible"],
+            "evidence_coverage": item["evidence_coverage"],
+        }
+        for item in results
+    ]
+    explanations = {}
+    for item in results:
+        explanations[item["sku_id"]] = {
+            "matched_conditions": [check["text"] for check in item["checks"] if check["verdict"] == "match"],
+            "unmatched_conditions": [check["text"] for check in item["checks"] if check["verdict"] == "mismatch"],
+            "unknown_conditions": [check["text"] for check in item["checks"] if check["verdict"] == "unknown"],
+            "evidence_coverage": item["evidence_coverage"],
+        }
     return {
         "algorithm": f"catalog-selection-{method}-v1",
         "method": method,
+        "algorithm_version": "catalog-selection-v1",
+        "requirements": requirement_snapshot,
+        "hard_filter": hard_filter,
+        "qualified_candidates": [item["sku_id"] for item in results if item["eligible"]],
+        "excluded_candidates": [item["sku_id"] for item in results if not item["eligible"]],
+        "ranking": ranking,
+        "explanations": explanations,
         "items": results,
         "eligible_count": sum(item["eligible"] for item in results),
         "unknown_is_match": False,

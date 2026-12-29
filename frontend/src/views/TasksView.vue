@@ -383,7 +383,7 @@ onBeforeUnmount(stopCatalogObservation)
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .task-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -574,7 +574,7 @@ onBeforeUnmount(stopCatalogObservation)
   padding: 5px 12px;
   border-radius: var(--radius-chip, 6px);
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .tabs button:hover {
   color: var(--color-text);
@@ -660,6 +660,7 @@ onBeforeUnmount(stopCatalogObservation)
 /* 表格 */
 .table-card {
   overflow: hidden;
+  min-height: 360px;
 }
 .table-scroll {
   width: 100%;
@@ -686,6 +687,9 @@ onBeforeUnmount(stopCatalogObservation)
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
   color: var(--color-text);
+}
+.task-table tbody tr {
+  height: 64px;
 }
 .task-table tbody tr:last-child td {
   border-bottom: 0;
@@ -762,7 +766,7 @@ onBeforeUnmount(stopCatalogObservation)
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .action-pill:hover {
   background: var(--color-primary);

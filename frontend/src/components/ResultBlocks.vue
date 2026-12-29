@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { copy, state } from '../platform'
 import type { Block, Citation } from '../types'
 import { citationKey } from '../services/citations'
@@ -18,6 +18,9 @@ import { figureReferences, orderFigureBlocks } from '../services/figures'
 
 const props = defineProps<{ blocks: Block[]; selectedCitationId?: string; selectedCitationKey?: string; originRunId?: string | null; streaming?: boolean; displayFrozen?: boolean }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
+const copied = ref(false)
+let copyTimer: number | undefined
+onBeforeUnmount(() => { if (copyTimer) window.clearTimeout(copyTimer) })
 function showCitation(citation: Citation) { emit('citation', { ...citation, originRunId: props.originRunId ?? undefined }) }
 const normalized = computed(() => normalizeResultBlocks(props.blocks))
 const displayBlocks = computed<Block[]>(previous => {
@@ -82,6 +85,9 @@ function copyAnswer(blocks: Block[]) {
     return ''
   }).filter(Boolean).join('\n\n')
   void copy(content)
+  copied.value = true
+  if (copyTimer) window.clearTimeout(copyTimer)
+  copyTimer = window.setTimeout(() => { copied.value = false }, 1800)
 }
 </script>
 
@@ -99,7 +105,7 @@ function copyAnswer(blocks: Block[]) {
       <p v-else-if="index === extensionIndex" class="muted small">扩展展示暂不可用，请查看本次查询保留的 SQL、表格或其他结果。</p>
     </template>
     <div v-if="sourceBlocks.length" class="citation-strip" role="group" aria-label="回答来源，点击图标预览原文"><span class="citation-strip-label">来源</span><CitationBlock v-for="source in sourceBlocks" :key="source.key" :block="source.block" :index="source.number" :origin-run-id="originRunId" :selected-citation-id="selectedCitationId" :selected-citation-key="selectedCitationKey" @citation="showCitation" /></div>
-    <button v-if="displayBlocks.some(block => !['options', 'metric', 'chart', 'unsupported'].includes(block.type))" class="text-button copy-answer" @click="copyAnswer(displayBlocks)"><Icon name="file-text" :size="15" />复制完整回答</button>
+    <button v-if="displayBlocks.some(block => !['options', 'metric', 'chart', 'unsupported'].includes(block.type))" type="button" :class="['text-button', 'copy-answer', { 'is-copied': copied }]" @click="copyAnswer(displayBlocks)"><Icon :name="copied ? 'check' : 'file-text'" :size="15" /><span>{{ copied ? '已复制回答' : '复制完整回答' }}</span></button>
     <span v-if="state.notice" class="sr-only" aria-live="polite">{{ state.notice }}</span>
   </div>
 </template>

@@ -2,13 +2,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { selectTheme, themes } from '../../services/theme'
 import { claimOverlay, releaseOverlay } from '../../services/overlays'
+import MotionModal from '../ui/MotionModal.vue'
 
 import { scopedStorageKey } from '../../services/storage-scope'
 import { resolveBaseUrl } from '../../services/analytics'
 import { catalogEnabled } from '../../features/catalog/features'
 
 const props = defineProps<{ links: { title: string; path: string }[]; disabled?: boolean }>()
-const dialog = ref<HTMLDialogElement>()
+const openState = ref(false)
+const surface = ref<HTMLElement>()
 const input = ref<HTMLInputElement>()
 const query = ref('')
 const active = ref(0)
@@ -83,14 +85,24 @@ function highlightParts(label: string): { text: string; hit: boolean }[] {
   if (cursor < label.length) parts.push({ text: label.slice(cursor), hit: false })
   return parts
 }
-function close(restoreFocus = true) { query.value = ''; dialog.value?.close(); releaseOverlay(overlay); if (restoreFocus) returnFocus?.focus({ preventScroll: true }) }
+function close(restoreFocus = true) {
+  if (!openState.value) return
+  openState.value = false
+  query.value = ''
+  releaseOverlay(overlay)
+  if (restoreFocus) {
+    const target = returnFocus
+    returnFocus = null
+    void nextTick(() => target?.focus({ preventScroll: true }))
+  }
+}
 async function open() {
-  if (props.disabled || dialog.value?.open) return
+  if (props.disabled || openState.value) return
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   claimOverlay(overlay, () => close(false))
   query.value = ''; active.value = 0
   recent.value = readRecent()
-  dialog.value?.showModal()
+  openState.value = true
   await nextTick(); input.value?.focus()
 }
 function readRecent(): string[] {
@@ -113,8 +125,8 @@ function execute(index: number) {
 function keyboard(event: KeyboardEvent) {
   if (event.isComposing || event.repeat) return
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-    if (document.querySelector('dialog[open]') && !dialog.value?.open) return
-    event.preventDefault(); if (dialog.value?.open) close(); else void open()
+    if (document.querySelector('dialog[open]') && !openState.value) return
+    event.preventDefault(); if (openState.value) close(); else void open()
   }
 }
 function move(event: KeyboardEvent) {
@@ -127,7 +139,7 @@ function move(event: KeyboardEvent) {
   scrollActive()
 }
 function scrollActive() {
-  void nextTick(() => dialog.value?.querySelector<HTMLElement>(`#command-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
+  void nextTick(() => surface.value?.querySelector<HTMLElement>(`#command-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
 }
 onMounted(() => {
   recordVisit()
@@ -145,8 +157,9 @@ onBeforeUnmount(() => {
 
 <template>
   <button class="icon-btn tactile command-trigger" type="button" aria-label="打开快捷命令（Ctrl 或 Command 加 K）" :disabled="disabled" @click="open"><span aria-hidden="true">⌘K</span></button>
-  <dialog ref="dialog" class="command-palette" aria-label="快捷命令" @cancel.prevent="() => close()" @click="event => { if (event.target === dialog) close() }">
-    <div class="command-surface">
+  <MotionModal :open="openState" labelled-by="command-palette-title" @close="close()">
+    <div ref="surface" class="command-surface">
+      <h2 id="command-palette-title" class="sr-only">快捷命令</h2>
       <div class="command-search"><input ref="input" v-model="query" role="combobox" aria-label="搜索商品、文档、会话、页面或配色" aria-controls="workbench-command-results" :aria-expanded="true" :aria-activedescendant="matches[active] ? `command-${active}` : undefined" placeholder="搜索商品、文档、会话或命令…" @input="active = 0" @keydown="move" /><button type="button" class="icon-btn" aria-label="关闭快捷命令" @click="close()">Esc</button></div>
       <div id="workbench-command-results" class="command-results" role="listbox" :aria-busy="searching" aria-label="可用命令">
         <template v-for="(item, index) in matches" :key="item.id">
@@ -166,7 +179,7 @@ onBeforeUnmount(() => {
         <span>工作台 <kbd>[</kbd> 会话 <kbd>]</kbd> 资料 <kbd>/</kbd> 提问</span>
       </div>
     </div>
-  </dialog>
+  </MotionModal>
 </template>
 <style scoped>
 .command-results [role="option"] > span { min-width: 0; overflow-wrap: anywhere; text-align: left; }

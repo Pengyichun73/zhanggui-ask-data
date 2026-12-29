@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { AnimatePresence, m } from 'motion-v'
 import type { Citation } from '../../types'
 import { citationPages } from '../../services/citations'
+import { popoverMotion } from '../../services/motion'
 
 const props = defineProps<{ citation: Citation; number: number; selected: boolean }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
@@ -12,6 +14,7 @@ const visible = ref(false)
 const above = ref(false)
 const position = ref<Record<string, string>>({ left: '0px', top: '0px' })
 const pages = computed(() => citationPages(props.citation))
+const motionPreset = computed(() => popoverMotion(above.value ? 'bottom' : 'top'))
 let timer: ReturnType<typeof setTimeout> | undefined
 let hovering = false
 let focused = false
@@ -90,17 +93,29 @@ onBeforeUnmount(clearTimer)
   <span class="inline-citation-wrap">
     <button ref="trigger" type="button" :class="['inline-citation', { selected }]" :aria-pressed="selected" :aria-label="`查看来源 [${number}]：${citation.title}`" :aria-describedby="visible ? tooltipId : undefined" @pointerenter="enter" @pointerleave="hovering = false; leave()" @focus="focused = true; show()" @blur="focused = false; leave()" @click="openSource">[{{ number }}]</button>
     <Teleport to="body">
-      <Transition name="citation-pop">
-      <div v-if="visible" :id="tooltipId" :class="{ above }" ref="popup" class="citation-preview" role="tooltip" :style="position" @pointerenter="hovering = true; clearTimer()" @pointerleave="hovering = false; leave()">
-        <div class="citation-preview-head">
-          <strong>{{ citation.title }}</strong>
-          <span class="citation-page-badge">{{ pages }}</span>
-        </div>
-        <span v-if="citation.section" class="citation-section">{{ citation.section }}</span>
-        <p>{{ citation.text }}</p>
-        <small>{{ citation.revisionId ? '已关联处理版本' : '未提供处理版本' }}</small>
-      </div>
-      </Transition>
+      <AnimatePresence>
+        <m.div
+          v-if="visible"
+          key="citation-tooltip"
+          v-bind="motionPreset"
+          :id="tooltipId"
+          :class="['citation-preview', { above }]"
+          role="tooltip"
+          :style="{ ...position, transformOrigin: above ? 'bottom' : 'top' }"
+          @pointerenter="hovering = true; clearTimer()"
+          @pointerleave="hovering = false; leave()"
+        >
+          <div ref="popup" class="citation-preview-inner">
+            <div class="citation-preview-head">
+              <strong>{{ citation.title }}</strong>
+              <span class="citation-page-badge">{{ pages }}</span>
+            </div>
+            <span v-if="citation.section" class="citation-section">{{ citation.section }}</span>
+            <p>{{ citation.text }}</p>
+            <small>{{ citation.revisionId ? '已关联处理版本' : '未提供处理版本' }}</small>
+          </div>
+        </m.div>
+      </AnimatePresence>
     </Teleport>
   </span>
 </template>

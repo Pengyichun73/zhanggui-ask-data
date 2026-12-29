@@ -39,6 +39,10 @@ function actionBadgeTone(action: string): string {
 
 const roleNames = computed(() => access.data.value?.roles.map(role => roleLabels[role]).join('、'))
 
+function meterTier(rate: number): 'low' | 'mid' | 'high' {
+  return rate < 0.4 ? 'low' : rate < 0.8 ? 'mid' : 'high'
+}
+
 const evidenceCards = computed(() => {
   const ev = evidenceAudit.data.value
   if (!ev) return []
@@ -51,14 +55,14 @@ const evidenceCards = computed(() => {
       value: `${specPct.toFixed(1)}%`,
       sub: `${coveredSkus} / ${ev.total_skus} SKU · 0 规格 ${ev.zero_spec_skus} 款 · 已核实 ${ev.specifications.known_rows.toLocaleString()} 条`,
       pct: Math.min(100, Math.max(0, specPct)),
-      tone: ev.zero_spec_skus === 0 ? 'success' : 'warn',
+      tone: meterTier(ev.spec_coverage_rate),
     },
     {
       label: '受控语义标签覆盖',
       value: `${tagPct.toFixed(1)}%`,
       sub: `${ev.semantic_tags.skus_with_tags} / ${ev.total_skus} SKU · 共 ${ev.semantic_tags.total_tag_links.toLocaleString()} 条标签关联`,
       pct: Math.min(100, Math.max(0, tagPct)),
-      tone: tagPct >= 90 ? 'success' : 'info',
+      tone: meterTier(ev.semantic_tag_coverage_rate),
     },
     {
       label: 'PDF BBox 高亮锚点',
@@ -184,7 +188,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
                 <strong class="ev-card-val">{{ card.value }}</strong>
               </div>
               <div class="ev-bar-track" aria-hidden="true">
-                <div class="ev-bar-fill" :style="{ width: `${card.pct}%` }"></div>
+                <div class="ev-bar-fill" :style="{ transform: `scaleX(${card.pct / 100})` }"></div>
               </div>
               <p class="ev-card-sub">{{ card.sub }}</p>
             </article>
@@ -634,8 +638,15 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .ev-health-card.tone-success {
   border-top-color: var(--color-success);
 }
+.ev-health-card.tone-high {
+  border-top-color: var(--meter-high);
+}
+.ev-health-card.tone-mid,
 .ev-health-card.tone-warn {
-  border-top-color: var(--color-warning);
+  border-top-color: var(--meter-mid);
+}
+.ev-health-card.tone-low {
+  border-top-color: var(--meter-low);
 }
 .ev-card-top {
   display: flex;
@@ -656,23 +667,34 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   letter-spacing: -0.02em;
 }
 .ev-bar-track {
-  height: 5px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--color-canvas);
+  background: var(--meter-track);
   overflow: hidden;
-  border: 1px solid var(--color-border);
 }
 .ev-bar-fill {
+  width: 100%;
   height: 100%;
   border-radius: 999px;
   background: var(--color-primary);
-  transition: width 260ms ease;
+  transform-origin: left center;
+  transition: transform var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile);
 }
-.ev-health-card.tone-success .ev-bar-fill {
-  background: var(--color-success);
+.ev-health-card.tone-success .ev-bar-fill,
+.ev-health-card.tone-high .ev-bar-fill {
+  background: var(--meter-high);
 }
+.ev-health-card.tone-mid .ev-bar-fill,
 .ev-health-card.tone-warn .ev-bar-fill {
-  background: var(--color-warning);
+  background: var(--meter-mid);
+}
+.ev-health-card.tone-low .ev-bar-fill {
+  background: var(--meter-low);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev-bar-fill {
+    transition: none;
+  }
 }
 .ev-card-sub {
   margin: 0;

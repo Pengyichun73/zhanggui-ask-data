@@ -2,12 +2,15 @@
 import { computed, ref, watch } from 'vue'
 import { PlatformApiError } from '../../../services/api'
 import { rankCatalogSelection } from '../../../services/catalog'
+import { useSlidingIndicator } from '../../../services/sliding-indicator'
 import { rankSelection, selectionConditions, type PlanRequirement } from '../selection-plans'
 import { specLabel, type CatalogDetail, type SelectionRankMethod, type SelectionRankItem, type SelectionRankCheck } from '../types'
 
 const props = defineProps<{ requirements: PlanRequirement[]; details: CatalogDetail[] }>()
 const methods = { equal: '等权', weighted: '加权', topsis: 'TOPSIS' } as const
 const method = ref<SelectionRankMethod>('weighted')
+const methodGroup = ref<HTMLElement>()
+const methodIndicator = useSlidingIndicator(methodGroup, 'button[aria-pressed="true"]', [method])
 const retry = ref(0)
 const busy = ref(false)
 const error = ref('')
@@ -77,13 +80,23 @@ const rows = computed(() => {
     return { ...row, checks, pending: checks.some(check => check.priority === 'excluded' && check.unknown) }
   })
 })
+
+function meterTier(value: number): 'low' | 'mid' | 'high' {
+  return value < 0.4 ? 'low' : value < 0.8 ? 'mid' : 'high'
+}
 </script>
 
 <template>
   <section v-if="conditions.length" class="selection-ranking" aria-label="清单匹配结果">
     <header>
       <h3>清单匹配</h3>
-      <div role="group" aria-label="偏好算法">
+      <div ref="methodGroup" class="has-sliding-indicator" role="group" aria-label="偏好算法">
+        <span
+          class="sliding-indicator rank-method-indicator"
+          :class="{ 'is-animated': methodIndicator.animated.value }"
+          :style="methodIndicator.style.value"
+          aria-hidden="true"
+        ></span>
         <button v-for="(label, key) in methods" :key="key" type="button" :aria-pressed="method === key" @click="method = key">{{ label }}</button>
       </div>
     </header>
@@ -104,7 +117,21 @@ const rows = computed(() => {
           <strong>{{ row.brand }} {{ row.model_code }}</strong>
           <span :class="['badge', row.pending ? 'warning' : row.eligible ? 'success' : 'danger']">{{ row.eligible ? '入选' : '未入选' }}{{ row.pending ? ' · 排除项待核对' : '' }}</span>
           <span v-for="(value, label) in { 偏好得分: row.score, 证据覆盖: row.evidence_coverage }" :key="label" class="rank-meter">
-            {{ label }} <progress :aria-label="label" :value="value" max="1" /> {{ (value * 100).toFixed(1) }}%
+            <span>{{ label }}</span>
+            <span
+              class="rank-meter-track"
+              role="progressbar"
+              :aria-label="`${label} ${(value * 100).toFixed(1)}%`"
+              :aria-valuenow="Math.round(Math.min(1, Math.max(0, value)) * 100)"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <span
+                :class="['rank-meter-fill', `tier-${meterTier(value)}` ]"
+                :style="{ transform: `scaleX(${Math.min(1, Math.max(0, value))})` }"
+              ></span>
+            </span>
+            <span class="rank-meter-val">{{ (value * 100).toFixed(1) }}%</span>
           </span>
         </summary>
         <p v-if="!row.eligible">{{ row.reason }}</p>

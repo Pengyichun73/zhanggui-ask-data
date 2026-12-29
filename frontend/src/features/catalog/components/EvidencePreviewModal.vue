@@ -253,8 +253,10 @@ onBeforeUnmount(() => abortController?.abort())
 .evidence-pill.is-degraded { background: var(--color-warning-bg); color: var(--color-warning); }
 .evidence-sha { font-size: 12px; color: var(--color-secondary); background: var(--color-surface-subtle); padding: 2px 6px; border-radius: 6px; }
 .evidence-toolbar { display: flex; align-items: center; gap: 10px; }
-.evidence-seg, .evidence-zoom { display: inline-flex; align-items: center; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); overflow: hidden; background: var(--color-surface-glass); backdrop-filter: blur(8px); }
-.evidence-seg button, .evidence-zoom button { border: 0; background: transparent; padding: 5px 10px; font-size: 12px; color: var(--color-secondary); cursor: pointer; transition: background-color 140ms var(--ease-micro), color 140ms var(--ease-micro); }
+.evidence-seg, .evidence-zoom { display: inline-flex; align-items: center; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); overflow: visible; background: var(--color-surface-glass); backdrop-filter: blur(8px); }
+.evidence-seg button, .evidence-zoom button { border: 0; background: transparent; padding: 5px 10px; font-size: 12px; color: var(--color-secondary); cursor: pointer; transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile); }
+.evidence-seg button:first-child, .evidence-zoom button:first-child { border-radius: calc(var(--radius-control) - 1px) 0 0 calc(var(--radius-control) - 1px); }
+.evidence-seg button:last-child, .evidence-zoom button:last-child { border-radius: 0 calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0; }
 .evidence-seg button:hover:not(.active), .evidence-zoom button:hover { background: var(--color-surface-subtle); color: var(--color-text); }
 .evidence-seg button.active { background: var(--color-primary-hover); color: var(--color-on-primary); font-weight: 600; }
 .evidence-zoom span { padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-text); }

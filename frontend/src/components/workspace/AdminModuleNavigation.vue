@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { administrationLinks } from '../../services/navigation'
+import { useSlidingIndicator } from '../../services/sliding-indicator'
 const props = defineProps<{ permissions: string[]; current: string }>()
 const links = computed(() => administrationLinks(props.permissions))
+const navRef = ref<HTMLElement>()
+const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => props.current, links])
 </script>
 <template>
-  <nav class="admin-subnav" aria-label="管理后台模块导航">
+  <nav ref="navRef" class="admin-subnav has-sliding-indicator" aria-label="管理后台模块导航">
+    <span
+      class="sliding-indicator subnav-indicator"
+      :class="{ 'is-animated': indicator.animated.value }"
+      :style="indicator.style.value"
+      aria-hidden="true"
+    ></span>
     <a
       v-for="link in links"
       :key="link.path"
@@ -19,6 +28,7 @@ const links = computed(() => administrationLinks(props.permissions))
 </template>
 <style scoped>
 .admin-subnav {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -33,6 +43,8 @@ const links = computed(() => administrationLinks(props.permissions))
   display: none;
 }
 .subnav-link {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   border: 1px solid transparent;
@@ -44,7 +56,7 @@ const links = computed(() => administrationLinks(props.permissions))
   border-radius: 8px;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .subnav-link:hover {
   background: var(--color-surface-subtle);
@@ -52,9 +64,13 @@ const links = computed(() => administrationLinks(props.permissions))
 }
 .subnav-link.active,
 .subnav-link[aria-current="page"] {
-  background: var(--color-selected);
   color: var(--color-primary);
-  border-color: var(--color-primary-border);
   font-weight: 600;
+}
+.subnav-indicator {
+  border-radius: 8px;
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
+  box-shadow: var(--rim-light);
 }
 </style>

@@ -99,7 +99,7 @@ class ValueData(StrictModel):
     source_excerpt: str | None = Field(None, max_length=2048)
     page_start: int | None = Field(None, ge=1)
     page_end: int | None = Field(None, ge=1)
-    evidence_origin: Literal["published_document", "catalog_source", "description_excerpt", "unknown", "not_applicable"] | None = None
+    evidence_origin: Literal["published_document", "catalog_source", "description_excerpt", "unknown", "not_applicable", "blocked"] | None = None
     _url = field_validator("source_url")(vendor_url)
 
     @model_validator(mode="after")

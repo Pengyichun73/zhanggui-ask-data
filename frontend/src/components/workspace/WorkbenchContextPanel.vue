@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
   padding: 5px 6px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .context-tab.is-active {
   background: var(--color-surface);

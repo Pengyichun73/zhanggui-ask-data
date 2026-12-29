@@ -493,7 +493,7 @@ watch(
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .view-seg button.active {
   background: var(--color-surface);
@@ -515,7 +515,7 @@ watch(
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .sub-action-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -562,7 +562,11 @@ watch(
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding-top: 8px;
+  padding: 20px 22px;
+  border-radius: var(--radius-panel, 12px);
+  border: 1px solid var(--color-border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-selected) 52%, var(--color-surface)) 0%, var(--color-surface) 64%);
+  box-shadow: var(--shadow-card), var(--rim-light);
 }
 .welcome-eyebrow {
   display: inline-flex;
@@ -603,15 +607,36 @@ watch(
   border-radius: var(--radius-panel, 12px);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
+  box-shadow: var(--shadow-card), var(--rim-light);
   display: grid;
   gap: 8px;
   cursor: pointer;
-  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  transition: border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .feature-card:hover {
   border-color: var(--color-primary-border);
-  box-shadow: var(--shadow-card-hover);
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-card-hover), var(--rim-light);
+  transform: translateY(-2px);
+}
+.feature-card:hover .feature-example span:last-child {
+  transform: translateX(3px);
+}
+.feature-example span:last-child {
+  transition: transform var(--duration-release) var(--ease-tactile);
+}
+.message-row :deep(.copy-answer) {
+  opacity: 0.24;
+  transition: opacity var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile);
+}
+.message-row:hover :deep(.copy-answer),
+.message-row:focus-within :deep(.copy-answer),
+.message-row :deep(.copy-answer.is-copied) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .message-row :deep(.copy-answer) {
+    opacity: 1;
+  }
 }
 .feature-top {
   display: flex;

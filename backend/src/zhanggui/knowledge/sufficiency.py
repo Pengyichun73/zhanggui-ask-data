@@ -177,6 +177,9 @@ class Assessment:
                 "references": list(references),
                 "status": "conflict" if conflict else "supported" if supported else "missing",
                 "weight": float((weights or {}).get(topic, 1.0)),
+                "supporting_evidence": list(references),
+                "missing_reason": None if supported else ("证据互相冲突" if conflict else "未定位能够支持该事实的适用证据"),
+                "conflict": conflict,
                 "reason": "证据互相冲突" if conflict else "已定位适用证据" if supported else "未定位能够支持该事实的适用证据",
             })
         return rows
@@ -362,5 +365,8 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
     if not references:
         return Assessment("partially_supported", {}, evidence=evidence)
     covered = sum(bool(indices) for indices in references.values())
-    status = "supported" if covered == len(references) else "partially_supported" if covered else "insufficient"
+    if conflicts:
+        status = "conflict"
+    else:
+        status = "supported" if covered == len(references) else "partially_supported" if covered else "insufficient"
     return Assessment(status, references, topics, tuple(conflicts), evidence, action_references)

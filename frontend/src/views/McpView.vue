@@ -5,11 +5,15 @@ import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue
 import AppSelect from '../components/AppSelect.vue'
 import { prefersReducedMotion } from '../services/motion'
 import Icon from '../components/Icon.vue'
+import CodeBlock from '../components/blocks/CodeBlock.vue'
+import { useSlidingIndicator } from '../services/sliding-indicator'
 import { resolveBaseUrl } from '../services/analytics'
 import type { McpAuditItem, McpKey, McpStatus, McpTool } from '../services/mcp'
 
 const api = new PlatformApi(resolveBaseUrl())
 const section = ref('connect')
+const sectionNav = ref<HTMLElement>()
+const sectionIndicator = useSlidingIndicator(sectionNav, 'button[aria-pressed="true"]', [section])
 const ExternalMcpPanel = defineAsyncComponent(() => import('../components/mcp/ExternalMcpPanel.vue'))
 const AuditTable = defineAsyncComponent(() => import('../components/mcp/AuditTable.vue'))
 const KeyList = defineAsyncComponent(() => import('../components/mcp/KeyList.vue'))
@@ -173,13 +177,8 @@ async function copyIssuedKey() {
   }
 }
 
-async function copyTemplate() {
-  try {
-    await navigator.clipboard.writeText(clientTemplate.value)
-    copyMessage.value = '已复制客户端配置模板，请将个人 Key 注入环境变量 ZHANGGUI_MCP_KEY。'
-  } catch {
-    copyMessage.value = '复制未完成，请手动选择下方模板。'
-  }
+function onTemplateCopied() {
+  copyMessage.value = '已复制客户端配置模板，请将个人 Key 注入环境变量 ZHANGGUI_MCP_KEY。'
 }
 
 async function copyResult() {
@@ -433,7 +432,15 @@ onScopeDispose(() => {
       </button>
     </div>
 
-    <nav class="mcp-section-switch" aria-label="MCP 功能分组"><button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'external', title: '外接 HTTP MCP'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button></nav>
+    <nav ref="sectionNav" class="mcp-section-switch has-sliding-indicator" aria-label="MCP 功能分组">
+      <span
+        class="sliding-indicator mcp-section-indicator"
+        :class="{ 'is-animated': sectionIndicator.animated.value }"
+        :style="sectionIndicator.style.value"
+        aria-hidden="true"
+      ></span>
+      <button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'external', title: '外接 HTTP MCP'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button>
+    </nav>
     <p v-if="issuedKey && section !== 'connect'" role="status">有新签发的凭据尚在快速接入页展示，请确认保存后关闭。</p>
     <section v-show="section === 'connect'" class="mcp-stats-grid" aria-label="MCP 运行概览">
       <article class="mcp-panel mcp-stat-card">
@@ -646,13 +653,12 @@ onScopeDispose(() => {
           </button>
         </div>
 
-        <div class="code-card">
-          <div class="code-card-head">
-            <span class="mono">{{ clientFormatLabel }}</span>
-            <button class="code-copy-btn" type="button" @click="copyTemplate">复制配置</button>
-          </div>
-          <pre class="code-block code-block-dark" tabindex="0" aria-label="MCP 客户端接入配置模板">{{ clientTemplate }}</pre>
-        </div>
+        <CodeBlock
+          :code="clientTemplate"
+          :language="clientFormatLabel"
+          aria-label="MCP 客户端接入配置模板"
+          @copied="onTemplateCopied"
+        />
 
         <p v-if="copyMessage" class="copy-feedback" role="status">
           <Icon name="check" :size="13" />
@@ -733,7 +739,12 @@ onScopeDispose(() => {
               <div><span class="scope-tag">{{ tool.required_scope }}</span></div>
               <details>
                 <summary>查看参数 Schema</summary>
-                <pre class="code-block schema-code" tabindex="0" :aria-label="`${tool.name} 输入参数 Schema`">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+                <CodeBlock
+                  :code="JSON.stringify(tool.input_schema, null, 2)"
+                  language="json"
+                  :aria-label="`${tool.name} 输入参数 Schema`"
+                  compact
+                />
               </details>
             </div>
           </article>
@@ -797,8 +808,12 @@ onScopeDispose(() => {
             </div>
           </div>
           <div class="inline-actions">
-            <button class="mcp-btn mcp-btn-primary" type="submit" :disabled="calling || !callKey">
-              {{ calling ? '调用中…' : '执行调用' }}
+            <button :class="['mcp-btn', 'mcp-btn-primary', 'btn-loading-wrap', { 'is-loading': calling }]" type="submit" :disabled="calling || !callKey" :aria-busy="calling || undefined">
+              <span class="btn-loading-label">执行调用</span>
+              <span v-if="calling" class="btn-loading-overlay" aria-hidden="true">
+                <span class="btn-spinner"></span>
+                <span>调用中…</span>
+              </span>
             </button>
             <button v-if="callResult" class="mcp-btn" type="button" @click="copyResult">
               <Icon v-if="resultCopied" name="check" :size="13" />
@@ -815,7 +830,12 @@ onScopeDispose(() => {
             <Icon name="x" :size="14" />
           </button>
         </div>
-        <pre v-if="callResult" class="code-block result-block" tabindex="0" aria-label="工具返回结果">{{ callResult }}</pre>
+        <CodeBlock
+          v-if="callResult"
+          :code="callResult"
+          language="json"
+          aria-label="工具返回结果"
+        />
       </section>
     </div>
 
@@ -841,8 +861,37 @@ onScopeDispose(() => {
 </template>
 
 <style scoped>
-.mcp-section-switch { display: flex; flex-wrap: wrap; gap: 8px; }
-.mcp-section-switch button[aria-pressed="true"] { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-selected); }
+.mcp-section-switch {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-subtle);
+  width: fit-content;
+  max-width: 100%;
+}
+.mcp-section-switch > button {
+  position: relative;
+  z-index: 1;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.mcp-section-switch > button[aria-pressed="true"] {
+  color: var(--color-primary);
+  border-color: transparent;
+  background: transparent;
+  font-weight: 600;
+}
+.mcp-section-indicator {
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  border: 1px solid var(--color-primary-border);
+  box-shadow: var(--shadow-card), var(--rim-light);
+}
 .mcp-page {
   max-width: 1260px;
   width: 100%;
@@ -873,7 +922,7 @@ onScopeDispose(() => {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .mcp-btn:hover:not(:disabled) {
   background: var(--color-surface-subtle);
@@ -1048,7 +1097,7 @@ onScopeDispose(() => {
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .mini-copy-btn:hover {
   background: var(--color-selected);
@@ -1259,7 +1308,7 @@ onScopeDispose(() => {
   background: var(--color-canvas);
   color: var(--color-secondary);
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .preset-pills button:hover:not(:disabled) {
   border-color: var(--color-secondary);
@@ -1344,7 +1393,7 @@ onScopeDispose(() => {
   font-size: 12.5px;
   color: var(--color-text);
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .scope-chip:hover {
   border-color: var(--color-border-strong);
@@ -1403,7 +1452,7 @@ onScopeDispose(() => {
   color: var(--color-secondary);
   cursor: pointer;
   font-weight: 500;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .mode-tabs button:hover:not(.active) {
   color: var(--color-text);
@@ -1439,7 +1488,7 @@ onScopeDispose(() => {
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .code-copy-btn:hover {
   background: var(--color-selected);

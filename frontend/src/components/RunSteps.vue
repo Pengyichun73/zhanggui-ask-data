@@ -7,6 +7,23 @@ import { queueWaitLabel, runActivityLabel } from '../services/run-events'
 const props = defineProps<{ run: Run; expanded?: boolean }>()
 const active = computed(() => ['running', 'queued', 'cancelling'].includes(props.run.status))
 const completedCount = computed(() => props.run.steps.filter(step => step.status === 'completed').length)
+const totalDurationMs = computed(() => {
+  let sum = 0
+  let hasDuration = false
+  for (const step of props.run.steps) {
+    if (typeof step.durationMs === 'number' && Number.isFinite(step.durationMs) && step.durationMs >= 0) {
+      sum += step.durationMs
+      hasDuration = true
+    }
+  }
+  return hasDuration ? sum : undefined
+})
+const lastCompletedTitle = computed(() => {
+  for (let i = props.run.steps.length - 1; i >= 0; i--) {
+    if (props.run.steps[i]?.status === 'completed') return props.run.steps[i]!.title
+  }
+  return ''
+})
 
 function durationLabel(value: number | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return ''
@@ -25,28 +42,33 @@ function stepClass(step: Step): string {
   <details class="trace-card" :open="expanded || active || ['failed', 'interrupted'].includes(run.status)">
     <summary class="trace-summary">
       <span class="trace-summary-left" aria-live="polite" aria-atomic="true">
-        <span :class="['status-dot', runStatusClass(run)]" aria-hidden="true"></span>
+        <span :class="['status-dot', runStatusClass(run), { 'is-pulsing': active }]" aria-hidden="true"></span>
         <span>{{ runStatusLabel(run) }}</span>
         <span v-if="active" class="trace-sub">{{ runActivityLabel(run) }}</span>
+        <span v-else-if="lastCompletedTitle" class="trace-sub trace-summary-line">{{ lastCompletedTitle }}</span>
         <span v-if="queueWaitLabel(run.queueWaitMs)" class="trace-sub">{{ queueWaitLabel(run.queueWaitMs) }}</span>
       </span>
       <span class="trace-pills">
+        <span v-if="!active && durationLabel(totalDurationMs)" class="trace-duration">{{ durationLabel(totalDurationMs) }}</span>
         <span v-if="run.steps.length" class="badge">{{ completedCount }}/{{ run.steps.length }} 步</span>
         <span v-else class="badge">无步骤记录</span>
       </span>
     </summary>
 
     <div class="trace-detail">
-      <div v-if="run.steps.length" class="trace-steps">
-        <template v-for="(step, index) in run.steps" :key="step.id ? `step:${step.id}` : `title:${step.title}:${index}`">
-          <span :class="['step-chip', stepClass(step)]">
-            <span aria-hidden="true">{{ step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : '•' }}</span>
-            <span>{{ step.title }}</span>
-            <small v-if="durationLabel(step.durationMs)">{{ durationLabel(step.durationMs) }}</small>
+      <ol v-if="run.steps.length" class="trace-timeline">
+        <li
+          v-for="(step, index) in run.steps"
+          :key="step.id ? `step:${step.id}` : `title:${step.title}:${index}`"
+          :class="['timeline-row', stepClass(step)]"
+        >
+          <span class="timeline-rail" aria-hidden="true">
+            <span class="timeline-node">{{ step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : '' }}</span>
           </span>
-          <span v-if="index < run.steps.length - 1" class="step-sep" aria-hidden="true">→</span>
-        </template>
-      </div>
+          <span class="timeline-title">{{ step.title }}</span>
+          <span v-if="durationLabel(step.durationMs)" class="timeline-duration">{{ durationLabel(step.durationMs) }}</span>
+        </li>
+      </ol>
       <p v-else class="trace-empty">本次未提供执行步骤，不据此推断执行进度。</p>
       <p v-if="run.error && ['failed', 'interrupted'].includes(run.status)" class="trace-error" role="alert">{{ run.error }}</p>
     </div>
@@ -89,6 +111,7 @@ function stepClass(step: Step): string {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--color-text);
@@ -97,6 +120,22 @@ function stepClass(step: Step): string {
   font-size: 12px;
   font-weight: 400;
   color: var(--color-secondary);
+}
+.trace-summary-line {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-muted);
+}
+.trace-duration {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.status-dot.is-pulsing {
+  animation: step-node-pulse 1.6s ease-in-out infinite;
 }
 .trace-pills {
   display: flex;
@@ -111,46 +150,99 @@ function stepClass(step: Step): string {
   gap: 8px;
   background: var(--color-surface);
 }
-.trace-steps {
+.trace-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.timeline-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.step-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: 6px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-subtle);
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 12.5px;
   color: var(--color-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
 }
-.step-chip.is-done {
+.timeline-rail {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.timeline-row:not(:last-child) .timeline-rail::after {
+  content: '';
+  position: absolute;
+  top: 18px;
+  bottom: -10px;
+  left: 50%;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: var(--color-border);
+}
+.timeline-row.is-done:not(:last-child) .timeline-rail::after {
+  background: var(--color-success-border);
+}
+.timeline-node {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1.5px solid var(--color-border-strong);
+  background: var(--color-surface-subtle);
+  color: var(--color-muted);
+}
+.timeline-row.is-done .timeline-node {
   border-color: var(--color-success-border);
   background: var(--color-success-bg);
   color: var(--color-success);
 }
-.step-chip.is-running {
-  border-color: var(--color-primary-border);
+.timeline-row.is-running .timeline-node {
+  border-color: var(--color-primary);
   background: var(--color-selected);
-  color: var(--color-primary-hover);
+  animation: step-node-pulse 1.5s ease-in-out infinite;
 }
-.step-chip.is-failed {
+.timeline-row.is-running .timeline-node::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.timeline-row.is-failed .timeline-node {
   border-color: var(--color-danger-border);
   background: var(--color-danger-bg);
   color: var(--color-danger);
 }
-.step-chip small {
-  font-family: var(--font-mono);
-  opacity: 0.85;
+.timeline-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.step-sep {
-  color: var(--color-secondary);
-  font-size: 11px;
+.timeline-row.is-running .timeline-title {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.timeline-row.is-failed .timeline-title {
+  color: var(--color-danger);
+}
+.timeline-duration {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+@keyframes step-node-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--color-primary-halo); }
+  50% { box-shadow: 0 0 0 5px transparent; }
 }
 .trace-empty {
   margin: 0;

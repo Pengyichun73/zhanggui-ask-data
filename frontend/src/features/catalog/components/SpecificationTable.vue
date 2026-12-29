@@ -32,6 +32,7 @@ function originText(item: CatalogSpecification) {
   if (item.evidence_origin === 'published_document') return '已发布资料'
   if (item.evidence_origin === 'catalog_source') return '目录参考'
   if (item.evidence_origin === 'description_excerpt') return '商品简介摘录'
+  if (item.evidence_origin === 'blocked') return '来源冲突'
   return item.quality === 'not_applicable' ? '不适用' : '待补充'
 }
 
@@ -39,6 +40,7 @@ function evidenceText(item: CatalogSpecification) {
   if (item.evidence_origin === 'published_document') return '当前商品已关联并使用已发布修订。'
   if (item.evidence_origin === 'catalog_source') return '该值来自商品目录登记来源，可作为选型参考。'
   if (item.evidence_origin === 'description_excerpt') return '该值来自商品简介连续摘录，不等同于已核验手册规格。'
+  if (item.evidence_origin === 'blocked') return item.conflict_reason || '来源与当前商品已发布资料不一致，暂不作为确定规格。'
   return item.quality === 'not_applicable' ? '该参数不适用于当前商品。' : '当前没有足够依据确认该参数。'
 }
 
@@ -62,6 +64,7 @@ watch(
 )
 
 function qualityText(item: CatalogSpecification) {
+  if (item.evidence_origin === 'blocked') return '待核对'
   if (item.quality === 'known') {
     return item.evidence_status === 'verified' ? '已关联' : '参考'
   }
@@ -70,6 +73,7 @@ function qualityText(item: CatalogSpecification) {
 }
 
 function qualityClass(item: CatalogSpecification) {
+  if (item.evidence_origin === 'blocked') return 'is-blocked'
   if (item.quality === 'known' && item.evidence_status !== 'verified') return 'is-excerpt'
   return `is-${item.quality}`
 }
