@@ -169,4 +169,5 @@ stateDiagram-v2
 | 真实 PDF PyMuPDF BBox 锚点 | 0 条（仅降级 `page_text`） | **22 条归一化 `[x1, y1, x2, y2]` 真实坐标（4 款 SKU），模式 A `anchor_mode='bbox'` 端到端通过** |
 | P35 证据充分性与多源冲突检测 | 仅 3C 领域主题，无冲突检测 | **扩展 9 个全品类主题 + 3 类单位 + 多源同事实异值自动冲突判定（`conflicts`）** |
 | Parent-Child 章节上下文扩展 | 固定 `±1` 页 / 每锚点 1 块 | **步骤/排障类查询动态扩展 `±2` 页 / 每锚点 2 块 + `parent_child_expanded_count` 遥测** |
-| 管理端证据健康度审计接口 | 无独立聚合入口 | **新增 `GET /api/v1/catalog/admin/evidence-audit`（实时输出覆盖率、BBox 与活跃图示指标）** |
+| 管理端证据健康度审计接口 | 无独立聚合入口 | **新增 `GET /api/v1/catalog/admin/evidence-audit` + 管理后台「证据健康度总览」实时看板** |
+| P0–P3 终版增强（P42–P43 / 过度拒答优化 / NLI / 容灾） | 过度拒答 10.81%（4/37），无 NLI 与双模型容灾 | **P1-A `partial_with_gap` 过度拒答 `4/37 → 0/30`（动态不可答题 10/10 仍拦截）；P1-B 前端常驻证据核验条；P2 ECS IP 自动同步 + LangChain 双模型容灾；P3 可插拔中文 NLI 校验器（`lexical_polarity_nli_v1` / 远程模型适配器）** |

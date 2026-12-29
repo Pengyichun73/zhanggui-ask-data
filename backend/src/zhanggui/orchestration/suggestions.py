@@ -129,36 +129,58 @@ def _extract_run_context(run: PlatformRun) -> tuple[str, str, list[str]]:
 async def _default_llm_caller(settings: Any, system_prompt: str, user_prompt: str) -> str:
     import httpx
 
-    base_url = getattr(settings, "llm_base_url", None) or getattr(settings, "openai_base_url", None) or ""
-    api_key = _unwrap_secret(getattr(settings, "llm_api_key", None) or getattr(settings, "openai_api_key", None))
-    model = (
+    endpoints: list[tuple[str, str, str]] = []
+    primary_url = getattr(settings, "llm_base_url", None) or getattr(settings, "openai_base_url", None) or ""
+    primary_key = _unwrap_secret(getattr(settings, "llm_api_key", None) or getattr(settings, "openai_api_key", None))
+    primary_model = (
         getattr(settings, "suggestion_model_name", None)
         or getattr(settings, "llm_model", None)
         or getattr(settings, "openai_model", None)
         or ""
     )
-    if not base_url or not model:
+    if primary_url and primary_model:
+        endpoints.append((str(primary_url), primary_key, str(primary_model)))
+
+    fb_url = getattr(settings, "llm_fallback_base_url", None) or ""
+    fb_model = getattr(settings, "llm_fallback_model", None) or ""
+    fb_key = _unwrap_secret(getattr(settings, "llm_fallback_api_key", None))
+    if fb_url and fb_model:
+        endpoints.append((str(fb_url), fb_key, str(fb_model)))
+
+    if not endpoints:
         return ""
-    url = str(base_url).rstrip("/") + "/chat/completions"
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        "max_tokens": 140,
-        "temperature": 0.2,
-        "reasoning_effort": "none",
-    }
+
     timeout = max(12.0, float(getattr(settings, "suggestion_timeout_seconds", 15.0) or 15.0))
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
-        body = resp.json()
-        return str(body["choices"][0]["message"]["content"])
+    last_exc: Exception | None = None
+    for idx, (base_url, api_key, model) in enumerate(endpoints):
+        url = base_url.rstrip("/") + "/chat/completions"
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "max_tokens": 140,
+            "temperature": 0.2,
+            **({"reasoning_effort": "none"} if idx == 0 else {}),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.post(url, headers=headers, json=payload)
+                resp.raise_for_status()
+                body = resp.json()
+                return str(body["choices"][0]["message"]["content"])
+        except Exception as exc:
+            last_exc = exc
+            if idx + 1 < len(endpoints):
+                logger.warning("workspace.suggestions.primary_failed_switching_fallback", extra={"error": str(exc)[:160]})
+                continue
+    if last_exc is not None:
+        raise last_exc
+    return ""
 
 
 class SuggestionGenerator:

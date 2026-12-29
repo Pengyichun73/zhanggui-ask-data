@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { Citation } from '../types'
 import type { DecisionSummary, EvidenceAssessment, EvidenceCoverageRow } from '../services/decision-summary'
 
@@ -25,10 +25,17 @@ const processingPaths: Record<DecisionSummary['processing_path'], string> = {
 const assessmentStatuses: Record<string, string> = {
   supported: '证据充分',
   partially_supported: '部分支持',
+  partial_with_gap: '部分覆盖放行',
   insufficient: '证据不足',
   withheld: '已拦截',
   conflict: '存在冲突',
 }
+const nliLabels: Record<'entailment' | 'contradiction' | 'neutral', { label: string; tone: string }> = {
+  entailment: { label: '蕴含', tone: 'success' },
+  contradiction: { label: '矛盾', tone: 'danger' },
+  neutral: { label: '中立', tone: 'warning' },
+}
+const stripExpanded = ref(false)
 const rowStatuses: Record<EvidenceCoverageRow['status'], { label: string; tone: string }> = {
   supported: { label: '已支持', tone: 'success' },
   conflict: { label: '冲突', tone: 'danger' },
@@ -47,6 +54,24 @@ const assessmentGroups = computed(() => {
     }
   }
   return groups
+})
+
+const stripStats = computed(() => {
+  let supported = 0
+  let missing = 0
+  let conflict = 0
+  let hasPartialGap = false
+  for (const g of assessmentGroups.value) {
+    if (g.assessment.status === 'partial_with_gap') hasPartialGap = true
+    for (const row of g.assessment.coverage_matrix) {
+      if (row.status === 'supported') supported += 1
+      else if (row.status === 'conflict' || row.conflict) conflict += 1
+      else missing += 1
+    }
+  }
+  const nli = props.evidenceAssessment?.nli_verification
+    ?? assessmentGroups.value.find(g => g.assessment.nli_verification)?.assessment.nli_verification
+  return { supported, missing, conflict, total: supported + missing + conflict, hasPartialGap, nli }
 })
 
 function formatPct(value: number | null): string {
@@ -79,7 +104,60 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 </script>
 
 <template>
-  <details v-if="summary || assessmentGroups.length" class="trace-card">
+  <div v-if="summary || assessmentGroups.length" class="decision-wrap">
+    <section v-if="assessmentGroups.length" class="evidence-verify-strip" :class="{ 'has-conflict': stripStats.conflict > 0 }" aria-label="证据核验条">
+      <button type="button" class="verify-strip-bar" :aria-expanded="stripExpanded" @click="stripExpanded = !stripExpanded">
+        <span class="verify-strip-left">
+          <span class="verify-strip-title">证据核验</span>
+          <span v-if="stripStats.supported > 0" class="verify-pill tone-success">✓ 已覆盖 {{ stripStats.supported }} 项</span>
+          <span v-if="stripStats.missing > 0" class="verify-pill tone-warning">⚠ 缺失 {{ stripStats.missing }} 项</span>
+          <span v-if="stripStats.conflict > 0" class="verify-pill tone-danger">✕ 冲突 {{ stripStats.conflict }} 项</span>
+          <span v-if="stripStats.hasPartialGap" class="verify-pill tone-info">部分覆盖放行</span>
+          <span v-if="stripStats.nli && stripStats.nli.total_sentences > 0" :class="['verify-pill', stripStats.nli.contradiction_count > 0 ? 'tone-danger' : 'tone-info']">
+            NLI 蕴含 {{ stripStats.nli.entailment_count }}/{{ stripStats.nli.total_sentences }}<template v-if="stripStats.nli.contradiction_count > 0"> · 矛盾 {{ stripStats.nli.contradiction_count }}</template>
+          </span>
+        </span>
+        <span class="verify-strip-toggle">{{ stripExpanded ? '收起核验 ▴' : '展开核验 ▾' }}</span>
+      </button>
+
+      <div v-if="stripExpanded" class="verify-strip-panel">
+        <div v-for="group in assessmentGroups" :key="`strip-${group.key}`" class="verify-group">
+          <div class="verify-group-head">
+            <span v-if="group.label" class="coverage-model">{{ group.label }}</span>
+            <span class="badge">{{ assessmentStatuses[group.assessment.status] ?? group.assessment.status }}</span>
+            <span v-if="group.assessment.weighted_coverage !== null" class="muted small">加权覆盖 {{ formatPct(group.assessment.weighted_coverage) }}</span>
+          </div>
+          <ul class="verify-fact-list">
+            <li v-for="(row, idx) in group.assessment.coverage_matrix" :key="`vrow-${group.key}-${idx}`" :class="['verify-fact-item', `status-${row.status}`]">
+              <span :class="['badge', rowStatuses[row.status].tone]">{{ rowStatuses[row.status].label }}</span>
+              <strong class="verify-fact-name">{{ row.fact }}</strong>
+              <span class="verify-fact-reason">{{ row.missing_reason || row.reason }}</span>
+              <span v-if="row.references.length" class="coverage-ref-pills">
+                <template v-for="refNum in row.references" :key="refNum">
+                  <button v-if="resolveCitation(refNum, group.assessment)" type="button" class="coverage-ref-pill is-interactive" @click="openReference(refNum, group.assessment)">[{{ refNum }}]</button>
+                  <span v-else class="coverage-ref-pill">[{{ refNum }}]</span>
+                </template>
+              </span>
+            </li>
+          </ul>
+        </div>
+        <div v-if="stripStats.nli && stripStats.nli.verdicts.length" class="verify-nli-box">
+          <div class="verify-nli-head">
+            <strong>中文 NLI 逐句蕴含复核</strong>
+            <span class="muted small">{{ stripStats.nli.engine }} · 蕴含 {{ stripStats.nli.entailment_count }} · 中立 {{ stripStats.nli.neutral_count }} · 矛盾 {{ stripStats.nli.contradiction_count }}</span>
+          </div>
+          <ul class="verify-fact-list">
+            <li v-for="(v, i) in stripStats.nli.verdicts.slice(0, 6)" :key="`nli-${i}`" class="verify-fact-item">
+              <span :class="['badge', nliLabels[v.label].tone]">{{ nliLabels[v.label].label }}</span>
+              <span class="verify-fact-reason">{{ v.sentence }}</span>
+              <span class="muted small">{{ v.reason }}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  <details class="trace-card">
     <summary class="trace-summary">
       <span class="trace-summary-left">
         <span v-if="summary" :class="['status-dot', summary.state === 'returned' ? 'completed' : 'waiting_input']" aria-hidden="true"></span>
@@ -196,9 +274,128 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
       <p v-if="summary" class="muted small">本摘要说明本次处理路径与来源，供结果核对参考。</p>
     </div>
   </details>
+  </div>
 </template>
 
 <style scoped>
+.decision-wrap {
+  display: grid;
+  gap: 8px;
+}
+.evidence-verify-strip {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.evidence-verify-strip.has-conflict {
+  border-color: var(--color-danger-border, #fecaca);
+}
+.verify-strip-bar {
+  width: 100%;
+  border: 0;
+  background: var(--color-surface-subtle);
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  text-align: left;
+}
+.verify-strip-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.verify-strip-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin-right: 2px;
+}
+.verify-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
+.verify-pill.tone-success {
+  background: var(--color-success-bg, #ecfdf5);
+  border-color: var(--color-success-border, #a7f3d0);
+  color: var(--color-success, #059669);
+}
+.verify-pill.tone-warning {
+  background: var(--color-warning-bg, #fffbeb);
+  border-color: var(--color-warning-border, #fde68a);
+  color: var(--color-warning, #b45309);
+}
+.verify-pill.tone-danger {
+  background: var(--color-danger-bg, #fef2f2);
+  border-color: var(--color-danger-border, #fecaca);
+  color: var(--color-danger, #dc2626);
+}
+.verify-pill.tone-info {
+  background: var(--color-selected, #eff6ff);
+  border-color: var(--color-primary-border, #bfdbfe);
+  color: var(--color-primary, #1d4ed8);
+}
+.verify-strip-toggle {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-primary);
+  white-space: nowrap;
+}
+.verify-strip-panel {
+  padding: 10px 12px;
+  border-top: 1px solid var(--color-border);
+  display: grid;
+  gap: 10px;
+}
+.verify-group, .verify-nli-box {
+  display: grid;
+  gap: 6px;
+}
+.verify-group-head, .verify-nli-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.verify-fact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.verify-fact-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border);
+  font-size: 12px;
+}
+.verify-fact-name {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.verify-fact-reason {
+  color: var(--color-secondary);
+  flex: 1 1 180px;
+}
 .trace-card {
   border: 1px solid var(--color-border);
   border-radius: 8px;

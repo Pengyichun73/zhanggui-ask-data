@@ -18,6 +18,7 @@ from zhanggui.core.async_io import blocking_io
 from zhanggui.core.performance import measurement, timed
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
+from zhanggui.knowledge.nli_verifier import verify_answer_nli
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
 from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, classify_retrieval_query, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
@@ -274,15 +275,36 @@ class KnowledgeExecutor:
                 await publish("content.completed" if index == 0 else "block.upsert", {
                     "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
         await publish_progress({"step_id": "knowledge_fallback" if fallback else "knowledge_answer", "step": "核对资料摘录" if fallback else "依据资料生成答复", "status": "success"})
-        evidence_fields = {}
+        evidence_fields: dict[str, Any] = {}
+        nli_payload: dict[str, Any] | None = None
+        if getattr(self.settings, "knowledge_nli_enabled", True) and selected:
+            answer_text = "\n".join(
+                str(b.get("text") or "")
+                for b in blocks
+                if isinstance(b, dict) and b.get("type") == "text"
+            ).strip()
+            if answer_text:
+                try:
+                    nli_report = await verify_answer_nli(
+                        answer_text,
+                        [str(chunk.content or "") for chunk in selected],
+                        endpoint=getattr(self.settings, "knowledge_nli_endpoint", None),
+                        timeout_seconds=float(getattr(self.settings, "knowledge_nli_timeout_seconds", 4.0) or 4.0),
+                    )
+                    nli_payload = nli_report.to_dict()
+                    evidence_fields["nli_verification"] = nli_payload
+                except Exception:
+                    logger.debug("knowledge.nli.skipped", exc_info=True)
         if assessment:
             summary = assessment.summary()
-            evidence_fields = {
+            if nli_payload is not None:
+                summary["nli_verification"] = nli_payload
+            evidence_fields.update({
                 "evidence_assessment": summary,
                 "coverage_matrix": summary["coverage_matrix"],
                 "missing_facts": summary["missing"],
                 "evidence_conflicts": summary["conflicts"],
-            }
+            })
         return {"blocks": blocks, "answer_kind": "extractive_fallback" if fallback else "model",
                 **({"evidence_status": assessment.status} if assessment else {}),
                 **evidence_fields,

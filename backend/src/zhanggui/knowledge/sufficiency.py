@@ -39,6 +39,7 @@ _ACTION = re.compile(r"点击|单击|选择|进入|打开|按下|按住|设置�
 _CONNECTION_NOUN = re.compile(r"(?:互联网|有线网络|无线网络|网络|无线|有线)连接|连接(?:状态|方式|功能|顺序)")
 _ABSENCE_SPAN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|没有(?:提供|记载|给出|说明|出现|标明)|资料不足|暂无|未知|无法(?:确认|核实|判断|给出|答复)|不在资料中|均未覆盖)(?:(?!但是|但仍|但可|却|不过|然而|\bbut\b|\bhowever\b)[^，,。；;!！?？])*", re.IGNORECASE)
 _RATE = re.compile(r"速率|带宽|网速|速[度率]|千兆|百兆|speed")
+_COMPARISON = re.compile(r"比较|对比|区别|差异|\bvs\.?\b", re.IGNORECASE)
 _UNITS = {"重量": r"\d\s*(?:kg|g\b|千克|克)", "厚度": r"\d\s*(?:mm|cm|毫米|厘米)",
           "尺寸": r"\d\s*(?:mm|cm|毫米|厘米|英寸|[x×])", "分辨率": r"\d{3,5}\s*[x×]\s*\d{3,5}",
           "刷新率": r"\d\s*(?:hz|赫兹)", "亮度": r"\d\s*(?:cd/m|nits?|尼特)",
@@ -199,7 +200,9 @@ class Assessment:
         lines = ["仅根据正文逐项核实，每项结论紧跟对应的 [编号]。候选编号不证明事实。缺少取值或步骤时明确说明资料不足，不推断。"]
         if self.conflicts:
             lines.append("资料存在冲突，请列出冲突项并暂停判断。涉及" + "、".join(self.conflicts))
-        if self.missing:
+        if self.status == "partial_with_gap":
+            lines.append("本问为多型号对比且存在资料缺口：仅允许依据正文逐条说明已检索到的型号版本或相关事实并标注 [编号]；其余无依据型号与缺失项必须逐项明确声明「现有资料未覆盖」，严禁跨型号混用或编造差异。")
+        elif self.missing:
             lines.append("先回答有依据的项目，再逐项说明无法核实的内容。")
         for topic, indices in self.references.items():
             sources = " ".join(f"[{index}]" for index in indices) or "暂无可核实数据，禁止推断"
@@ -272,7 +275,7 @@ class Assessment:
         return self.citation_error(answer, size) is None
 
 
-def assess(query, chunks, documents, *, model_code="", labels=(), specifications=(), ambiguous=False):
+def assess(query, chunks, documents, *, model_code="", labels=(), specifications=(), ambiguous=False, allow_partial_comparison=True):
     if ambiguous:
         return Assessment("ambiguous", {})
     if not documents or not model_version_matches(model_code, documents):
@@ -293,8 +296,8 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
         if _COUNT.search(question):
             topics[label + "数量"] = port_count_pattern(pattern)
         if _RATE.search(question):
-            speed = r"(?:\d+\s*[gm](?:bit/s|bps|b/s)|[百千]兆|gigabit)"
-            topics[label + "速率"] = rf"(?:{pattern})[ :口端接口-]{{0,8}}{speed}|{speed}\s*(?:{pattern})"
+            speed = r"(?:\d+(?:/\d+)*\s*[gm](?:bit/s|bps|b/s|\b)|[百千]兆|gigabit|半双工|全双工|auto\s*模式)"
+            topics[label + "速率"] = rf"(?:{pattern})[^\n。;；]{{0,24}}{speed}|{speed}[^\n。;；]{{0,16}}(?:{pattern})"
     dictionary = {spec["label"]: spec for spec in specifications}
     for label in (*labels, *dictionary):
         aliases = {canonical_text(label)} - {""}
@@ -367,6 +370,12 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
     covered = sum(bool(indices) for indices in references.values())
     if conflicts:
         status = "conflict"
+    elif covered == len(references):
+        status = "supported"
+    elif covered:
+        status = "partially_supported"
+    elif allow_partial_comparison and _COMPARISON.search(question) and not _DYNAMIC.search(question) and evidence:
+        status = "partial_with_gap"
     else:
-        status = "supported" if covered == len(references) else "partially_supported" if covered else "insufficient"
+        status = "insufficient"
     return Assessment(status, references, topics, tuple(conflicts), evidence, action_references)

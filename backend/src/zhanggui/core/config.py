@@ -226,10 +226,17 @@ class Settings(BaseSettings):
     llm_model: str | None = Field(None, validation_alias="LLM_MODEL")
     llm_api_key: SecretStr | None = Field(None, validation_alias="LLM_API_KEY")
     llm_base_url: str | None = Field(None, validation_alias="LLM_BASE_URL")
+    llm_fallback_provider: str = Field("openai", validation_alias="LLM_FALLBACK_PROVIDER")
+    llm_fallback_model: str | None = Field(None, validation_alias="LLM_FALLBACK_MODEL")
+    llm_fallback_api_key: SecretStr | None = Field(None, validation_alias="LLM_FALLBACK_API_KEY")
+    llm_fallback_base_url: str | None = Field(None, validation_alias="LLM_FALLBACK_BASE_URL")
     llm_timeout_seconds: float = Field(60, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
     llm_request_streaming_enabled: bool = Field(True, validation_alias="LLM_REQUEST_STREAMING_ENABLED")
     auto_router_llm_model: str | None = Field(None, validation_alias="AUTO_ROUTER_LLM_MODEL")
     auto_router_timeout_seconds: float = Field(5, gt=0, le=15, validation_alias="AUTO_ROUTER_TIMEOUT_SECONDS")
+    knowledge_nli_enabled: bool = Field(True, validation_alias="KNOWLEDGE_NLI_ENABLED")
+    knowledge_nli_endpoint: str | None = Field(None, validation_alias="KNOWLEDGE_NLI_ENDPOINT")
+    knowledge_nli_timeout_seconds: float = Field(4.0, gt=0.2, le=30.0, validation_alias="KNOWLEDGE_NLI_TIMEOUT_SECONDS")
 
     @property
     def database_dsn(self) -> str | None:

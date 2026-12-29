@@ -32,6 +32,28 @@ export interface EvidenceCoverageRow {
   status: 'supported' | 'conflict' | 'missing'
   weight: number
   reason: string
+  supporting_evidence?: number[]
+  missing_reason?: string | null
+  conflict?: boolean
+}
+
+export interface NliSentenceVerdict {
+  sentence: string
+  label: 'entailment' | 'contradiction' | 'neutral'
+  score: number
+  cited_indices: number[]
+  reason: string
+}
+
+export interface NliVerificationReport {
+  engine: string
+  total_sentences: number
+  entailment_count: number
+  contradiction_count: number
+  neutral_count: number
+  entailment_rate: number | null
+  contradiction_rate: number | null
+  verdicts: NliSentenceVerdict[]
 }
 
 export interface EvidenceAssessmentSource {
@@ -51,6 +73,7 @@ export interface EvidenceAssessment {
   conflicts: string[]
   model_code?: string
   sources?: EvidenceAssessmentSource[]
+  nli_verification?: NliVerificationReport
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -116,8 +139,44 @@ export function readDecisionSummary(value: unknown): DecisionSummary | undefined
     fallback: { used: fallback.used, reasons: fallback.reasons }, limitations: item.limitations, metrics }
 }
 
-export function readEvidenceAssessment(value: unknown): EvidenceAssessment | undefined {
+export function readNliVerification(value: unknown): NliVerificationReport | undefined {
   const item = record(value)
+  if (!item || typeof item.engine !== 'string' || !count(item.total_sentences)) return
+  const verdicts: NliSentenceVerdict[] = []
+  if (Array.isArray(item.verdicts)) {
+    for (const v of item.verdicts) {
+      const r = record(v)
+      if (!r || typeof r.sentence !== 'string' || !['entailment', 'contradiction', 'neutral'].includes(String(r.label))) continue
+      verdicts.push({
+        sentence: r.sentence,
+        label: r.label as NliSentenceVerdict['label'],
+        score: number(r.score) ? r.score : 0,
+        cited_indices: Array.isArray(r.cited_indices) ? r.cited_indices.filter((x): x is number => count(x)) : [],
+        reason: typeof r.reason === 'string' ? r.reason : '',
+      })
+    }
+  }
+  return {
+    engine: item.engine,
+    total_sentences: item.total_sentences,
+    entailment_count: count(item.entailment_count) ? item.entailment_count : 0,
+    contradiction_count: count(item.contradiction_count) ? item.contradiction_count : 0,
+    neutral_count: count(item.neutral_count) ? item.neutral_count : 0,
+    entailment_rate: number(item.entailment_rate) ? item.entailment_rate : null,
+    contradiction_rate: number(item.contradiction_rate) ? item.contradiction_rate : null,
+    verdicts,
+  }
+}
+
+export function readEvidenceAssessment(value: unknown, fallbackTopLevel?: Record<string, unknown> | null): EvidenceAssessment | undefined {
+  const item = record(value) ?? (fallbackTopLevel && Array.isArray(fallbackTopLevel.coverage_matrix) ? {
+    status: typeof fallbackTopLevel.evidence_status === 'string' ? fallbackTopLevel.evidence_status : 'partially_supported',
+    coverage: null,
+    weighted_coverage: null,
+    coverage_matrix: fallbackTopLevel.coverage_matrix,
+    missing: fallbackTopLevel.missing_facts ?? [],
+    conflicts: fallbackTopLevel.evidence_conflicts ?? [],
+  } : undefined)
   if (!item || typeof item.status !== 'string' || !item.status.trim() || !Array.isArray(item.coverage_matrix)) return
   const coverage = item.coverage === null || item.coverage === undefined ? null : number(item.coverage) ? item.coverage : undefined
   const weightedCoverage = item.weighted_coverage === null || item.weighted_coverage === undefined ? null : number(item.weighted_coverage) ? item.weighted_coverage : undefined
@@ -135,6 +194,9 @@ export function readEvidenceAssessment(value: unknown): EvidenceAssessment | und
       status: row.status as EvidenceCoverageRow['status'],
       weight: row.weight,
       reason: row.reason,
+      ...(Array.isArray(row.supporting_evidence) ? { supporting_evidence: row.supporting_evidence.filter((x): x is number => count(x)) } : {}),
+      ...(typeof row.missing_reason === 'string' || row.missing_reason === null ? { missing_reason: row.missing_reason as string | null } : {}),
+      ...(typeof row.conflict === 'boolean' ? { conflict: row.conflict } : {}),
     })
   }
   const missing = Array.isArray(item.missing) && item.missing.every(entry => typeof entry === 'string') ? item.missing as string[] : []
@@ -154,6 +216,7 @@ export function readEvidenceAssessment(value: unknown): EvidenceAssessment | und
       })
     }
   }
+  const nli = readNliVerification(item.nli_verification ?? fallbackTopLevel?.nli_verification)
   return {
     status: item.status,
     coverage,
@@ -163,6 +226,7 @@ export function readEvidenceAssessment(value: unknown): EvidenceAssessment | und
     conflicts,
     ...(typeof item.model_code === 'string' ? { model_code: item.model_code } : {}),
     ...(sources ? { sources } : {}),
+    ...(nli ? { nli_verification: nli } : {}),
   }
 }
 

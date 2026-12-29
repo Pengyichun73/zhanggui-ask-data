@@ -95,7 +95,7 @@ export function createEventRun(reference: RunReference, mode: Mode): Run {
     queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
       && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : null,
     decisionSummary: ['completed', 'waiting_input'].includes(reference.status) ? readDecisionSummary(result?.decision_summary) : undefined,
-    evidenceAssessment: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessment(result?.evidence_assessment) : undefined,
+    evidenceAssessment: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessment(result?.evidence_assessment, result) : undefined,
     evidenceAssessments: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessments(result?.evidence_assessments) : undefined,
     lastEventSequence: reference.last_event_sequence ?? 0, deliveryAttempt: reference.attempt ?? 0,
     deliveryVersions: eventRecord(delivery?.versions) as Record<string, number> | undefined }
@@ -117,7 +117,7 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
     queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
       && scheduling.queue_wait_ms >= 0 ? scheduling.queue_wait_ms : scheduling?.queue_wait_ms === null ? null : current.queueWaitMs,
     decisionSummary: ['completed', 'waiting_input'].includes(snapshot.status) ? readDecisionSummary(result?.decision_summary) : undefined,
-    evidenceAssessment: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessment(result?.evidence_assessment) : undefined,
+    evidenceAssessment: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessment(result?.evidence_assessment, result) : undefined,
     evidenceAssessments: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessments(result?.evidence_assessments) : undefined,
     lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
@@ -155,7 +155,7 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     next.status = 'completed'
     const result = eventRecord(payload.result)
     next.decisionSummary = readDecisionSummary(result?.decision_summary)
-    next.evidenceAssessment = readEvidenceAssessment(result?.evidence_assessment)
+    next.evidenceAssessment = readEvidenceAssessment(result?.evidence_assessment, result)
     next.evidenceAssessments = readEvidenceAssessments(result?.evidence_assessments)
     if (Array.isArray(result?.blocks)) next.blocks = readResultBlocks(result)
   } else if (event.type === 'run.failed') {
@@ -170,7 +170,7 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     if (event.type === 'run.waiting_input' || event.type === 'input.required') {
       next.status = 'waiting_input'
       next.decisionSummary = readDecisionSummary(payload.decision_summary)
-      next.evidenceAssessment = readEvidenceAssessment(payload.evidence_assessment)
+      next.evidenceAssessment = readEvidenceAssessment(payload.evidence_assessment, payload)
       next.evidenceAssessments = readEvidenceAssessments(payload.evidence_assessments)
     }
     else if (event.type === 'run.cancellation_requested') next.status = 'cancelling'

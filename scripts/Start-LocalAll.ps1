@@ -1,11 +1,61 @@
-param(
+﻿param(
     [switch]$Build,
-    [switch]$SkipMcp
+    [switch]$SkipMcp,
+    [string]$EcsIp = '',
+    [switch]$SyncEcsIp
 )
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
+
+function Sync-EcsHostIp {
+    param([string]$TargetIp)
+    if (-not $TargetIp -or $TargetIp -notmatch '^\d{1,3}(\.\d{1,3}){3}$') {
+        throw "无效的 ECS IPv4 地址: $TargetIp"
+    }
+    foreach ($envFile in @('.env', '.deploy/public-access/runtime.env')) {
+        if (Test-Path $envFile) {
+            $content = Get-Content $envFile -Raw
+            if ($content -match '(?m)^SERVER_SSH_HOST=.*$') {
+                $updated = [regex]::Replace($content, '(?m)^SERVER_SSH_HOST=.*$', "SERVER_SSH_HOST=$TargetIp")
+                Set-Content -Path $envFile -Value $updated -NoNewline
+                Write-Host "  已同步 SERVER_SSH_HOST=$TargetIp -> $envFile" -ForegroundColor Green
+            }
+        }
+    }
+    if ((Test-Path 'deploy/ssh/known_hosts') -and (Get-Command ssh-keyscan -ErrorAction SilentlyContinue)) {
+        $existing = Get-Content 'deploy/ssh/known_hosts' -Raw -ErrorAction SilentlyContinue
+        $scan = ssh-keyscan -T 5 -H $TargetIp 2>$null
+        if ($scan -and ($existing -notlike "*$TargetIp*")) {
+            Add-Content -Path 'deploy/ssh/known_hosts' -Value $scan
+            Write-Host "  已追加 SSH 主机指纹 -> deploy/ssh/known_hosts" -ForegroundColor Green
+        }
+    }
+}
+
+Write-Host '[0/4] 检查 ECS 公网 IP 同步选项...' -ForegroundColor Cyan
+if ($EcsIp) {
+    Sync-EcsHostIp -TargetIp $EcsIp
+} elseif ($SyncEcsIp) {
+    $aliyun = Get-Command aliyun -ErrorAction SilentlyContinue
+    if ($aliyun) {
+        $region = if ($env:ECS_REGION_ID) { $env:ECS_REGION_ID } else { 'cn-heyuan' }
+        $rawJson = & aliyun ecs DescribeInstances --RegionId $region --PageSize 20 2>$null
+        if ($LASTEXITCODE -eq 0 -and $rawJson) {
+            $parsed = $rawJson | ConvertFrom-Json
+            $running = $parsed.Instances.Instance | Where-Object { $_.Status -eq 'Running' } | Select-Object -First 1
+            $detected = if ($running.EipAddress.IpAddress) { $running.EipAddress.IpAddress } else { $running.PublicIpAddress.IpAddress | Select-Object -First 1 }
+            if ($detected) {
+                Sync-EcsHostIp -TargetIp $detected
+            } else {
+                Write-Warning "未从阿里云 CLI 探测到运行中的 ECS 公网 IP，将继续使用当前 .env 配置。"
+            }
+        }
+    } else {
+        Write-Warning '本机未安装 aliyun CLI，跳过自动探测；如需手动同步请传入 -EcsIp <公网IP>。'
+    }
+}
 
 Write-Host '[1/4] 检查 Docker 服务状态...' -ForegroundColor Cyan
 docker info *> $null
@@ -31,7 +81,9 @@ if ($LASTEXITCODE -ne 0) {
 
 if (-not $SkipMcp) {
     Write-Host '[3/4] 启动本机 MCP 服务（端口 8011）...' -ForegroundColor Cyan
-    & (Join-Path $PSScriptRoot 'Start-Mcp.ps1')
+    $mcpArgs = @{}
+    if ($Build) { $mcpArgs['Build'] = $true }
+    & (Join-Path $PSScriptRoot 'Start-Mcp.ps1') @mcpArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Warning 'MCP 服务启动返回非零状态，请按需检查 Start-Mcp.ps1 输出。'
     }
