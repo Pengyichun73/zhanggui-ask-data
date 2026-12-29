@@ -110,6 +110,25 @@ def build_cases(by_cat: dict[str, list[dict]]) -> list[dict]:
             SelectionRequirement(priority="preferred", text="偏好双频", condition=SelectionCondition(attribute_id="router-dual-band", operator="eq", value=True), weight=2.0),
         ],
     )
+    add_case(
+        "RQ3-R5", "routers", "routers", "standard",
+        "小户型家庭路由选型，必须支持双频，偏好 AX3000（权重 3）与 MU-MIMO（权重 2），同时记录未知规格。",
+        routers,
+        [
+            SelectionRequirement(priority="required", text="必须支持双频", condition=SelectionCondition(attribute_id="router-dual-band", operator="eq", value=True)),
+            SelectionRequirement(priority="preferred", text="偏好 AX3000", condition=SelectionCondition(attribute_id="router-class", operator="eq", value="AX3000"), weight=3.0),
+            SelectionRequirement(priority="preferred", text="偏好 MU-MIMO", condition=SelectionCondition(attribute_id="router-mu-mimo", operator="eq", value=True), weight=2.0),
+        ],
+    )
+    add_case(
+        "RQ3-R6", "routers", "routers", "unknown_boundary",
+        "边界测试，要求商品具有已发布资料核验的 Wi-Fi 8 规格，验证未知属性不会进入合格候选。",
+        routers[:8],
+        [
+            SelectionRequirement(priority="required", text="必须为 Wi-Fi 8", condition=SelectionCondition(attribute_id="router-class", operator="eq", value="WIFI8-99999")),
+            SelectionRequirement(priority="preferred", text="偏好双频", condition=SelectionCondition(attribute_id="router-dual-band", operator="eq", value=True), weight=2.0),
+        ],
+    )
 
     # ---------- 2. MONITORS & LAPTOPS (4 cases) ----------
     monitors = pick_pool(("monitors",), 12)
@@ -157,6 +176,25 @@ def build_cases(by_cat: dict[str, list[dict]]) -> list[dict]:
             SelectionRequirement(priority="preferred", text="偏好电池 >= 73 Wh", condition=SelectionCondition(attribute_id="laptop-battery", operator="gte", value="73", unit="Wh"), weight=3.0),
         ],
     )
+    add_case(
+        "RQ3-M3", "monitors_laptops", "monitors", "standard",
+        "设计显示器选型，必须为 IPS 面板，偏好 27 英寸（权重 3）和 2560×1440（权重 2）。",
+        monitors,
+        [
+            SelectionRequirement(priority="required", text="必须为 IPS 面板", condition=SelectionCondition(attribute_id="monitor-panel", operator="eq", value="IPS")),
+            SelectionRequirement(priority="preferred", text="偏好 27 英寸", condition=SelectionCondition(attribute_id="monitor-size", operator="gte", value="27", unit="in"), weight=3.0),
+            SelectionRequirement(priority="preferred", text="偏好 2560×1440", condition=SelectionCondition(attribute_id="monitor-resolution", operator="eq", value="2560×1440"), weight=2.0),
+        ],
+    )
+    add_case(
+        "RQ3-L3", "monitors_laptops", "laptops", "no_candidate_boundary",
+        "边界测试，要求笔记本电池达到不存在的 999 Wh，验证无合格候选时不伪造推荐。",
+        laptops[:8],
+        [
+            SelectionRequirement(priority="required", text="必须达到 999 Wh", condition=SelectionCondition(attribute_id="laptop-battery", operator="gte", value="999", unit="Wh")),
+            SelectionRequirement(priority="preferred", text="偏好 16 英寸", condition=SelectionCondition(attribute_id="laptop-display-size", operator="gte", value="16", unit="in"), weight=2.0),
+        ],
+    )
 
     # ---------- 3. SPORTS (4 cases) ----------
     sports = pick_pool(("sports", "sports-shoes", "sports-gear", "sports-apparel"), 12)
@@ -199,6 +237,24 @@ def build_cases(by_cat: dict[str, list[dict]]) -> list[dict]:
             SelectionRequirement(priority="preferred", text="偏好 920 g 自重", condition=SelectionCondition(attribute_id="gear-weight", operator="eq", value="920 g"), weight=1.0),
         ],
     )
+    add_case(
+        "RQ3-S5", "sports", "sports-shoes", "standard",
+        "跑鞋选型，偏好 7mm 坡差（权重 3）和轻量化单只重量 197 g（权重 2），未知属性单独说明。",
+        pick_pool(("sports-shoes",), 8),
+        [
+            SelectionRequirement(priority="preferred", text="偏好 7mm 坡差", condition=SelectionCondition(attribute_id="dyn-sports-shoes-heel_drop", operator="eq", value="7mm"), weight=3.0),
+            SelectionRequirement(priority="preferred", text="偏好 197 g 单只重量", condition=SelectionCondition(attribute_id="shoe-weight", operator="eq", value="197 g"), weight=2.0),
+        ],
+    )
+    add_case(
+        "RQ3-S6", "sports", "sports-gear", "unknown_boundary",
+        "边界测试，要求运动垫具备已发布资料核验的心率传感器，验证不适用或未知属性不会被当作满足。",
+        pick_pool(("sports-gear",), 8),
+        [
+            SelectionRequirement(priority="required", text="必须具备心率传感器", condition=SelectionCondition(attribute_id="sports-heart-rate", operator="eq", value="支持")),
+            SelectionRequirement(priority="preferred", text="偏好 10 mm 厚度", condition=SelectionCondition(attribute_id="dyn-sports-gear-thickness", operator="eq", value="10 mm"), weight=2.0),
+        ],
+    )
 
     # ---------- 4. CLOTHING & BEAUTY (4 cases) ----------
     clothing = pick_pool(("clothing",), 10)
@@ -239,6 +295,24 @@ def build_cases(by_cat: dict[str, list[dict]]) -> list[dict]:
         [
             SelectionRequirement(priority="required", text="必须 100 年保质期", condition=SelectionCondition(attribute_id="dyn-beauty-food_shelf_life", operator="eq", value="100年")),
             SelectionRequirement(priority="preferred", text="偏好修护功效", condition=SelectionCondition(attribute_id="dyn-beauty-beauty_efficacy", operator="eq", value="保湿、修护、滋养、舒缓"), weight=2.0),
+        ],
+    )
+    add_case(
+        "RQ3-C3", "clothing_beauty", "clothing", "standard",
+        "日常服饰选型，偏好四季适用（权重 3）和标准 S/M/L/XL 尺码（权重 2），未提供的面料信息不计分。",
+        clothing,
+        [
+            SelectionRequirement(priority="preferred", text="偏好四季适用", condition=SelectionCondition(attribute_id="dyn-clothing-clothing_season", operator="eq", value="四季"), weight=3.0),
+            SelectionRequirement(priority="preferred", text="偏好标准尺码", condition=SelectionCondition(attribute_id="clothing-size", operator="eq", value="S/M/L/XL"), weight=2.0),
+        ],
+    )
+    add_case(
+        "RQ3-B3", "clothing_beauty", "beauty", "unknown_boundary",
+        "边界测试，要求护肤品具有已发布资料核验的医用处方资质，验证未知资质不进入推荐理由。",
+        beauty[:8],
+        [
+            SelectionRequirement(priority="required", text="必须具备医用处方资质", condition=SelectionCondition(attribute_id="beauty-prescription", operator="eq", value="具备")),
+            SelectionRequirement(priority="preferred", text="偏好敏感肌适用", condition=SelectionCondition(attribute_id="dyn-beauty-beauty_skin_type", operator="eq", value="全肤质（含敏感肌）"), weight=2.0),
         ],
     )
 
@@ -330,7 +404,7 @@ async def main() -> None:
                         "evidence_coverage": r["evidence_coverage"],
                         "reason": r["reason"],
                     }
-                    for r in res["items"][:8]
+                    for r in res["items"]
                 ],
             }
 
@@ -353,7 +427,26 @@ async def main() -> None:
             "case_type": case["case_type"],
             "prompt": case["prompt"],
             "candidates": [
-                {"sku_id": d["sku_id"], "brand": d["brand"], "name": d["name"], "model_code": d["model_code"]}
+                {
+                    "sku_id": d["sku_id"],
+                    "brand": d["brand"],
+                    "name": d["name"],
+                    "model_code": d["model_code"],
+                    "attributes": [
+                        {
+                            "attribute_id": spec.get("id"),
+                            "label": spec.get("label"),
+                            "value": spec.get("value"),
+                            "quality": spec.get("quality"),
+                            "evidence_status": spec.get("evidence_status"),
+                            "evidence_origin": spec.get("evidence_origin"),
+                            "source_title": spec.get("source_title"),
+                            "page_start": spec.get("page_start"),
+                            "page_end": spec.get("page_end"),
+                        }
+                        for spec in d.get("specifications", [])
+                    ],
+                }
                 for d in pool
             ],
             "human_ranking": [],

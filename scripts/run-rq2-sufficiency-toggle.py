@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import argparse
 import hashlib
 import json
 import time
@@ -11,8 +12,9 @@ from zhanggui.knowledge.capability import KnowledgeExecutor
 from zhanggui.knowledge.repository import KnowledgeChunk
 from zhanggui.knowledge.sufficiency import Assessment, assess, citation_numbers
 
-SOURCE = Path("/tmp/p26-p32/formal-verified.json")
-OUTPUT = Path("/tmp/rq2-sufficiency-toggle.json")
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SOURCE = ROOT / ".deploy/p26-p32/formal-verified.json"
+DEFAULT_OUTPUT = ROOT / ".deploy/rq2-formal-v1/rq2-sufficiency-toggle.json"
 
 
 def chunk_from(item: dict) -> KnowledgeChunk:
@@ -57,28 +59,36 @@ async def generate(executor: KnowledgeExecutor, question: str, hits: list[Knowle
 
 
 async def main() -> None:
-    source = json.loads(SOURCE.read_text(encoding="utf-8"))
-    selected = []
-    for row in source["runs"]:
-        if row.get("arm") != "constrained" or not row.get("evidence"):
-            continue
-        if row.get("status") == "short_circuit" and row.get("reason") == "insufficient":
-            selected.append(row)
-        elif row.get("status") == "model_answer" and len([item for item in selected if item.get("status") == "model_answer"]) < 5:
-            selected.append(row)
-    selected = selected[:22]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args()
+    source = json.loads(args.source.read_text(encoding="utf-8"))
+    selected = [row for row in source["runs"] if row.get("arm") == "constrained"]
+    selected.sort(key=lambda row: row.get("case_id", ""))
+    if len(selected) != 60:
+        raise ValueError(f"expected 60 constrained cases, got {len(selected)}")
     app = create_app()
     executor = KnowledgeExecutor(app.state.settings, app.state.session_factory)
     catalog = await executor.catalog()
-    runs = []
+    existing = {}
+    if args.output.exists():
+        previous = json.loads(args.output.read_text(encoding="utf-8"))
+        existing = {(item["case_id"], item["arm"]): item for item in previous.get("runs", [])}
+        if previous.get("source_sha256") != hashlib.sha256(args.source.read_bytes()).hexdigest():
+            raise RuntimeError("existing report belongs to a different frozen source")
+    runs = list(existing.values())
     for row in selected:
-        hits = [chunk_from(item) for item in row["evidence"]]
+        evidence_items = row.get("evidence") or []
+        hits = [chunk_from(item) for item in evidence_items]
         documents = [
             doc for doc in catalog
             if any(doc["document_id"] == hit.document_id and doc["revision_id"] == hit.revision_id for hit in hits)
         ]
         assessment = assess(row["question"], hits, documents)
         for arm, use in (("baseline", False), ("controlled", True)):
+            if (row["case_id"], arm) in existing:
+                continue
             record = {
                 "case_id": row["case_id"],
                 "source_run_id": row["run_id"],
@@ -89,7 +99,9 @@ async def main() -> None:
                 "coverage": assessment.summary(),
             }
             try:
-                if use and assessment.status in {"insufficient", "withheld", "ambiguous"}:
+                if not hits:
+                    record.update(status="short_circuit", reason="no_evidence", answer="", answer_kind=None, elapsed_ms=0)
+                elif use and assessment.status in {"insufficient", "withheld", "ambiguous"}:
                     record.update(status="short_circuit", reason=assessment.status, answer="", answer_kind=None, elapsed_ms=0)
                 else:
                     answer, fallback, elapsed = await generate(executor, row["question"], hits, assessment if use else None)
@@ -108,6 +120,20 @@ async def main() -> None:
                 record.update(status="failed", reason=getattr(error, "code", type(error).__name__), elapsed_ms=0)
             record["decision"] = classify(record, assessment if use else None)
             runs.append(record)
+            existing[(row["case_id"], arm)] = record
+            checkpoint = {
+                "schema_version": "rq2-sufficiency-toggle.v1",
+                "source": str(args.source),
+                "source_sha256": hashlib.sha256(args.source.read_bytes()).hexdigest(),
+                "case_count": len(selected),
+                "run_count": len(runs),
+                "runs": runs,
+                "checkpoint": True,
+            }
+            temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(json.dumps(checkpoint, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(args.output)
 
     def rates(arm: str) -> dict:
         items = [item for item in runs if item["arm"] == arm]
@@ -125,8 +151,8 @@ async def main() -> None:
 
     report = {
         "schema_version": "rq2-sufficiency-toggle.v1",
-        "source": str(SOURCE),
-        "source_sha256": hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
+        "source": str(args.source),
+        "source_sha256": hashlib.sha256(args.source.read_bytes()).hexdigest(),
         "case_count": len(selected),
         "run_count": len(runs),
         "baseline": rates("baseline"),
@@ -138,7 +164,10 @@ async def main() -> None:
             "Quality rates remain pending independent human review.",
         ],
     }
-    OUTPUT.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+    temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(args.output)
     print(json.dumps({"case_count": report["case_count"], "baseline": report["baseline"], "controlled": report["controlled"]}, ensure_ascii=False))
 
 
