@@ -188,7 +188,7 @@ function restart() {
 </script>
 
 <template>
-  <main class="records-page">
+  <main :class="['records-page', `kind-${kind}`]">
     <AdminModuleNavigation
       v-if="admin && access.data.value"
       :permissions="access.data.value.permissions"
@@ -500,9 +500,12 @@ function restart() {
                     </span>
                     <span v-else class="cell-ellipsis" :title="cell.length > 20 ? cell : undefined">{{ cell }}</span>
                   </td>
-                  <td v-if="kind === 'products'">
+                  <td v-if="kind === 'products'" class="product-actions-cell">
                     <a class="action-pill" :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">
-                      查看商品资料 →
+                      查看前台 ↗
+                    </a>
+                    <a class="action-pill is-edit" :href="`#/catalog/manage?sku_id=${encodeURIComponent(item.reference)}`">
+                      去维护
                     </a>
                   </td>
                 </tr>
@@ -548,6 +551,7 @@ function restart() {
 }
 
 .records-page {
+  --rec-accent: #2563eb;
   --rec-canvas: var(--color-canvas);
   --rec-surface: var(--color-surface);
   --rec-subtle: var(--color-surface-subtle);
@@ -582,6 +586,39 @@ function restart() {
   line-height: 1.5;
 }
 
+.records-page.kind-express { --rec-accent: #0284c7; }
+.records-page.kind-users { --rec-accent: #4f46e5; }
+.records-page.kind-products { --rec-accent: #1d4ed8; }
+.records-page.kind-orders,
+.records-page.kind-logistics { --rec-accent: #059669; }
+.records-page .view-header {
+  padding: 20px 24px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--rec-accent);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.records-page .table-scroll {
+  overflow-x: auto;
+  overflow-y: visible;
+}
+.product-actions-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.action-pill.is-edit {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.action-pill.is-edit:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-selected);
+}
 .rec-panel {
   background: var(--rec-surface);
   border: 1px solid var(--rec-border);

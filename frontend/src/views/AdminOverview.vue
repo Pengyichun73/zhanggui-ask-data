@@ -378,17 +378,26 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   width: 100%;
   margin: 0 auto;
   display: grid;
-  gap: 16px;
+  gap: 20px;
+}
+.admin-page .page-heading {
+  padding: 20px 24px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid #2563eb;
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .admin-body {
   display: grid;
-  gap: 16px;
+  gap: 20px;
 }
 
 .adm-panel {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-panel, 12px);
+  border-radius: 14px;
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .adm-btn {

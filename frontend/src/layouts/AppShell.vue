@@ -217,7 +217,16 @@ defineExpose({
       <div v-if="variant === 'admin'" class="administration-layout">
         <AdministrationSidebar />
         <main :id="resolvedMainId" ref="main" class="catalog-canvas administration-canvas" tabindex="-1">
-          <div class="canvas-inner canvas-inner-fluid"><nav v-if="administrationPage" class="administration-breadcrumb" aria-label="面包屑">管理中心 → {{ administrationPage.group }} → {{ administrationPage.title }}</nav><slot /></div>
+          <div class="canvas-inner canvas-inner-fluid">
+            <nav v-if="administrationPage" class="administration-breadcrumb" aria-label="面包屑">
+              <span class="crumb-root">管理中心</span>
+              <span class="crumb-sep" aria-hidden="true">›</span>
+              <span class="crumb-group">{{ administrationPage.group }}</span>
+              <span class="crumb-sep" aria-hidden="true">›</span>
+              <strong class="crumb-current">{{ administrationPage.title }}</strong>
+            </nav>
+            <slot />
+          </div>
         </main>
       </div>
 
@@ -340,7 +349,24 @@ defineExpose({
 }
 .administration-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .administration-canvas { flex: 1; min-width: 0; overflow: auto; background: var(--color-canvas); }
-.administration-breadcrumb { color: var(--color-muted); font-size: 13px; margin-bottom: 24px; }
+.administration-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 14px;
+  margin-bottom: 18px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  font-size: 12.5px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.crumb-root { font-weight: 500; }
+.crumb-sep { color: var(--color-muted); }
+.crumb-group { color: var(--color-secondary); }
+.crumb-current { color: var(--color-primary); font-weight: 600; }
 .administration-canvas :deep(.admin-subnav) { display: none; }
 .administration-canvas :deep(.catalog-management-form) { max-width: 960px; }
 @media (max-width: 1023px) { .administration-layout { flex-direction: column; } }

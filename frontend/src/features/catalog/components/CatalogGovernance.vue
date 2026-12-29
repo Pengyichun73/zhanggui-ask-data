@@ -147,12 +147,13 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 
 <style scoped>
 .gov-card {
-  padding: 20px 22px;
+  padding: 22px 24px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 .gov-head {
   display: flex;
@@ -203,9 +204,9 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 29px;
-  padding: 0 10px;
-  border-radius: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-text);
