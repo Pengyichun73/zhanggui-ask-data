@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion-v'
 import CitationPager from './components/CitationPager.vue'
 import type { Citation, Message, Run } from './types'
+import { catalogClient } from './services/catalog'
+import type { CatalogSpecification } from './features/catalog/types'
+const EvidencePreviewModal = defineAsyncComponent(() => import('./features/catalog/components/EvidencePreviewModal.vue'))
 import { dismissNotice, openSearchSession, activeRun, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { motionSprings } from './services/motion'
 import { isArchivedDocumentId } from './services/knowledge'
@@ -110,6 +113,41 @@ const currentSessionDisplayTitle = computed(() => {
 const sourceRun = ref<Run>()
 const documentCitation = ref<Citation>()
 const sourceMessage = ref<Message>()
+const chatPreview = ref<{ open: boolean; skuId: string; spec: CatalogSpecification | null; allSpecs: CatalogSpecification[] }>({
+  open: false,
+  skuId: '',
+  spec: null,
+  allSpecs: [],
+})
+
+async function openEvidencePreview(citation: Citation) {
+  if (!citation.skuId) {
+    showSource(citation)
+    return
+  }
+  const controller = new AbortController()
+  try {
+    const detail = await catalogClient.detail(citation.skuId, controller.signal)
+    const specs = detail.specifications ?? []
+    const matched =
+      specs.find(s => s.quality === 'known' && citation.pageStart && s.page_start === citation.pageStart) ??
+      specs.find(s => s.quality === 'known') ??
+      specs[0] ??
+      null
+    if (!matched) {
+      showSource(citation)
+      return
+    }
+    chatPreview.value = { open: true, skuId: citation.skuId, spec: matched, allSpecs: specs }
+  } catch {
+    showSource(citation)
+  }
+}
+
+function selectPreviewSpec(attributeId: string) {
+  const next = chatPreview.value.allSpecs.find(s => s.id === attributeId)
+  if (next) chatPreview.value = { ...chatPreview.value, spec: next }
+}
 const sourceBlocks = computed(() => {
   const run = sourceRun.value
   if (run?.readDenied || run?.displayFrozen) return []
@@ -459,6 +497,7 @@ function showContext() {
                 :selected-citation-id="source?.id"
                 :selected-citation-key="source ? citationKey(source) : undefined"
                 @citation="showSource"
+                @preview="openEvidencePreview"
               />
             </div>
           </section>
@@ -516,8 +555,21 @@ function showContext() {
                   <h2 id="source-title">{{ source.title }}</h2>
                   <p class="source-section">{{ source.section }}</p>
                   <mark class="source-pages">{{ citationPages(source) }}</mark>
+                  <p v-if="source.rerankRank || source.rerankScore !== undefined || source.retrievalChannel" class="source-rerank-meta">
+                    <span v-if="source.rerankRank" class="badge subtle">#{{ source.rerankRank }}</span>
+                    <span v-if="source.rerankScore !== undefined" class="badge info">相关度 {{ Math.round(Math.max(0, Math.min(1, source.rerankScore)) * 100) }}%</span>
+                    <span v-if="source.retrievalChannel" class="badge subtle">{{ source.retrievalChannel }}</span>
+                  </p>
                   <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
                   <blockquote>{{ source.text }}</blockquote>
+                  <button
+                    v-if="source.skuId"
+                    type="button"
+                    class="button primary"
+                    @click="openEvidencePreview(source)"
+                  >
+                    {{ source.hasBbox ? '打开原件页图与框选高亮 ↗' : '打开原件页图预览 ↗' }}
+                  </button>
                   <a class="button secondary" :href="citationDocumentHref(source)">
                     查看文档登记信息 <Icon name="chevron-right" :size="16" />
                   </a>
@@ -534,6 +586,7 @@ function showContext() {
                   :snapshot="currentServiceContext"
                   :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'"
                   @citation="showSource"
+                @preview="openEvidencePreview"
                   @refresh="restoreSession(session.id, true)"
                 />
               </template>
@@ -542,6 +595,16 @@ function showContext() {
         </Transition>
       </template>
     </AppShell>
+    <EvidencePreviewModal
+      v-if="chatPreview.open"
+      :open="chatPreview.open"
+      :sku-id="chatPreview.skuId"
+      :spec="chatPreview.spec"
+      :all-specs="chatPreview.allSpecs"
+      @close="chatPreview.open = false"
+      @select-spec="selectPreviewSpec"
+      @consult-manual="chatPreview.open = false"
+    />
     <MotionModal :open="!!pendingDelete" labelled-by="delete-heading" @close="pendingDelete = ''">
       <section class="confirm-panel">
         <h2 id="delete-heading">删除会话？</h2>

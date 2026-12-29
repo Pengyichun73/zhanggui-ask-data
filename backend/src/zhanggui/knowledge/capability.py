@@ -115,7 +115,14 @@ def rerank_windows(chunks: list[KnowledgeChunk]) -> list[tuple[int, str]]:
     return windows
 
 
-def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dict[str, Any]]:
+def to_blocks(
+    answer: str,
+    chunks: list[KnowledgeChunk],
+    figures=(),
+    *,
+    citation_meta: dict[str, dict[str, Any]] | None = None,
+    channel_map: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     text = (answer or "").strip()
     if text:
@@ -130,7 +137,22 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dic
         visible_chunks = []
     else:
         visible_chunks = list(enumerate(chunks, start=1))
+    meta_map = citation_meta or {}
+    channels = channel_map or {}
     for source_number, chunk in visible_chunks:
+        doc_key = chunk.document_id or ""
+        cat_meta = meta_map.get(doc_key) or {}
+        score_val = getattr(chunk, "score", None)
+        rerank_extras: dict[str, Any] = {"rerankRank": source_number}
+        if isinstance(score_val, (int, float)) and score_val == score_val:
+            rerank_extras["rerankScore"] = round(float(score_val), 4)
+        channel = channels.get(chunk_key(chunk))
+        if channel:
+            rerank_extras["retrievalChannel"] = channel
+        if cat_meta.get("sku_id"):
+            rerank_extras["skuId"] = cat_meta["sku_id"]
+        if "has_bbox" in cat_meta:
+            rerank_extras["hasBbox"] = bool(cat_meta["has_bbox"])
         blocks.append(
             {
                 "type": "citation",
@@ -144,6 +166,7 @@ def to_blocks(answer: str, chunks: list[KnowledgeChunk], figures=()) -> list[dic
                     **({"revisionId": chunk.revision_id} if chunk.revision_id else {}),
                     **relation_fields(chunk),
                     **({"pageStart": chunk.page_start, "pageEnd": chunk.page_end} if chunk.page_start else {}),
+                    **rerank_extras,
                 },
             }
         )
@@ -166,6 +189,40 @@ class KnowledgeExecutor:
         self._llm: Any = None
         self._embedding_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
         self.last_retrieval_trace: dict[str, Any] | None = None
+        self._last_channel_map: dict[str, str] = {}
+
+    async def _citation_catalog_meta(self, chunks: list[KnowledgeChunk]) -> dict[str, dict[str, Any]]:
+        if not self._platform_sessions or not chunks:
+            return {}
+        doc_ids = sorted({chunk.document_id for chunk in chunks if chunk.document_id})
+        if not doc_ids:
+            return {}
+        try:
+            from sqlalchemy import text
+
+            async with self._platform_sessions() as session:
+                placeholders = ", ".join(f":d{i}" for i in range(len(doc_ids)))
+                params = {f"d{i}": doc_id for i, doc_id in enumerate(doc_ids)}
+                rows = (await session.execute(text(f"""
+                    SELECT l.document_id, l.sku_id, COUNT(a.id) AS anchor_count
+                    FROM catalog_document_links l
+                    LEFT JOIN catalog_spec_evidence_anchors a
+                      ON a.sku_id = l.sku_id AND a.document_sha256 = l.source_document_sha256
+                    WHERE l.document_id IN ({placeholders}) AND l.confirmed = 1
+                    GROUP BY l.document_id, l.sku_id
+                    ORDER BY anchor_count DESC, l.sku_id ASC
+                """), params)).fetchall()
+            meta: dict[str, dict[str, Any]] = {}
+            for doc_id, sku_id, anchor_count in rows:
+                if doc_id not in meta:
+                    meta[str(doc_id)] = {
+                        "sku_id": str(sku_id),
+                        "has_bbox": int(anchor_count or 0) > 0,
+                    }
+            return meta
+        except Exception:
+            logger.debug("knowledge.citation_catalog_meta.skipped", exc_info=True)
+            return {}
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
@@ -255,7 +312,7 @@ class KnowledgeExecutor:
                 return {"blocks": to_blocks("", []), "evidence_status": assessment.status,
                         "evidence_assessment": summary,
                         "coverage_matrix": summary["coverage_matrix"],
-                        "missing_facts": summary["missing"],
+                        "missing_facts": summary["missing_facts"],
                         "evidence_conflicts": summary["conflicts"]}
             task_guidance += "\n" + assessment.guidance()
         answer_blocks, fallback = await self.answer_blocks(
@@ -302,7 +359,7 @@ class KnowledgeExecutor:
             evidence_fields.update({
                 "evidence_assessment": summary,
                 "coverage_matrix": summary["coverage_matrix"],
-                "missing_facts": summary["missing"],
+                "missing_facts": summary["missing_facts"],
                 "evidence_conflicts": summary["conflicts"],
             })
         return {"blocks": blocks, "answer_kind": "extractive_fallback" if fallback else "model",
@@ -344,7 +401,8 @@ class KnowledgeExecutor:
         if not (context and guard and self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled
                 and self._settings.knowledge_figures_secret_key and any(chunk.page_start for chunk in chunks)):
             answer, fallback = await self.answer_with_fallback(query, chunks, **kwargs)
-            return to_blocks(answer, chunks), fallback
+            citation_meta = await self._citation_catalog_meta(chunks)
+            return to_blocks(answer, chunks, citation_meta=citation_meta, channel_map=self._last_channel_map), fallback
         loading = {'type': 'figure_gallery', 'id': 'knowledge:figures', 'order': order + 1, 'status': 'loading', 'figures': []}
         source = next((chunk for chunk in chunks if chunk.document_id and chunk.page_start), None)
         if source:
@@ -362,7 +420,12 @@ class KnowledgeExecutor:
                 await media
             answer, fallback = await self.answer_with_fallback(query, chunks, **kwargs)
             block = await media
-        blocks = to_blocks(answer, chunks)
+        blocks = to_blocks(
+            answer,
+            chunks,
+            citation_meta=await self._citation_catalog_meta(chunks),
+            channel_map=self._last_channel_map,
+        )
         if block['status'] != 'empty':
             blocks.insert(1, block)
         return blocks, fallback
@@ -884,5 +947,5 @@ class KnowledgeExecutor:
                     scores[parent] = score
                     excerpts[parent] = batch[index][1]
         ordered = sorted(scores, key=lambda index: (-scores[index], index))
-        return self.select_ranked([replace(chunks[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else chunks[index]
+        return self.select_ranked([replace(chunks[index], score=scores[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else replace(chunks[index], score=scores[index])
                                   for index in ordered], [scores[index] for index in ordered])

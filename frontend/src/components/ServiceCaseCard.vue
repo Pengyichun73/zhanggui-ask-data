@@ -11,6 +11,26 @@ const review = ref<{ operation: 'confirm-resolution' | 'close'; current: Service
 const region = ref<HTMLElement>()
 const confirmButton = ref<HTMLButtonElement>()
 let reviewTrigger: HTMLElement | undefined
+
+const journeyStage = computed(() => {
+  if (!current.value) return 0
+  switch (current.value.status) {
+    case 'open': return 1
+    case 'waiting_input': return 2
+    case 'answered':
+    case 'needs_review': return 3
+    case 'resolved':
+    case 'closed': return 4
+    default: return 1
+  }
+})
+const journeySteps = [
+  { id: 1, label: '意图识别' },
+  { id: 2, label: '授权与订单定位' },
+  { id: 3, label: '规则/手册答复' },
+  { id: 4, label: '确认与闭环' },
+]
+
 const canConfirm = computed(() => current.value?.status === 'answered' && !!current.value.answer_run_id
   && latest.value?.status === 'completed' && (latest.value.backendRunId ?? latest.value.id) === current.value.answer_run_id
   && !pendingInput.value)
@@ -61,7 +81,23 @@ async function submitReview() {
 
 <template>
   <section v-if="current" ref="region" class="service-case-card" aria-label="当前服务问题" :aria-busy="!!pending" tabindex="-1">
-    <div :key="current.status" class="case-state-labels"><strong>问题状态：{{ serviceCaseLabel(current) }}</strong><span v-if="latest" :class="['badge', runStatusClass(latest)]">本次查询：{{ runStatusLabel(latest) }}</span><span v-if="current.demo" class="badge subtle">演示业务数据</span></div>
+    <ol class="journey-stepper" aria-label="AI 客服处理进度">
+      <li
+        v-for="step in journeySteps"
+        :key="step.id"
+        :class="['journey-step', { 'is-done': step.id < journeyStage, 'is-active': step.id === journeyStage }]"
+        :aria-current="step.id === journeyStage ? 'step' : undefined"
+      >
+        <span class="journey-dot">{{ step.id < journeyStage ? '✓' : step.id }}</span>
+        <span class="journey-label">{{ step.label }}</span>
+      </li>
+    </ol>
+    <div :key="current.status" class="case-state-labels">
+      <strong>问题状态：{{ serviceCaseLabel(current) }}</strong>
+      <span v-if="latest" :class="['badge', runStatusClass(latest)]">本次查询：{{ runStatusLabel(latest) }}</span>
+      <span v-if="current.demo" class="badge subtle">演示业务数据</span>
+      <span class="boundary-pill">只读安全边界</span>
+    </div>
     <p role="status">{{ explanation }}</p>
     <p v-if="current.status === 'waiting_input' && pendingInput?.source === 'auto'" class="case-current-question">当前问题：{{ pendingInput.question }}</p>
     <p v-if="pending" role="status">{{ pending === 'confirm-resolution' ? '正在提交解决确认' : '正在提交关闭或归档' }}，尚未确认成功。</p>
@@ -81,3 +117,67 @@ async function submitReview() {
     <small>仅收口当前服务问题；退款、改址、取消订单及售后提交仍未开放。</small>
   </section>
 </template>
+
+<style scoped>
+.journey-stepper {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.journey-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-secondary);
+  min-width: 0;
+}
+.journey-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  color: var(--color-secondary);
+}
+.journey-step.is-active .journey-dot {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+.journey-step.is-active .journey-label {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.journey-step.is-done .journey-dot {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #059669;
+}
+.journey-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.boundary-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #0f766e;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+@media (max-width: 640px) {
+  .journey-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>

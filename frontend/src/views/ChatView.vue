@@ -28,7 +28,7 @@ import { runActivityLabel } from '../services/run-events'
 
 const props = defineProps<{ analytics?: boolean; selectedCitationId?: string; selectedCitationKey?: string }>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
-const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message] }>()
+const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 
 function messageRun(message: Message) {
@@ -131,7 +131,8 @@ onBeforeUnmount(() => {
 })
 
 const landing = computed(() => !session.value.messages.length)
-const features: {
+const isAdminUser = computed(() => Boolean((state as { adminAccess?: { permissions?: string[] } }).adminAccess?.permissions?.length))
+const userFeatures: {
   badgeClass: 'info' | 'success' | 'warning'
   tag: string
   title: string
@@ -142,41 +143,80 @@ const features: {
 }[] = [
   {
     badgeClass: 'info',
-    tag: '资料与手册',
-    title: '知识检索与图示溯源',
-    description: '自动检索产品手册与企业文档，附带原文片段引用与原图证据。',
-    question: '根据设备操作手册，说明启动前的检查事项',
+    tag: '手册与框选',
+    title: '设备手册与 BBox 原件溯源',
+    description: '检索 ASUS FA507NU / 腾达路由器规格手册，支持直达原件页图与框选高亮。',
+    question: '根据 Tenda AC10 V4.0 操作手册，说明端口规格与恢复出厂步骤',
     icon: 'book-open',
     number: '01',
   },
   {
-    badgeClass: 'info',
-    tag: '数据与指标',
-    title: '经营数据自然语言分析',
-    description: '自动生成受控只读 SQL、明细表格与趋势图表，指标口径可回溯。',
-    question: '统计去年各地区的销售总额',
-    icon: 'chart-column',
+    badgeClass: 'success',
+    tag: '订单与物流',
+    title: '我的订单与物流追踪',
+    description: '在本人授权范围内查询近期订单状态、中转轨迹与预计送达时间。',
+    question: '查询我最近订单的物流信息',
+    icon: 'headset',
     number: '02',
   },
   {
-    badgeClass: 'success',
-    tag: '订单与售后',
-    title: '订单、物流与资格查询',
-    description: '在本人授权范围内查询订单状态、物流节点与售后办理条件。',
-    question: '查询订单的物流信息',
-    icon: 'headset',
+    badgeClass: 'info',
+    tag: '售后与边界',
+    title: '售后资格与超期升级方案',
+    description: '检查已购设备是否在 7 天无理由退换期内，超期时明确边界并给参考方向。',
+    question: '检查我已购设备的售后退换货资格',
+    icon: 'file-text',
     number: '03',
   },
   {
     badgeClass: 'warning',
-    tag: '跨能力协同',
-    title: '多源综合问题排查',
-    description: '单次提问自动联动资料、数据与订单规则，缺依据时明确边界。',
-    question: '查询设备订单物流，提供联网故障排查依据，并检查售后资格',
+    tag: '复合协同',
+    title: '查物流 + 手册故障排查',
+    description: '单次提问自动拆分客服订单与知识库手册两条线路，合并输出溯源证据。',
+    question: '查我最近的路由器订单物流，顺便看下说明书里的复位方法',
     icon: 'list-checks',
     number: '04',
   },
 ]
+const adminFeatures: typeof userFeatures = [
+  {
+    badgeClass: 'info',
+    tag: '经营趋势',
+    title: '年度多维销售趋势分析',
+    description: '生成受控只读 SQL，支持柱状/条形/折线/环形 4 态图表与 KPI 极值摘要。',
+    question: '统计 2026 年各月份的销售总额与订单趋势',
+    icon: 'chart-column',
+    number: '01',
+  },
+  {
+    badgeClass: 'info',
+    tag: '结构占比',
+    title: '大区与品类占比结构分析',
+    description: '按地区和品类汇总营业额，一键切换环形占比图与交互排序明细表。',
+    question: '统计 2026 年各地区的销售总额',
+    icon: 'book-open',
+    number: '02',
+  },
+  {
+    badgeClass: 'success',
+    tag: '原件溯源',
+    title: '旗舰手册与 BBox 证据核验',
+    description: '检索明纬 IRM-20-24 / ThinkVision T27i-30 官方规格并高亮框选定位。',
+    question: '根据 ThinkVision T27i-30 规格手册，说明分辨率、接口与供电参数',
+    icon: 'file-text',
+    number: '03',
+  },
+  {
+    badgeClass: 'warning',
+    tag: '跨源协同',
+    title: '多源运维与售后协同排查',
+    description: '单次提问自动联动资料、数据与订单规则，缺依据时明确边界。',
+    question: '查询设备订单物流，顺便提供联网故障排查依据，并检查售后资格',
+    icon: 'list-checks',
+    number: '04',
+  },
+]
+const features = computed(() => (isAdminUser.value ? adminFeatures : userFeatures))
 
 function choose(question: string) {
   prepare('auto', question)
@@ -381,6 +421,7 @@ watch(
                         messageRun(message)?.status === 'cancelling'
                       "
                       @citation="emit('citation', $event, messageRun(message), message)"
+                      @preview="emit('preview', $event)"
                     />
                   </div>
                   <p

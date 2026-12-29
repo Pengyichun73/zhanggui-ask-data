@@ -18,7 +18,7 @@ GOAL_LABELS = {"knowledge": "知识问答", "analytics": "智能问数", "servic
 GOAL_CAPABILITIES = {"knowledge": "knowledge.query", "analytics": "analytics.query", "service": "customer_service.turn"}
 COMPOSITE_MARKERS = ("同时", "分别", "并且", "另外", "还要", "以及", "再查", "再看", "并")
 _COMPOSITE_SPLIT = re.compile(
-    r"(?:同时|并且|另外|以及|还要|再查|再看|并)(?=\s*[，,:：]?\s*(?:请|帮我|只|统计|查询|查看|检查|分析|了解|告诉|说明|提供|获取))"
+    r"(?:同时|并且|另外|以及|还要|再查|再看|顺便|顺带|然后看|并帮我|并查看|同时看下|并)(?=\s*[，,:：]?\s*(?:请|帮我|只|统计|查询|查看|检查|分析|了解|告诉|说明|提供|获取|看下|看看|问一下|查一下|核对|推荐))"
 )
 
 
@@ -47,7 +47,11 @@ def _signals(query: str) -> list[str]:
         goals.append("service")
     if re.search(r"(?:GMV|AOV|客单价|销售额|订单数|订单数量|销售数量|经营统计|按.{0,8}(?:地区|月份|日期|品牌).{0,8}(?:统计|汇总|查询))", query, re.I):
         goals.append("analytics")
-    if not service_requested and re.search(r"(?:手册|说明书|使用指南|规格|参数|接口|端口|网口|兼容|故障|排查|怎么用|如何使用|如何设置|为什么.{0,8}(?:黑屏|断网|无法))", query, re.I):
+    knowledge_hit = bool(re.search(
+        r"(?:手册|说明书|使用指南|规格|参数|接口|端口|网口|兼容|故障|排查|怎么用|如何使用|如何设置|复位|恢复出厂|替代型号|升级方案|为什么.{0,8}(?:黑屏|断网|无法))",
+        query,
+    ))
+    if knowledge_hit and (not service_requested or any(m in query for m in (*COMPOSITE_MARKERS, "顺便", "顺带", "并帮我", "并查看", "同时看下", "然后看"))):
         goals.append("knowledge")
     return list(dict.fromkeys(goals))
 

@@ -4,7 +4,7 @@ export type RunExecutionChannel = 'shared' | 'analytics' | 'general'
 export type CancelControlState = 'idle' | 'requesting' | 'accepted' | 'unconfirmed'
 export type DocumentStatus = 'uploaded' | 'processing' | 'ready' | 'failed' | 'cancelled'
 export interface Column { key: string; label: string }
-export interface Citation { id: string; title: string; section: string; text: string; documentId: string; revisionId?: string; pageStart?: number; pageEnd?: number; sourceNumber?: number; originRunId?: string }
+export interface Citation { id: string; title: string; section: string; text: string; documentId: string; revisionId?: string; pageStart?: number; pageEnd?: number; sourceNumber?: number; originRunId?: string; rerankRank?: number; rerankScore?: number; retrievalChannel?: 'hybrid' | 'dense' | 'bm25' | 'parent_child'; skuId?: string; hasBbox?: boolean }
 export interface CitationReference { number: number; id: string; documentId: string; revisionId?: string; pageStart?: number; pageEnd?: number }
 export interface Option { id: string; label: string }
 export interface AnalyticsScope {
