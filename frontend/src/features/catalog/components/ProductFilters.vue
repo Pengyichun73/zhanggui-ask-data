@@ -16,14 +16,22 @@ const requirementCategories = computed(() => {
 const draft = ref<CatalogQuery>({ ...props.query, filters: props.query.filters.map(item => ({ ...item })) })
 const error = ref('')
 const searchInput = ref<HTMLInputElement>()
+const mobileSheetOpen = ref(false)
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && mobileSheetOpen.value) {
+    mobileSheetOpen.value = false
+    return
+  }
+  focusSearch(event)
+}
 function focusSearch(event: KeyboardEvent) {
   if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return
   if (event.target instanceof Element && event.target.closest('input, textarea, select, button, [contenteditable]:not([contenteditable="false"]), [role="combobox"]')) return
   event.preventDefault()
   searchInput.value?.focus()
 }
-onMounted(() => window.addEventListener('keydown', focusSearch))
-onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch))
+onMounted(() => window.addEventListener('keydown', onWindowKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
 function filterState(query: CatalogQuery) {
   return JSON.stringify([query.q.trim(), query.domain, query.category_id, query.brand, [...(query.brands ?? [])].sort(), query.doc_status, query.sort,
     query.filters.map(item => [item.attribute_id, item.operator, item.value, item.unit])])
@@ -103,13 +111,49 @@ function submit() {
     }
     if (draft.value.domain && !props.metadata?.domains.some(item => item.id === draft.value.domain)) throw new Error('当前领域元信息不可读，请先重新读取。')
     if (draft.value.category_id && !availableCategories.value.some(item => item.id === draft.value.category_id)) throw new Error('细分类目不属于当前可读取领域。')
+    mobileSheetOpen.value = false
     window.location.hash = catalogHref({ ...draft.value, offset: 0 }).slice(1)
   } catch (failure) { error.value = failure instanceof Error ? failure.message : '筛选条件无效。' }
 }
 </script>
 <template>
   <RequirementDraft v-if="metadataReady && requirementsEnabled" :query="query" :categories="requirementCategories" :metadata="metadata" />
-  <form class="filter-panel" aria-label="商品多条件筛选" @submit.prevent="submit">
+  <div class="mobile-filter-bar">
+    <div class="search-box mobile-search-box">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.3-4.3" />
+      </svg>
+      <input
+        v-model="draft.q"
+        aria-label="移动端商品关键词搜索"
+        type="search"
+        maxlength="200"
+        placeholder="搜索型号、品牌或规格…"
+        @keydown.enter.prevent="submit"
+      />
+      <button v-if="draft.q" type="button" class="search-clear-btn" aria-label="清空关键词" @click="draft.q = ''; submit()">×</button>
+    </div>
+    <button
+      type="button"
+      class="mobile-sheet-trigger"
+      :aria-expanded="mobileSheetOpen"
+      @click="mobileSheetOpen = true"
+    >
+      <span>筛选</span>
+      <span v-if="chips.length" class="mobile-chip-count">{{ chips.length }}</span>
+    </button>
+  </div>
+
+  <div v-if="mobileSheetOpen" class="mobile-filter-backdrop" @click="mobileSheetOpen = false"></div>
+  <form class="filter-panel" :class="{ 'is-mobile-open': mobileSheetOpen }" aria-label="商品多条件筛选" @submit.prevent="submit">
+    <div class="mobile-sheet-head">
+      <div class="mobile-sheet-handle" aria-hidden="true"></div>
+      <div class="mobile-sheet-title-row">
+        <strong>多条件筛选</strong>
+        <button type="button" class="mobile-sheet-close" aria-label="关闭筛选抽屉" @click="mobileSheetOpen = false">完成</button>
+      </div>
+    </div>
     <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
 
     <div class="filter-row">
@@ -224,6 +268,123 @@ function submit() {
   display: grid;
   gap: 12px;
   box-shadow: none;
+}
+.mobile-filter-bar,
+.mobile-filter-backdrop,
+.mobile-sheet-head {
+  display: none;
+}
+@media (max-width: 768px) {
+  .mobile-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .mobile-search-box {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .mobile-sheet-trigger {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mobile-chip-count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mobile-filter-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 68;
+    background: var(--color-scrim, rgba(15, 23, 42, 0.42));
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    overscroll-behavior: contain;
+  }
+  .filter-panel {
+    display: none;
+  }
+  .filter-panel.is-mobile-open {
+    display: grid;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 70;
+    max-height: 85dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 32px rgba(15, 23, 42, 0.18);
+  }
+  .mobile-sheet-head {
+    display: grid;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    background: var(--color-surface);
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--color-border);
+    z-index: 2;
+  }
+  .mobile-sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+    margin: 2px auto 0;
+  }
+  .mobile-sheet-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    color: var(--color-text);
+  }
+  .mobile-sheet-close {
+    border: 0;
+    background: transparent;
+    color: var(--color-primary);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 6px;
+    cursor: pointer;
+  }
+  .filter-panel.is-mobile-open .select-group {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .filter-panel.is-mobile-open .filter-submit-btn {
+    width: 100%;
+    height: 40px;
+  }
 }
 
 .filter-row {

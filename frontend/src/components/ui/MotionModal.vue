@@ -31,6 +31,7 @@ function dismiss() {
       <AnimatePresence @exit-complete="finishExit">
         <m.div v-if="open" key="scrim" class="motion-scrim" :class="side" v-bind="modalBackdropMotion" @click.self="dismiss">
           <m.div class="motion-content" v-bind="panel">
+            <div class="motion-sheet-handle" aria-hidden="true"></div>
             <slot />
           </m.div>
         </m.div>
@@ -85,5 +86,38 @@ function dismiss() {
   width: min(100%, 560px);
   border-radius: 0;
   box-shadow: var(--shadow-drawer);
+}
+.motion-sheet-handle {
+  display: none;
+}
+@media (max-width: 768px) {
+  .motion-scrim,
+  .motion-scrim:is(.left, .right) {
+    align-items: flex-end;
+    justify-content: stretch;
+    padding: 0;
+    overscroll-behavior: contain;
+  }
+  .motion-content,
+  .wide .motion-content,
+  :is(.left, .right) .motion-content {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .motion-sheet-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+    margin: 10px auto 4px;
+    flex-shrink: 0;
+  }
 }
 </style>

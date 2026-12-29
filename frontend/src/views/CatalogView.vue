@@ -646,6 +646,39 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   display: flex;
   align-items: center;
   gap: 6px;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  padding-right: 16px;
+}
+@media (max-width: 768px) {
+  .compare-dock,
+  .compare-dock.is-pulsing {
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    transform: none;
+    width: auto;
+    max-width: none;
+    padding: 10px 12px;
+    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .dock-chips {
+    width: 100%;
+  }
+  .dock-actions {
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .dock-actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
 }
 .dock-chip {
   flex: none;

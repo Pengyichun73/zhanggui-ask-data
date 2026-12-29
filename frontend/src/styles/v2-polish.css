@@ -509,3 +509,75 @@
 @media (max-width: 760px) {
   .v2-volume-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+
+/* ==========================================================================
+   Responsive & Mobile Polish (390px - 768px)
+   - Long SKU/model code wrapping, 2-col -> 1-col forms, horizontal table
+     scroll fade indicators, safe-area-inset-bottom & overscroll isolation.
+   ========================================================================== */
+@media (max-width: 768px) {
+  /* 1. Long SKU ID / model_code / SHA-256 wrap guard */
+  .sku-code,
+  .model-code,
+  .mono,
+  .detail-sku-id,
+  .card-model,
+  .compare-model-code,
+  .product-model,
+  .sku-id-pill {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* 2. Multi-column forms collapse cleanly to single column */
+  .form-grid,
+  .two-col-grid,
+  .manage-grid,
+  .create-grid,
+  .mcp-grid,
+  .settings-grid,
+  .field-row,
+  .spec-filter-row,
+  .dual-workbench-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* 3. Horizontal table scroll containers with right-edge fade hint */
+  .table-scroll,
+  .audit-table-scroll,
+  .matrix-scroll,
+  .coverage-table-scroll,
+  .spec-table-wrap,
+  .record-table-scroll,
+  .compare-table-wrap {
+    position: relative;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    background-image:
+      linear-gradient(to right, var(--color-surface, #ffffff), var(--color-surface, #ffffff)),
+      linear-gradient(to right, var(--color-surface, #ffffff), var(--color-surface, #ffffff)),
+      linear-gradient(to right, rgba(15, 23, 42, 0.08), rgba(15, 23, 42, 0)),
+      linear-gradient(to left, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0));
+    background-position: left center, right center, left center, right center;
+    background-repeat: no-repeat;
+    background-size: 20px 100%, 20px 100%, 14px 100%, 16px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+
+  /* 4. Bottom clearance so floating compare dock never obscures primary actions */
+  .catalog-shell,
+  .catalog-page,
+  .catalog-view {
+    padding-bottom: calc(124px + env(safe-area-inset-bottom));
+  }
+
+  /* 5. Prevent background scroll bleed on mobile drawers/modals */
+  dialog[open],
+  [role="dialog"][aria-modal="true"] {
+    overscroll-behavior: contain;
+  }
+}
