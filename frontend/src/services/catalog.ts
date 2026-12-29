@@ -271,7 +271,7 @@ export const catalogClient = {
     if (result.length > 50) return invalid()
     return result.map(value => {
       if (!record(value) || !validId(value.id) || !text(value.title) || !text(value.basis)
-        || !['archived_public', 'archived_authorized', 'linked_unchecked', 'unlinked'].includes(String(value.archive_state))
+        || !['archived_public', 'archived_authorized', 'linked_unchecked', 'unlinked', 'restricted_or_unlinked'].includes(String(value.archive_state))
         || typeof value.original_available !== 'boolean' || typeof value.confirmed !== 'boolean') return invalid()
       vendorLink(value.source_url)
       return value as unknown as CatalogDocument

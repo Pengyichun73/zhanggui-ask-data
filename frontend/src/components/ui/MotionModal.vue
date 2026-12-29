@@ -55,7 +55,7 @@ function dismiss() {
 .motion-window:not([open]) { display: none; }
 .motion-window::backdrop { background: transparent; }
 .motion-stage { height: 100%; overflow: clip; }
-.wide .motion-content { width: min(100%, 1120px); }
+.wide .motion-content { width: min(96vw, 1360px); }
 .motion-scrim {
   box-sizing: border-box;
   display: flex;

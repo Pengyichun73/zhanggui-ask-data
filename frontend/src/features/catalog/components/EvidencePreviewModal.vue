@@ -28,6 +28,28 @@ const imageFailed = ref(false)
 const canvasWrap = ref<HTMLElement>()
 let abortController: AbortController | null = null
 
+const lightbox = ref<{ open: boolean; src: string; caption: string; isMainPage: boolean; zoom: number }>({
+  open: false,
+  src: '',
+  caption: '',
+  isMainPage: false,
+  zoom: 150,
+})
+
+function openLightbox(src: string, caption: string, isMainPage = false) {
+  lightbox.value = { open: true, src, caption, isMainPage, zoom: isMainPage ? 150 : 175 }
+}
+function closeLightbox() {
+  lightbox.value.open = false
+}
+function handleModalClose() {
+  if (lightbox.value.open) {
+    closeLightbox()
+    return
+  }
+  emit('close')
+}
+
 const activeHighlights = computed(() =>
   (data.value?.highlights ?? []).filter(item => item.page === currentPage.value),
 )
@@ -89,7 +111,7 @@ onBeforeUnmount(() => abortController?.abort())
 
 <template>
   <Teleport to="body">
-    <MotionModal :open="open" wide labelled-by="evidence-modal-title" @close="emit('close')">
+    <MotionModal :open="open" wide labelled-by="evidence-modal-title" @close="handleModalClose">
       <div class="evidence-modal-shell">
         <header class="evidence-modal-header">
           <div class="evidence-header-meta">
@@ -107,8 +129,16 @@ onBeforeUnmount(() => abortController?.abort())
             <div v-if="isVisualAvailable && viewMode === 'layout'" class="evidence-zoom">
               <button type="button" aria-label="缩小" @click="zoom = Math.max(75, zoom - 25)">−</button>
               <span>{{ zoom }}%</span>
-              <button type="button" aria-label="放大" @click="zoom = Math.min(150, zoom + 25)">+</button>
+              <button type="button" aria-label="放大" @click="zoom = Math.min(225, zoom + 25)">+</button>
             </div>
+            <button
+              v-if="isVisualAvailable && viewMode === 'layout' && data?.render"
+              type="button"
+              class="evidence-expand-btn"
+              @click="openLightbox(data.render.signed_url, `${data.document.title} · 第 ${currentPage} 页`, true)"
+            >
+              高清放大查看
+            </button>
             <label v-if="isVisualAvailable && activeHighlights.length" class="evidence-toggle">
               <input v-model="showHighlight" type="checkbox" />
               <span>高亮框选</span>
@@ -143,7 +173,9 @@ onBeforeUnmount(() => abortController?.abort())
                 <img
                   :src="data.render.signed_url"
                   :alt="`${data.document.title} 第 ${currentPage} 页`"
-                  class="evidence-page-image"
+                  class="evidence-page-image is-zoomable"
+                  title="点击全屏高清放大查看"
+                  @click="openLightbox(data.render.signed_url, `${data.document.title} · 第 ${currentPage} 页`, true)"
                   @error="imageFailed = true"
                 />
                 <template v-if="showHighlight">
@@ -204,15 +236,41 @@ onBeforeUnmount(() => abortController?.abort())
 
             <div class="inspector-block">
               <span class="inspector-label">原文摘录依据</span>
-              <p v-if="spec?.revision_short">关联修订 {{ spec.revision_short }} · {{ skuId }}</p>
-              <figure v-for="image in data?.figures" :key="image.signed_url">
-                <img loading="lazy" style="max-width:100%" :src="image.signed_url" :alt="image.caption" />
-                <figcaption>图示资料 · 第 {{ image.page }} 页 · {{ image.caption }}</figcaption>
-              </figure>
-              <p v-if="data && !data.figures?.length">{{ data.original_available ? '本页未返回可展示图示。' : '仅展示资料摘录，当前无法查看原件。' }}</p>
-              <table v-if="data?.table_preview?.length" aria-label="原文表格摘要">
-                <tbody><tr v-for="(row, index) in data.table_preview" :key="index"><td v-for="(cell, column) in row" :key="column">{{ cell }}</td></tr></tbody>
-              </table>
+              <div v-if="spec?.revision_short || skuId" class="inspector-meta-row">
+                <code v-if="spec?.revision_short" class="inspector-chip">修订 {{ spec.revision_short }}</code>
+                <code v-if="skuId" class="inspector-chip">{{ skuId }}</code>
+              </div>
+              <div v-if="data?.figures?.length" class="inspector-figures">
+                <figure
+                  v-for="image in data.figures"
+                  :key="image.signed_url"
+                  class="inspector-fig-card"
+                >
+                  <button
+                    type="button"
+                    class="inspector-fig-trigger"
+                    :aria-label="`放大查看：${image.caption}`"
+                    @click="openLightbox(image.signed_url, `第 ${image.page} 页 · ${image.caption}`, false)"
+                  >
+                    <img loading="lazy" :src="image.signed_url" :alt="image.caption" />
+                    <span class="inspector-fig-zoom-hint">点击高清放大查看</span>
+                  </button>
+                  <figcaption>
+                    <span class="fig-page-badge">P.{{ image.page }}</span>
+                    <span>{{ image.caption }}</span>
+                  </figcaption>
+                </figure>
+              </div>
+              <p v-else-if="data" class="inspector-empty-note">{{ data.original_available ? '本页未返回可展示图示。' : '仅展示资料摘录，当前无法查看原件。' }}</p>
+              <div v-if="data?.table_preview?.length" class="inspector-table-wrap">
+                <table class="inspector-table" aria-label="原文表格摘要">
+                  <tbody>
+                    <tr v-for="(row, index) in data.table_preview" :key="index">
+                      <td v-for="(cell, column) in row" :key="column">{{ cell }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               <blockquote class="inspector-quote"><mark class="evidence-text-mark">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无摘录' }}</mark></blockquote>
               <a
                 v-if="data?.document.official_url || spec?.source_url"
@@ -238,13 +296,56 @@ onBeforeUnmount(() => abortController?.abort())
             </div>
           </aside>
         </div>
+
+        <!-- Built-in HD Lightbox rendered inside native <dialog> Top Layer -->
+        <div
+          v-if="lightbox.open"
+          class="evidence-lightbox"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="lightbox.caption"
+          @click.self="closeLightbox"
+        >
+          <div class="lightbox-bar">
+            <strong class="lightbox-title">{{ lightbox.caption }}</strong>
+            <div class="lightbox-controls">
+              <button type="button" :class="{ active: lightbox.zoom === 100 }" @click="lightbox.zoom = 100">100%</button>
+              <button type="button" :class="{ active: lightbox.zoom === 150 }" @click="lightbox.zoom = 150">150%</button>
+              <button type="button" :class="{ active: lightbox.zoom === 200 }" @click="lightbox.zoom = 200">200%</button>
+              <button type="button" @click="lightbox.zoom = Math.max(75, lightbox.zoom - 25)">−</button>
+              <span class="lightbox-zoom-val">{{ lightbox.zoom }}%</span>
+              <button type="button" @click="lightbox.zoom = Math.min(300, lightbox.zoom + 25)">+</button>
+              <button type="button" class="lightbox-close" aria-label="退出放大" @click="closeLightbox">✕ 关闭</button>
+            </div>
+          </div>
+          <div class="lightbox-stage" @click.self="closeLightbox">
+            <div class="lightbox-frame" :style="{ width: `${lightbox.zoom}%` }">
+              <img :src="lightbox.src" :alt="lightbox.caption" />
+              <template v-if="lightbox.isMainPage && showHighlight">
+                <div
+                  v-for="box in activeHighlights"
+                  :key="`lb-${box.anchor_id}`"
+                  class="evidence-bbox"
+                  :style="{
+                    left: `${box.bbox[0] * 100}%`,
+                    top: `${box.bbox[1] * 100}%`,
+                    width: `${(box.bbox[2] - box.bbox[0]) * 100}%`,
+                    height: `${(box.bbox[3] - box.bbox[1]) * 100}%`,
+                  }"
+                >
+                  <span class="evidence-bbox-tag">{{ box.label }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
       </div>
     </MotionModal>
   </Teleport>
 </template>
 
 <style scoped>
-.evidence-modal-shell { width: 100%; height: min(86dvh, 780px); display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); }
+.evidence-modal-shell { width: 100%; height: min(92dvh, 880px); display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); }
 .evidence-modal-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--color-border); background: var(--color-surface-subtle); }
 .evidence-header-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .evidence-header-meta h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-text); }
@@ -262,7 +363,34 @@ onBeforeUnmount(() => abortController?.abort())
 .evidence-zoom span { padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-text); }
 .evidence-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-secondary); cursor: pointer; }
 .evidence-close { width: 30px; height: 30px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface); cursor: pointer; color: var(--color-secondary); }
-.evidence-modal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 310px; }
+.evidence-modal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+.evidence-expand-btn { padding: 5px 11px; border: 1px solid var(--color-primary-border); border-radius: var(--radius-control); background: var(--color-selected); color: var(--color-primary-hover); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.evidence-page-image.is-zoomable { cursor: zoom-in; }
+.inspector-meta-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.inspector-chip { font-size: 11.5px; color: var(--color-secondary); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 6px; padding: 2px 8px; font-variant-numeric: tabular-nums; }
+.inspector-figures { display: grid; gap: 10px; margin-bottom: 12px; }
+.inspector-fig-card { margin: 0; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-subtle); overflow: hidden; }
+.inspector-fig-trigger { position: relative; display: block; width: 100%; padding: 6px; border: 0; background: #fff; cursor: zoom-in; }
+.inspector-fig-trigger img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--color-border); }
+.inspector-fig-zoom-hint { position: absolute; right: 12px; bottom: 12px; padding: 3px 9px; border-radius: 999px; background: rgba(15, 23, 42, 0.78); color: #fff; font-size: 11px; font-weight: 600; }
+.inspector-fig-card figcaption { display: flex; align-items: center; gap: 6px; padding: 7px 10px; font-size: 12px; color: var(--color-secondary); }
+.fig-page-badge { font-size: 10.5px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 4px; padding: 1px 5px; flex-shrink: 0; }
+.inspector-empty-note { margin: 0 0 10px; font-size: 12.5px; color: var(--color-secondary); }
+.inspector-table-wrap { overflow: auto; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.inspector-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.inspector-table td { padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
+.inspector-table tr:first-child td { background: var(--color-surface-subtle); font-weight: 600; }
+.evidence-lightbox { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(8px); }
+.lightbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px; background: rgba(15, 23, 42, 0.86); border-bottom: 1px solid rgba(255, 255, 255, 0.14); color: #f8fafc; }
+.lightbox-title { font-size: 13.5px; font-weight: 600; }
+.lightbox-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.lightbox-controls button { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 6px; background: rgba(255, 255, 255, 0.08); color: #f8fafc; font-size: 12px; cursor: pointer; }
+.lightbox-controls button.active { background: #2563eb; border-color: #3b82f6; }
+.lightbox-zoom-val { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 42px; text-align: center; }
+.lightbox-close { background: rgba(239, 68, 68, 0.22) !important; border-color: rgba(248, 113, 113, 0.5) !important; }
+.lightbox-stage { flex: 1; overflow: auto; padding: 24px; display: flex; justify-content: center; align-items: flex-start; }
+.lightbox-frame { position: relative; max-width: none; background: #fff; border-radius: 8px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45); flex-shrink: 0; }
+.lightbox-frame img { display: block; width: 100%; height: auto; border-radius: 8px; }
 .evidence-stage { overflow: auto; padding: 16px; background: var(--color-surface-subtle); display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .evidence-loading { margin: auto; font-size: 13px; color: var(--color-secondary); }
 .evidence-page-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; width: 100%; justify-content: center; }

@@ -7,8 +7,14 @@ const emit = defineEmits<{ previewDocument: [doc: CatalogDocument] }>()
 function archiveLabel(doc: CatalogDocument) {
   if (doc.archive_state === 'archived_public') return '公开目录手册 · 可直接预览'
   if (doc.archive_state === 'archived_authorized') return '已授权原件 · 可直接预览'
+  if (doc.archive_state === 'restricted_or_unlinked') return '受控摘录 · 原件未开放'
   if (doc.archive_state === 'unlinked') return '未关联平台归档'
   return '已登记关联 · 访问待核对'
+}
+
+function shortSha(doc: CatalogDocument) {
+  const raw = doc.sha256 || doc.document_sha256
+  return raw ? raw.slice(0, 12) : ''
 }
 </script>
 
@@ -30,6 +36,10 @@ function archiveLabel(doc: CatalogDocument) {
           </span>
         </div>
         <p class="doc-basis">{{ document.basis }}</p>
+        <div v-if="shortSha(document) || document.page_count" class="doc-meta-chips">
+          <code v-if="shortSha(document)" class="doc-meta-chip">SHA-256: {{ shortSha(document) }}</code>
+          <span v-if="document.page_count" class="doc-meta-chip">共 {{ document.page_count }} 页</span>
+        </div>
         <div class="doc-card-actions">
           <button type="button" class="doc-preview-btn" @click="emit('previewDocument', document)">
             {{ document.original_available ? '打开知识库原件预览' : '查看摘录与指纹' }}
@@ -59,6 +69,8 @@ function archiveLabel(doc: CatalogDocument) {
 .doc-state-badge { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--color-surface-subtle); color: var(--color-secondary); border: 1px solid var(--color-border); }
 .doc-state-badge.is-ready { background: var(--color-success-bg); color: var(--color-success); border-color: var(--color-success-border); }
 .doc-basis { margin: 0; font-size: 13px; color: var(--color-secondary); line-height: 1.6; }
+.doc-meta-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.doc-meta-chip { font-size: 11.5px; color: var(--color-secondary); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 6px; padding: 2px 7px; font-variant-numeric: tabular-nums; }
 .doc-card-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .doc-preview-btn { padding: 6px 12px; border: 1px solid var(--color-primary-border); border-radius: 8px; background: var(--color-selected); color: var(--color-primary-hover); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .doc-preview-btn:hover { background: var(--color-selected); }
