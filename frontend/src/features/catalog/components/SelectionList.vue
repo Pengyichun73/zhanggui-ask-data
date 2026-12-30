@@ -1,17 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { catalogCopilotEnabled } from '../copilot-store'
-import SelectionPlans from './SelectionPlans.vue'
+import SelectionPlans, { type SelectionRankingAuditSnapshot } from './SelectionPlans.vue'
+import EvidencePreviewModal from './EvidencePreviewModal.vue'
 import { useCatalogRead } from '../useCatalogRead'
-import { exportSelection, readSelectionDetails } from '../selection-export'
+import { exportSelection, exportSelectionAuditReport, readSelectionDetails } from '../selection-export'
 import { acceptCurrentDetail, editSelection, loadSelection, removeSelection, selection } from '../selection-store'
 import { decisionFacts, factsFingerprint, type DecisionFact } from '../decision-facts'
-import { specLabel, type CatalogDetail } from '../types'
+import { specLabel, type CatalogDetail, type CatalogSpecification } from '../types'
 
 const exporting = ref(false)
+const exportingReport = ref(false)
+const reportNotice = ref('')
 const error = ref('')
 const acknowledgements = ref<string[]>([])
 const accepting = ref(false)
+const auditContext = ref<SelectionRankingAuditSnapshot | null>(null)
+const evidenceModal = ref<{ open: boolean; skuId: string; spec: CatalogSpecification | null; allSpecs: CatalogSpecification[] }>({
+  open: false,
+  skuId: '',
+  spec: null,
+  allSpecs: [],
+})
 let exportController: AbortController | undefined
 
 onMounted(() => loadSelection())
@@ -95,9 +105,10 @@ const reviewItems = computed(() =>
 )
 
 async function download() {
-  if (exporting.value || accepting.value) return
+  if (exporting.value || exportingReport.value || accepting.value) return
   exporting.value = true
   error.value = ''
+  reportNotice.value = ''
   exportController = new AbortController()
   try {
     await exportSelection(selection.items, exportController.signal)
@@ -108,6 +119,55 @@ async function download() {
   } finally {
     exporting.value = false
   }
+}
+
+async function downloadAuditReport() {
+  if (exporting.value || exportingReport.value || accepting.value) return
+  exportingReport.value = true
+  error.value = ''
+  reportNotice.value = ''
+  exportController = new AbortController()
+  try {
+    await exportSelectionAuditReport(selection.items, auditContext.value, exportController.signal)
+    reportNotice.value = '已导出含三算法排名对照、硬约束核验与原件指纹的 Markdown 选型决策审计报告。'
+  } catch (failure) {
+    if (!exportController.signal.aborted) {
+      error.value = failure instanceof Error ? failure.message : '审计报告导出失败，未生成文件。'
+    }
+  } finally {
+    exportingReport.value = false
+  }
+}
+
+function skuEvidenceStats(detail: CatalogDetail) {
+  const specs = detail.specifications
+  const verified = specs.filter(s => s.quality === 'known' && s.evidence_status === 'verified').length
+  const contextual = specs.filter(s => s.quality === 'known' && s.evidence_status !== 'verified').length
+  const unknown = specs.filter(s => s.quality === 'unknown').length
+  const notApplicable = specs.filter(s => s.quality === 'not_applicable').length
+  const applicable = verified + contextual + unknown
+  const verifiedPct = applicable ? Math.round((verified / applicable) * 100) : 0
+  const knownPct = applicable ? Math.round(((verified + contextual) / applicable) * 100) : 0
+  return { verified, contextual, unknown, notApplicable, applicable, verifiedPct, knownPct }
+}
+
+function specTier(spec: CatalogSpecification): { label: string; cls: string } {
+  if (spec.quality === 'not_applicable') return { label: '不适用', cls: 'is-na' }
+  if (spec.quality === 'unknown') return { label: '待核对', cls: 'is-unknown' }
+  if (spec.evidence_status === 'verified' || spec.evidence_origin === 'published_document') {
+    return { label: '已核验原件', cls: 'is-verified' }
+  }
+  if (spec.evidence_origin === 'description_excerpt') return { label: '简介摘录', cls: 'is-contextual' }
+  return { label: '目录登记', cls: 'is-contextual' }
+}
+
+function openEvidence(sku: CatalogDetail, spec: CatalogSpecification) {
+  evidenceModal.value = { open: true, skuId: sku.sku_id, spec, allSpecs: sku.specifications }
+}
+
+function selectEvidenceSpec(attributeId: string) {
+  const found = evidenceModal.value.allSpecs.find(s => s.id === attributeId) ?? null
+  if (found) evidenceModal.value = { ...evidenceModal.value, spec: found }
 }
 
 function quantity(id: string, event: Event) {
@@ -157,14 +217,26 @@ onBeforeUnmount(() => exportController?.abort())
         <a class="btn-outline" href="#/catalog">继续挑选型号</a>
         <button
           type="button"
+          class="btn-outline"
+          :disabled="exportingReport || exporting || !selection.items.length || selection.persistence === 'conflict'"
+          @click="downloadAuditReport"
+        >
+          {{ exportingReport ? '正在生成审计报告…' : '导出决策审计报告 (.md)' }}
+        </button>
+        <button
+          type="button"
           class="btn-primary"
-          :disabled="exporting || !selection.items.length || selection.persistence === 'conflict'"
+          :disabled="exporting || exportingReport || !selection.items.length || selection.persistence === 'conflict'"
           @click="download"
         >
           {{ exporting ? '正在重新核对目录…' : '核对并导出 CSV' }}
         </button>
       </div>
     </header>
+
+    <div v-if="reportNotice" class="state-banner is-ok" role="status">
+      <span>{{ reportNotice }}</span>
+    </div>
 
     <section
       v-if="selection.persistence === 'conflict' || selection.persistence === 'unavailable'"
@@ -179,7 +251,11 @@ onBeforeUnmount(() => exportController?.abort())
       <span>{{ error }}</span>
     </div>
 
-    <SelectionPlans :details="models" />
+    <SelectionPlans
+      :details="models"
+      @open-evidence="openEvidence"
+      @audit-context-change="auditContext = $event"
+    />
 
     <fieldset v-if="reviewItems.length" class="review-alert-card">
       <div class="review-alert-head">
@@ -286,13 +362,57 @@ onBeforeUnmount(() => exportController?.abort())
               </button>
             </div>
 
+            <div class="bom-evidence-strip" aria-label="RQ2 证据完备度">
+              <div class="bom-ev-head">
+                <span>RQ2 规格证据覆盖</span>
+                <strong>
+                  原件核验 {{ skuEvidenceStats(details.get(item.skuId)!).verifiedPct }}% · 已知覆盖 {{ skuEvidenceStats(details.get(item.skuId)!).knownPct }}%
+                </strong>
+              </div>
+              <div class="bom-ev-bar">
+                <span
+                  class="seg-verified"
+                  :style="{
+                    width: `${skuEvidenceStats(details.get(item.skuId)!).applicable ? (skuEvidenceStats(details.get(item.skuId)!).verified / skuEvidenceStats(details.get(item.skuId)!).applicable) * 100 : 0}%`,
+                  }"
+                ></span>
+                <span
+                  class="seg-contextual"
+                  :style="{
+                    width: `${skuEvidenceStats(details.get(item.skuId)!).applicable ? (skuEvidenceStats(details.get(item.skuId)!).contextual / skuEvidenceStats(details.get(item.skuId)!).applicable) * 100 : 0}%`,
+                  }"
+                ></span>
+              </div>
+              <div class="bom-ev-legend">
+                <span><i class="dot is-verified"></i>已核验原件 {{ skuEvidenceStats(details.get(item.skuId)!).verified }}</span>
+                <span><i class="dot is-contextual"></i>目录/简介 {{ skuEvidenceStats(details.get(item.skuId)!).contextual }}</span>
+                <span><i class="dot is-unknown"></i>待核对 {{ skuEvidenceStats(details.get(item.skuId)!).unknown }}</span>
+                <span v-if="skuEvidenceStats(details.get(item.skuId)!).notApplicable">
+                  <i class="dot is-na"></i>不适用 {{ skuEvidenceStats(details.get(item.skuId)!).notApplicable }}
+                </span>
+              </div>
+            </div>
+
             <details class="spec-drawer">
-              <summary>展开当前规格与资料依据（{{ details.get(item.skuId)!.specifications.length }} 项）</summary>
+              <summary>展开当前规格与资料依据（{{ details.get(item.skuId)!.specifications.length }} 项 · 点击参数可直达原件预览）</summary>
               <div class="spec-mini-grid">
                 <div v-for="spec in details.get(item.skuId)!.specifications" :key="spec.id" class="spec-mini-row">
-                  <span class="spec-k">{{ spec.label }}</span>
+                  <div class="spec-mini-top">
+                    <span class="spec-k">{{ spec.label }}</span>
+                    <span :class="['ev-tier-pill', specTier(spec).cls]">{{ specTier(spec).label }}</span>
+                  </div>
                   <strong class="spec-v">{{ specLabel(spec) }}</strong>
-                  <small class="spec-s">{{ spec.source_title ?? '暂无确定来源' }}</small>
+                  <div class="spec-mini-foot">
+                    <small class="spec-s">{{ spec.source_title ?? '暂无确定来源' }}<template v-if="spec.page_start"> · P{{ spec.page_start }}</template></small>
+                    <button
+                      v-if="spec.quality === 'known'"
+                      type="button"
+                      class="btn-spec-preview"
+                      @click="openEvidence(details.get(item.skuId)!, spec)"
+                    >
+                      查看依据 ↗
+                    </button>
+                  </div>
                 </div>
               </div>
               <p class="spec-note">{{ details.get(item.skuId)!.source_note }}</p>
@@ -341,6 +461,15 @@ onBeforeUnmount(() => exportController?.abort())
         </div>
       </article>
     </section>
+
+    <EvidencePreviewModal
+      :open="evidenceModal.open"
+      :sku-id="evidenceModal.skuId"
+      :spec="evidenceModal.spec"
+      :all-specs="evidenceModal.allSpecs"
+      @close="evidenceModal.open = false"
+      @select-spec="selectEvidenceSpec"
+    />
   </div>
 </template>
 
@@ -378,6 +507,47 @@ onBeforeUnmount(() => exportController?.abort())
 .state-banner p { margin: 0; }
 .state-banner.is-warn { background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); color: var(--color-warning); }
 .state-banner.is-error { background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); }
+.state-banner.is-ok { background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); }
+
+.bom-evidence-strip {
+  display: grid;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+}
+.bom-ev-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--color-secondary); font-variant-numeric: tabular-nums; }
+.bom-ev-head strong { color: var(--color-text); }
+.bom-ev-bar { display: flex; height: 6px; border-radius: 999px; background: var(--color-border); overflow: hidden; }
+.bom-ev-bar .seg-verified { background: var(--color-success); transition: width 0.25s ease; }
+.bom-ev-bar .seg-contextual { background: var(--color-primary); opacity: 0.72; transition: width 0.25s ease; }
+.bom-ev-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--color-secondary); font-variant-numeric: tabular-nums; }
+.bom-ev-legend .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.bom-ev-legend .dot.is-verified { background: var(--color-success); }
+.bom-ev-legend .dot.is-contextual { background: var(--color-primary); }
+.bom-ev-legend .dot.is-unknown { background: var(--color-warning); }
+.bom-ev-legend .dot.is-na { background: var(--color-border-strong); }
+
+.spec-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.spec-mini-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 2px; }
+.ev-tier-pill { padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; flex: none; }
+.ev-tier-pill.is-verified { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+.ev-tier-pill.is-contextual { background: var(--color-selected); color: var(--color-primary-hover); border: 1px solid var(--color-primary-border); }
+.ev-tier-pill.is-unknown { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
+.ev-tier-pill.is-na { background: var(--color-surface); color: var(--color-muted); border: 1px solid var(--color-border); }
+.btn-spec-preview {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-spec-preview:hover { background: var(--color-selected); }
 
 .review-alert-card { margin: 0; padding: 14px 18px; border: 1px solid var(--color-warning-border); border-radius: 12px; background: var(--color-warning-bg); display: grid; gap: 8px; }
 .review-alert-card legend { font-size: 13px; font-weight: 700; color: var(--color-warning); padding: 0 4px; }

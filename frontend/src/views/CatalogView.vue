@@ -137,6 +137,7 @@ watch(route, value => {
   previewId.value = null
   if (value.kind === 'comparison') selection.compareIds = [...value.ids]
   if (value.kind === 'comparison' && value.ids.length >= 2) catalogContext.navigateComparison(value.ids)
+  else if (value.kind === 'comparison' && value.ids.length === 1) catalogContext.navigate(value.ids[0] ?? null, value.query)
   else catalogContext.navigate(value.kind === 'product' || value.kind === 'management' ? value.id : null, value.query)
   if ((questionSku && value.kind === 'product' && value.id === questionSku) || (value.kind === 'comparison' && consultComparison === props.hashRoute)) {
     questionSku = undefined
@@ -335,8 +336,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
             </TransitionGroup>
             <div class="dock-actions">
               <button class="dock-clear" type="button" @click="selection.compareIds = []">清空</button>
-              <a v-if="selection.compareIds.length >= 2" class="dock-primary" :href="comparisonHref()">立即对比 →</a>
-              <button v-else class="dock-primary" type="button" disabled>再选一款</button>
+              <a class="dock-primary" :href="comparisonHref()">{{ selection.compareIds.length >= 2 ? '立即对比 →' : '查看单品对比 →' }}</a>
             </div>
           </aside>
         </Transition>

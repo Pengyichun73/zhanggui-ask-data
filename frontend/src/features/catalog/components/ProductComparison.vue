@@ -5,11 +5,12 @@ import { readSelectionDetails } from '../selection-export'
 import { compareSemanticTags, compareSpecifications } from '../comparison'
 import { comparisonHref, selection } from '../selection-store'
 import { catalogClient, catalogMediaUrl, type ComparisonAnalysis } from '../../../services/catalog'
-import type { CatalogDetail } from '../types'
+import { specLabel, type CatalogDetail, type CatalogSku, type CatalogSpecification } from '../types'
 import { createSession, navigate, prepare } from '../../../platform'
 import { prefersReducedMotion } from '../../../services/motion'
 import SelectionButtons from './SelectionButtons.vue'
 import RequirementComparison from './RequirementComparison.vue'
+import EvidencePreviewModal from './EvidencePreviewModal.vue'
 
 const props = defineProps<{ ids: string[] }>()
 const filterMode = ref<'all' | 'different' | 'gaps'>('all')
@@ -100,6 +101,94 @@ const activeItems = computed<CatalogDetail[]>(() => {
 
 const showLoadingSkeleton = computed(() => read.loading.value && activeItems.value.length === 0)
 
+const singleItem = computed<CatalogDetail | null>(() => (props.ids.length === 1 ? activeItems.value[0] ?? null : null))
+
+const singleSpecStats = computed(() => {
+  const specs = singleItem.value?.specifications ?? []
+  const verified = specs.filter(s => s.quality === 'known' && s.evidence_status === 'verified').length
+  const contextual = specs.filter(s => s.quality === 'known' && s.evidence_status !== 'verified').length
+  const unknown = specs.filter(s => s.quality === 'unknown').length
+  const notApplicable = specs.filter(s => s.quality === 'not_applicable').length
+  const applicable = verified + contextual + unknown
+  const verifiedPct = applicable ? Math.round((verified / applicable) * 100) : 0
+  const knownPct = applicable ? Math.round(((verified + contextual) / applicable) * 100) : 0
+  return { verified, contextual, unknown, notApplicable, applicable, total: specs.length, verifiedPct, knownPct }
+})
+
+const sortedSingleSpecs = computed<CatalogSpecification[]>(() => {
+  const specs = [...(singleItem.value?.specifications ?? [])]
+  const rank = (s: CatalogSpecification) => {
+    if (s.quality === 'known' && s.evidence_status === 'verified') return 0
+    if (s.quality === 'known') return 1
+    if (s.quality === 'unknown') return 2
+    return 3
+  }
+  return specs.sort((a, b) => rank(a) - rank(b) || a.display_order - b.display_order)
+})
+
+const singlePeerRead = useCatalogRead(
+  signal =>
+    catalogClient.list(
+      {
+        q: '',
+        category_id: singleItem.value!.category_id,
+        domain: null,
+        brand: null,
+        brands: [],
+        doc_status: 'all',
+        limit: 6,
+        offset: 0,
+        sort: 'completeness_desc',
+        filters: [],
+      },
+      signal,
+    ),
+  () => (singleItem.value ? `single-peers:${singleItem.value.category_id}:${singleItem.value.sku_id}` : null),
+)
+
+const singlePeers = computed<CatalogSku[]>(() => {
+  const currentId = singleItem.value?.sku_id
+  return (singlePeerRead.data.value?.items ?? []).filter(item => item.sku_id !== currentId).slice(0, 4)
+})
+
+const evidenceModal = ref<{ open: boolean; skuId: string; spec: CatalogSpecification | null; allSpecs: CatalogSpecification[] }>({
+  open: false,
+  skuId: '',
+  spec: null,
+  allSpecs: [],
+})
+
+function openEvidence(sku: CatalogDetail, spec: CatalogSpecification) {
+  evidenceModal.value = {
+    open: true,
+    skuId: sku.sku_id,
+    spec,
+    allSpecs: sku.specifications,
+  }
+}
+
+function selectEvidenceSpec(attributeId: string) {
+  const found = evidenceModal.value.allSpecs.find(s => s.id === attributeId) ?? null
+  if (found) evidenceModal.value = { ...evidenceModal.value, spec: found }
+}
+
+function specEvidenceMeta(spec: CatalogSpecification): { label: string; cls: string } {
+  if (spec.quality === 'not_applicable') return { label: '不适用', cls: 'is-na' }
+  if (spec.quality === 'unknown') return { label: '待核对', cls: 'is-unknown' }
+  if (spec.evidence_status === 'verified' || spec.evidence_origin === 'published_document') {
+    return { label: '已核验原件', cls: 'is-verified' }
+  }
+  if (spec.evidence_origin === 'description_excerpt') return { label: '简介摘录', cls: 'is-contextual' }
+  return { label: '目录登记', cls: 'is-contextual' }
+}
+
+function addPeerToCompare(peerId: string) {
+  if (props.ids.includes(peerId) || props.ids.length >= 4) return
+  const nextIds = [...props.ids, peerId]
+  selection.compareIds = nextIds
+  window.location.hash = comparisonHref(nextIds).slice(1)
+}
+
 const comparison = computed(() => compareSpecifications(activeItems.value))
 const tagComparison = computed(() => compareSemanticTags(activeItems.value))
 
@@ -179,6 +268,14 @@ async function runAnalysis(customScenario?: string) {
 
 function sendToWorkbench() {
   if (!activeItems.value.length) return
+  if (singleItem.value) {
+    const item = singleItem.value
+    const prompt = `请结合已发布资料，为我梳理型号 ${item.brand} ${item.model_code}（${item.name}）的核心技术规格、适用场景与待核对缺口，并标注来源页码。`
+    createSession()
+    prepare('auto', prompt)
+    navigate('/workspace')
+    return
+  }
   const modelList = activeItems.value.map(item => `${item.brand} ${item.model_code}`).join('、')
   const diffLabels = comparison.value.rows
     .filter(r => r.status === 'different')
@@ -248,16 +345,23 @@ function exportMarkdown() {
           <span class="kpi-chip is-diff">差异项 <strong>{{ rowStats.diff }}</strong> 项</span>
           <span v-if="rowStats.gaps > 0" class="kpi-chip is-gap">缺口待核 <strong>{{ rowStats.gaps }}</strong> 项</span>
         </div>
+        <div v-else-if="singleItem" class="hero-kpis">
+          <span class="kpi-chip is-diff">单品预备对比 <strong>1 / 4</strong></span>
+          <span class="kpi-chip is-ok">已核验原件 <strong>{{ singleSpecStats.verified }}</strong> 项</span>
+          <span v-if="singleSpecStats.contextual > 0" class="kpi-chip">目录/简介参考 <strong>{{ singleSpecStats.contextual }}</strong> 项</span>
+          <span v-if="singleSpecStats.unknown > 0" class="kpi-chip is-gap">待核对 <strong>{{ singleSpecStats.unknown }}</strong> 项</span>
+          <span class="kpi-chip">关联资料 <strong>{{ singleItem.document_count }}</strong> 份</span>
+        </div>
       </div>
 
       <div class="hero-actions">
         <button
-          v-if="activeItems.length && !comparison.reason"
+          v-if="(activeItems.length && !comparison.reason) || singleItem"
           class="btn-primary"
           type="button"
           @click="sendToWorkbench"
         >
-          带入 AI 工作台追问
+          {{ singleItem ? '带入 AI 工作台单品追问' : '带入 AI 工作台追问' }}
         </button>
         <button
           v-if="activeItems.length && !comparison.reason"
@@ -288,47 +392,142 @@ function exportMarkdown() {
       <button type="button" class="btn-secondary" @click="read.refresh">重新读取</button>
     </section>
 
-    <section v-else-if="ids.length === 1 && activeItems[0]" key="single" class="single-compare-stage" aria-label="已选单品预览">
-      <article :class="['single-item-card', { 'is-removing-card': isRemoving(activeItems[0].sku_id) }]">
-        <div class="single-card-top">
-          <span class="model-brand">{{ activeItems[0].brand }}</span>
-          <button
-            type="button"
-            class="model-remove-btn"
-            :aria-label="`移出对比：${activeItems[0].model_code}`"
-            @click="remove(activeItems[0].sku_id)"
-          >×</button>
-        </div>
-        <div class="single-card-body">
-          <div class="single-thumb">
-            <img
-              v-if="thumbUrl(activeItems[0].image_path) && !brokenThumbs[activeItems[0].sku_id]"
-              :src="thumbUrl(activeItems[0].image_path)"
-              :alt="activeItems[0].name"
-              @error="markThumbBroken(activeItems[0].sku_id)"
-            />
-            <span v-else class="single-thumb-fallback">{{ activeItems[0].brand.slice(0, 2) }}</span>
+    <section v-else-if="singleItem" key="single" class="single-compare-stage" aria-label="单品对比预备台">
+      <div class="single-main-col">
+        <article :class="['single-item-card', { 'is-removing-card': isRemoving(singleItem.sku_id) }]">
+          <div class="single-card-top">
+            <span class="model-brand">{{ singleItem.brand }} · {{ singleItem.category_name }}</span>
+            <button
+              type="button"
+              class="model-remove-btn"
+              :aria-label="`移出对比：${singleItem.model_code}`"
+              @click="remove(singleItem.sku_id)"
+            >×</button>
           </div>
-          <div class="single-info">
-            <h2>{{ activeItems[0].name }}</h2>
-            <p class="single-meta">
-              <code>{{ activeItems[0].model_code }}</code>
-              <span>· {{ activeItems[0].category_name }}</span>
-              <span>· v{{ activeItems[0].catalog_version }}</span>
-            </p>
-            <p class="single-desc">{{ activeItems[0].description }}</p>
-            <div class="single-actions">
-              <a class="btn-secondary" :href="`#/catalog/sku/${encodeURIComponent(activeItems[0].sku_id)}`">查看完整详情 ↗</a>
-              <button type="button" class="btn-secondary" @click="remove(activeItems[0].sku_id)">移出对比栏</button>
+          <div class="single-card-body">
+            <div class="single-thumb">
+              <img
+                v-if="thumbUrl(singleItem.image_path) && !brokenThumbs[singleItem.sku_id]"
+                :src="thumbUrl(singleItem.image_path)"
+                :alt="singleItem.name"
+                @error="markThumbBroken(singleItem.sku_id)"
+              />
+              <span v-else class="single-thumb-fallback">{{ singleItem.brand.slice(0, 2) }}</span>
+            </div>
+            <div class="single-info">
+              <h2>{{ singleItem.name }}</h2>
+              <p class="single-meta">
+                <code>{{ singleItem.model_code }}</code>
+                <span>· v{{ singleItem.catalog_version }}</span>
+                <span>· 关联资料 {{ singleItem.document_count }} 份</span>
+              </p>
+              <p class="single-desc">{{ singleItem.description }}</p>
+
+              <div class="single-evidence-meter" aria-label="规格证据完备度">
+                <div class="single-meter-head">
+                  <span>规格证据健康度（有效项 {{ singleSpecStats.applicable }}）</span>
+                  <strong>原件已核验 {{ singleSpecStats.verifiedPct }}% · 已知覆盖 {{ singleSpecStats.knownPct }}%</strong>
+                </div>
+                <div class="single-meter-bar" role="img" :aria-label="`原件已核验 ${singleSpecStats.verified} 项，目录参考 ${singleSpecStats.contextual} 项，待核对 ${singleSpecStats.unknown} 项`">
+                  <span
+                    class="seg-verified"
+                    :style="{ width: `${singleSpecStats.applicable ? (singleSpecStats.verified / singleSpecStats.applicable) * 100 : 0}%` }"
+                  ></span>
+                  <span
+                    class="seg-contextual"
+                    :style="{ width: `${singleSpecStats.applicable ? (singleSpecStats.contextual / singleSpecStats.applicable) * 100 : 0}%` }"
+                  ></span>
+                </div>
+                <div class="single-meter-legend">
+                  <span><i class="dot is-verified"></i>已核验原件 {{ singleSpecStats.verified }}</span>
+                  <span><i class="dot is-contextual"></i>目录/简介参考 {{ singleSpecStats.contextual }}</span>
+                  <span><i class="dot is-unknown"></i>待核对 {{ singleSpecStats.unknown }}</span>
+                  <span v-if="singleSpecStats.notApplicable"><i class="dot is-na"></i>不适用 {{ singleSpecStats.notApplicable }}</span>
+                </div>
+              </div>
+
+              <div v-if="singleItem.semantic_tags?.length" class="tags-pill-list">
+                <span
+                  v-for="tag in singleItem.semantic_tags"
+                  :key="tag.tag_key"
+                  :class="['cmp-tag-pill', `is-${tag.tag_group}`]"
+                >{{ tag.display_label }}</span>
+              </div>
+
+              <div class="single-actions">
+                <a class="btn-secondary" :href="`#/catalog/sku/${encodeURIComponent(singleItem.sku_id)}`">查看完整详情 ↗</a>
+                <SelectionButtons :sku-id="singleItem.sku_id" />
+                <button type="button" class="btn-secondary" @click="remove(singleItem.sku_id)">移出对比栏</button>
+              </div>
             </div>
           </div>
+        </article>
+
+        <section class="single-specs-card" aria-label="单品核心规格与证据速览">
+          <div class="single-specs-head">
+            <div>
+              <h3>单品规格与依据速览</h3>
+              <p>已锁定 1 款型号的基准参数，点击任意已登记规格可直达双栏原件 / 简介高亮核验；未知属性绝不按满足处理。</p>
+            </div>
+            <span class="mode-badge is-info">共 {{ sortedSingleSpecs.length }} 项属性</span>
+          </div>
+          <div v-if="sortedSingleSpecs.length" class="single-specs-list">
+            <div v-for="spec in sortedSingleSpecs" :key="spec.id" class="single-spec-row">
+              <div class="single-spec-label">
+                <span>{{ spec.label }}</span>
+                <span :class="['ev-tier-pill', specEvidenceMeta(spec).cls]">{{ specEvidenceMeta(spec).label }}</span>
+              </div>
+              <div class="single-spec-value" :class="{ 'is-unknown': spec.quality !== 'known' }">
+                <strong>{{ specLabel(spec) }}</strong>
+                <small v-if="spec.source_title">{{ spec.source_title }}<template v-if="spec.page_start"> · P{{ spec.page_start }}</template></small>
+              </div>
+              <div class="single-spec-action">
+                <button
+                  v-if="spec.quality === 'known'"
+                  type="button"
+                  class="btn-small"
+                  @click="openEvidence(singleItem, spec)"
+                >
+                  查看依据 ↗
+                </button>
+                <span v-else class="no-source">{{ spec.quality === 'not_applicable' ? '不适用' : '暂无依据' }}</span>
+              </div>
+            </div>
+          </div>
+          <p v-else class="compare-empty-note">当前商品暂未登记结构化规格属性。</p>
+        </section>
+      </div>
+
+      <aside class="single-invite-slot" aria-label="同品类快捷加入对比">
+        <div class="invite-head">
+          <span class="invite-eyebrow">QUICK COMPARE · SAME CATEGORY</span>
+          <h3>再挑 1–3 款同品类型号开启横向对比</h3>
+          <p>当前已锁定 1 款基准型号（暂不展示差异矩阵），下方仅展示同品类 <strong>{{ singleItem.category_name }}</strong> 的真实目录型号，点击即可直接加入对比。</p>
         </div>
-      </article>
-      <aside class="single-invite-slot">
-        <h3>再挑选 1–3 款同类型号</h3>
-        <p>当前已锁定 1 款商品（暂不展示差异对比表与 AI 对比结论），前往目录继续添加即可开启横向对比。</p>
-        <a class="btn-primary" href="#/catalog">前往目录挑选对比商品 →</a>
-        <small>不会使用占位商品自动补齐。</small>
+
+        <div v-if="singlePeerRead.loading.value" class="peer-loading">正在检索同品类真实型号…</div>
+        <div v-else-if="singlePeers.length" class="peer-pick-list">
+          <div v-for="peer in singlePeers" :key="peer.sku_id" class="peer-pick-card">
+            <div class="peer-pick-info">
+              <span class="peer-brand">{{ peer.brand }}</span>
+              <strong>{{ peer.name }}</strong>
+              <span class="peer-meta">
+                <code>{{ peer.model_code }}</code>
+                <span>· 已登记 {{ skuCompleteness(peer.specifications).known }}/{{ skuCompleteness(peer.specifications).total }} 项</span>
+              </span>
+            </div>
+            <button type="button" class="btn-peer-add" @click="addPeerToCompare(peer.sku_id)">
+              + 加入对比
+            </button>
+          </div>
+        </div>
+        <p v-else class="peer-empty">当前品类暂无其他已登记型号，可前往全目录浏览其他品类。</p>
+
+        <div class="invite-foot">
+          <a class="btn-primary" :href="`#/catalog?category_id=${encodeURIComponent(singleItem.category_id)}`">浏览同品类全部型号 →</a>
+          <a class="btn-secondary" href="#/catalog">返回全部目录</a>
+        </div>
+        <small>严格基于真实商品目录，不使用占位商品自动补齐。</small>
       </aside>
     </section>
 
@@ -559,6 +758,16 @@ function exportMarkdown() {
       </section>
     </div>
     </Transition>
+
+    <EvidencePreviewModal
+      :open="evidenceModal.open"
+      :sku-id="evidenceModal.skuId"
+      :spec="evidenceModal.spec"
+      :all-specs="evidenceModal.allSpecs"
+      @close="evidenceModal.open = false"
+      @select-spec="selectEvidenceSpec"
+      @consult-manual="sendToWorkbench"
+    />
   </div>
 </template>
 
@@ -598,20 +807,95 @@ function exportMarkdown() {
 .single-desc { margin: 0; font-size: 13px; color: var(--color-secondary); line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .single-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .single-invite-slot {
-  border: 2px dashed var(--color-primary-border);
-  border-radius: 14px;
-  background: var(--color-selected);
-  padding: 24px;
+  border: 1px dashed var(--color-primary-border);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--color-selected) 0%, var(--color-surface) 100%);
+  padding: 20px;
   display: grid;
-  align-content: center;
-  justify-items: start;
-  gap: 10px;
+  align-content: start;
+  gap: 14px;
 }
-.single-invite-slot h3 { margin: 0; font-size: 17px; color: var(--color-text); }
-.single-invite-slot p { margin: 0; font-size: 13px; color: var(--color-secondary); line-height: 1.6; }
-.single-invite-slot small { font-size: 12px; color: var(--color-muted); }
-@media (max-width: 820px) {
-  .single-compare-stage, .single-card-body { grid-template-columns: 1fr; }
+.single-main-col { display: grid; gap: 16px; min-width: 0; }
+.invite-head { display: grid; gap: 6px; }
+.invite-eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--color-primary); }
+.single-invite-slot h3 { margin: 0; font-size: 16px; color: var(--color-text); }
+.single-invite-slot p { margin: 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.6; }
+.single-invite-slot small { font-size: 11.5px; color: var(--color-muted); }
+.peer-loading, .peer-empty { font-size: 12.5px; color: var(--color-secondary); padding: 12px; border-radius: 10px; background: var(--color-surface); border: 1px solid var(--color-border); }
+.peer-pick-list { display: grid; gap: 8px; }
+.peer-pick-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.peer-pick-card:hover { border-color: var(--color-primary-border); box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--color-primary) 24%, transparent); }
+.peer-pick-info { display: grid; gap: 2px; min-width: 0; }
+.peer-brand { font-size: 11px; font-weight: 600; color: var(--color-primary); }
+.peer-pick-info strong { font-size: 13px; color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11.5px; color: var(--color-secondary); }
+.peer-meta code { padding: 1px 5px; border-radius: 4px; background: var(--color-surface-subtle); font-size: 11px; }
+.btn-peer-add {
+  flex: none;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary-hover);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-peer-add:hover { background: var(--color-primary-hover); color: var(--color-on-primary); border-color: var(--color-primary-hover); }
+.invite-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.single-evidence-meter { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
+.single-meter-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--color-secondary); font-variant-numeric: tabular-nums; }
+.single-meter-head strong { color: var(--color-text); }
+.single-meter-bar { display: flex; height: 7px; border-radius: 999px; background: var(--color-border); overflow: hidden; }
+.single-meter-bar .seg-verified { background: var(--color-success); transition: width 0.25s ease; }
+.single-meter-bar .seg-contextual { background: var(--color-primary); opacity: 0.72; transition: width 0.25s ease; }
+.single-meter-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--color-secondary); font-variant-numeric: tabular-nums; }
+.single-meter-legend .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.single-meter-legend .dot.is-verified { background: var(--color-success); }
+.single-meter-legend .dot.is-contextual { background: var(--color-primary); }
+.single-meter-legend .dot.is-unknown { background: var(--color-warning); }
+.single-meter-legend .dot.is-na { background: var(--color-border-strong); }
+
+.single-specs-card { padding: 18px 20px; border-radius: 14px; border: 1px solid var(--color-border); background: var(--color-surface); display: grid; gap: 12px; }
+.single-specs-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.single-specs-head h3 { margin: 0; font-size: 15.5px; color: var(--color-text); }
+.single-specs-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--color-secondary); }
+.single-specs-list { display: grid; gap: 6px; }
+.single-spec-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+}
+.single-spec-label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-text); }
+.ev-tier-pill { padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; }
+.ev-tier-pill.is-verified { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+.ev-tier-pill.is-contextual { background: var(--color-selected); color: var(--color-primary-hover); border: 1px solid var(--color-primary-border); }
+.ev-tier-pill.is-unknown { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
+.ev-tier-pill.is-na { background: var(--color-surface); color: var(--color-muted); border: 1px solid var(--color-border); }
+.single-spec-value { display: grid; gap: 2px; min-width: 0; font-size: 13px; color: var(--color-text); }
+.single-spec-value.is-unknown strong { color: var(--color-secondary); font-weight: 400; }
+.single-spec-value small { font-size: 11.5px; color: var(--color-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.single-spec-action { display: flex; justify-content: flex-end; }
+.kpi-chip.is-ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+@media (max-width: 920px) {
+  .single-compare-stage, .single-card-body, .single-spec-row { grid-template-columns: 1fr; }
+  .single-spec-action { justify-content: flex-start; }
 }
 .comparison-sections { display: flex; flex-direction: column; gap: 24px; }
 .compare-page { max-width: 1280px; width: 100%; margin: 0 auto; display: grid; gap: 18px; padding-bottom: 32px; }
