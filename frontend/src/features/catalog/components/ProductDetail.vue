@@ -7,6 +7,7 @@ import SpecificationTable from './SpecificationTable.vue'
 import RelatedDocuments from './RelatedDocuments.vue'
 import SelectionButtons from './SelectionButtons.vue'
 import EvidencePreviewModal from './EvidencePreviewModal.vue'
+import SandboxOrderModal from './SandboxOrderModal.vue'
 import { specLabel, type CatalogDocument, type CatalogSpecification } from '../types'
 import { readCatalogAccess } from '../../../services/catalog-management'
 import { catalogCopilotEnabled } from '../copilot-store'
@@ -21,6 +22,7 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
 
 const previewSpec = ref<CatalogSpecification | null>(null)
 const previewOpen = computed(() => previewSpec.value !== null)
+const orderModalOpen = ref(false)
 
 const highlightSpecs = computed(() => {
   const known = (detail.data.value?.specifications ?? []).filter(item => item.quality === 'known')
@@ -146,6 +148,7 @@ function openDocumentPreview(doc: CatalogDocument) {
 
         <div class="hero-action-bar">
           <button v-if="catalogCopilotEnabled" class="button primary" type="button" @click="emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)">咨询该商品</button>
+          <button class="button secondary" type="button" @click="orderModalOpen = true">模拟下单</button>
           <SelectionButtons :sku-id="skuId" />
           <a
             v-if="detail.data.value.source_url"
@@ -221,6 +224,19 @@ function openDocumentPreview(doc: CatalogDocument) {
       @close="previewSpec = null"
       @select-spec="selectSpecById"
       @consult-manual="previewSpec = null; emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)"
+    />
+
+    <SandboxOrderModal
+      :open="orderModalOpen"
+      source-type="sku_detail"
+      :items="detail.data.value ? [{
+        skuId: detail.data.value.sku_id,
+        name: detail.data.value.name,
+        modelCode: detail.data.value.model_code,
+        brand: detail.data.value.brand,
+        quantity: 1,
+      }] : []"
+      @close="orderModalOpen = false"
     />
   </template>
 </template>

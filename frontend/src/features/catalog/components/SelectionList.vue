@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { catalogCopilotEnabled } from '../copilot-store'
 import SelectionPlans, { type SelectionRankingAuditSnapshot } from './SelectionPlans.vue'
 import EvidencePreviewModal from './EvidencePreviewModal.vue'
+import SandboxOrderModal from './SandboxOrderModal.vue'
+import type { SandboxOrderDetail } from '../../../services/commerce'
 import { useCatalogRead } from '../useCatalogRead'
 import { exportSelection, exportSelectionAuditReport, readSelectionDetails } from '../selection-export'
 import { acceptCurrentDetail, editSelection, loadSelection, removeSelection, selection } from '../selection-store'
@@ -22,6 +24,34 @@ const evidenceModal = ref<{ open: boolean; skuId: string; spec: CatalogSpecifica
   spec: null,
   allSpecs: [],
 })
+const orderModalOpen = ref(false)
+const generatedOrderBySku = ref<Record<string, string>>({})
+
+const orderDraftItems = computed(() =>
+  selection.items.map(item => {
+    const detail = details.value.get(item.skuId)
+    return {
+      skuId: item.skuId,
+      name: detail?.name ?? item.name,
+      modelCode: detail?.model_code ?? item.model,
+      brand: detail?.brand ?? '',
+      quantity: item.quantity,
+      evidenceFingerprint: item.fingerprint,
+    }
+  }),
+)
+
+function onSandboxOrderCreated(order: SandboxOrderDetail, options: { removeFromSelection: boolean }) {
+  if (options.removeFromSelection) {
+    for (const item of order.items) removeSelection(item.catalog_sku_id)
+    reportNotice.value = `已生成沙箱演示单 ${order.order_id}，并已从本机选型清单移除对应商品。`
+  } else {
+    const next = { ...generatedOrderBySku.value }
+    for (const item of order.items) next[item.catalog_sku_id] = order.order_id
+    generatedOrderBySku.value = next
+    reportNotice.value = `已生成沙箱演示单 ${order.order_id}，清单记录已保留并绑定快捷跳转。`
+  }
+}
 let exportController: AbortController | undefined
 
 onMounted(() => loadSelection())
@@ -218,6 +248,15 @@ onBeforeUnmount(() => exportController?.abort())
         <button
           type="button"
           class="btn-outline"
+          :disabled="!selection.items.length || selection.persistence === 'conflict' || !!reviewItems.length"
+          :title="reviewItems.length ? '请先完成变更依据核对后再下单' : undefined"
+          @click="orderModalOpen = true"
+        >
+          一键模拟下单
+        </button>
+        <button
+          type="button"
+          class="btn-outline"
           :disabled="exportingReport || exporting || !selection.items.length || selection.persistence === 'conflict'"
           @click="downloadAuditReport"
         >
@@ -339,6 +378,13 @@ onBeforeUnmount(() => exportController?.abort())
               <a class="bom-model-link" :href="`#/catalog/sku/${encodeURIComponent(item.skuId)}`">{{ item.model }}</a>
             </div>
             <div class="bom-badges">
+              <a
+                v-if="generatedOrderBySku[item.skuId]"
+                class="meta-badge is-order-link"
+                :href="`#/orders?order=${encodeURIComponent(generatedOrderBySku[item.skuId]!)}`"
+              >
+                已生成演示单 #{{ generatedOrderBySku[item.skuId] }} ↗
+              </a>
               <span class="ver-badge">
                 加入时 v{{ item.version }}
                 <template v-if="details.get(item.skuId)"> → 当前 v{{ details.get(item.skuId)!.catalog_version }}</template>
@@ -470,6 +516,14 @@ onBeforeUnmount(() => exportController?.abort())
       @close="evidenceModal.open = false"
       @select-spec="selectEvidenceSpec"
     />
+
+    <SandboxOrderModal
+      :open="orderModalOpen"
+      source-type="selection_list"
+      :items="orderDraftItems"
+      @close="orderModalOpen = false"
+      @created="onSandboxOrderCreated"
+    />
   </div>
 </template>
 
@@ -578,6 +632,7 @@ onBeforeUnmount(() => exportController?.abort())
 .bom-model-link:hover { background: var(--color-selected); }
 .bom-badges { display: flex; gap: 6px; flex-wrap: wrap; }
 .ver-badge, .meta-badge { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; background: var(--color-surface-subtle); color: var(--color-secondary); font-variant-numeric: tabular-nums; }
+.meta-badge.is-order-link { background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); font-weight: 600; text-decoration: none; }
 .change-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); font-size: 12.5px; color: var(--color-warning); }
 .btn-accept { padding: 5px 10px; border: 0; border-radius: 6px; background: var(--color-warning); color: var(--color-on-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .spec-drawer summary { font-size: 12.5px; font-weight: 600; color: var(--color-primary); cursor: pointer; }

@@ -5,6 +5,8 @@ import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/a
 import { readCatalogAccess } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
+import SandboxOrdersPanel from '../components/commerce/SandboxOrdersPanel.vue'
+import AdminFulfillmentPanel from '../components/commerce/AdminFulfillmentPanel.vue'
 import Icon from '../components/Icon.vue'
 import { prepareOrderLookup } from '../platform'
 
@@ -21,7 +23,12 @@ const trail = ref<(string | null)[]>([])
 const tableDensity = ref<'standard' | 'compact'>('standard')
 const notice = ref('')
 const copiedOrderId = ref('')
+const sandboxOrderIds = ref<Set<string>>(new Set())
 let copyTimer: number | undefined
+
+function onSandboxLoaded(ids: string[]) {
+  sandboxOrderIds.value = new Set(ids)
+}
 
 onBeforeUnmount(() => {
   if (copyTimer !== undefined) window.clearTimeout(copyTimer)
@@ -54,6 +61,7 @@ const orderGroups = computed<OrderGroup[]>(() => {
   const groups: OrderGroup[] = []
   for (const item of page.data.value?.items ?? []) {
     const id = item.values[0] ?? item.reference
+    if (sandboxOrderIds.value.has(id)) continue
     const group = groups.find(value => value.id === id)
     if (group) group.items.push(item)
     else groups.push({ id, items: [item] })
@@ -260,8 +268,11 @@ function restart() {
           <Icon name="file-text" :size="14" />
           <span>数据口径说明</span>
         </summary>
-        <p>物流属于订单关联，不能证明某件商品被分配到特定包裹；类别为空不代表运输异常。未登记实时快递轨迹。时间保留源库含义，不推断时区。</p>
+        <p>物流属于订单关联，不能证明某件商品被分配到特定包裹；类别为空不代表运输异常。SIM- 前缀为沙箱演示订单（含模拟物流轨迹），历史订单保留源库含义。</p>
       </details>
+
+      <SandboxOrdersPanel v-if="kind === 'orders'" @loaded-ids="onSandboxLoaded" @changed="page.refresh" />
+      <AdminFulfillmentPanel v-else-if="kind === 'express'" @changed="page.refresh" />
 
       <section v-if="kind !== 'logistics'" class="rec-panel filter-bar">
         <form class="filter-form" @submit.prevent="filter">

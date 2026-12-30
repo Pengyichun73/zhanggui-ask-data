@@ -7,6 +7,7 @@ import { useCatalogRead } from '../useCatalogRead'
 import { preparePurchasedSupport } from '../../../platform'
 import AppSelect from '../../../components/AppSelect.vue'
 import SelectionRanking from './SelectionRanking.vue'
+import SandboxOrderModal from './SandboxOrderModal.vue'
 
 const props = defineProps<{ id: string }>()
 const plan = shallowRef<Plan | null>(null)
@@ -22,6 +23,7 @@ const reason = ref(plan.value?.reason ?? '')
 const chosen = ref(plan.value?.chosen ?? '')
 const busy = ref(false)
 const checked = ref<string[]>([])
+const orderModalOpen = ref(false)
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
 
@@ -118,9 +120,14 @@ const priorityLabel: Record<string, string> = {
           <h1>{{ plan.purpose }}</h1>
           <p class="plan-date">保存于本机 · {{ new Date(plan.date).toLocaleString() }}</p>
         </div>
-        <a class="btn-outline" :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">
-          查看选定型号资料 ↗
-        </a>
+        <div class="plan-hero-actions">
+          <button type="button" class="btn-primary" @click="orderModalOpen = true">
+            按方案选定型号模拟下单
+          </button>
+          <a class="btn-outline" :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">
+            查看选定型号资料 ↗
+          </a>
+        </div>
       </header>
 
       <section class="plan-card">
@@ -267,12 +274,28 @@ const priorityLabel: Record<string, string> = {
         </p>
       </section>
     </template>
+
+    <SandboxOrderModal
+      v-if="plan"
+      :open="orderModalOpen"
+      source-type="selection_plan"
+      :source-plan-id="plan.id"
+      :items="[{
+        skuId: plan.chosen,
+        name: chosenRow?.detail.name ?? savedChosenCandidate?.model ?? plan.chosen,
+        modelCode: chosenRow?.detail.model_code ?? savedChosenCandidate?.model ?? plan.chosen,
+        brand: chosenRow?.detail.brand ?? '',
+        quantity: savedChosenCandidate?.quantity ?? 1,
+      }]"
+      @close="orderModalOpen = false"
+    />
   </div>
 </template>
 
 <style scoped>
 .plan-page { max-width: 1040px; width: 100%; margin: 0 auto; display: grid; gap: 16px; padding-bottom: 32px; }
 .plan-topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.plan-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .back-link, .parent-link { font-size: 13px; font-weight: 600; color: var(--color-primary); text-decoration: none; }
 .back-link:hover, .parent-link:hover { text-decoration: underline; }
 

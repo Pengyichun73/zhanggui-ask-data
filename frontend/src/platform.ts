@@ -185,13 +185,13 @@ export async function askService(question: string) {
   navigate('/service')
 }
 export function prepare(mode: Mode, question: string) { session.value.mode = mode; session.value.draft = question }
-export function prepareOrderLookup(orderId: string) {
+export function prepareOrderLookup(orderId: string, promptOverride?: string) {
   const id = orderId.trim()
   if (!id) return
   createSession()
   session.value.title = `订单 ${id} · 查询`
   session.value.mode = 'auto'
-  session.value.draft = `查询订单 ${id} 的物流和售后资格`
+  session.value.draft = promptOverride?.trim() || `查询订单 ${id} 的物流和售后资格`
 }
 function append(target: Session, role: MessageRole, blocks: Block[], runId?: string) { target.messages.push({ id: uid('message'), role, blocks, runId }) }
 type MessageRole = 'user' | 'assistant'
