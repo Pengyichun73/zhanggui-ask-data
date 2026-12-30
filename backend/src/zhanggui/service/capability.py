@@ -60,9 +60,32 @@ def order_block(order: OrderDetail) -> dict[str, Any]:
 
 
 class CustomerServiceExecutor:
-    def __init__(self, settings: Settings, session_factory: Any) -> None:
+    def __init__(self, settings: Settings, session_factory: Any, platform_sessions: Any = None) -> None:
         self._settings = settings
         self._sessions = session_factory
+        self._platform_sessions = platform_sessions
+
+    async def _resolve_customer_user_id(self, owner_id: str | None) -> str:
+        if owner_id and self._platform_sessions is not None:
+            try:
+                from sqlalchemy import text
+
+                async with self._platform_sessions() as pdb:
+                    row = (
+                        await pdb.execute(
+                            text(
+                                "SELECT customer_user_id FROM service_customer_grants "
+                                "WHERE owner_id = :owner AND active = 1 "
+                                "ORDER BY is_default DESC LIMIT 1"
+                            ),
+                            {"owner": owner_id},
+                        )
+                    ).first()
+                    if row and row[0]:
+                        return str(row[0])
+            except Exception:
+                logger.debug("service.customer_grant_lookup.skipped", exc_info=True)
+        return self._settings.customer_default_user_id
 
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
@@ -73,7 +96,9 @@ class CustomerServiceExecutor:
                 "DEPENDENCY_UNAVAILABLE", "请配置 CUSTOMER_DATABASE_URL 后再使用客服办理。", 503
             )
 
-        user_id = str(payload.get("user_id") or self._settings.customer_default_user_id)
+        user_id = str(payload.get("user_id") or "")
+        if not user_id:
+            user_id = await self._resolve_customer_user_id(getattr(context, "owner_id", None))
         intent = detect_intent(query)
         order_id = str(payload.get("order_id") or extract_order_id(query) or "")
 

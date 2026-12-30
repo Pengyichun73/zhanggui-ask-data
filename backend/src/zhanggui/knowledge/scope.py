@@ -25,7 +25,20 @@ def model_codes(title: str) -> set[str]:
     prefix = re.split(r"用户|使用|安全|配置|说明", title, maxsplit=1)[0]
     prefix = re.sub(r"(?<![a-z0-9])([a-z][a-z0-9]*?(?:-[a-z0-9]+)*)[ _-]*v\d+(?:\.\d+)*(?![a-z0-9])", r"\1", canonical_text(prefix))
     tokens = re.findall(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*(?![A-Za-z0-9])", prefix)
-    return {normalize(token) for token in tokens if any(character.isdigit() for character in token)
+    expanded: set[str] = set()
+    for token in tokens:
+        expanded.add(token)
+        # Split underscore/slash-joined identifiers like C194964_IRM-20-24 or V1/V1.2
+        if "_" in token:
+            for part in token.split("_"):
+                if part:
+                    expanded.add(part)
+    # Also capture compact "fenix 8" -> "fenix8" / "fenix 8" style product codes when trailing digit follows model name
+    for base, num in re.findall(r"(?<![a-z0-9])([a-z]{3,16})\s+(\d{1,3})(?![a-z0-9])", canonical_text(prefix)):
+        if base not in {"page", "rev", "ver", "version", "series", "section", "chapter", "step"}:
+            expanded.add(f"{base}{num}")
+            expanded.add(f"{base}-{num}")
+    return {normalize(token) for token in expanded if any(character.isdigit() for character in token)
             and normalize(token) not in {"h3c", "windows11", "windows10"}
             and not re.fullmatch(r"v\d+", normalize(token))}
 
@@ -209,5 +222,15 @@ def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
     if unknown_family or any(code not in code_documents for code in explicit_codes):
         return ScopeResolution("missing", reason="当前知识库没有确认该型号的资料，请补充准确型号或手册。")
     if selected:
-        return ScopeResolution("ambiguous" if ambiguous else "specific", tuple(selected.values()), "explicit_reference" if explicit_reference else "explicit_model")
+        selected_docs = tuple(selected.values())
+        if ambiguous and len(selected_docs) > 1:
+            sku_sets = [
+                {s.strip() for s in str(d.get("sku_ids") or "").split(",") if s.strip()}
+                for d in selected_docs
+            ]
+            # If all matched docs share the exact same single SKU (e.g., datasheet + user guide),
+            # unify them into one specific scope instead of blocking the user with an ambiguity prompt.
+            if all(sku_sets) and len(set.intersection(*sku_sets)) >= 1 and all(len(s) == 1 for s in sku_sets):
+                ambiguous = False
+        return ScopeResolution("ambiguous" if ambiguous else "specific", selected_docs, "explicit_reference" if explicit_reference else "explicit_model")
     return ScopeResolution("general", reason="no_explicit_document_or_model")

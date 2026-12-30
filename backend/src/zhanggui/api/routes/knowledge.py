@@ -358,6 +358,39 @@ async def knowledge_evidence_page_content(
     return Response(data, media_type="image/webp", headers=headers)
 
 
+@router.patch("/documents/{document_id}/visibility")
+async def update_document_visibility(
+    document_id: str,
+    payload: dict,
+    request: Request,
+    owner_id: str = Depends(get_owner_id),
+):
+    if not await can_manage_knowledge(request, owner_id):
+        raise PlatformError("FORBIDDEN", "仅知识管理员或超级管理员可调整文档公开/私有属性。", 403)
+    vis = str(payload.get("visibility") or "").strip().lower()
+    if vis not in {"public", "private"}:
+        raise PlatformError("INVALID_INPUT", "visibility 必须为 public 或 private。", 422)
+    factory = request.app.state.session_factory
+    if factory is None:
+        raise PlatformError("DEPENDENCY_UNAVAILABLE", "需要平台数据库连接。", 503)
+    from zhanggui.knowledge.visibility import set_document_visibility
+
+    async with factory() as session, session.begin():
+        effective_vis, scope, updated = await set_document_visibility(session, document_id, vis)
+    cache = getattr(request.app.state, "cache", None)
+    if cache is not None and hasattr(cache, "delete"):
+        try:
+            await cache.delete(f"kb:doc:{document_id}")
+        except Exception:
+            pass
+    return {
+        "document_id": document_id,
+        "visibility": effective_vis,
+        "access_scope": scope,
+        "updated_links": updated,
+    }
+
+
 @router.get("/ingestion")
 async def ingestion_summary(request: Request, owner_id: str = Depends(get_owner_id)):
     summary = await _repository(request).summary()

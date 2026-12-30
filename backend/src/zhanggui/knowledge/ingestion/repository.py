@@ -470,7 +470,14 @@ class Repository:
         async with self._sessions() as session:
             return list(await session.scalars(statement))
 
-    async def published_catalog(self, *, collection_name: str, embedding_model: str, primary_only: bool = False) -> list[dict[str, str]]:
+    async def published_catalog(
+        self,
+        *,
+        collection_name: str,
+        embedding_model: str,
+        primary_only: bool = False,
+        exclude_restricted: bool = False,
+    ) -> list[dict[str, str]]:
         statement = select(
             KnowledgeDocument.id.label("document_id"), KnowledgeDocument.title,
             KnowledgeRevision.id.label("revision_id"),
@@ -483,7 +490,59 @@ class Repository:
             statement = statement.where(~exists().where(KnowledgeDocumentRelation.source_doc_id == KnowledgeDocument.id,
                 KnowledgeDocumentRelation.relation_type.in_(("errata", "supplements"))))
         async with self._sessions() as session:
-            return [dict(row) for row in (await session.execute(statement)).mappings()]
+            docs = [dict(row) for row in (await session.execute(statement)).mappings()]
+            if not docs:
+                return docs
+            from sqlalchemy import text as sa_text
+
+            link_rows = (
+                await session.execute(
+                    sa_text(
+                        """
+                        SELECT l.document_id, l.sku_id, l.access_scope, sk.model_code
+                        FROM catalog_document_links l
+                        LEFT JOIN catalog_skus sk ON sk.id = l.sku_id
+                        WHERE l.confirmed = 1 AND l.document_id IS NOT NULL
+                        """
+                    )
+                )
+            ).fetchall()
+            by_doc: dict[str, dict[str, set[str]]] = {}
+            for doc_id, sku_id, access_scope, model_code in link_rows:
+                bucket = by_doc.setdefault(str(doc_id), {"skus": set(), "models": set(), "scopes": set()})
+                if sku_id:
+                    bucket["skus"].add(str(sku_id))
+                if model_code:
+                    bucket["models"].add(str(model_code))
+                if access_scope:
+                    bucket["scopes"].add(str(access_scope))
+            enriched: list[dict[str, str]] = []
+            for doc in docs:
+                info = by_doc.get(str(doc["document_id"]))
+                if info:
+                    scopes = info["scopes"]
+                    if exclude_restricted and scopes and scopes == {"restricted"}:
+                        continue
+                    eff_scope = (
+                        "public_catalog"
+                        if "public_catalog" in scopes
+                        else "restricted"
+                        if "restricted" in scopes
+                        else "owner_scoped"
+                        if "owner_scoped" in scopes
+                        else "unlinked_private"
+                    )
+                    doc["model_code"] = " ".join(sorted(info["models"]))
+                    doc["sku_ids"] = ",".join(sorted(info["skus"]))
+                    doc["access_scope"] = eff_scope
+                    doc["visibility"] = "public" if eff_scope == "public_catalog" else "private"
+                else:
+                    doc["model_code"] = ""
+                    doc["sku_ids"] = ""
+                    doc["access_scope"] = "unlinked_private"
+                    doc["visibility"] = "private"
+                enriched.append(doc)
+            return enriched
 
     async def published_revision_ids(
         self, *, collection_name: str | None = None, embedding_model: str | None = None,

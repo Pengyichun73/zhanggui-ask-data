@@ -94,7 +94,7 @@ async def main() -> int:
     cust_sf = async_sessionmaker(cust_eng, expire_on_commit=False) if cust_eng else None
 
     kb_exec = KnowledgeExecutor(settings, plat_sf)
-    svc_exec = CustomerServiceExecutor(settings, cust_sf)
+    svc_exec = CustomerServiceExecutor(settings, cust_sf, platform_sessions=plat_sf)
     router = AutoRouter(settings, {"knowledge.query": kb_exec, "customer_service.turn": svc_exec})
 
     fake_request = SimpleNamespace(
@@ -168,7 +168,13 @@ async def main() -> int:
                 res = await kb_exec.execute({"query": query}, ctx)
                 blocks = res.get("blocks") or []
 
-            answer_text = " ".join(str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+            text_parts = [str(b.get("text") or "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
+            for b in blocks:
+                if isinstance(b, dict) and b.get("type") == "table":
+                    for row in (b.get("rows") or []):
+                        if isinstance(row, dict):
+                            text_parts.append(" ".join(str(v) for v in row.values()))
+            answer_text = " ".join(text_parts)
             citations = [b["citation"] for b in blocks if isinstance(b, dict) and b.get("type") == "citation" and isinstance(b.get("citation"), dict)]
             figures = []
             for b in blocks:

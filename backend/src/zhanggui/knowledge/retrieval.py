@@ -35,6 +35,22 @@ def entity_tokens_from_titles(titles: list[str] | tuple[str, ...]) -> set[str]:
     return {t for t in tokens if len(t) >= 2}
 
 
+_TOC_HEADER_RE = re.compile(r"(?:table of contents|^contents\b|^目录\b|目\s*录)", re.IGNORECASE | re.MULTILINE)
+_TOC_LINE_RE = re.compile(r"^.{2,75}(?:\.{2,}|\s{2,}|\s)\d{1,4}\s*$")
+
+
+def is_toc_or_index_chunk(content: str) -> bool:
+    """Detect Table-of-Contents / Index chunks that hoard every keyword without holding real answers."""
+    text = content or ""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return False
+    toc_lines = sum(1 for ln in lines if _TOC_LINE_RE.match(ln))
+    if _TOC_HEADER_RE.search(text[:240]) and toc_lines >= 3:
+        return True
+    return len(lines) >= 6 and (toc_lines / len(lines)) >= 0.45
+
+
 def is_low_info_label_chunk(content: str, entity_tokens: set[str] | None = None) -> bool:
     """Return True when chunk content is mostly just product name / URL / copyright / page numbers."""
     text = _URL_NOISE_RE.sub(" ", content or "")
@@ -57,6 +73,15 @@ _TECHNICAL_QUERY_TERMS = (
     (r"无线网络|Wi[- ]?Fi|wifi", "Wi-Fi Wireless Network"),
     (r"WAN|LAN|网口|以太网口|网线口", "Interface WAN LAN Port Ethernet"),
     (r"速率|带宽|传输速率|千兆", "Mbps Gbps Data rate Speed Gigabit"),
+    (r"恢复出厂|复位|重置", "Reset Factory Default Restore Settings"),
+    (r"前后面板|面板|硬件结构|接口示意", "Front Panel Rear Panel Hardware Features Ports Layout"),
+    (r"按键|按钮|触控|布局", "Buttons Keys Touchscreen Controls Layout"),
+    (r"电源规格|电源适配器|供电", "Power Adapter DC Input Specifications Voltage"),
+    (r"血氧|海拔|趋势", "Pulse Ox SpO2 Altitude Elevation Graph Trend"),
+    (r"减额曲线|静态特性|降额", "Derating Curve Static Characteristics Temperature"),
+    (r"配置无线|登录管理后台|管理界面|无线设置", "Wireless Setup Web Management Login SSID Router"),
+    (r"屏幕尺寸|显示尺寸|规格", "Display Size Dimensions Specifications Panel"),
+    (r"接线|连接.*电脑|键鼠", "Connection Cable HDMI Desktop Laptop"),
 )
 
 
@@ -254,6 +279,8 @@ def lexical_rank(query: str, chunks: list[KnowledgeChunk], *, exclude_terms: set
         if score > 0:
             if excl and is_low_info_label_chunk(chunk.content, excl):
                 score *= 0.15
+            if is_toc_or_index_chunk(chunk.content):
+                score *= 0.20
             ranked.append((score, chunk))
     ranked.sort(key=lambda pair: -pair[0])
     return [chunk for _, chunk in ranked]

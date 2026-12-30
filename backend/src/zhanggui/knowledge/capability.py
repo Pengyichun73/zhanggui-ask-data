@@ -20,7 +20,8 @@ from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.nli_verifier import verify_answer_nli
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, classify_retrieval_query, entity_tokens_from_titles, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
+from zhanggui.knowledge.citefix import repair_answer_citations
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, classify_retrieval_query, entity_tokens_from_titles, expand_technical_query, fuse_candidate_union, interleave_evidence, is_low_info_label_chunk, is_toc_or_index_chunk, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
@@ -547,6 +548,14 @@ class KnowledgeExecutor:
                     if assessment and guard:
                         await guard()
                     return answer, False
+                if attempt >= int(bool(assessment) and repair_citations):
+                    repaired = repair_answer_citations(answer, selected)
+                    repaired_reason, repaired_detail = assessment.citation_diagnostic(repaired, len(selected))
+                    if repaired_reason is None:
+                        logger.info("knowledge.answer.citefix_repaired", extra={"citation_detail": repaired_detail})
+                        if guard:
+                            await guard()
+                        return repaired, False
             if time.monotonic() >= deadline:
                 raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED", "知识回答已超过执行时限。", 504)
             if guard:
@@ -969,5 +978,9 @@ class KnowledgeExecutor:
                     scores[parent] = score
                     excerpts[parent] = batch[index][1]
         ordered = sorted(scores, key=lambda index: (-scores[index], index))
-        return self.select_ranked([replace(chunks[index], score=scores[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else replace(chunks[index], score=scores[index])
+        ranked = self.select_ranked([replace(chunks[index], score=scores[index], evidence_excerpt=excerpts[index]) if len(chunks[index].content) > 512 else replace(chunks[index], score=scores[index])
                                   for index in ordered], [scores[index] for index in ordered])
+        # Demote Table-of-Contents / index chunks below substantive body chunks so TOC never steals slot #1.
+        body = [c for c in ranked if not is_toc_or_index_chunk(c.content)]
+        toc = [c for c in ranked if is_toc_or_index_chunk(c.content)]
+        return (body + toc)[:self._settings.knowledge_top_k] if body else ranked

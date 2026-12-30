@@ -594,7 +594,8 @@ async def build_citation_preview(
             "expires_at": None,
             "page_dimensions": None,
             "highlights": [],
-            "fallback_reason": "ORIGINAL_NOT_ACCESSIBLE",
+            "fallback_reason": "PRIVATE_DOCUMENT_RESTRICTED",
+            "visibility": "private",
             "page_source": "none",
             "match_strategy": "none",
         }
