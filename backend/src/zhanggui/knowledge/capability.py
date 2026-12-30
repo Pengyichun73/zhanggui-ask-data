@@ -773,6 +773,49 @@ class KnowledgeExecutor:
                                 seen.add(chunk.chunk_id)
                     if fused:
                         dense_fallback_candidates.extend(governance_fallback)
+            scope_entities = entity_tokens_from_titles(
+                [d["title"] for d in catalog if d["revision_id"] in revisions]
+                + [d.get("model_code", "") for d in catalog if d["revision_id"] in revisions]
+            ) if revisions else set()
+            # Filter out pure page-header / product-label boilerplate chunks BEFORE reranking
+            # so they cannot crowd out real specification tables (e.g. "6 of 6 ThinkVision T27i-30 - Nov 24 2025").
+            if scope_entities and candidates:
+                non_label = [c for c in candidates if not is_low_info_label_chunk(c.content, scope_entities)]
+                if non_label:
+                    candidates = non_label
+            # Verified Figure-Asset Evidence Fallback: when a scoped document has 0 text vectors
+            # (e.g. curve/diagram PDFs like IRM-20-24) or the query asks for a diagram/curve/trend,
+            # synthesize a real KnowledgeChunk from active knowledge_figure_assets.
+            if self._platform_sessions and revisions and (not candidates or re.search(r"图|示意|曲线|趋势|面板|按键|接线|结构|覆盖|减额|特性", query)):
+                try:
+                    from sqlalchemy import text as sa_text
+                    async with self._platform_sessions() as fdb:
+                        ph = ", ".join(f":r{i}" for i in range(len(revisions)))
+                        fparams = {f"r{i}": r for i, r in enumerate(revisions)}
+                        fig_rows = (await fdb.execute(sa_text(
+                            f"SELECT id, document_id, revision_id, page_number, caption, width, height "
+                            f"FROM knowledge_figure_assets WHERE status='active' AND revision_id IN ({ph}) "
+                            f"ORDER BY page_number"
+                        ), fparams)).fetchall()
+                    doc_title_map = {d["document_id"]: d["title"] for d in catalog}
+                    existing_pages = {(c.document_id, c.page_start) for c in candidates}
+                    for fid, fdoc, frev, fpage, fcap, fw, fh in fig_rows:
+                        if not candidates or (str(fdoc), int(fpage)) not in existing_pages:
+                            dtitle = doc_title_map.get(str(fdoc), "")
+                            candidates.append(KnowledgeChunk(
+                                chunk_id=f"fig:{fid}",
+                                document_id=str(fdoc),
+                                revision_id=str(frev),
+                                title=dtitle or "已登记图示",
+                                parent_title=f"图示 · 第 {fpage} 页",
+                                item_name=dtitle or "已登记图示",
+                                page_start=int(fpage),
+                                page_end=int(fpage),
+                                content=f"[已登记图示 · 第 {fpage} 页] {fcap}",
+                                score=0.85,
+                            ))
+                except Exception:
+                    logger.debug("knowledge.figure_fallback.skipped", exc_info=True)
             filtered = await self._rerank(
                 search_query,
                 candidates,

@@ -78,6 +78,7 @@ def _reverse_pdf_text(doc_id: str, page: int, highlights: list[dict[str, Any]]) 
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tag", default="v1")
+    parser.add_argument("--timeout-seconds", type=float, default=180.0)
     parser.add_argument("--dataset", default="/tmp/ai_customer_service_benchmark_v1.json")
     parser.add_argument("--out-dir", default="/tmp/ai-cs-eval")
     args = parser.parse_args()
@@ -87,7 +88,12 @@ async def main() -> int:
         dataset_path = ROOT / "backend" / "resources" / "evals" / "ai_customer_service_benchmark_v1.json"
     cases = json.loads(dataset_path.read_text(encoding="utf-8"))
 
-    settings = load_settings()
+    settings = load_settings().model_copy(
+        update={
+            "inference_timeout_seconds": args.timeout_seconds,
+            "knowledge_first_text_timeout_seconds": args.timeout_seconds,
+        }
+    )
     plat_eng = create_async_engine(settings.platform_database_url.get_secret_value())
     plat_sf = async_sessionmaker(plat_eng, expire_on_commit=False)
     cust_eng = create_async_engine(settings.customer_database_url.get_secret_value()) if settings.customer_database_url else None

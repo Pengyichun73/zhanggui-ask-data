@@ -51,10 +51,17 @@ def is_toc_or_index_chunk(content: str) -> bool:
     return len(lines) >= 6 and (toc_lines / len(lines)) >= 0.45
 
 
+_PAGE_HEADER_DATE_RE = re.compile(
+    r"(?:\b\d+\s+of\s+\d+\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\s*,?\s*\d{4}\b|product\s+specifications\s+reference)",
+    re.IGNORECASE,
+)
+
+
 def is_low_info_label_chunk(content: str, entity_tokens: set[str] | None = None) -> bool:
     """Return True when chunk content is mostly just product name / URL / copyright / page numbers."""
     text = _URL_NOISE_RE.sub(" ", content or "")
     text = _COPYRIGHT_NOISE_RE.sub(" ", text)
+    text = _PAGE_HEADER_DATE_RE.sub(" ", text)
     if entity_tokens:
         for tok in sorted(entity_tokens, key=len, reverse=True):
             text = re.sub(re.escape(tok), " ", text, flags=re.IGNORECASE)

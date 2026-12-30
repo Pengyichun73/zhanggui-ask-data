@@ -211,6 +211,24 @@ def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
             matches = [document for document in matches if version_matches(document)]
             if not matches:
                 return ScopeResolution("missing", reason="当前资料未确认所指定的型号版本，未使用其他版本替代。")
+            if len(matches) > 1:
+                mq_norm = normalize(model_query)
+                exact_model = [
+                    d for d in matches
+                    if d.get("model_code") and normalize(d["model_code"]) in mq_norm
+                ]
+                if exact_model and len(exact_model) < len(matches):
+                    matches = exact_model
+                else:
+                    for suffix in ("ultra", "pro", "max", "plus", "lite", "mini", "turbo", "se", "air"):
+                        if re.search(rf"(?<![a-z0-9]){suffix}(?![a-z0-9])", canonical_text(model_query)):
+                            narrowed = [
+                                d for d in matches
+                                if re.search(rf"(?<![a-z0-9]){suffix}(?![a-z0-9])", canonical_text(f"{d.get('title', '')} {d.get('model_code', '')}"))
+                            ]
+                            if narrowed and len(narrowed) < len(matches):
+                                matches = narrowed
+                                break
             ambiguous = ambiguous or len(matches) > 1
             selected.update((document["revision_id"], document) for document in matches)
     query_tokens = re.findall(r"(?<![a-z0-9])[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![a-z0-9])", canonical_text(query))
