@@ -63,9 +63,19 @@ def build_context(chunks: list[KnowledgeChunk]) -> str:
     parts: list[str] = []
     for index, chunk in enumerate(chunks, start=1):
         title = chunk.title or chunk.item_name or "未命名片段"
+        section_tag = (
+            f" [section={chunk.parent_title}]"
+            if chunk.parent_title and chunk.parent_title != title and chunk.parent_title not in chunk.content
+            else ""
+        )
+        page_tag = (
+            f" [page={chunk.page_start}]"
+            if chunk.page_start and (not chunk.page_end or chunk.page_end == chunk.page_start)
+            else (f" [page={chunk.page_start}-{chunk.page_end}]" if chunk.page_start else "")
+        )
         governance = (f" [TYPE={chunk.relation_type.upper()} · 目标手册={chunk.target_document_id}] [生效范围={chunk.effective_scope or '资料未限定'}]" if chunk.relation_type else '')
         directory = '\n'.join(chunk.figure_directory)
-        parts.append(f"[{index}]{governance} [title={title}] [chunk_id={chunk.chunk_id}]\n{chunk.content}" + ('\n' + directory if directory else ''))
+        parts.append(f"[{index}]{governance} [title={title}]{section_tag}{page_tag} [chunk_id={chunk.chunk_id}]\n{chunk.content}" + ('\n' + directory if directory else ''))
     return "\n\n".join(parts) if parts else "无参考资料"
 
 
@@ -790,6 +800,7 @@ class KnowledgeExecutor:
             # Verified Figure-Asset Evidence Fallback: when a scoped document has 0 text vectors
             # (e.g. curve/diagram PDFs like IRM-20-24) or the query asks for a diagram/curve/trend,
             # synthesize a real KnowledgeChunk from active knowledge_figure_assets.
+            had_text_candidates = bool(candidates)
             if self._platform_sessions and revisions and (not candidates or re.search(r"图|示意|曲线|趋势|面板|按键|接线|结构|覆盖|减额|特性", query)):
                 try:
                     from sqlalchemy import text as sa_text
@@ -818,8 +829,8 @@ class KnowledgeExecutor:
                                 content=f"[已登记图示 · 第 {fpage} 页] {fcap}",
                                 score=0.85,
                             ))
-                    # Spec-anchor fallback when a scoped document still has 0 chunks (e.g. MinIO flagship manuals).
-                    if not candidates:
+                    # Spec-anchor fallback when a scoped document still has 0 text chunks (e.g. MinIO flagship manuals).
+                    if not had_text_candidates:
                         doc_ids = [d["document_id"] for d in catalog if d["revision_id"] in revisions]
                         if doc_ids:
                             dph = ", ".join(f":d{i}" for i in range(len(doc_ids)))
@@ -883,13 +894,15 @@ class KnowledgeExecutor:
 
             pre_expand_count = len(filtered)
             is_procedural = bool(re.search(r"如何|怎么|步骤|怎样|how to", query, re.IGNORECASE))
+            has_short_chunks = any(len(c.content) < 350 for c in filtered)
+            expand_extra = 3 if (is_procedural or has_short_chunks) else 1
             filtered = section_context(
                 filtered,
                 candidates,
-                self._settings.knowledge_top_k + (2 if is_procedural else 0),
+                self._settings.knowledge_top_k + expand_extra,
                 self._settings.knowledge_max_context_chars,
                 max_page_distance=2 if is_procedural else 1,
-                max_per_anchor=2 if is_procedural else 1,
+                max_per_anchor=2 if (is_procedural or has_short_chunks) else 1,
             )
             self.last_retrieval_trace["parent_child_expanded_count"] = max(0, len(filtered) - pre_expand_count)
             self.last_retrieval_trace["final_evidence_count"] = len(filtered)

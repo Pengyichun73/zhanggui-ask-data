@@ -21,7 +21,7 @@ _TOPICS = {
     "重量": r"重量|净重|weight",
     "材质": r"材质|材料|material",
     "厚度": r"厚度|thickness",
-    "尺寸": r"尺寸|dimensions",
+    "尺寸": r"尺寸|dimensions?|display size|screen size|screen dimension|active area",
     "输入电压": r"输入电压|供电电压|input voltage",
     "输出电压": r"输出电压|直流电压|output voltage",
     "额定功率": r"额定功率|输出功率|rated power",
@@ -41,10 +41,15 @@ _ABSENCE_SPAN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|
 _RATE = re.compile(r"速率|带宽|网速|速[度率]|千兆|百兆|speed")
 _COMPARISON = re.compile(r"比较|对比|区别|差异|\bvs\.?\b", re.IGNORECASE)
 _UNITS = {"重量": r"\d\s*(?:kg|g\b|千克|克)", "厚度": r"\d\s*(?:mm|cm|毫米|厘米)",
-          "尺寸": r"\d\s*(?:mm|cm|毫米|厘米|英寸|[x×])", "分辨率": r"\d{3,5}\s*[x×]\s*\d{3,5}",
+          "尺寸": r"\d\s*(?:mm|cm|毫米|厘米|英寸|inch(?:es)?|\"|[x×])", "分辨率": r"\d{3,5}\s*[x×]\s*\d{3,5}",
           "刷新率": r"\d\s*(?:hz|赫兹)", "亮度": r"\d\s*(?:cd/m|nits?|尼特)",
           "输入电压": r"\d\s*(?:vac|vdc|v\b|伏)", "输出电压": r"\d\s*(?:vdc|v\b|伏)",
           "额定功率": r"\d\s*(?:w\b|瓦)"}
+_SELF_IDENTIFYING_UNITS = {
+    "亮度": r"\d+(?:\.\d+)?\s*(?:cd/m²?|nits?|尼特)\b",
+    "分辨率": r"\b(?:1[0-9]{3}|2[0-9]{3}|3[0-9]{3}|4[0-9]{3}|5[0-9]{3}|7[0-9]{3})\s*[x×]\s*(?:7[0-9]{2}|8[0-9]{2}|9[0-9]{2}|1[0-9]{3}|2[0-9]{3}|4[0-9]{3})\b(?!\s*(?:mm|cm|in))",
+    "尺寸": r"\b\d{1,2}(?:\.\d)?\s*(?:inches|inch|英寸)\b",
+}
 
 _CITATION_NUMBER = re.compile(r"(?:\[(\d+)\]|【(\d+)】|［(\d+)］)")
 _MAX_CITATION_DIGITS = 6
@@ -121,8 +126,9 @@ def boundary_statement(text):
 def port_count_pattern(pattern):
     port = rf"(?:{pattern})\s*(?:ports?\b|接口|端口|网口|口)?"
     number = r"(?:[1-9]\d?|[一二三四五六七八九十]+)"
-    return (rf"(?<![\d.]){number}\s*(?:个|路|[x×*])\s*(?:千兆|百兆|gigabit\s+)?{port}"
-            rf"|(?<![\d.]){number}\s+(?:{pattern})\s+ports?\b"
+    modifier = r"(?:(?:千兆|百兆|万兆|gigabit|fast\s+ethernet|\d+(?:/\d+)*\s*[gm](?:bit/s|bps|b/s)?|rj45|sfp|poe\+?|auto-?sensing)\s*){0,3}"
+    return (rf"(?<![\d.]){number}\s*(?:个|路|[x×*])\s*{modifier}{port}"
+            rf"|(?<![\d.]){number}\s+{modifier}(?:{pattern})\s+ports?\b"
             rf"|{port}\s*(?:数量|共有|有|为|共|[:×*x])\s*{number}\s*(?:个|路|$|[,，。;；])")
 
 
@@ -145,14 +151,20 @@ def _split_clauses(text):
 
 
 def matches_fact(text, pattern, label):
-    for line in re.split(r"[\n。;；,，]", text):
+    lines = [ln.strip() for ln in re.split(r"[\n。;；,，]", text) if ln.strip()]
+    for idx, line in enumerate(lines):
         if label.endswith("数量") and re.search(r"led|指示灯|状态灯|示意图|indicator", line):
             continue
         for match in re.finditer(pattern, line):
+            if label not in _UNITS:
+                return True
             window = line[max(0, match.start() - 20):match.end() + 36]
-            if label in _UNITS and not re.search(_UNITS[label], window):
-                continue
-            return True
+            if re.search(_UNITS[label], window):
+                return True
+            if idx + 1 < len(lines) and re.search(_UNITS[label], lines[idx + 1]):
+                return True
+    if label in _SELF_IDENTIFYING_UNITS and re.search(_SELF_IDENTIFYING_UNITS[label], text):
+        return True
     return False
 
 
@@ -342,7 +354,14 @@ def assess(query, chunks, documents, *, model_code="", labels=(), specifications
     action_references = {}
     conflicts = []
     observed_values_by_topic: dict[str, tuple[str, ...]] = {}
-    evidence = tuple(canonical_text(chunk.content) for chunk in chunks)
+    evidence = tuple(
+        canonical_text(
+            f"{chunk.parent_title}\n{chunk.content}"
+            if chunk.parent_title and chunk.parent_title not in chunk.content
+            else chunk.content
+        )
+        for chunk in chunks
+    )
     if _DYNAMIC.search(question):
         references["实时或个人记录"] = []
     for label, pattern in topics.items():

@@ -7,8 +7,21 @@ if TYPE_CHECKING:
     from zhanggui.knowledge.repository import KnowledgeChunk
 
 
+def _fold_latin_diacritics(value: str) -> str:
+    out: list[str] = []
+    for ch in value:
+        if ord(ch) > 127 and unicodedata.category(ch).startswith("L"):
+            decomp = unicodedata.normalize("NFKD", ch)
+            stripped = "".join(c for c in decomp if unicodedata.category(c) != "Mn")
+            if stripped and stripped.isascii():
+                out.append(stripped)
+                continue
+        out.append(ch)
+    return "".join(out)
+
+
 def canonical_text(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).casefold().strip()
+    value = _fold_latin_diacritics(unicodedata.normalize("NFKC", value)).casefold().strip()
     return value.replace("–", "-").replace("—", "-").replace("－", "-")
 
 
@@ -206,8 +219,9 @@ def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
             code_documents.setdefault(code, []).append(document)
     model_query = re.sub(r"《[^》]{1,512}》", "", query) if explicit_reference else query
     unquoted_versions = model_versions(model_query)
+    query_codes = model_codes(model_query)
     for code, matches in code_documents.items():
-        if contains_code(model_query, code) or code in unquoted_versions:
+        if contains_code(model_query, code) or code in unquoted_versions or code in query_codes:
             matches = [document for document in matches if version_matches(document)]
             if not matches:
                 return ScopeResolution("missing", reason="当前资料未确认所指定的型号版本，未使用其他版本替代。")

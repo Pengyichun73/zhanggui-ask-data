@@ -8,16 +8,51 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+_p = Path(__file__).resolve()
+ROOT = _p.parents[2] if len(_p.parents) > 2 else Path("/app")
 sys.path.insert(0, str(ROOT / "backend" / "src"))
 
 from zhanggui.core.config import load_settings
 from zhanggui.knowledge.ingestion.artifacts import Artifacts
+from zhanggui.knowledge.retrieval import entity_tokens_from_titles
 from zhanggui.knowledge.visual_evidence import enrich_chunks_with_bboxes
+
+
+def _load_doc_entity_map(settings) -> dict[str, list[str]]:
+    async def _query() -> dict[str, list[str]]:
+        from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import create_async_engine
+
+        eng = create_async_engine(settings.platform_database_url.get_secret_value())
+        mapping: dict[str, list[str]] = {}
+        try:
+            async with eng.connect() as conn:
+                rows = (await conn.execute(text(
+                    "SELECT d.document_id, d.title, s.model_code "
+                    "FROM knowledge_documents d "
+                    "LEFT JOIN catalog_document_links l ON l.document_id = d.document_id AND l.confirmed = 1 "
+                    "LEFT JOIN catalog_skus s ON s.sku_id = l.sku_id"
+                ))).fetchall()
+                for doc_id, title, model_code in rows:
+                    if not doc_id:
+                        continue
+                    bucket = mapping.setdefault(str(doc_id), [])
+                    for val in (title, model_code):
+                        if val and str(val).strip() not in bucket:
+                            bucket.append(str(val).strip())
+        finally:
+            await eng.dispose()
+        return mapping
+
+    try:
+        return asyncio.run(_query())
+    except Exception:
+        return {}
 
 
 def main() -> int:
@@ -33,6 +68,7 @@ def main() -> int:
     artifacts_dir = Path(settings.knowledge_artifacts_dir)
     originals_dir = Path(settings.knowledge_original_dir)
     artifacts = Artifacts(artifacts_dir)
+    doc_entity_map = _load_doc_entity_map(settings)
 
     report = {
         "scanned": 0,
@@ -74,7 +110,19 @@ def main() -> int:
             if not args.force and any(isinstance(c, dict) and c.get("bboxes") for c in chunks):
                 report["skipped_existing"] += 1
                 continue
-            updated_chunks, hits = enrich_chunks_with_bboxes(pdf_path, chunks)
+            titles = list(doc_entity_map.get(doc_id, []))
+            for ch in chunks[:3]:
+                if not isinstance(ch, dict):
+                    continue
+                for key in ("parent_title", "title"):
+                    val = str(ch.get(key) or "").strip()
+                    if val and val not in titles:
+                        titles.append(val)
+                first_line = str(ch.get("content") or "").strip().splitlines()
+                if first_line and len(first_line[0]) <= 80 and first_line[0] not in titles:
+                    titles.append(first_line[0])
+            entity_tokens = entity_tokens_from_titles(titles)
+            updated_chunks, hits = enrich_chunks_with_bboxes(pdf_path, chunks, entity_tokens=entity_tokens)
             report["bbox_chunks"] += hits
             if not args.dry_run and hits > 0:
                 artifacts.write(doc_id, rev_id, "chunks.json", updated_chunks)

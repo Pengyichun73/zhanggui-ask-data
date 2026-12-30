@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -29,12 +30,38 @@ from zhanggui.knowledge.figure_semantics import is_non_substantive_figure
 from zhanggui.knowledge.retrieval import entity_tokens_from_titles
 from zhanggui.knowledge.visual_evidence import (
     CitationPreviewRequest,
+    _is_margin_boilerplate_box,
     _is_pure_label_text,
     build_citation_preview,
     read_knowledge_page_content,
 )
 from zhanggui.orchestration.auto_router import AutoRouter, deterministic_route
 from zhanggui.service.capability import CustomerServiceExecutor
+
+
+_CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！？!?\n]+")
+_NEGATION_PREFIX_RE = re.compile(
+    r"(?:不支持|不具备|不提供|未提供|未配备|没有|并未|并非|并不|是否|能否|[不未无]|not\s+|no\s+|does\s+not\s+|doesn't\s+|unsupported)",
+    re.IGNORECASE,
+)
+_NEGATION_SUFFIX_RE = re.compile(
+    r"(?:[:：]\s*(?:现有资料|所给资料|资料)?(?:未覆盖|未提供|未记载|未给出|未说明|没有记载|不支持|不具备|暂无|未知|无法确认|资料不足)|"
+    r"(?:未覆盖|未提供|未记载|未提及|无法确认|资料不足|不支持|不具备))",
+    re.IGNORECASE,
+)
+
+
+def _has_unnegated_claim(answer_text: str, claim: str) -> bool:
+    if not answer_text or not claim:
+        return False
+    for match in re.finditer(re.escape(claim), answer_text, re.IGNORECASE):
+        before = answer_text[:match.start()]
+        clause_prefix = _CLAUSE_SPLIT_RE.split(before)[-1][-16:]
+        after = answer_text[match.end():]
+        sentence_suffix = re.split(r"[。；;！？!?\n]+", after, maxsplit=1)[0][:28]
+        if not _NEGATION_PREFIX_RE.search(clause_prefix) and not _NEGATION_SUFFIX_RE.search(sentence_suffix):
+            return True
+    return False
 
 
 def _doc_matches(actual_id: str, expected_list: list[str]) -> bool:
@@ -129,13 +156,13 @@ async def main() -> int:
             "query": query,
             "elapsed_ms": 0,
             "route_ok": False,
-            "doc_hit": None,
-            "page_hit": None,
+            "doc_hit": False if (case.get("expected_doc_ids") or []) else None,
+            "page_hit": False if (case.get("expected_pages") or []) else None,
             "cover_polluted": False,
-            "fact_hit_rate": None,
+            "fact_hit_rate": 0.0 if (case.get("required_facts") or []) else None,
             "hallucination": False,
-            "visual_ok": None,
-            "bbox_hit": None,
+            "visual_ok": False if case.get("expect_visual_preview") else None,
+            "bbox_hit": False if case.get("expect_visual_preview") else None,
             "page_source": None,
             "match_strategy": None,
             "label_trap_clean": True,
@@ -196,7 +223,7 @@ async def main() -> int:
                 hits = sum(1 for f in req_facts if f.casefold() in answer_text.casefold())
                 rec["fact_hit_rate"] = round(hits / len(req_facts), 3)
             forb = case.get("forbidden_claims") or []
-            rec["hallucination"] = any(fc.casefold() in answer_text.casefold() for fc in forb)
+            rec["hallucination"] = any(_has_unnegated_claim(answer_text, fc) for fc in forb)
 
             # Check doc & page recall
             exp_docs = case.get("expected_doc_ids") or []
@@ -251,6 +278,14 @@ async def main() -> int:
                     if preview.get("page_source") == "pdf_render":
                         rev_txt = _reverse_pdf_text(doc_id, int(preview.get("page") or 1), hl)
                         rec["bbox_reverse_text_preview"] = rev_txt[:120]
+                        if rev_txt.strip():
+                            first_bbox = hl[0].get("bbox")
+                            if _is_pure_label_text(rev_txt, ents) or (
+                                isinstance(first_bbox, list)
+                                and len(first_bbox) == 4
+                                and _is_margin_boilerplate_box(first_bbox, rev_txt, ents)
+                            ):
+                                rec["label_trap_clean"] = False
         except Exception as exc:
             rec["error"] = f"{type(exc).__name__}: {exc}"
         rec["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
@@ -269,12 +304,16 @@ async def main() -> int:
         "total_cases": len(results),
         "route_accuracy": round(sum(1 for r in results if r["route_ok"]) / max(1, len(results)), 3),
         "doc_recall": round(sum(1 for r in doc_cases if r["doc_hit"]) / max(1, len(doc_cases)), 3),
+        "doc_recall_detail": f"{sum(1 for r in doc_cases if r['doc_hit'])}/{len(doc_cases)}",
         "page_recall": round(sum(1 for r in page_cases if r["page_hit"]) / max(1, len(page_cases)), 3),
+        "page_recall_detail": f"{sum(1 for r in page_cases if r['page_hit'])}/{len(page_cases)}",
         "fact_accuracy": round(sum(r["fact_hit_rate"] for r in fact_cases) / max(1, len(fact_cases)), 3),
         "hallucination_rate": round(sum(1 for r in results if r["hallucination"]) / max(1, len(results)), 3),
         "cover_pollution_rate": round(sum(1 for r in vis_cases if r["cover_polluted"]) / max(1, len(vis_cases)), 3),
         "visual_preview_availability": round(sum(1 for r in vis_cases if r["visual_ok"]) / max(1, len(vis_cases)), 3),
+        "visual_preview_detail": f"{sum(1 for r in vis_cases if r['visual_ok'])}/{len(vis_cases)}",
         "bbox_hit_rate": round(sum(1 for r in vis_cases if r["bbox_hit"]) / max(1, len(vis_cases)), 3),
+        "bbox_hit_detail": f"{sum(1 for r in vis_cases if r['bbox_hit'])}/{len(vis_cases)}",
         "label_trap_clean_rate": round(sum(1 for r in results if r["label_trap_clean"]) / max(1, len(results)), 3),
         "errors": sum(1 for r in results if r["error"]),
     }

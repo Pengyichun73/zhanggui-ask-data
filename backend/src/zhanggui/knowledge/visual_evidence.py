@@ -25,6 +25,7 @@ from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.ingestion.artifacts import Artifacts, source_path
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeSource
 from zhanggui.knowledge.originals import ORIGINAL_HEADERS, authorize_evidence
+from zhanggui.knowledge.scope import canonical_text
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,11 @@ _COVER_SPEC_RE = re.compile(r"\d+\s*(?:Mbps|Gbps|GHz|MHz|dBi|mm|Wh|mAh|V|A|W|Hz|
 _COVER_KV_RE = re.compile(r"[:：]\s*\S")
 _URL_PREFIX_RE = re.compile(r"^(?:www\.|https?://)", re.IGNORECASE)
 _COPYRIGHT_RE = re.compile(r"(?:copyright\s*©?\s*\d{4}|all rights reserved)", re.IGNORECASE)
+_MARGIN_BOILERPLATE_RE = re.compile(
+    r"(?:owner'?s\s+manual|user\s+(?:manual|guide)|product\s+specifications\s+reference|"
+    r"\bdatasheet\b|\b\d+\s+of\s+\d+\b|\bseries\b.{0,28}(?:manual|guide|watch|router|monitor))",
+    re.IGNORECASE,
+)
 _SPEC_TOKEN_RE = re.compile(
     r"(?:\d+\s*[\*×x]\s*\d+(?:/\d+)*\s*(?:Mbps|Gbps|dBi|mm|cm)?|\b\d+(?:/\d+)+\s*(?:Mbps|Gbps)\b|\b(?:WAN|LAN)\s*ports?\b|\bIEEE\s*802\.\d+[a-z0-9/]*\b|\b\d+(?:\.\d+)?\s*(?:~|-|–)\s*\d+(?:\.\d+)?\s*(?:VAC|VDC|V|A|W|Hz|°C|dBi|cd/m²?|nit|Wh|mAh)\b)",
     re.IGNORECASE,
@@ -95,11 +101,13 @@ def _extract_entity_tokens(document_title: str | None, query: str | None = None)
 
 
 def _is_pure_label_text(text: str, entity_tokens: set[str] | None = None) -> bool:
-    cleaned = re.sub(r"(?:www\.\S+|https?://\S+)", " ", text or "", flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?:www\.\S+|https?://\S+)", " ", canonical_text(text or ""), flags=re.IGNORECASE)
     cleaned = _COPYRIGHT_RE.sub(" ", cleaned)
     if entity_tokens:
         for tok in sorted(entity_tokens, key=len, reverse=True):
-            cleaned = re.sub(re.escape(tok), " ", cleaned, flags=re.IGNORECASE)
+            canon_tok = canonical_text(tok)
+            if canon_tok:
+                cleaned = re.sub(re.escape(canon_tok), " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"[\d\s\-_/\\|.,;:!?()\[\]{}·•©®™\"'“”‘’、，。；：！？]+", "", cleaned)
     return len(cleaned) < 4
 
@@ -109,9 +117,11 @@ def _is_margin_boilerplate_box(box: list[float], text: str, entity_tokens: set[s
     if not is_top_or_bottom:
         return False
     return (
-        _is_pure_label_text(text, entity_tokens)
+        not (text or "").strip()
+        or _is_pure_label_text(text, entity_tokens)
         or bool(_URL_PREFIX_RE.search(text or ""))
         or bool(_COPYRIGHT_RE.search(text or ""))
+        or bool(_MARGIN_BOILERPLATE_RE.search(text or ""))
     )
 
 
@@ -397,7 +407,7 @@ def enrich_chunks_with_bboxes(
                     )
                     if found:
                         chunk["bboxes"] = [
-                            {"page": item["page"], "bbox": item["bbox"], "kind": item["kind"]}
+                            {"page": item["page"], "bbox": item["bbox"], "text": item["text"], "kind": item["kind"]}
                             for item in found
                         ]
                         hits += 1
@@ -675,7 +685,19 @@ async def build_citation_preview(
         if isinstance(chunks, list):
             for ch in chunks:
                 if isinstance(ch, dict) and ch.get("chunk_id") == payload.citation_id and isinstance(ch.get("bboxes"), list):
-                    page_boxes = [b for b in ch["bboxes"] if isinstance(b, dict) and int(b.get("page") or 0) == payload.page]
+                    page_boxes = []
+                    for b in ch["bboxes"]:
+                        if not isinstance(b, dict) or int(b.get("page") or 0) != payload.page:
+                            continue
+                        bbox_vals = b.get("bbox")
+                        if not isinstance(bbox_vals, list) or len(bbox_vals) != 4:
+                            continue
+                        b_text = str(b.get("text") or "").strip()
+                        if not b_text:
+                            continue
+                        if _is_margin_boilerplate_box(bbox_vals, b_text, entity_tokens) or _is_pure_label_text(b_text, entity_tokens):
+                            continue
+                        page_boxes.append(b)
                     if page_boxes:
                         highlights = page_boxes[:4]
                         match_strategy = "precomputed_chunk"
@@ -747,7 +769,7 @@ async def build_citation_preview(
 
     if should_auto_locate or not highlights or total_pages is None:
         cache_key = (
-            f"kb:bbox:v3:{document_id}:{effective_rev}:{payload.page}:{payload.page_end or 0}:{int(should_auto_locate)}:{excerpt_sig}"
+            f"kb:bbox:v4:{document_id}:{effective_rev}:{payload.page}:{payload.page_end or 0}:{int(should_auto_locate)}:{excerpt_sig}"
         )
         if cache is not None:
             located = await cache.get_or_set(cache_key, 600, _compute_page_locate)

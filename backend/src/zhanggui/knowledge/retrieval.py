@@ -82,12 +82,14 @@ _TECHNICAL_QUERY_TERMS = (
     (r"速率|带宽|传输速率|千兆", "Mbps Gbps Data rate Speed Gigabit"),
     (r"恢复出厂|复位|重置", "Reset Factory Default Restore Settings"),
     (r"前后面板|面板|硬件结构|接口示意", "Front Panel Rear Panel Hardware Features Ports Layout"),
-    (r"按键|按钮|触控|布局", "Buttons Keys Touchscreen Controls Layout"),
+    (r"按键|按钮|触控|布局", "Button Functions Touchscreen Functions Controls Layout Swipe Tap"),
     (r"电源规格|电源适配器|供电", "Power Adapter DC Input Specifications Voltage"),
     (r"血氧|海拔|趋势", "Pulse Ox SpO2 Altitude Elevation Graph Trend"),
     (r"减额曲线|静态特性|降额", "Derating Curve Static Characteristics Temperature"),
     (r"配置无线|登录管理后台|管理界面|无线设置", "Wireless Setup Web Management Login SSID Router"),
-    (r"屏幕尺寸|显示尺寸|规格", "Display Size Dimensions Specifications Panel"),
+    (r"屏幕尺寸|显示尺寸|尺寸", "Display Size Screen Dimension inches"),
+    (r"分辨率", "Resolution Pixel"),
+    (r"亮度", "Brightness cd/m2 nits"),
     (r"接线|连接.*电脑|键鼠", "Connection Cable HDMI Desktop Laptop"),
 )
 
@@ -181,17 +183,21 @@ def section_context(selected, candidates, limit, budget, *, max_page_distance: i
         if not (anchor.document_id and anchor.revision_id and anchor.parent_title and anchor.page_start) or anchor.relation_type:
             continue
         added_for_anchor = 0
-        # Prefer closest pages within the same chapter first
+        # Prefer closest pages within the same chapter; also include same-page siblings
+        # so fragmented spec tables (e.g. PSREF rows with value-as-parent_title) stay together.
         siblings = sorted(
             (
                 s for s in candidates
                 if chunk_key(s) not in seen
                 and not s.relation_type
                 and s.page_start
-                and (anchor.document_id, anchor.revision_id, anchor.parent_title) == (s.document_id, s.revision_id, s.parent_title)
-                and abs(anchor.page_start - s.page_start) <= max_page_distance
+                and (anchor.document_id, anchor.revision_id) == (s.document_id, s.revision_id)
+                and (
+                    (anchor.parent_title == s.parent_title and abs(anchor.page_start - s.page_start) <= max_page_distance)
+                    or anchor.page_start == s.page_start
+                )
             ),
-            key=lambda s: (abs(anchor.page_start - s.page_start), s.page_start),
+            key=lambda s: (abs(anchor.page_start - s.page_start), 0 if s.parent_title == anchor.parent_title else 1, s.page_start),
         )
         for sibling in siblings:
             if len(result) >= limit or added_for_anchor >= max_per_anchor:
