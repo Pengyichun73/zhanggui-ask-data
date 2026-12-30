@@ -90,7 +90,7 @@ _TECHNICAL_QUERY_TERMS = (
     (r"屏幕尺寸|显示尺寸|尺寸", "Display Size Screen Dimension inches"),
     (r"分辨率", "Resolution Pixel"),
     (r"亮度", "Brightness cd/m2 nits"),
-    (r"接线|连接.*电脑|键鼠", "Connection Cable HDMI Desktop Laptop"),
+    (r"接线|连接.*电脑|键鼠", "Connection Cable HDMI Desktop Laptop Keyboard Mouse 线缆 接入 键盘 鼠标"),
 )
 
 

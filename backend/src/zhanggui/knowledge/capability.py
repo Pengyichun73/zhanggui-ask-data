@@ -32,6 +32,24 @@ from zhanggui.knowledge.sufficiency import assess, citation_numbers
 
 logger = logging.getLogger(__name__)
 
+_GATEWAY_META_PREAMBLE_RE = re.compile(
+    r"^\s*(?:我先核对|先核对|先复读|严格按(?:本轮|所给|给定)?资料(?:逐项)?核对|按照已更新的证据作答规则)[^。\n]{0,140}(?:[。.\n]+|$)",
+    re.IGNORECASE,
+)
+
+
+def _strip_gateway_meta_preamble(text: str) -> str:
+    cleaned = (text or "").strip()
+    for _ in range(3):
+        m = _GATEWAY_META_PREAMBLE_RE.match(cleaned)
+        if not m:
+            break
+        remainder = cleaned[m.end():].lstrip()
+        if not remainder:
+            break
+        cleaned = remainder
+    return cleaned
+
 
 def _truncate_context(chunks: list[KnowledgeChunk], max_chars: int) -> list[KnowledgeChunk]:
     """按顺序累加，超预算即停止，保证进入模型的上下文可预期。"""
@@ -143,7 +161,8 @@ def to_blocks(
     references: list[dict[str, Any]] = []
     cited_numbers = set(citation_numbers(text))
     if cited_numbers:
-        visible_chunks = [(index, chunk) for index, chunk in enumerate(chunks, start=1) if index in cited_numbers]
+        cited_order = list(dict.fromkeys(n for n in citation_numbers(text) if 1 <= n <= len(chunks)))
+        visible_chunks = [(n, chunks[n - 1]) for n in cited_order]
     elif re.search(r"现有资料未覆盖|没有(?:记载|对应(?:数值)?|足够依据)|未检索到可回答", text):
         visible_chunks = []
     else:
@@ -500,7 +519,7 @@ class KnowledgeExecutor:
                 logger.info("ai.answer.stream.completed", extra={"llm_total_ms": round((time.monotonic() - started) * 1000, 2)})
                 if not delivery.text.strip():
                     raise PlatformError("KNOWLEDGE_GENERATION_EMPTY", "模型未返回可用正文。", 502)
-                return delivery.text
+                return _strip_gateway_meta_preamble(delivery.text)
             async with asyncio.timeout(first_text_timeout or None):
                 message = await llm.ainvoke(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
         except PlatformError:
@@ -525,7 +544,7 @@ class KnowledgeExecutor:
         text = str(content) if content is not None else ""
         if not text.strip():
             raise PlatformError("KNOWLEDGE_GENERATION_EMPTY", "模型未返回可用正文。", 502)
-        return text
+        return _strip_gateway_meta_preamble(text)
 
     async def answer_with_fallback(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None,
                                    order: int = 0, allow_token_delivery: bool = True,
@@ -559,7 +578,7 @@ class KnowledgeExecutor:
                         await guard()
                     return answer, False
                 if attempt >= int(bool(assessment) and repair_citations):
-                    repaired = repair_answer_citations(answer, selected)
+                    repaired = repair_answer_citations(answer, selected, assessment=assessment)
                     repaired_reason, repaired_detail = assessment.citation_diagnostic(repaired, len(selected))
                     if repaired_reason is None:
                         logger.info("knowledge.answer.citefix_repaired", extra={"citation_detail": repaired_detail})

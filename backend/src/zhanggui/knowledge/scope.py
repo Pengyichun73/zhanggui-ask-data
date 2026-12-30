@@ -51,9 +51,16 @@ def model_codes(title: str) -> set[str]:
         if base not in {"page", "rev", "ver", "version", "series", "section", "chapter", "step"}:
             expanded.add(f"{base}{num}")
             expanded.add(f"{base}-{num}")
-    return {normalize(token) for token in expanded if any(character.isdigit() for character in token)
-            and normalize(token) not in {"h3c", "windows11", "windows10"}
-            and not re.fullmatch(r"v\d+", normalize(token))}
+    return {
+        normalize(token)
+        for token in expanded
+        if len(normalize(token)) >= 2
+        and any(character.isdigit() for character in token)
+        and any(character.isalpha() for character in token)
+        and normalize(token) not in {"h3c", "windows11", "windows10"}
+        and not re.fullmatch(r"v\d+", normalize(token))
+        and not re.fullmatch(r"(?:zh|en|ja|ko|fr|de|es)(?:_[a-z]{2})?_\d+", normalize(token))
+    }
 
 
 def contains_code(query: str, code: str) -> bool:

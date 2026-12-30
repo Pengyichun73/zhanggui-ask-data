@@ -45,7 +45,24 @@ def _score_chunk_support(sentence: str, chunk_text: str) -> float:
     return score
 
 
-def repair_answer_citations(answer: str, chunks: list[Any], *, min_score: float = 1.5) -> str:
+def _chunk_support_text(chunk: Any) -> str:
+    parts = [
+        str(getattr(chunk, "parent_title", "") or ""),
+        str(getattr(chunk, "content", "") or ""),
+    ]
+    page_start = getattr(chunk, "page_start", None)
+    if page_start:
+        parts.append(f"第{page_start}页 page {page_start}")
+    return "\n".join(p for p in parts if p)
+
+
+def repair_answer_citations(
+    answer: str,
+    chunks: list[Any],
+    *,
+    assessment: Any = None,
+    min_score: float = 1.5,
+) -> str:
     """CiteFix post-hoc citation aligner: attach verified [n] only when a chunk strongly supports the line.
 
     Never fabricates citations for unsupported claims or explicit boundary/refusal sentences.
@@ -74,8 +91,7 @@ def repair_answer_citations(answer: str, chunks: list[Any], *, min_score: float 
         best_idx = 0
         best_score = 0.0
         for idx, chunk in enumerate(chunks, start=1):
-            content = str(getattr(chunk, "content", "") or "")
-            sc = _score_chunk_support(stripped, content)
+            sc = _score_chunk_support(stripped, _chunk_support_text(chunk))
             if sc > best_score:
                 best_score = sc
                 best_idx = idx
@@ -84,4 +100,31 @@ def repair_answer_citations(answer: str, chunks: list[Any], *, min_score: float 
             repaired_lines.append(f"{cleaned} [{best_idx}]")
         else:
             repaired_lines.append(line)
-    return "\n".join(repaired_lines)
+
+    repaired = "\n".join(repaired_lines)
+    if assessment is not None:
+        reason, detail = assessment.citation_diagnostic(repaired, max_idx)
+        expected = [int(i) for i in (detail.get("expected") or []) if 1 <= int(i) <= max_idx]
+        if reason == "unsupported_claim" and expected:
+            fixed_lines: list[str] = []
+            for line in repaired.splitlines():
+                stripped = line.strip()
+                if not stripped or boundary_statement(stripped) or _REFUSAL_RE.search(stripped):
+                    fixed_lines.append(line)
+                    continue
+                line_cites = [n for n in citation_numbers(stripped) if 1 <= n <= max_idx]
+                if line_cites and not set(line_cites).intersection(expected):
+                    best_exp = 0
+                    best_exp_score = 0.0
+                    for idx in expected:
+                        sc = _score_chunk_support(stripped, _chunk_support_text(chunks[idx - 1]))
+                        if sc > best_exp_score:
+                            best_exp_score = sc
+                            best_exp = idx
+                    if best_exp > 0 and best_exp_score >= min_score:
+                        cleaned = _CITATION_STRIP_RE.sub("", line).rstrip()
+                        fixed_lines.append(f"{cleaned} [{best_exp}]")
+                        continue
+                fixed_lines.append(line)
+            repaired = "\n".join(fixed_lines)
+    return repaired

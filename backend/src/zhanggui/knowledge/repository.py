@@ -181,7 +181,7 @@ class KnowledgeVectorStore:
         fields = ["chunk_id", "document_id", "revision_id", "content", "title", "parent_title", "item_name", "page_start", "page_end"]
         results = self.client.search(collection_name=self._bm25_collection, data=[query], anns_field="sparse_vector",
             filter=expression, limit=limit, output_fields=fields, search_params={"metric_type": "BM25", "params": {}},
-            consistency_level="Strong", timeout=max(0.001, deadline - time.monotonic()))
+            consistency_level="Bounded", timeout=max(0.001, deadline - time.monotonic()))
         hits = results[0] if results else []
         identifiers = list(dict.fromkeys(str((hit.get("entity") or {}).get("chunk_id") or "") for hit in hits))
         identifiers = [identifier for identifier in identifiers if identifier]
@@ -192,7 +192,7 @@ class KnowledgeVectorStore:
             raise TimeoutError("BM25 source verification deadline exceeded")
         current = self.client.query(collection_name=self._collection,
             filter="(" + expression + ") and chunk_id in [" + ",".join(_quote(value) for value in identifiers) + "]",
-            output_fields=fields, consistency_level="Strong", timeout=remaining)
+            output_fields=fields, consistency_level="Bounded", timeout=remaining)
         by_id = {(row["document_id"], row["revision_id"], row["chunk_id"]): row for row in current}
         chunks = []
         for hit in hits:

@@ -4,6 +4,17 @@
 !.env.example
 deploy/ssh/*
 !.gitkeep
+deploy/thesis/zotero*.sqlite*
+deploy/thesis/zotero*.env
+
+# Project-local literature databases, downloaded papers, and vector indexes
+literature/zotero_data/
+literature/chroma_db/
+literature/pdfs/
+literature/*.sqlite
+literature/*.sqlite-*
+literature/*.bak
+literature/*.tmp*
 
 # Runtime state, local reports, and generated data
 .deploy/

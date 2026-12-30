@@ -224,6 +224,39 @@ def _clamp_box(x1: float, y1: float, x2: float, y2: float, pad: float = 0.004) -
     ]
 
 
+_GENERIC_BILINGUAL_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "are", "was", "has", "have",
+    "page", "pages", "manual", "guide", "user", "owner", "series", "features", "layout",
+    "how", "what", "which", "where", "can", "into", "via",
+})
+
+
+def _bilingual_query_needles(query: str, entity_tokens: set[str] | None = None) -> list[tuple[str, str]]:
+    from zhanggui.knowledge.retrieval import expand_technical_query
+
+    expanded = expand_technical_query(query or "")
+    words = [
+        w for w in re.findall(r"[A-Za-z][A-Za-z0-9.\-]{2,24}", expanded)
+        if w.casefold() not in _GENERIC_BILINGUAL_STOPWORDS
+        and (not entity_tokens or w.casefold() not in entity_tokens)
+    ]
+    seen: set[str] = set()
+    needles: list[tuple[str, str]] = []
+    # Two-word English phrases first (more specific on spec/hardware pages)
+    for i in range(len(words) - 1):
+        phrase = f"{words[i]} {words[i + 1]}"
+        key = phrase.casefold()
+        if key not in seen and not _is_pure_label_text(phrase, entity_tokens):
+            seen.add(key)
+            needles.append((phrase, "dynamic_query_bilingual"))
+    for w in words:
+        key = w.casefold()
+        if key not in seen and not _is_pure_label_text(w, entity_tokens):
+            seen.add(key)
+            needles.append((w, "dynamic_query_bilingual"))
+    return needles[:12]
+
+
 def _search_page_bboxes(
     page: Any,
     page_number: int,
@@ -233,7 +266,10 @@ def _search_page_bboxes(
     entity_tokens: set[str] | None = None,
     max_boxes: int = 4,
 ) -> tuple[list[dict[str, Any]], str]:
-    needles = _candidate_needles(excerpt, query=query, entity_tokens=entity_tokens)
+    is_fig_caption = (excerpt or "").lstrip().startswith("[已登记图示")
+    needles = [] if is_fig_caption else _candidate_needles(excerpt, query=query, entity_tokens=entity_tokens)
+    if not needles and query:
+        needles = _bilingual_query_needles(query, entity_tokens)
     if not needles:
         return [], "none"
     page_w, page_h = page.get_size()
@@ -244,29 +280,37 @@ def _search_page_bboxes(
     matched_text = ""
     matched_strategy = "none"
     try:
-        for needle, strategy in needles:
-            searcher = textpage.search(needle, match_case=False)
-            hit = searcher.get_next()
-            if hit is None:
-                continue
-            char_idx, char_count = hit
-            rect_count = textpage.count_rects(char_idx, char_count)
-            candidate_boxes: list[list[float]] = []
-            for i in range(min(rect_count, 8)):
-                left, bottom, right, top = textpage.get_rect(i)
-                x1 = left / page_w
-                y1 = (page_h - top) / page_h
-                x2 = right / page_w
-                y2 = (page_h - bottom) / page_h
-                if x2 > x1 and y2 > y1:
-                    box = _clamp_box(x1, y1, x2, y2)
-                    if not _is_margin_boilerplate_box(box, needle, entity_tokens):
-                        candidate_boxes.append(box)
-            if candidate_boxes:
-                raw_boxes = candidate_boxes
-                matched_text = needle
-                matched_strategy = strategy
-                break
+        def _run_search(candidates: list[tuple[str, str]]) -> bool:
+            nonlocal raw_boxes, matched_text, matched_strategy
+            for needle, strategy in candidates:
+                searcher = textpage.search(needle, match_case=False)
+                hit = searcher.get_next()
+                if hit is None:
+                    continue
+                char_idx, char_count = hit
+                rect_count = textpage.count_rects(char_idx, char_count)
+                candidate_boxes: list[list[float]] = []
+                for i in range(min(rect_count, 8)):
+                    left, bottom, right, top = textpage.get_rect(i)
+                    x1 = left / page_w
+                    y1 = (page_h - top) / page_h
+                    x2 = right / page_w
+                    y2 = (page_h - bottom) / page_h
+                    if x2 > x1 and y2 > y1:
+                        box = _clamp_box(x1, y1, x2, y2)
+                        if not _is_margin_boilerplate_box(box, needle, entity_tokens):
+                            candidate_boxes.append(box)
+                if candidate_boxes:
+                    raw_boxes = candidate_boxes
+                    matched_text = needle
+                    matched_strategy = strategy
+                    return True
+            return False
+
+        if not _run_search(needles) and not is_fig_caption and query:
+            fallback_needles = _bilingual_query_needles(query, entity_tokens)
+            if fallback_needles:
+                _run_search(fallback_needles)
     finally:
         textpage.close()
     merged = _merge_nearby_boxes(raw_boxes)[:max_boxes]
@@ -769,7 +813,7 @@ async def build_citation_preview(
 
     if should_auto_locate or not highlights or total_pages is None:
         cache_key = (
-            f"kb:bbox:v4:{document_id}:{effective_rev}:{payload.page}:{payload.page_end or 0}:{int(should_auto_locate)}:{excerpt_sig}"
+            f"kb:bbox:v5:{document_id}:{effective_rev}:{payload.page}:{payload.page_end or 0}:{int(should_auto_locate)}:{excerpt_sig}"
         )
         if cache is not None:
             located = await cache.get_or_set(cache_key, 600, _compute_page_locate)
