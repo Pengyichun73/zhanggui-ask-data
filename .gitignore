@@ -79,3 +79,7 @@ legacy/掌柜问数/资料/zgws-docker/elasticsearch/plugins/*.zip
 
 /docs
 backend/docs/
+
+# Generated thesis drafts, Office binaries, and rendered previews
+deploy/thesis/draft/
+*.docx
