@@ -17,6 +17,20 @@ const draft = ref<CatalogQuery>({ ...props.query, filters: props.query.filters.m
 const error = ref('')
 const searchInput = ref<HTMLInputElement>()
 const mobileSheetOpen = ref(false)
+const hasAdvancedQuery = computed(() =>
+  Boolean(
+    props.query.brand ||
+    (props.query.brands && props.query.brands.length) ||
+    (props.query.doc_status && props.query.doc_status !== 'all') ||
+    props.query.filters.length > 0 ||
+    props.query.sort !== 'name_asc',
+  ),
+)
+const advancedOpen = ref(hasAdvancedQuery.value)
+const aiDraftOpen = ref(false)
+watch(hasAdvancedQuery, val => {
+  if (val) advancedOpen.value = true
+})
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && mobileSheetOpen.value) {
     mobileSheetOpen.value = false
@@ -117,7 +131,49 @@ function submit() {
 }
 </script>
 <template>
-  <RequirementDraft v-if="metadataReady && requirementsEnabled" :query="query" :categories="requirementCategories" :metadata="metadata" />
+  <div class="catalog-filter-toolbar">
+    <div class="cft-main-row">
+      <div class="cft-search-wrap">
+        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          v-model="draft.q"
+          aria-label="商品关键词快速搜索"
+          type="search"
+          maxlength="200"
+          placeholder="搜索型号、品牌或规格…"
+          @keydown.enter.prevent="submit"
+        />
+        <button v-if="draft.q" type="button" class="search-clear-btn" aria-label="清空关键词" @click="draft.q = ''; submit()">×</button>
+      </div>
+      <div class="cft-actions">
+        <button
+          v-if="metadataReady && requirementsEnabled"
+          type="button"
+          :class="['cft-toggle-btn', { 'is-active': aiDraftOpen }]"
+          :aria-expanded="aiDraftOpen"
+          @click="aiDraftOpen = !aiDraftOpen"
+        >
+          AI 描述需求选型
+        </button>
+        <button
+          type="button"
+          :class="['cft-toggle-btn', { 'is-active': advancedOpen }]"
+          :aria-expanded="advancedOpen"
+          @click="advancedOpen = !advancedOpen"
+        >
+          {{ advancedOpen ? '收起筛选' : '更多筛选' }}<template v-if="chips.length"> · {{ chips.length }}</template>
+        </button>
+      </div>
+    </div>
+    <Transition name="cft-slide">
+      <div v-if="aiDraftOpen && metadataReady && requirementsEnabled" class="cft-ai-drawer">
+        <RequirementDraft :query="query" :categories="requirementCategories" :metadata="metadata" />
+      </div>
+    </Transition>
+  </div>
   <div class="mobile-filter-bar">
     <div class="search-box mobile-search-box">
       <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -146,7 +202,7 @@ function submit() {
   </div>
 
   <div v-if="mobileSheetOpen" class="mobile-filter-backdrop" @click="mobileSheetOpen = false"></div>
-  <form class="filter-panel" :class="{ 'is-mobile-open': mobileSheetOpen }" aria-label="商品多条件筛选" @submit.prevent="submit">
+  <form v-show="advancedOpen || mobileSheetOpen" class="filter-panel" :class="{ 'is-mobile-open': mobileSheetOpen }" aria-label="商品多条件筛选" @submit.prevent="submit">
     <div class="mobile-sheet-head">
       <div class="mobile-sheet-handle" aria-hidden="true"></div>
       <div class="mobile-sheet-title-row">
@@ -260,6 +316,83 @@ function submit() {
   </form>
 </template>
 <style scoped>
+.catalog-filter-toolbar {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.cft-main-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.cft-search-wrap {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 12px;
+  padding: 0 12px;
+  height: 42px;
+  box-shadow: var(--shadow-card);
+}
+.cft-search-wrap:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-halo);
+}
+.cft-search-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--color-text);
+  outline: none;
+}
+.cft-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cft-toggle-btn {
+  height: 42px;
+  padding: 0 15px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 160ms ease;
+}
+.cft-toggle-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-text);
+}
+.cft-toggle-btn.is-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.cft-ai-drawer {
+  padding-top: 2px;
+}
+.cft-slide-enter-active,
+.cft-slide-leave-active {
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cft-slide-enter-from,
+.cft-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
 .filter-panel {
   background: var(--color-surface);
   border: 1px solid var(--color-border);

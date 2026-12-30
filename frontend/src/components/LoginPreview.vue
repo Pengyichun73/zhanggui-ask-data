@@ -69,9 +69,8 @@ onScopeDispose(() => {
       <header class="preview-top">
         <a class="brand-lockup" href="#/login">
           <img class="brand-logo" src="/zhanggui-icon.png" width="30" height="30" alt="" />
-          <span class="brand-name">掌柜智元</span>
+          <span class="brand-name atelier-serif">掌柜智元</span>
         </a>
-        <span class="version-pill">V2.0 工作台</span>
         <button type="button" class="autoplay-btn" :aria-pressed="paused || reduced" @click="toggle">
           <span :class="['autoplay-dot', { 'is-paused': paused || reduced }]" aria-hidden="true"></span>
           <span>{{ reduced ? '手动切换' : paused ? '已暂停' : '自动轮播' }}</span>
@@ -79,15 +78,14 @@ onScopeDispose(() => {
       </header>
 
       <div class="preview-header">
-        <h2 class="preview-headline">一次登录，连接知识溯源、<br />经营问数与商品选型</h2>
+        <h2 class="preview-headline atelier-serif">一次登录，连接知识溯源、<br />经营问数与商品选型</h2>
         <p class="preview-sub">统一只读边界与原文证据引用，让每一次回答、对比与决策都有据可查。</p>
       </div>
 
       <div class="mini-workbench">
         <div class="mini-chrome">
           <div class="mini-chrome-left">
-            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-            <nav class="mini-nav" aria-label="微缩工作台导航">
+            <nav class="mini-nav" aria-label="核心场景切换">
               <button
                 v-for="(scene, index) in scenes"
                 :key="scene.nav"

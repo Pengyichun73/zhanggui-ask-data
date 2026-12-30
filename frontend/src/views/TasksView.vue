@@ -7,6 +7,7 @@ import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
+import MetricRibbon from '../components/ui/MetricRibbon.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import { PAGE_SIZE } from '../services/pagination'
 
@@ -84,38 +85,22 @@ onBeforeUnmount(stopCatalogObservation)
     <div v-if="!runId" class="list-stack">
       <header class="page-heading">
         <div>
-          <span class="task-eyebrow">
-            <Icon name="list-checks" :size="13" />
-            <span>任务与结果回溯</span>
-          </span>
           <h1>任务记录</h1>
           <p>查看当前浏览器已记录的任务与结果，来源以各条记录标识为准。</p>
         </div>
         <span class="task-badge neutral">本地会话记录</span>
       </header>
 
-      <section class="v2-volume-grid" aria-label="任务总量概览">
-        <button type="button" :class="['v2-volume-card', { active: statusTab === 'all' }]" @click="statusTab = 'all'">
-          <span class="vol-label">全部任务</span>
-          <strong>{{ volumeStats.total }}</strong>
-          <span class="vol-sub">当前浏览器已留存</span>
-        </button>
-        <button type="button" :class="['v2-volume-card', { active: statusTab === 'active' }]" @click="statusTab = 'active'">
-          <span class="vol-label">处理中 / 待补充</span>
-          <strong class="is-info">{{ volumeStats.active }}</strong>
-          <span class="vol-sub">排队、运行或等待输入</span>
-        </button>
-        <button type="button" :class="['v2-volume-card', { active: statusTab === 'completed' }]" @click="statusTab = 'completed'">
-          <span class="vol-label">已完成</span>
-          <strong class="is-success">{{ volumeStats.completed }}</strong>
-          <span class="vol-sub">可查看完整结果与依据</span>
-        </button>
-        <button type="button" :class="['v2-volume-card', { active: statusTab === 'attention' }]" @click="statusTab = 'attention'">
-          <span class="vol-label">异常 / 已取消</span>
-          <strong :class="volumeStats.attention > 0 ? 'is-warn' : ''">{{ volumeStats.attention }}</strong>
-          <span class="vol-sub">失败、中断或人工取消</span>
-        </button>
-      </section>
+      <MetricRibbon
+        aria-label="任务总量概览"
+        :items="[
+          { id: 'all', label: '全部任务', value: volumeStats.total, sub: '当前浏览器已留存', active: statusTab === 'all', clickable: true },
+          { id: 'active', label: '处理中 / 待补充', value: volumeStats.active, sub: '排队、运行或等待输入', tone: 'info', active: statusTab === 'active', clickable: true },
+          { id: 'completed', label: '已完成', value: volumeStats.completed, sub: '可查看完整结果与依据', tone: 'success', active: statusTab === 'completed', clickable: true },
+          { id: 'attention', label: '异常 / 已取消', value: volumeStats.attention, sub: '失败、中断或人工取消', tone: volumeStats.attention > 0 ? 'warning' : 'default', active: statusTab === 'attention', clickable: true },
+        ]"
+        @select="id => statusTab = id as 'all' | 'active' | 'completed' | 'attention'"
+      />
 
       <div class="v2-filter-bar">
         <div class="tabs" role="tablist" aria-label="任务类型筛选">

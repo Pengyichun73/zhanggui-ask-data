@@ -146,3 +146,100 @@ h1,
     transform: none;
   }
 }
+
+/* 9. Frameless Editorial Chat Stream & Floating Composer Island */
+.chat-column .answer-card {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 0 18px !important;
+  border-bottom: 1px solid var(--color-border) !important;
+}
+.chat-column .user-bubble {
+  background: var(--color-surface-subtle) !important;
+  color: var(--color-text) !important;
+  border: 1px solid var(--color-border) !important;
+  box-shadow: none !important;
+  border-radius: 16px 16px 4px 16px !important;
+}
+.composer-dock .composer-card {
+  border-radius: 18px !important;
+  background: var(--color-overlay-glass) !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  box-shadow: var(--shadow-floating) !important;
+  border-color: var(--color-border-strong) !important;
+}
+
+/* 10. Museum-Mat Visual Evidence Gallery Frame */
+.vev-canvas-wrap,
+.vev-stage {
+  background: var(--color-surface-subtle) !important;
+  border-radius: 14px !important;
+  padding: 14px !important;
+}
+.vev-canvas-wrap img,
+.vev-stage img {
+  border-radius: 8px;
+  box-shadow: 0 8px 28px -12px rgba(28, 25, 23, 0.24);
+}
+
+/* 11. Minimal Borderless Editorial Page Headers */
+.catalog-hero-header,
+.compare-hero,
+.selection-hero,
+.plan-hero {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--color-border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 8px 2px 18px !important;
+}
+
+/* 12. Pure CSS Edge Scroll Shadows on Horizontal Tables */
+.table-scroll {
+  background:
+    linear-gradient(to right, var(--color-surface) 30%, transparent),
+    linear-gradient(to left, var(--color-surface) 30%, transparent),
+    radial-gradient(farthest-side at 0 50%, rgba(28, 25, 23, 0.08), transparent),
+    radial-gradient(farthest-side at 100% 50%, rgba(28, 25, 23, 0.08), transparent);
+  background-repeat: no-repeat;
+  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+  background-position: 0 0, 100% 0, 0 0, 100% 0;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* 13. Sticky Magazine Gallery on Product Detail (>960px) */
+@media (min-width: 960px) {
+  .detail-hero-v2 > :first-child {
+    position: sticky;
+    top: 80px;
+    align-self: start;
+  }
+}
+
+/* 14. Clean Proposal Diff Highlights */
+.diff-before,
+.val-before {
+  text-decoration: line-through;
+  color: var(--color-text-muted);
+  background: var(--color-surface-subtle);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.diff-after,
+.val-after {
+  color: var(--color-success);
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-weight: 600;
+}
+
+/* 15. Strip Legacy Selection Eyebrow */
+.selection-hero .hero-eyebrow {
+  display: none;
+}

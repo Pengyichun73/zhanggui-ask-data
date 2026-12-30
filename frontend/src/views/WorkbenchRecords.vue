@@ -5,7 +5,7 @@ import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/a
 import { readCatalogAccess } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
-import CountUpNumber from '../components/ui/CountUpNumber.vue'
+import MetricRibbon from '../components/ui/MetricRibbon.vue'
 import SandboxOrdersPanel from '../components/commerce/SandboxOrdersPanel.vue'
 import AdminFulfillmentPanel from '../components/commerce/AdminFulfillmentPanel.vue'
 import Icon from '../components/Icon.vue'
@@ -361,28 +361,15 @@ function restart() {
 
       <template v-else-if="page.data.value">
         <div v-if="kind === 'orders' && orderGroups.length" class="orders-view">
-          <section class="v2-volume-grid" aria-label="当前页订单概览">
-            <div class="v2-volume-card atelier-card">
-              <span class="vol-label">本页订单数</span>
-              <strong><CountUpNumber :value="orderVolume.totalOrders" /></strong>
-              <span class="vol-sub">第 {{ currentPageNumber }} 页汇总</span>
-            </div>
-            <div class="v2-volume-card atelier-card">
-              <span class="vol-label">订单行明细</span>
-              <strong><CountUpNumber :value="orderVolume.totalLines" /></strong>
-              <span class="vol-sub">包含商品条目</span>
-            </div>
-            <div class="v2-volume-card atelier-card">
-              <span class="vol-label">已关联物流</span>
-              <strong class="is-info"><CountUpNumber :value="orderVolume.withLogistics" /></strong>
-              <span class="vol-sub">可展开核对单号</span>
-            </div>
-            <div class="v2-volume-card atelier-card">
-              <span class="vol-label">已签收记录</span>
-              <strong class="is-success"><CountUpNumber :value="orderVolume.signed" /></strong>
-              <span class="vol-sub">以源库签收时间为准</span>
-            </div>
-          </section>
+          <MetricRibbon
+            aria-label="当前页订单概览"
+            :items="[
+              { label: '本页订单数', value: orderVolume.totalOrders, sub: `第 ${currentPageNumber} 页汇总` },
+              { label: '订单行明细', value: orderVolume.totalLines, sub: '包含商品条目' },
+              { label: '已关联物流', value: orderVolume.withLogistics, sub: '可展开核对单号', tone: 'info' },
+              { label: '已签收记录', value: orderVolume.signed, sub: '以源库签收时间为准', tone: 'success' },
+            ]"
+          />
 
           <div class="order-card-list">
             <article

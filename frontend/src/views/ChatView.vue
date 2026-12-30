@@ -277,11 +277,7 @@ watch(
         <template v-if="landing">
           <div class="welcome-head">
             <div>
-              <div class="welcome-eyebrow">
-                <Icon name="layout-dashboard" :size="13" />
-                <span>AI 统一工作台 · 4 合一智能路由</span>
-              </div>
-              <h2>一次提问，协同资料、数据与业务服务</h2>
+              <h2 class="atelier-serif welcome-title">一次提问，协同资料、数据与业务服务</h2>
               <p>无需手动切换模式，自动路由至知识溯源、只读问数或订单服务，所有结果附可核对依据。</p>
             </div>
             <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
@@ -292,19 +288,18 @@ watch(
               v-for="feature in features"
               :key="feature.number"
               type="button"
-              class="feature-card"
+              class="feature-card atelier-card"
               @click="choose(feature.question)"
             >
               <div class="feature-top">
                 <span class="feature-icon"><Icon :name="feature.icon" :size="16" /></span>
                 <span :class="['badge', feature.badgeClass]">{{ feature.tag }}</span>
-                <span class="feature-num">{{ feature.number }}</span>
               </div>
               <strong>{{ feature.title }}</strong>
               <p>{{ feature.description }}</p>
               <span class="feature-example">
                 <span>{{ feature.question }}</span>
-                <span aria-hidden="true">→</span>
+                <span class="feature-arrow" aria-hidden="true">→</span>
               </span>
             </button>
           </div>

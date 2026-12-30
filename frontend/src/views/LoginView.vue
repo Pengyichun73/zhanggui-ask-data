@@ -285,13 +285,6 @@ async function submit() {
 
 <template>
   <main class="login-shell">
-    <div class="login-ambient" aria-hidden="true">
-      <span class="ambient-grid"></span>
-      <span class="ambient-orb ambient-orb-primary"></span>
-      <span class="ambient-orb ambient-orb-secondary"></span>
-      <span class="ambient-beam"></span>
-    </div>
-
     <section class="login-frame" aria-labelledby="login-title">
       <LoginPreview />
 
@@ -326,13 +319,6 @@ async function submit() {
           </div>
 
           <div class="auth-header">
-            <div class="auth-badge-row">
-              <span class="auth-eyebrow">
-                <span class="eyebrow-dot" aria-hidden="true"></span>
-                <span>掌柜智元 · 统一服务入口</span>
-              </span>
-              <span v-if="changing" class="auth-state-pill">首次登录安全加固</span>
-            </div>
             <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
             <p class="auth-desc">
               {{ changing
