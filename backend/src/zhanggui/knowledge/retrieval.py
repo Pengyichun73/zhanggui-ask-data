@@ -6,7 +6,44 @@ from collections import Counter
 from typing import Literal
 
 from zhanggui.knowledge.repository import KnowledgeChunk
-from zhanggui.knowledge.scope import canonical_text, model_codes
+from zhanggui.knowledge.scope import canonical_text, model_codes, model_versions
+
+
+_GENERIC_TITLE_STOPWORDS = frozenset({
+    "datasheet", "manual", "psref", "user", "guide", "official", "web", "pdf",
+    "router", "wireless", "dual", "band", "gigabit", "monitor", "display", "series",
+    "用户手册", "使用指南", "使用说明", "说明书", "规格书", "技术规格", "维护参考手册", "官方",
+})
+_URL_NOISE_RE = re.compile(r"(?:www\.\S+|https?://\S+)", re.IGNORECASE)
+_COPYRIGHT_NOISE_RE = re.compile(r"(?:copyright\s*©?\s*\d{4}.*|all rights reserved\.?)", re.IGNORECASE)
+
+
+def entity_tokens_from_titles(titles: list[str] | tuple[str, ...]) -> set[str]:
+    """Extract normalized brand/model/title boilerplate tokens so retrieval doesn't match bare product labels."""
+    tokens: set[str] = set()
+    for raw in titles:
+        if not raw:
+            continue
+        text = canonical_text(str(raw))
+        tokens.update(model_codes(text))
+        tokens.update(model_versions(text).keys())
+        for tok in re.findall(r"[a-z0-9]{2,24}|[\u3400-\u9fff]{2,8}", text):
+            if tok in _GENERIC_TITLE_STOPWORDS:
+                tokens.add(tok)
+            elif len(tok) <= 12 and not any(ch.isdigit() for ch in tok) and re.fullmatch(r"[a-z]+", tok):
+                tokens.add(tok)
+    return {t for t in tokens if len(t) >= 2}
+
+
+def is_low_info_label_chunk(content: str, entity_tokens: set[str] | None = None) -> bool:
+    """Return True when chunk content is mostly just product name / URL / copyright / page numbers."""
+    text = _URL_NOISE_RE.sub(" ", content or "")
+    text = _COPYRIGHT_NOISE_RE.sub(" ", text)
+    if entity_tokens:
+        for tok in sorted(entity_tokens, key=len, reverse=True):
+            text = re.sub(re.escape(tok), " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\d\s\-_/\\|.,;:!?()\[\]{}·•©®™\"'“”‘’、，。；：！？]+", "", text)
+    return len(text) < 35
 
 
 _TECHNICAL_QUERY_TERMS = (
@@ -18,6 +55,8 @@ _TECHNICAL_QUERY_TERMS = (
     (r"对比度", "Contrast"),
     (r"待机|休眠|电源指示灯|琥珀|无画面|黑屏", "Standby Suspend Power Indicator Amber Blank Power Management"),
     (r"无线网络|Wi[- ]?Fi|wifi", "Wi-Fi Wireless Network"),
+    (r"WAN|LAN|网口|以太网口|网线口", "Interface WAN LAN Port Ethernet"),
+    (r"速率|带宽|传输速率|千兆", "Mbps Gbps Data rate Speed Gigabit"),
 )
 
 
@@ -52,7 +91,7 @@ _NUMERIC_UNIT_RE = re.compile(
     re.IGNORECASE,
 )
 _SCENARIO_NATURAL_RE = re.compile(
-    r"适合|场景|用途|推荐|建议|怎么|如何|排查|为什么|注意|保养|使用|办公|居家|游戏|护眼|稳定|入门|对比|区别|优缺点|体验|噪音|发热|便携"
+    r"适合|场景|用途|推荐|建议|怎么|如何|排查|为什么|注意|保养|使用|办公|居家|游戏|护眼|稳定|入门|对比|区别|优缺点|体验|噪音|发热|便携|能做什么|有什么功能|主要功能|干什么用|支持哪些|具备哪些|特性|特点|亮点|卖点|健康监测|功能介绍"
 )
 
 
@@ -186,11 +225,22 @@ def interleave_evidence(rankings: list[list[KnowledgeChunk]], limit: int) -> lis
     return list(selected.values())
 
 
-def lexical_rank(query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
-    terms = lexical_terms(query)
-    if not terms or not chunks:
+def lexical_rank(query: str, chunks: list[KnowledgeChunk], *, exclude_terms: set[str] | None = None) -> list[KnowledgeChunk]:
+    raw_terms = lexical_terms(query)
+    if not raw_terms or not chunks:
         return []
-    texts = [canonical_text("\n".join((chunk.title, chunk.parent_title, chunk.content))) for chunk in chunks]
+    excl = {canonical_text(t) for t in (exclude_terms or set()) if t}
+    terms = [t for t in raw_terms if canonical_text(t) not in excl] or raw_terms
+
+    def _chunk_text(chunk: KnowledgeChunk) -> str:
+        if not excl:
+            return canonical_text("\n".join((chunk.title, chunk.parent_title, chunk.content)))
+        parent = canonical_text(chunk.parent_title or "")
+        for tok in excl:
+            parent = parent.replace(tok, " ")
+        return canonical_text("\n".join((parent.strip(), chunk.content)))
+
+    texts = [_chunk_text(chunk) for chunk in chunks]
     frequencies = [{term: text.count(term) for term in terms} for text in texts]
     document_frequency = Counter(term for counts in frequencies for term, count in counts.items() if count)
     average_length = sum(len(text) for text in texts) / len(texts)
@@ -202,6 +252,8 @@ def lexical_rank(query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChun
                 inverse = math.log(1 + (len(chunks) - document_frequency[term] + 0.5) / (document_frequency[term] + 0.5))
                 score += inverse * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * len(texts[index]) / max(1, average_length)))
         if score > 0:
+            if excl and is_low_info_label_chunk(chunk.content, excl):
+                score *= 0.15
             ranked.append((score, chunk))
     ranked.sort(key=lambda pair: -pair[0])
     return [chunk for _, chunk in ranked]

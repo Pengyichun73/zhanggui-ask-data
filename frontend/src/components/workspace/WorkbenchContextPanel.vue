@@ -17,6 +17,7 @@ type InspectorTab = 'evidence' | 'docs' | 'mcp' | 'context'
 
 const props = defineProps<{
   selectedCitation?: Citation
+  selectedCitationQuery?: string
   sessionCitations: Citation[]
   tokenBudget: SessionTokenBudget
 }>()
@@ -261,7 +262,7 @@ onBeforeUnmount(() => {
           <h3 class="focus-evidence-title">{{ activeCitation.title }}</h3>
           <p v-if="activeCitation.section" class="focus-evidence-section">{{ activeCitation.section }}</p>
 
-          <VisualEvidenceViewer :key="citationKey(activeCitation)" :citation="activeCitation" />
+          <VisualEvidenceViewer :key="citationKey(activeCitation)" :citation="activeCitation" :query="selectedCitationQuery" />
 
           <div v-if="activeCitation.rerankScore !== undefined" class="score-bar-wrap">
             <div class="score-bar-label">

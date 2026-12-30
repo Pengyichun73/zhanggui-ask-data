@@ -4,7 +4,7 @@ import type { Citation } from '../../types'
 import { isArchivedDocumentId, knowledgeClient, type CitationVisualPreview } from '../../services/knowledge'
 import Icon from '../Icon.vue'
 
-const props = defineProps<{ citation: Citation }>()
+const props = defineProps<{ citation: Citation; query?: string }>()
 
 const currentPage = ref(props.citation.pageStart || 1)
 const preview = ref<CitationVisualPreview | null>(null)
@@ -27,8 +27,8 @@ let activeAbort: AbortController | undefined
 const previewCache = new Map<string, CitationVisualPreview>()
 const CACHE_MAX = 40
 
-function cacheKey(docId: string, revId: string | undefined, page: number, excerpt: string) {
-  return `${docId}:${revId ?? ''}:${page}:${excerpt.slice(0, 64)}`
+function cacheKey(docId: string, revId: string | undefined, page: number, pageEnd: number | undefined, autoLocate: boolean, query: string, excerpt: string) {
+  return `${docId}:${revId ?? ''}:${page}:${pageEnd ?? ''}:${autoLocate ? 1 : 0}:${query.slice(0, 32)}:${excerpt.slice(0, 64)}`
 }
 
 function isCacheFresh(item: CitationVisualPreview): boolean {
@@ -37,7 +37,7 @@ function isCacheFresh(item: CitationVisualPreview): boolean {
   return Number.isFinite(expiresMs) && expiresMs - Date.now() > 30_000
 }
 
-async function fetchPreview(page: number) {
+async function fetchPreview(page: number, autoLocate = true) {
   const docId = props.citation.documentId
   imgFailed.value = false
   if (!isArchivedDocumentId(docId)) {
@@ -56,7 +56,7 @@ async function fetchPreview(page: number) {
     return
   }
 
-  const key = cacheKey(docId, props.citation.revisionId, page, props.citation.text || '')
+  const key = cacheKey(docId, props.citation.revisionId, page, props.citation.pageEnd, autoLocate, props.query || '', props.citation.text || '')
   const cached = previewCache.get(key)
   if (cached && isCacheFresh(cached)) {
     preview.value = cached
@@ -74,6 +74,10 @@ async function fetchPreview(page: number) {
         revision_id: props.citation.revisionId ?? null,
         run_id: props.citation.originRunId ?? null,
         page,
+        page_end: props.citation.pageEnd ?? null,
+        auto_locate: autoLocate,
+        query: props.query || null,
+        document_title: props.citation.title || null,
         excerpt: props.citation.text || null,
         citation_id: props.citation.id || null,
       },
@@ -106,10 +110,10 @@ async function fetchPreview(page: number) {
 }
 
 watch(
-  () => [props.citation.documentId, props.citation.revisionId, props.citation.pageStart, props.citation.id] as const,
+  () => [props.citation.documentId, props.citation.revisionId, props.citation.pageStart, props.citation.pageEnd, props.citation.id] as const,
   () => {
     currentPage.value = props.citation.pageStart || 1
-    void fetchPreview(currentPage.value)
+    void fetchPreview(currentPage.value, true)
   },
   { immediate: true },
 )
@@ -152,7 +156,7 @@ function goPage(next: number) {
   if (clamped === currentPage.value) return
   currentPage.value = clamped
   resetView()
-  void fetchPreview(clamped)
+  void fetchPreview(clamped, false)
 }
 
 function resetView() {

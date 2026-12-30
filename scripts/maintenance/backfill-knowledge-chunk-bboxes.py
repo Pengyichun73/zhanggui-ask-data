@@ -25,7 +25,9 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Inspect only without writing")
     parser.add_argument("--limit", type=int, default=0, help="Max revisions to process (0 = all)")
     parser.add_argument("--force", action="store_true", help="Recompute even if bboxes already exist")
+    parser.add_argument("--doc-ids", type=str, default="", help="Comma-separated doc IDs or prefixes to backfill")
     args = parser.parse_args()
+    id_filters = [x.strip().lower() for x in args.doc_ids.split(",") if x.strip()]
 
     settings = load_settings()
     artifacts_dir = Path(settings.knowledge_artifacts_dir)
@@ -54,6 +56,8 @@ def main() -> int:
             continue
         doc_id, rev_id, _ = parts
         if len(doc_id) != 64 or len(rev_id) != 64:
+            continue
+        if id_filters and not any(doc_id.lower().startswith(pref) for pref in id_filters):
             continue
         report["scanned"] += 1
 

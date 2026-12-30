@@ -37,6 +37,10 @@ class CitationPreviewRequest(BaseModel):
     revision_id: str | None = Field(default=None, max_length=64)
     run_id: str | None = Field(default=None, max_length=128)
     page: int = Field(default=1, ge=1)
+    page_end: int | None = Field(default=None, ge=1)
+    auto_locate: bool = Field(default=True)
+    query: str | None = Field(default=None, max_length=500)
+    document_title: str | None = Field(default=None, max_length=256)
     excerpt: str | None = Field(default=None, max_length=2000)
     citation_id: str | None = Field(default=None, max_length=128)
 
@@ -74,25 +78,112 @@ def verify_knowledge_page_signature(
         raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "预览签名校验失败。", 403)
 
 
-def _candidate_needles(excerpt: str, max_needles: int = 8) -> list[str]:
+_COVER_SPEC_RE = re.compile(r"\d+\s*(?:Mbps|Gbps|GHz|MHz|dBi|mm|Wh|mAh|V|A|W|Hz|端口|网口|WAN|LAN)\b", re.IGNORECASE)
+_COVER_KV_RE = re.compile(r"[:：]\s*\S")
+_URL_PREFIX_RE = re.compile(r"^(?:www\.|https?://)", re.IGNORECASE)
+_COPYRIGHT_RE = re.compile(r"(?:copyright\s*©?\s*\d{4}|all rights reserved)", re.IGNORECASE)
+_SPEC_TOKEN_RE = re.compile(
+    r"(?:\d+\s*[\*×x]\s*\d+(?:/\d+)*\s*(?:Mbps|Gbps|dBi|mm|cm)?|\b\d+(?:/\d+)+\s*(?:Mbps|Gbps)\b|\b(?:WAN|LAN)\s*ports?\b|\bIEEE\s*802\.\d+[a-z0-9/]*\b|\b\d+(?:\.\d+)?\s*(?:~|-|–)\s*\d+(?:\.\d+)?\s*(?:VAC|VDC|V|A|W|Hz|°C|dBi|cd/m²?|nit|Wh|mAh)\b)",
+    re.IGNORECASE,
+)
+
+
+def _extract_entity_tokens(document_title: str | None, query: str | None = None) -> set[str]:
+    from zhanggui.knowledge.retrieval import entity_tokens_from_titles
+
+    return entity_tokens_from_titles([t for t in (document_title, query) if t])
+
+
+def _is_pure_label_text(text: str, entity_tokens: set[str] | None = None) -> bool:
+    cleaned = re.sub(r"(?:www\.\S+|https?://\S+)", " ", text or "", flags=re.IGNORECASE)
+    cleaned = _COPYRIGHT_RE.sub(" ", cleaned)
+    if entity_tokens:
+        for tok in sorted(entity_tokens, key=len, reverse=True):
+            cleaned = re.sub(re.escape(tok), " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[\d\s\-_/\\|.,;:!?()\[\]{}·•©®™\"'“”‘’、，。；：！？]+", "", cleaned)
+    return len(cleaned) < 4
+
+
+def _is_margin_boilerplate_box(box: list[float], text: str, entity_tokens: set[str] | None = None) -> bool:
+    is_top_or_bottom = box[3] < 0.08 or box[1] > 0.91
+    if not is_top_or_bottom:
+        return False
+    return (
+        _is_pure_label_text(text, entity_tokens)
+        or bool(_URL_PREFIX_RE.search(text or ""))
+        or bool(_COPYRIGHT_RE.search(text or ""))
+    )
+
+
+def _is_cover_promo_page_text(text: str, page_number: int, total_pages: int) -> bool:
+    if total_pages <= 1 or page_number != 1:
+        return False
+    compact = re.sub(r"\s+", "", text or "")
+    if len(compact) >= 160:
+        return False
+    if _COVER_SPEC_RE.search(text or "") or _COVER_KV_RE.search(text or ""):
+        return False
+    return True
+
+
+def _candidate_needles(
+    excerpt: str,
+    *,
+    query: str | None = None,
+    entity_tokens: set[str] | None = None,
+    max_needles: int = 12,
+) -> list[tuple[str, str]]:
+    """Return prioritized (needle, match_strategy) pairs excluding bare product-label boilerplate."""
     if not excerpt:
         return []
+    query_tokens: set[str] = set()
+    if query:
+        for tok in re.findall(r"[A-Za-z0-9]{2,}|[\u3400-\u9fff]{2,}", query.casefold()):
+            if not entity_tokens or tok not in entity_tokens:
+                query_tokens.add(tok)
+
     raw_parts = _SPLIT_RE.split(excerpt)
-    needles: list[str] = []
+    scored_exact: list[tuple[tuple[int, int, int], str]] = []
     seen: set[str] = set()
     for part in raw_parts:
         clean = " ".join(part.strip().split())
         if len(clean) < 6:
             continue
-        candidates = [clean[:36], clean[:20], clean[:12]] if len(clean) > 36 else [clean]
+        stripped = re.sub(r"^(?:www\.\S+|https?://\S+)\s+", "", clean, flags=re.IGNORECASE).strip()
+        base = stripped if stripped else clean
+        candidates = [base[:36], base[:22], base[:14]] if len(base) > 36 else [base]
         for item in candidates:
             item = item.strip()
-            if len(item) >= 6 and item not in seen:
-                seen.add(item)
-                needles.append(item)
-                if len(needles) >= max_needles:
-                    return needles
-    return needles
+            if len(item) < 6 or item in seen:
+                continue
+            if _is_pure_label_text(item, entity_tokens):
+                continue
+            seen.add(item)
+            item_cf = item.casefold()
+            overlap = sum(1 for qt in query_tokens if qt in item_cf)
+            has_spec = 1 if _COVER_SPEC_RE.search(item) or _SPEC_TOKEN_RE.search(item) else 0
+            scored_exact.append(((overlap, has_spec, 1 if len(item) >= 12 else 0), item))
+
+    scored_exact.sort(key=lambda pair: pair[0], reverse=True)
+    needles: list[tuple[str, str]] = [(item, "dynamic_exact") for _, item in scored_exact[:max_needles]]
+
+    for tok_match in _SPEC_TOKEN_RE.findall(excerpt):
+        tok = tok_match.strip()
+        if len(tok) >= 4 and tok not in seen and not _is_pure_label_text(tok, entity_tokens):
+            seen.add(tok)
+            needles.append((tok, "dynamic_spec_token"))
+
+    if scored_exact:
+        top_clause = scored_exact[0][1]
+        if len(top_clause) >= 12:
+            for start in range(0, max(1, len(top_clause) - 9), 5):
+                win = top_clause[start:start + 10].strip()
+                if len(win) >= 8 and win not in seen and not _is_pure_label_text(win, entity_tokens):
+                    seen.add(win)
+                    needles.append((win, "dynamic_fuzzy"))
+                if len(needles) >= max_needles + 6:
+                    break
+    return needles[:max_needles + 6]
 
 
 def _merge_nearby_boxes(boxes: list[list[float]], y_gap: float = 0.022) -> list[list[float]]:
@@ -123,24 +214,34 @@ def _clamp_box(x1: float, y1: float, x2: float, y2: float, pad: float = 0.004) -
     ]
 
 
-def _search_page_bboxes(page: Any, page_number: int, excerpt: str, max_boxes: int = 4) -> list[dict[str, Any]]:
-    needles = _candidate_needles(excerpt)
+def _search_page_bboxes(
+    page: Any,
+    page_number: int,
+    excerpt: str,
+    *,
+    query: str | None = None,
+    entity_tokens: set[str] | None = None,
+    max_boxes: int = 4,
+) -> tuple[list[dict[str, Any]], str]:
+    needles = _candidate_needles(excerpt, query=query, entity_tokens=entity_tokens)
     if not needles:
-        return []
+        return [], "none"
     page_w, page_h = page.get_size()
     if page_w <= 0 or page_h <= 0:
-        return []
+        return [], "none"
     textpage = page.get_textpage()
     raw_boxes: list[list[float]] = []
     matched_text = ""
+    matched_strategy = "none"
     try:
-        for needle in needles:
+        for needle, strategy in needles:
             searcher = textpage.search(needle, match_case=False)
             hit = searcher.get_next()
             if hit is None:
                 continue
             char_idx, char_count = hit
             rect_count = textpage.count_rects(char_idx, char_count)
+            candidate_boxes: list[list[float]] = []
             for i in range(min(rect_count, 8)):
                 left, bottom, right, top = textpage.get_rect(i)
                 x1 = left / page_w
@@ -148,17 +249,23 @@ def _search_page_bboxes(page: Any, page_number: int, excerpt: str, max_boxes: in
                 x2 = right / page_w
                 y2 = (page_h - bottom) / page_h
                 if x2 > x1 and y2 > y1:
-                    raw_boxes.append(_clamp_box(x1, y1, x2, y2))
-            if raw_boxes:
+                    box = _clamp_box(x1, y1, x2, y2)
+                    if not _is_margin_boilerplate_box(box, needle, entity_tokens):
+                        candidate_boxes.append(box)
+            if candidate_boxes:
+                raw_boxes = candidate_boxes
                 matched_text = needle
+                matched_strategy = strategy
                 break
     finally:
         textpage.close()
     merged = _merge_nearby_boxes(raw_boxes)[:max_boxes]
+    if not merged:
+        return [], "none"
     return [
         {"page": page_number, "bbox": box, "text": matched_text, "kind": "text_block", "confidence": 0.9}
         for box in merged
-    ]
+    ], matched_strategy
 
 
 def extract_page_text_bboxes(
@@ -166,24 +273,108 @@ def extract_page_text_bboxes(
     page_number: int,
     excerpt: str,
     max_boxes: int = 4,
-) -> tuple[dict[str, int] | None, list[dict[str, Any]], int]:
+    *,
+    query: str | None = None,
+    entity_tokens: set[str] | None = None,
+) -> tuple[dict[str, int] | None, list[dict[str, Any]], int, str]:
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(str(pdf_path))
     try:
         total_pages = len(pdf)
         if not 1 <= page_number <= total_pages:
-            return None, [], total_pages
+            return None, [], total_pages, "none"
         page = pdf[page_number - 1]
         pw, ph = page.get_size()
         dims = {"width": int(round(pw)), "height": int(round(ph))}
-        highlights = _search_page_bboxes(page, page_number, excerpt, max_boxes=max_boxes)
-        return dims, highlights, total_pages
+        highlights, strategy = _search_page_bboxes(
+            page, page_number, excerpt, query=query, entity_tokens=entity_tokens, max_boxes=max_boxes
+        )
+        return dims, highlights, total_pages, strategy
     finally:
         pdf.close()
 
 
-def enrich_chunks_with_bboxes(pdf_path: Path, chunks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+def locate_best_evidence_page(
+    pdf_path: Path,
+    page_start: int,
+    page_end: int | None,
+    excerpt: str,
+    *,
+    auto_locate: bool = True,
+    max_boxes: int = 4,
+    query: str | None = None,
+    entity_tokens: set[str] | None = None,
+) -> tuple[int, dict[str, int] | None, list[dict[str, Any]], int, str]:
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument(str(pdf_path))
+    try:
+        total_pages = len(pdf)
+        if total_pages <= 0:
+            return max(1, page_start), None, [], 0, "none"
+        start_p = max(1, min(page_start, total_pages))
+        if not auto_locate:
+            page = pdf[start_p - 1]
+            pw, ph = page.get_size()
+            dims = {"width": int(round(pw)), "height": int(round(ph))}
+            highlights, strategy = _search_page_bboxes(
+                page, start_p, excerpt, query=query, entity_tokens=entity_tokens, max_boxes=max_boxes
+            )
+            return start_p, dims, highlights, total_pages, strategy
+
+        end_p = min(total_pages, max(page_end or start_p, start_p), start_p + 4)
+        if start_p == 1 and total_pages > 1:
+            tp1 = pdf[0].get_textpage()
+            try:
+                p1_text = tp1.get_text_range() or ""
+            finally:
+                tp1.close()
+            if _is_cover_promo_page_text(p1_text, 1, total_pages):
+                end_p = max(end_p, min(total_pages, 3))
+
+        best_score: tuple[int, int, int, int, int] | None = None
+        best_result: tuple[int, dict[str, int] | None, list[dict[str, Any]], int, str] = (
+            start_p, None, [], total_pages, "none"
+        )
+        for p in range(start_p, end_p + 1):
+            page = pdf[p - 1]
+            pw, ph = page.get_size()
+            dims = {"width": int(round(pw)), "height": int(round(ph))}
+            tp = page.get_textpage()
+            try:
+                page_text = tp.get_text_range() or ""
+            finally:
+                tp.close()
+            is_cover = _is_cover_promo_page_text(page_text, p, total_pages)
+            boxes, strategy = _search_page_bboxes(
+                page, p, excerpt, query=query, entity_tokens=entity_tokens, max_boxes=max_boxes
+            )
+            has_substantive_box = any(
+                not _is_pure_label_text(str(b.get("text") or ""), entity_tokens)
+                for b in boxes
+            )
+            score = (
+                int(not is_cover and has_substantive_box),
+                int(not is_cover and bool(boxes)),
+                int(not is_cover),
+                len(boxes),
+                -p,
+            )
+            if best_score is None or score > best_score:
+                best_score = score
+                best_result = (p, dims, boxes, total_pages, strategy)
+        return best_result
+    finally:
+        pdf.close()
+
+
+def enrich_chunks_with_bboxes(
+    pdf_path: Path,
+    chunks: list[dict[str, Any]],
+    *,
+    entity_tokens: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
     import pypdfium2 as pdfium
 
     hits = 0
@@ -201,7 +392,9 @@ def enrich_chunks_with_bboxes(pdf_path: Path, chunks: list[dict[str, Any]]) -> t
             page = pdf[p - 1]
             for chunk in page_chunks:
                 try:
-                    found = _search_page_bboxes(page, p, str(chunk.get("content") or ""), max_boxes=2)
+                    found, _ = _search_page_bboxes(
+                        page, p, str(chunk.get("content") or ""), entity_tokens=entity_tokens, max_boxes=2
+                    )
                     if found:
                         chunk["bboxes"] = [
                             {"page": item["page"], "bbox": item["bbox"], "kind": item["kind"]}
@@ -333,6 +526,36 @@ async def _is_authorized_for_preview(
     return False, None
 
 
+async def _resolve_minio_figure_page(
+    session_factory: Any,
+    document_id: str,
+    requested_page: int,
+) -> tuple[Any | None, int | None]:
+    if session_factory is None:
+        return None, None
+    from zhanggui.knowledge.ingestion.models import KnowledgeFigureAsset
+
+    async with session_factory() as session:
+        assets = list(
+            await session.scalars(
+                select(KnowledgeFigureAsset)
+                .where(
+                    KnowledgeFigureAsset.document_id == document_id,
+                    KnowledgeFigureAsset.status == "active",
+                )
+                .order_by(KnowledgeFigureAsset.page_number, KnowledgeFigureAsset.figure_index)
+            )
+        )
+    if not assets:
+        return None, None
+    max_page = max(int(a.page_number or 1) for a in assets)
+    exact = next((a for a in assets if int(a.page_number or 0) == requested_page), None)
+    if exact is not None:
+        return exact, max_page
+    closest = min(assets, key=lambda a: abs(int(a.page_number or 1) - requested_page))
+    return closest, max_page
+
+
 async def build_citation_preview(
     request: Any,
     owner_id: str,
@@ -351,6 +574,8 @@ async def build_citation_preview(
             "page_dimensions": None,
             "highlights": [],
             "fallback_reason": "UNARCHIVED_REFERENCE",
+            "page_source": "none",
+            "match_strategy": "none",
         }
 
     state = request.app.state
@@ -370,26 +595,77 @@ async def build_citation_preview(
             "page_dimensions": None,
             "highlights": [],
             "fallback_reason": "ORIGINAL_NOT_ACCESSIBLE",
+            "page_source": "none",
+            "match_strategy": "none",
         }
 
     pdf_path = await resolve_pdf_file(settings, state.session_factory, document_id)
     if pdf_path is None:
+        fig_asset, fig_max_page = await _resolve_minio_figure_page(state.session_factory, document_id, payload.page)
+        if fig_asset is None:
+            return {
+                "document_id": document_id,
+                "revision_id": effective_rev,
+                "page": payload.page,
+                "page_count": None,
+                "preview_mode": "excerpt_only",
+                "signed_page_url": None,
+                "expires_at": None,
+                "page_dimensions": None,
+                "highlights": [],
+                "fallback_reason": "PDF_NOT_AVAILABLE",
+                "page_source": "none",
+                "match_strategy": "none",
+            }
+        fig_page = int(fig_asset.page_number or payload.page)
+        fig_highlights: list[dict[str, Any]] = []
+        if state.session_factory is not None:
+            async with state.session_factory() as session:
+                anchors = list(
+                    await session.scalars(
+                        select(SpecEvidenceAnchor).where(
+                            SpecEvidenceAnchor.document_sha256 == document_id,
+                            SpecEvidenceAnchor.page_number == fig_page,
+                            SpecEvidenceAnchor.anchor_mode == "bbox",
+                        ).limit(8)
+                    )
+                )
+            for a in anchors:
+                if a.bbox_x1 is None or a.bbox_y1 is None or a.bbox_x2 is None or a.bbox_y2 is None:
+                    continue
+                fig_highlights.append({
+                    "page": a.page_number,
+                    "bbox": [float(a.bbox_x1), float(a.bbox_y1), float(a.bbox_x2), float(a.bbox_y2)],
+                    "text": a.matched_text or "",
+                    "kind": "anchor",
+                    "confidence": float(a.confidence) if a.confidence is not None else 0.9,
+                })
+        expires = int(time.time()) + _TICKET_TTL_SECONDS
+        run_id_val = payload.run_id or ""
+        sig = knowledge_page_signature(settings, document_id, effective_rev, fig_page, owner_id, run_id_val, expires)
+        qs = urlencode({"rev": effective_rev, "run_id": run_id_val, "expires": expires, "sig": sig})
+        signed_url = f"/api/v1/knowledge/evidence-pages/{document_id}/{fig_page}/content?{qs}"
+        dims = {"width": int(fig_asset.width), "height": int(fig_asset.height)} if fig_asset.width and fig_asset.height else None
         return {
             "document_id": document_id,
             "revision_id": effective_rev,
-            "page": payload.page,
-            "page_count": None,
-            "preview_mode": "excerpt_only",
-            "signed_page_url": None,
-            "expires_at": None,
-            "page_dimensions": None,
-            "highlights": [],
-            "fallback_reason": "PDF_NOT_AVAILABLE",
+            "page": fig_page,
+            "page_count": fig_max_page,
+            "preview_mode": "bbox" if fig_highlights else "page_image",
+            "signed_page_url": signed_url,
+            "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
+            "page_dimensions": dims,
+            "highlights": fig_highlights,
+            "fallback_reason": None if fig_highlights else "BBOX_UNAVAILABLE",
+            "page_source": "minio_figure",
+            "match_strategy": "spec_anchor" if fig_highlights else "figure_page",
         }
 
     highlights: list[dict[str, Any]] = []
     dims: dict[str, int] | None = None
     total_pages: int | None = None
+    match_strategy = "none"
+    entity_tokens = _extract_entity_tokens(payload.document_title, payload.query)
 
     # 1. Check precomputed bboxes in chunks.json
     if _HEX64.match(effective_rev) and payload.citation_id:
@@ -401,6 +677,7 @@ async def build_citation_preview(
                     page_boxes = [b for b in ch["bboxes"] if isinstance(b, dict) and int(b.get("page") or 0) == payload.page]
                     if page_boxes:
                         highlights = page_boxes[:4]
+                        match_strategy = "precomputed_chunk"
                         break
 
     # 2. Check existing SpecEvidenceAnchor records
@@ -430,25 +707,61 @@ async def build_citation_preview(
                 })
                 if len(highlights) >= 4:
                     break
+        if highlights:
+            match_strategy = "spec_anchor"
 
-    # 3. Dynamic PyPDFium2 text search fallback (cached in app.state.cache)
+    # 3. Dynamic PyPDFium2 text search & smart cover-skipping locator (cached in app.state.cache)
     excerpt_text = (payload.excerpt or "").strip()
+    query_text = (payload.query or "").strip()
     cache = getattr(state, "cache", None)
-    excerpt_sig = hashlib.sha1(excerpt_text.encode("utf-8")).hexdigest()[:12] if excerpt_text else "none"
+    excerpt_sig = hashlib.sha1(f"{query_text}|{excerpt_text}".encode("utf-8")).hexdigest()[:12] if (excerpt_text or query_text) else "none"
+    resolved_page = payload.page
+    should_auto_locate = bool(payload.auto_locate) and (
+        bool(payload.page_end and payload.page_end > payload.page) or payload.page == 1
+    )
 
     async def _compute_page_locate():
-        return await blocking_io(extract_page_text_bboxes, pdf_path, payload.page, excerpt_text, 4)
+        if should_auto_locate:
+            return await blocking_io(
+                locate_best_evidence_page,
+                pdf_path,
+                payload.page,
+                payload.page_end,
+                excerpt_text,
+                auto_locate=True,
+                max_boxes=4,
+                query=query_text or None,
+                entity_tokens=entity_tokens,
+            )
+        d, b, tp, st = await blocking_io(
+            extract_page_text_bboxes,
+            pdf_path,
+            payload.page,
+            excerpt_text,
+            4,
+            query=query_text or None,
+            entity_tokens=entity_tokens,
+        )
+        return payload.page, d, b, tp, st
 
-    if not highlights or total_pages is None:
+    if should_auto_locate or not highlights or total_pages is None:
+        cache_key = (
+            f"kb:bbox:v3:{document_id}:{effective_rev}:{payload.page}:{payload.page_end or 0}:{int(should_auto_locate)}:{excerpt_sig}"
+        )
         if cache is not None:
-            located = await cache.get_or_set(f"kb:bbox:{document_id}:{effective_rev}:{payload.page}:{excerpt_sig}", 600, _compute_page_locate)
+            located = await cache.get_or_set(cache_key, 600, _compute_page_locate)
         else:
             located = await _compute_page_locate()
-        dims, dynamic_boxes, total_pages = located
-        if not highlights and dynamic_boxes:
+        loc_page, dims, dynamic_boxes, total_pages, dyn_strategy = located
+        if should_auto_locate and loc_page != payload.page:
+            resolved_page = loc_page
             highlights = dynamic_boxes
+            match_strategy = dyn_strategy
+        elif not highlights and dynamic_boxes:
+            highlights = dynamic_boxes
+            match_strategy = dyn_strategy
 
-    safe_page = min(payload.page, max(1, total_pages or payload.page))
+    safe_page = min(resolved_page, max(1, total_pages or resolved_page))
     expires = int(time.time()) + _TICKET_TTL_SECONDS
     run_id_val = payload.run_id or ""
     sig = knowledge_page_signature(settings, document_id, effective_rev, safe_page, owner_id, run_id_val, expires)
@@ -466,6 +779,8 @@ async def build_citation_preview(
         "page_dimensions": dims,
         "highlights": highlights,
         "fallback_reason": None if highlights else "BBOX_UNAVAILABLE",
+        "page_source": "pdf_render",
+        "match_strategy": match_strategy,
     }
 
 
@@ -487,7 +802,15 @@ async def read_knowledge_page_content(
         raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "当前账号无权读取该原件页图。", 403)
     pdf_path = await resolve_pdf_file(settings, state.session_factory, document_id)
     if pdf_path is None:
-        raise PlatformError("ORIGINAL_UNAVAILABLE", "原件 PDF 当前不可用。", 404)
+        fig_asset, _ = await _resolve_minio_figure_page(state.session_factory, document_id, page)
+        if fig_asset is None:
+            raise PlatformError("ORIGINAL_UNAVAILABLE", "原件 PDF 当前不可用。", 404)
+        from zhanggui.knowledge.figures import read_asset
+
+        async with asyncio.timeout(15):
+            async with state.original_gate:
+                data = await blocking_io(read_asset, settings, fig_asset)
+        return data, {**ORIGINAL_HEADERS, "Content-Type": fig_asset.mime_type or "image/png"}
     async with asyncio.timeout(15):
         async with state.original_gate:
             data, _ = await blocking_io(render_pdf_page_webp, settings, pdf_path, document_id, rev, page)

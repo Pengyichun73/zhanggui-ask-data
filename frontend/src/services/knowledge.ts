@@ -220,6 +220,8 @@ export interface CitationVisualPreview {
   page_dimensions: { width: number; height: number } | null
   highlights: CitationVisualHighlight[]
   fallback_reason: string | null
+  page_source?: 'pdf_render' | 'minio_figure' | 'none'
+  match_strategy?: string
 }
 
 export class KnowledgeClient {
@@ -241,6 +243,10 @@ export class KnowledgeClient {
       revision_id?: string | null
       run_id?: string | null
       page?: number
+      page_end?: number | null
+      auto_locate?: boolean
+      query?: string | null
+      document_title?: string | null
       excerpt?: string | null
       citation_id?: string | null
     },

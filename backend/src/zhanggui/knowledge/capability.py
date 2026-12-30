@@ -20,7 +20,7 @@ from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.nli_verifier import verify_answer_nli
 from zhanggui.knowledge.repository import KnowledgeChunk, KnowledgeVectorStore
-from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, classify_retrieval_query, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
+from zhanggui.knowledge.retrieval import bounded_candidates, budgeted_windows, chunk_key, classify_retrieval_query, entity_tokens_from_titles, expand_technical_query, fuse_candidate_union, interleave_evidence, lexical_rank, prefer_goal_evidence, section_context, sparse_weight_multiplier, technical_query_terms
 from zhanggui.knowledge.scope import ScopeResolution, evidence_in_scope, evidence_targets_in_scope, requires_item_scope_clarification, resolve_scope, retrieval_goals, scoped_catalog, semantic_query
 from zhanggui.knowledge.governance import relation_fields, validate_relations
 from zhanggui.knowledge.media_resolver import media_patch
@@ -315,6 +315,10 @@ class KnowledgeExecutor:
                         "missing_facts": summary["missing_facts"],
                         "evidence_conflicts": summary["conflicts"]}
             task_guidance += "\n" + assessment.guidance()
+        scope_entities = entity_tokens_from_titles(
+            [document["title"] for document in scope.documents]
+            + [document.get("model_code", "") for document in scope.documents]
+        ) if scope.status == "specific" else set()
         answer_blocks, fallback = await self.answer_blocks(
             answer_query,
             selected,
@@ -322,6 +326,7 @@ class KnowledgeExecutor:
             guard=validate_publication if versioned_scope else None,
             task_guidance=task_guidance,
             assessment=assessment,
+            entity_tokens=scope_entities,
         )
         await validate_publication()
         blocks = stable_blocks("knowledge", answer_blocks)
@@ -334,7 +339,7 @@ class KnowledgeExecutor:
         await publish_progress({"step_id": "knowledge_fallback" if fallback else "knowledge_answer", "step": "核对资料摘录" if fallback else "依据资料生成答复", "status": "success"})
         evidence_fields: dict[str, Any] = {}
         nli_payload: dict[str, Any] | None = None
-        if getattr(self.settings, "knowledge_nli_enabled", True) and selected:
+        if getattr(self._settings, "knowledge_nli_enabled", True) and selected:
             answer_text = "\n".join(
                 str(b.get("text") or "")
                 for b in blocks
@@ -345,8 +350,8 @@ class KnowledgeExecutor:
                     nli_report = await verify_answer_nli(
                         answer_text,
                         [str(chunk.content or "") for chunk in selected],
-                        endpoint=getattr(self.settings, "knowledge_nli_endpoint", None),
-                        timeout_seconds=float(getattr(self.settings, "knowledge_nli_timeout_seconds", 4.0) or 4.0),
+                        endpoint=getattr(self._settings, "knowledge_nli_endpoint", None),
+                        timeout_seconds=float(getattr(self._settings, "knowledge_nli_timeout_seconds", 4.0) or 4.0),
                     )
                     nli_payload = nli_report.to_dict()
                     evidence_fields["nli_verification"] = nli_payload
@@ -386,14 +391,14 @@ class KnowledgeExecutor:
             async with self._platform_sessions() as session:
                 await validate_relations(session, citations)
 
-    async def with_figures(self, chunks, context):
+    async def with_figures(self, chunks, context, *, query: str = "", entity_tokens: set[str] | None = None):
         if not (self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled and self._settings.knowledge_figures_access_key and self._settings.knowledge_figures_secret_key):
             return chunks, []
         from zhanggui.knowledge.figures import gallery
-        return await gallery(self._settings, IngestionRepository(self._platform_sessions), chunks, context)
+        return await gallery(self._settings, IngestionRepository(self._platform_sessions), chunks, context, query=query, entity_tokens=entity_tokens)
 
     async def answer_blocks(self, query, chunks, context, *, guard, order=0, allow_token_delivery=True, progressive_figures=True,
-                            task_guidance="", assessment=None):
+                            task_guidance="", assessment=None, entity_tokens: set[str] | None = None):
         kwargs = dict(guard=guard, order=order, allow_token_delivery=allow_token_delivery)
         if assessment:
             kwargs["assessment"] = assessment
@@ -408,7 +413,7 @@ class KnowledgeExecutor:
         if source:
             loading['sourcePage'] = {'documentId': source.document_id, 'page': source.page_start}
         async def resolve():
-            annotated, figures = await self.with_figures(chunks, context)
+            annotated, figures = await self.with_figures(chunks, context, query=query, entity_tokens=entity_tokens)
             if not self._settings.knowledge_async_media_patch_enabled:
                 chunks[:] = annotated
             return {**loading, 'figures': figures, 'status': 'ready' if figures else 'empty'}
@@ -427,7 +432,20 @@ class KnowledgeExecutor:
             channel_map=self._last_channel_map,
         )
         if block['status'] != 'empty':
-            blocks.insert(1, block)
+            cited = set(citation_numbers(answer))
+            if cited and isinstance(block.get('figures'), list):
+                cited_chunk_ids = {
+                    chunks[idx - 1].chunk_id
+                    for idx in cited
+                    if 1 <= idx <= len(chunks) and chunks[idx - 1].chunk_id
+                }
+                kept_figs = [
+                    fig for fig in block['figures']
+                    if not (fig.get('citation') or {}).get('id') or (fig.get('citation') or {}).get('id') in cited_chunk_ids
+                ]
+                block = {**block, 'figures': kept_figs, 'status': 'ready' if kept_figs else 'empty'}
+            if block['status'] != 'empty':
+                blocks.insert(1, block)
         return blocks, fallback
 
     async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0,
@@ -695,7 +713,11 @@ class KnowledgeExecutor:
                         lexical_candidates = [chunk for chunk in sparse_hits.result()
                             if evidence_in_scope([chunk], documents) and len(chunk.content) >= self._settings.knowledge_min_chunk_chars]
                     else:
-                        lexical_candidates = lexical_rank(search_query, candidates) if scoped else []
+                        scope_entities = entity_tokens_from_titles(
+                            [d["title"] for d in catalog if d["revision_id"] in revisions]
+                            + [d.get("model_code", "") for d in catalog if d["revision_id"] in revisions]
+                        ) if scoped else set()
+                        lexical_candidates = lexical_rank(search_query, candidates, exclude_terms=scope_entities) if scoped else []
                 if lexical_candidates:
                     candidate_limit = self._settings.knowledge_candidate_k + self._settings.knowledge_hybrid_sparse_additions
                     if self._settings.knowledge_rerank_budget_enabled:

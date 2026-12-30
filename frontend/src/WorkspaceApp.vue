@@ -80,20 +80,71 @@ const workspaceTokenBudget = computed(() => estimateSessionTokenBudget(session.v
 const sessionCitations = computed(() => {
   const seen = new Set<string>()
   const list: Citation[] = []
-  for (const msg of session.value.messages) {
-    if (msg.role !== 'assistant') continue
+  for (let i = session.value.messages.length - 1; i >= 0; i--) {
+    const msg = session.value.messages[i]
+    if (!msg || msg.role !== 'assistant') continue
+    const counts = new Map<number, number>()
+    const firstPos = new Map<number, number>()
+    let cursor = 0
     for (const block of msg.blocks) {
-      if (block.type !== 'citation') continue
-      const k = citationKey(block.citation)
+      if (block.type !== 'text') continue
+      for (const match of block.text.matchAll(/\[(\d+)\]/g)) {
+        const num = Number(match[1])
+        counts.set(num, (counts.get(num) ?? 0) + 1)
+        if (!firstPos.has(num)) firstPos.set(num, cursor + (match.index ?? 0))
+      }
+      cursor += block.text.length + 1
+    }
+    const citedBlocks = msg.blocks
+      .map((block, idx) => (block.type === 'citation' ? { citation: block.citation, idx } : null))
+      .filter((entry): entry is { citation: Citation; idx: number } => entry !== null)
+      .sort((a, b) => {
+        const numA = a.citation.sourceNumber ?? -1
+        const numB = b.citation.sourceNumber ?? -1
+        const countDiff = (counts.get(numB) ?? 0) - (counts.get(numA) ?? 0)
+        if (countDiff !== 0) return countDiff
+        const posDiff = (firstPos.get(numA) ?? Number.MAX_SAFE_INTEGER) - (firstPos.get(numB) ?? Number.MAX_SAFE_INTEGER)
+        if (posDiff !== 0) return posDiff
+        return a.idx - b.idx
+      })
+    for (const { citation } of citedBlocks) {
+      const k = citationKey(citation)
       if (!seen.has(k)) {
         seen.add(k)
-        list.push(block.citation)
+        list.push(citation)
       }
     }
   }
   return list
 })
 const inspectorCitation = ref<Citation>()
+const activeInspectorCitation = computed(() => inspectorCitation.value ?? sessionCitations.value[0])
+const inspectorCitationQuery = computed(() => {
+  const target = activeInspectorCitation.value
+  const msgs = session.value.messages
+  if (target) {
+    const tk = citationKey(target)
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]
+      if (!m || m.role !== 'assistant') continue
+      if (m.blocks.some(b => b.type === 'citation' && citationKey(b.citation) === tk)) {
+        for (let j = i - 1; j >= 0; j--) {
+          const u = msgs[j]
+          if (u && u.role === 'user') {
+            return u.blocks.filter(b => b.type === 'text').map(b => b.text).join(' ').trim()
+          }
+        }
+      }
+    }
+  }
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const u = msgs[i]
+    if (u && u.role === 'user') {
+      return u.blocks.filter(b => b.type === 'text').map(b => b.text).join(' ').trim()
+    }
+  }
+  return ''
+})
 const locateCitationTarget = ref<{ key: string; seq: number }>({ key: '', seq: 0 })
 function handleInspectorSelectCitation(item: Citation) {
   inspectorCitation.value = item
@@ -675,6 +726,7 @@ function showContext() {
               v-if="rightRailOpen"
               id="workbench-context-panel"
               :selected-citation="inspectorCitation"
+              :selected-citation-query="inspectorCitationQuery"
               :session-citations="sessionCitations"
               :token-budget="workspaceTokenBudget"
               @select-citation="handleInspectorSelectCitation"
