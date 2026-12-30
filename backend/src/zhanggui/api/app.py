@@ -161,11 +161,11 @@ def create_app(
         worker_info: dict[str, object] | None = None
         heartbeat_source = "none"
 
-        # 1. Primary: Redis shared heartbeat
-        if hasattr(cache, "get"):
+        # 1. Primary: Redis shared heartbeat (only if Redis is genuinely active)
+        if hasattr(cache, "get") and getattr(cache, "active_backend", None) == "redis":
             try:
                 hit, raw = await cache.get("zhanggui:worker:heartbeat:latest")
-                if hit and raw:
+                if hit and raw and getattr(cache, "active_backend", None) == "redis":
                     worker_info = raw if isinstance(raw, dict) else json.loads(raw)
                     heartbeat_source = "redis"
             except Exception:

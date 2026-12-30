@@ -70,14 +70,15 @@ class RunWorker:
                 from zhanggui.core.cache import create_cache_service
                 cache = create_cache_service(self._settings)
                 self._cache = cache
-        if cache is not None and hasattr(cache, "set"):
+        if cache is not None and hasattr(cache, "set") and getattr(cache, "active_backend", None) == "redis":
             try:
                 encoded = json.dumps(payload, ensure_ascii=True)
                 await cache.set(f"zhanggui:worker:heartbeat:{self._worker_id}", encoded, ttl_seconds=30.0)
                 await cache.set("zhanggui:worker:heartbeat:latest", encoded, ttl_seconds=30.0)
-                return
+                if getattr(cache, "active_backend", None) == "redis":
+                    return
             except Exception:
-                logger.debug("worker.shared_heartbeat_redis_failed", exc_info=True)
+                logger.warning("worker.shared_heartbeat_redis_failed", exc_info=True)
         # Fallback: MySQL lightweight worker_heartbeats table
         try:
             from sqlalchemy import text
@@ -111,7 +112,7 @@ class RunWorker:
                 )
                 await session.commit()
         except Exception:
-            logger.debug("worker.shared_heartbeat_mysql_failed", exc_info=True)
+            logger.warning("worker.shared_heartbeat_mysql_failed", exc_info=True)
 
     async def _shared_heartbeat_loop(self) -> None:
         while True:

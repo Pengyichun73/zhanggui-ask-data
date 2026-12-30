@@ -384,6 +384,24 @@ class KnowledgeExecutor:
                         timeout_seconds=float(getattr(self._settings, "knowledge_nli_timeout_seconds", 4.0) or 4.0),
                     )
                     nli_payload = nli_report.to_dict()
+                    high_conf_contradictions = [
+                        v for v in nli_report.verdicts
+                        if v.label == "contradiction" and v.score >= 0.85
+                    ]
+                    nli_payload["gate_triggered"] = bool(high_conf_contradictions)
+                    if high_conf_contradictions and not fallback:
+                        nli_payload["gate_action"] = "extractive_fallback"
+                        fallback_answer = "\n".join(
+                            f"- {str(chunk.content or '').strip()[:260]} [{idx}]"
+                            for idx, chunk in enumerate(selected[:4], start=1)
+                            if str(chunk.content or "").strip()
+                        )
+                        if fallback_answer:
+                            blocks = stable_blocks("knowledge", [{
+                                "type": "text",
+                                "text": f"【仅原文摘录】检测到生成内容可能与资料原文存在高置信冲突（已自动切换为受控原文摘录）：\n{fallback_answer}",
+                            }])
+                            fallback = True
                     evidence_fields["nli_verification"] = nli_payload
                 except Exception:
                     logger.debug("knowledge.nli.skipped", exc_info=True)
