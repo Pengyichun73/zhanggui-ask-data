@@ -52,7 +52,14 @@ _CITATION_LIKE = re.compile(r"(?:\[|【|［)\s*(?:cite\s*[:：]?\s*)?\d[^\n\]】
 _UNKNOWN = re.compile(r"(?:未(?:提供|记载|给出|说明|找到|列出|标明|覆盖)|没有(?:提供|记载|给出|说明|出现|标明)|无法(?:确认|核实|判断|给出|答复)|资料不足|暂无|尚未|未知|待核对|不在资料中|均未覆盖|not (?:specified|documented|available))", re.IGNORECASE)
 _QUANTITY = re.compile(r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(ghz|mhz|hz|gbps|mbps|mm|cm|kg|gb|tb|w|g|千克|毫米|厘米|%)(?![a-z])", re.IGNORECASE)
 _CITATION_BOUNDARY = re.compile(r"((?:\[\d+\]|【\d+】|［\d+］)+)\s*(?=[\u3400-\u9fff]|[a-z])", re.IGNORECASE)
-_CLAUSE_BOUNDARY = re.compile(r"[。！？；;\n!?]+|(?<!\d)\.(?!\d)")
+_CLAUSE_BOUNDARY = re.compile(
+    r'[。！？；;\n!?]+|(?<!\d)(?<!\bin)(?<!\bvs)(?<!\bno)(?<!\bfig)(?<!\bmax)(?<!\bmin)\.(?![\d）)\]}"\'])',
+    re.IGNORECASE,
+)
+_NEGATED_SPAN = re.compile(
+    r"(?:不支持|不具备|未配备|没有配备|不含|无此|不提供|未提供|未记载|未覆盖)[^，,。；;！？!?\n]*",
+    re.IGNORECASE,
+)
 _URL = re.compile(r"https?://[^\s\]）)】,，;；<>\"']+", re.IGNORECASE)
 _HEADING = re.compile(r"(?:#{1,6}\s+)?(?:\*\*)?[^:：，,。；;！？!?\n]{0,36}(?:信息|说明|步骤|方法|依据|核对项|结论)\s*(?:为)?[:：](?:\*\*)?$")
 _ASSERTIVE = re.compile(r"支持|提供|具备|配备|不少于|不超过|最多|至少|可以|必须|只能|建议|务必|\b(?:supports?|provides?|includes?|must|can)\b", re.IGNORECASE)
@@ -62,8 +69,11 @@ _QUANTITY_UNITS = {"厘米": ("mm", 10), "cm": ("mm", 10), "毫米": ("mm", 1), 
 
 def quantities(text):
     values = set()
-    for amount, unit in _QUANTITY.findall(text):
-        unit = unit.lower()
+    for amount, raw_unit in _QUANTITY.findall(text):
+        # Uppercase 'G' in networking/mobile specs (e.g. 2.5G, 5G) means Gigabit/Generation, never grams.
+        if raw_unit == "G":
+            continue
+        unit = raw_unit.lower()
         canonical_unit, multiplier = _QUANTITY_UNITS.get(unit, (unit, 1))
         values.add((canonical_unit, Decimal(amount) * multiplier))
     return values
@@ -84,6 +94,8 @@ def has_action(text):
 
 def boundary_statement(text):
     text = re.sub(r"^除(?:上述|以上|前述)[^，,。]{0,12}外[，,]", "", text)
+    if re.search(r"[:：]\s*(?:现有资料|所给资料|资料)?(?:未覆盖|未提供|未记载|未给出|未说明|没有记载|暂无|未知)[。.]?$", text) and not has_action(text):
+        return True
     if re.search(r"请(?:先)?(?:提供|补充|确认)[^。]{0,48}(?:后再|之后再)(?:回答|答复|操作|判断)", text):
         return True
     if re.search(r"(?:资料缺口|缺失项|需要补充)", text) and re.search(
@@ -271,11 +283,12 @@ class Assessment:
                     detail.update(check="action", clause=position, cited=sorted(cited), expected=self.action_references[topic])
                     return "unsupported_claim"
             if values and self.evidence:
+                pos_values = quantities(_NEGATED_SPAN.sub("", claim))
                 cited_text = " ".join(self.evidence[index - 1] for index in cited)
                 evidence_values = quantities(cited_text)
-                if not values.issubset(evidence_values):
+                if pos_values and not pos_values.issubset(evidence_values):
                     detail.update(check="quantity", clause=position, cited=sorted(cited),
-                                  units=sorted({unit for unit, _ in values - evidence_values}))
+                                  units=sorted({unit for unit, _ in pos_values - evidence_values}))
                     return "unsupported_claim"
             if not cited and (has_action(claim) or _ASSERTIVE.search(claim)):
                 return "missing_citation"
