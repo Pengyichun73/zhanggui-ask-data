@@ -73,8 +73,8 @@ class RunWorker:
         if cache is not None and hasattr(cache, "set"):
             try:
                 encoded = json.dumps(payload, ensure_ascii=True)
-                await cache.set(f"zhanggui:worker:heartbeat:{self._worker_id}", encoded, ttl=30)
-                await cache.set("zhanggui:worker:heartbeat:latest", encoded, ttl=30)
+                await cache.set(f"zhanggui:worker:heartbeat:{self._worker_id}", encoded, ttl_seconds=30.0)
+                await cache.set("zhanggui:worker:heartbeat:latest", encoded, ttl_seconds=30.0)
                 return
             except Exception:
                 logger.debug("worker.shared_heartbeat_redis_failed", exc_info=True)
