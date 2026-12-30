@@ -214,36 +214,120 @@ async function copyResult() {
   }
 }
 
-function formatJsonArguments() {
-  callError.value = ''
-  try {
-    const parsed = JSON.parse(callArguments.value)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('参数必须是 JSON 对象。')
-    }
-    callArguments.value = JSON.stringify(parsed, null, 2)
-  } catch (value) {
-    callError.value = message(value)
-  }
+interface ToolFieldDoc {
+  name: string
+  type: string
+  required: boolean
+  desc: string
+  example: unknown
 }
 
-const presetToolArguments: Record<string, Record<string, unknown>> = {
-  catalog_list_categories: {},
-  catalog_search: { q: '路由器', page: 1, page_size: 5 },
-  catalog_get_sku: { sku_id: 'sku-tenda-ac8-v5' },
-  catalog_get_documents: { sku_id: 'sku-tenda-ac8-v5' },
-  catalog_compare_skus: { sku_ids: ['sku-tenda-ac8-v5', 'sku-asus-rt-ac68u'] },
-  platform_list_sessions: { limit: 10 },
-  platform_get_run: { run_id: '00000000-0000-0000-0000-000000000000' },
-  ai_create_session: { title: 'MCP 调试会话', mode: 'auto' },
-  ai_create_service_case: { session_id: '<替换为本人会话ID>', idempotency_key: 'mcp-debug-case-01' },
-  ai_submit_task: { session_id: '<替换为本人会话ID>', mode: 'auto', input: 'Tenda AC8 V5.0 有几个 WAN/LAN 网口？' },
-  ai_get_task: { run_id: '00000000-0000-0000-0000-000000000000' },
-  ai_submit_input: { session_id: '<替换为本人会话ID>', interaction_id: '<替换为交互ID>', value: '<补充内容>' },
-  ai_cancel_task: { run_id: '00000000-0000-0000-0000-000000000000' },
-  knowledge_list_documents: { limit: 10, offset: 0, query: 'Tenda' },
-  knowledge_get_original_access: { document_id: '<64位文档SHA256>', revision_id: '<64位修订SHA256>', run_id: '<任务ID>', page: 1 },
-  knowledge_get_figure: { figure_id: '<64位图示ID>', run_id: '<任务ID>' },
+const presetToolFieldDocs: Record<string, ToolFieldDoc[]> = {
+  catalog_list_categories: [
+    { name: 'domain', type: 'string | null', required: false, desc: '可选领域标识（如 network / sports），留空返回全部类目', example: null },
+  ],
+  catalog_search: [
+    { name: 'q', type: 'string', required: false, desc: '搜索关键词（商品名、品牌、型号或特征词）', example: '路由器' },
+    { name: 'limit', type: 'integer', required: false, desc: '每页返回条数（1–100，默认 15）', example: 5 },
+    { name: 'offset', type: 'integer', required: false, desc: '分页偏移量（默认 0）', example: 0 },
+    { name: 'sort', type: 'enum', required: false, desc: '排序方式：name_asc | model_asc | brand_asc | completeness_desc', example: 'completeness_desc' },
+  ],
+  catalog_get_sku: [
+    { name: 'sku_id', type: 'string', required: true, desc: '商品 SKU 唯一标识（如 sku-tenda-ac8-v5 / sku-decathlon-nbr-yoga-mat-10mm）', example: 'sku-tenda-ac8-v5' },
+  ],
+  catalog_get_documents: [
+    { name: 'sku_id', type: 'string', required: true, desc: '要查询归档资料关联的商品 SKU 标识', example: 'sku-tenda-ac8-v5' },
+  ],
+  catalog_compare_skus: [
+    { name: 'sku_ids', type: 'string[]', required: true, desc: '2 至 4 个同类商品 SKU 标识列表，用于确定性规格差异对比', example: ['sku-tenda-ac8-v5', 'sku-asus-rt-ac68u'] },
+  ],
+  platform_list_sessions: [
+    { name: 'limit', type: 'integer', required: false, desc: '单次返回的会话条数（1–100，默认 20）', example: 10 },
+  ],
+  platform_get_run: [
+    { name: 'run_id', type: 'uuid', required: true, desc: '本人任务的 UUID 编号（可先通过 ai_submit_task 获取）', example: '00000000-0000-0000-0000-000000000000' },
+  ],
+  ai_create_session: [
+    { name: 'mode', type: 'enum', required: false, desc: '会话模式：auto（统一智能路由）| knowledge | analytics | service', example: 'auto' },
+  ],
+  ai_create_service_case: [
+    { name: 'session_id', type: 'string', required: true, desc: '本人会话 ID（由 ai_create_session 返回）', example: '替换为本人会话ID' },
+    { name: 'idempotency_key', type: 'string', required: true, desc: '幂等请求键（防重复创建，如 case-debug-001）', example: 'mcp-case-debug-001' },
+    { name: 'catalog_sku_hint', type: 'string | null', required: false, desc: '可选关联商品 SKU 标识，用于限定手册范围', example: 'sku-tenda-ac8-v5' },
+  ],
+  ai_submit_task: [
+    { name: 'session_id', type: 'string', required: true, desc: '本人会话 ID（由 ai_create_session 返回）', example: '替换为本人会话ID' },
+    { name: 'query', type: 'string', required: true, desc: '自然语言提问内容（知识问答/非金额问数/只读客服咨询）', example: 'Tenda AC8 V5.0 有几个 WAN/LAN 网口？' },
+    { name: 'mode', type: 'enum', required: false, desc: '执行模式：auto | knowledge | analytics | service', example: 'auto' },
+    { name: 'idempotency_key', type: 'string', required: true, desc: '幂等键（每次新提问请更换唯一字符串）', example: 'mcp-run-debug-001' },
+  ],
+  ai_get_task: [
+    { name: 'run_id', type: 'uuid', required: true, desc: '本人 AI 任务 UUID，返回状态、回答与引用结果', example: '00000000-0000-0000-0000-000000000000' },
+  ],
+  ai_submit_input: [
+    { name: 'session_id', type: 'string', required: true, desc: '任务所属的本人会话 ID', example: '替换为本人会话ID' },
+    { name: 'interaction_id', type: 'string', required: true, desc: '任务处于 waiting_input 时返回的交互 ID', example: '替换为交互ID' },
+    { name: 'interaction_version', type: 'integer', required: true, desc: '当前交互版本号（必须 >= 1，防过期覆盖）', example: 1 },
+    { name: 'text', type: 'string', required: true, desc: '用户补充的澄清内容（如具体订单号或商品型号）', example: '补充的订单号或具体型号' },
+    { name: 'idempotency_key', type: 'string', required: true, desc: '本次续接提交的唯一幂等键', example: 'mcp-input-debug-001' },
+  ],
+  ai_cancel_task: [
+    { name: 'run_id', type: 'uuid', required: true, desc: '要取消的本人未完成任务 UUID', example: '00000000-0000-0000-0000-000000000000' },
+  ],
+  knowledge_list_documents: [
+    { name: 'limit', type: 'integer', required: false, desc: '每页返回归档文档数（1–100，默认 20）', example: 10 },
+    { name: 'offset', type: 'integer', required: false, desc: '分页偏移量（默认 0）', example: 0 },
+    { name: 'query', type: 'string | null', required: false, desc: '按文档标题过滤的关键词（可选）', example: 'Tenda' },
+  ],
+  knowledge_get_original_access: [
+    { name: 'document_id', type: 'sha256', required: true, desc: '64 位十六进制文档 ID（来自 knowledge_list_documents）', example: '替换为64位文档ID' },
+    { name: 'revision_id', type: 'sha256', required: true, desc: '64 位十六进制已发布修订 ID', example: '替换为64位修订ID' },
+    { name: 'run_id', type: 'string', required: true, desc: '引用过该文档的本人任务 ID（用于归属校验）', example: '替换为本人任务ID' },
+    { name: 'page', type: 'integer | null', required: false, desc: '目标页码（从 1 开始，可选）', example: 1 },
+  ],
+  knowledge_get_figure: [
+    { name: 'figure_id', type: 'sha256', required: true, desc: '64 位十六进制图示 ID', example: '替换为64位图示ID' },
+    { name: 'run_id', type: 'string', required: true, desc: '引用过该图示的本人任务 ID（用于归属校验）', example: '替换为本人任务ID' },
+  ],
+}
+
+function stripJsonComments(input: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  let i = 0
+  while (i < input.length) {
+    const ch = input[i]!
+    const next = input[i + 1]
+    if (inString) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      i += 1
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out += ch
+      i += 1
+      continue
+    }
+    if (ch === '/' && next === '/') {
+      i += 2
+      while (i < input.length && input[i] !== '\n') i += 1
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      i += 2
+      while (i < input.length && !(input[i] === '*' && input[i + 1] === '/')) i += 1
+      i += 2
+      continue
+    }
+    out += ch
+    i += 1
+  }
+  return out.replace(/,\s*([}\]])/g, '$1')
 }
 
 function sampleValueFromSchema(schema: unknown, key = ''): unknown {
@@ -260,30 +344,58 @@ function sampleValueFromSchema(schema: unknown, key = ''): unknown {
   if (type === 'integer' || type === 'number') return typeof s.minimum === 'number' ? s.minimum : 1
   if (type === 'boolean') return false
   if (type === 'array') return [sampleValueFromSchema(s.items, key)]
-  if (type === 'object') {
-    const props = (s.properties && typeof s.properties === 'object' ? s.properties : {}) as Record<string, unknown>
-    const required = new Set(Array.isArray(s.required) ? s.required.filter((x): x is string => typeof x === 'string') : [])
-    const obj: Record<string, unknown> = {}
-    for (const [k, propSchema] of Object.entries(props)) {
-      if (required.has(k) || required.size === 0) {
-        obj[k] = sampleValueFromSchema(propSchema, k)
-      }
-    }
-    return obj
-  }
+  if (type === 'object') return {}
   if (key.includes('uuid') || key === 'run_id') return '00000000-0000-0000-0000-000000000000'
-  return `<请填写 ${key || '参数'}>`
+  return `请填写_${key || '参数'}`
 }
 
+function fieldsForTool(tool: McpTool | null | undefined): ToolFieldDoc[] {
+  if (!tool) return []
+  const preset = presetToolFieldDocs[tool.name]
+  if (preset) return preset
+  const schema = (tool.input_schema && typeof tool.input_schema === 'object' ? tool.input_schema : {}) as Record<string, unknown>
+  const props = (schema.properties && typeof schema.properties === 'object' ? schema.properties : {}) as Record<string, unknown>
+  const requiredSet = new Set(Array.isArray(schema.required) ? schema.required.filter((x): x is string => typeof x === 'string') : [])
+  return Object.entries(props).map(([name, raw]) => {
+    const prop = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+    const rawType = typeof prop.type === 'string' ? prop.type : (Array.isArray(prop.anyOf) ? 'any' : 'string')
+    return {
+      name,
+      type: rawType,
+      required: requiredSet.has(name),
+      desc: typeof prop.description === 'string' && prop.description.trim() ? prop.description.trim() : `字段 ${name}`,
+      example: sampleValueFromSchema(prop, name),
+    }
+  })
+}
+
+const selectedToolFields = computed<ToolFieldDoc[]>(() => fieldsForTool(selectedToolMeta.value))
+
 function buildToolDebugArguments(tool: McpTool | null | undefined): string {
-  if (!tool) return '{}'
-  const preset = presetToolArguments[tool.name]
-  if (preset) return JSON.stringify(preset, null, 2)
-  const generated = sampleValueFromSchema(tool.input_schema)
-  if (generated && typeof generated === 'object' && !Array.isArray(generated)) {
-    return JSON.stringify(generated, null, 2)
+  const fields = fieldsForTool(tool)
+  if (!fields.length) return '{\n  // 该工具无需必填参数，可直接执行\n}'
+  const lines = ['{']
+  fields.forEach((field, idx) => {
+    const comma = idx < fields.length - 1 ? ',' : ''
+    const reqTag = field.required ? '必填' : '选填'
+    const encoded = JSON.stringify(field.example)
+    lines.push(`  "${field.name}": ${encoded}${comma} // [${reqTag}] ${field.desc}`)
+  })
+  lines.push('}')
+  return lines.join('\n')
+}
+
+function formatJsonArguments() {
+  callError.value = ''
+  try {
+    const parsed = JSON.parse(stripJsonComments(callArguments.value))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('参数必须是 JSON 对象。')
+    }
+    callArguments.value = JSON.stringify(parsed, null, 2)
+  } catch (value) {
+    callError.value = message(value)
   }
-  return '{}'
 }
 
 function fillSampleForSelectedTool() {
@@ -299,10 +411,14 @@ function selectToolForDebug(tool: McpTool) {
   panel?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
 }
 
-watch(selectedTool, () => {
-  const current = tools.value.find(item => item.name === selectedTool.value)
-  if (current) callArguments.value = buildToolDebugArguments(current)
-})
+watch(
+  [selectedTool, tools],
+  () => {
+    const current = tools.value.find(item => item.name === selectedTool.value)
+    if (current) callArguments.value = buildToolDebugArguments(current)
+  },
+  { immediate: true },
+)
 
 let disposed = false
 const controller = new AbortController()
@@ -489,7 +605,7 @@ async function callTool() {
     if (new TextEncoder().encode(callArguments.value).length > 16384) {
       throw new Error('参数超过 16KiB，请缩小查询范围。')
     }
-    argumentsValue = JSON.parse(callArguments.value)
+    argumentsValue = JSON.parse(stripJsonComments(callArguments.value))
     if (!argumentsValue || typeof argumentsValue !== 'object' || Array.isArray(argumentsValue)) {
       throw new Error('参数必须是 JSON 对象。')
     }
@@ -946,13 +1062,13 @@ onScopeDispose(() => {
           </div>
           <div class="field">
             <div class="field-label-row">
-              <label for="mcp-args-input">JSON 参数</label>
+              <label for="mcp-args-input">JSON 参数（支持 `//` 中文注释，调用时自动剥离）</label>
               <div class="field-label-actions">
                 <button type="button" class="link-btn" :disabled="calling" @click="fillSampleForSelectedTool">
-                  填入示例参数
+                  填入带注释示例
                 </button>
                 <button type="button" class="link-btn" :disabled="calling" @click="formatJsonArguments">
-                  格式化 JSON
+                  转为纯 JSON
                 </button>
               </div>
             </div>
@@ -960,11 +1076,29 @@ onScopeDispose(() => {
               <textarea
                 id="mcp-args-input"
                 v-model="callArguments"
-                rows="4"
+                rows="6"
                 maxlength="16384"
                 spellcheck="false"
                 :disabled="calling"
               />
+            </div>
+            <div v-if="selectedToolFields.length" class="tool-fields-guide" aria-label="参数字段中文速查表">
+              <div class="tool-fields-head">
+                <span>参数字段中文速查</span>
+                <small>{{ selectedToolFields.length }} 个字段</small>
+              </div>
+              <ul class="tool-fields-list">
+                <li v-for="field in selectedToolFields" :key="field.name">
+                  <div class="tf-row-top">
+                    <code class="tf-name">{{ field.name }}</code>
+                    <span :class="['tf-badge', field.required ? 'is-req' : 'is-opt']">
+                      {{ field.required ? '必填' : '选填' }}
+                    </span>
+                    <span class="tf-type mono">{{ field.type }}</span>
+                  </div>
+                  <p class="tf-desc">{{ field.desc }}</p>
+                </li>
+              </ul>
             </div>
           </div>
           <div class="field">
@@ -1418,6 +1552,62 @@ onScopeDispose(() => {
   align-items: center;
   gap: 10px;
 }
+.tool-fields-guide {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  display: grid;
+  gap: 8px;
+}
+.tool-fields-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-secondary);
+}
+.tool-fields-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.tool-fields-list li {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  display: grid;
+  gap: 3px;
+}
+.tf-row-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tf-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text);
+  background: var(--color-surface-subtle);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.tf-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.tf-badge.is-req { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+.tf-badge.is-opt { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.tf-type { font-size: 11px; color: var(--color-secondary); }
+.tf-desc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--color-secondary); }
 .req {
   color: var(--color-danger);
 }

@@ -17,10 +17,17 @@ export interface CatalogEvidencePreviewResponse {
   attribute_id: string
   attribute_label: string
   extracted_value: string
+  evidence_tier?: 'published_original' | 'catalog_source' | 'description_excerpt'
+  evidence_tier_label?: string
   preview_mode: EvidencePreviewMode
   anchor_mode: EvidenceAnchorMode
   original_available: boolean
   degrade_reason: string | null
+  product_description_context?: {
+    full_text: string
+    match_start: number | null
+    match_end: number | null
+  } | null
   document: {
     document_id: string | null
     revision_id: string | null

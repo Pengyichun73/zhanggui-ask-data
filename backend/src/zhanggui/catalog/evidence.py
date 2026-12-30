@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from zhanggui.catalog.models import DocumentLink, Sku, SpecAttribute, SpecEvidenceAnchor, SpecValue
+from zhanggui.catalog.models import DocumentLink, Product, Sku, SpecAttribute, SpecEvidenceAnchor, SpecValue
 from zhanggui.catalog.schemas import vendor_url
 from zhanggui.catalog.quality import located_specification, published_spec_links, readable_document
 from zhanggui.core.errors import PlatformError
@@ -384,6 +384,23 @@ async def build_evidence_preview(
     sha_short = (access["sha256"] or "")[:12] or None
     revision_short = (access["revision_id"] or "")[:12] or None
 
+    product_description = None
+    sku_row = await session.scalar(select(Sku).where(Sku.id == sku_id))
+    if sku_row is not None:
+        product_row = await session.scalar(select(Product).where(Product.id == sku_row.product_id))
+        if product_row and product_row.description:
+            product_description = product_row.description.strip()
+
+    excerpt_text = spec_val.source_excerpt if spec_val else (matched_link.basis if matched_link else None)
+    description_context = None
+    if product_description:
+        match_start = product_description.find(excerpt_text) if excerpt_text else -1
+        description_context = {
+            "full_text": product_description,
+            "match_start": match_start if match_start >= 0 else None,
+            "match_end": (match_start + len(excerpt_text)) if (match_start >= 0 and excerpt_text) else None,
+        }
+
     if access["original_available"] and access["document_id"] and access["revision_id"]:
         expires = int(time.time()) + _TICKET_TTL_SECONDS
         def media_url(figure=""):
@@ -408,6 +425,8 @@ async def build_evidence_preview(
             "attribute_id": spec_val.attribute_id if spec_val else None,
             "attribute_label": spec_attr.label if spec_attr else None,
             "extracted_value": _format_spec_value(spec_attr, spec_val) if spec_attr and spec_val else None,
+            "evidence_tier": "published_original",
+            "evidence_tier_label": "已归档原件页图",
             "preview_mode": "page_image",
             "figures": figures,
             "anchor_mode": anchor_mode,
@@ -431,16 +450,20 @@ async def build_evidence_preview(
                 "mime_type": "image/webp",
             },
             "highlights": highlights,
-            "ocr_text_fallback": spec_val.source_excerpt if spec_val else (matched_link.basis if matched_link else None),
+            "ocr_text_fallback": excerpt_text,
+            "product_description_context": description_context,
             "sibling_specs_in_doc": sibling_specs,
         }
 
     # Mode C: uniform anti-enumeration degradation
+    is_desc_origin = bool(description_context and description_context.get("match_start") is not None)
     return {
         "sku_id": sku_id,
         "attribute_id": spec_val.attribute_id if spec_val else None,
         "attribute_label": spec_attr.label if spec_attr else None,
         "extracted_value": _format_spec_value(spec_attr, spec_val) if spec_attr and spec_val else None,
+        "evidence_tier": "description_excerpt" if is_desc_origin else "catalog_source",
+        "evidence_tier_label": "商品简介原文依据" if is_desc_origin else "目录登记来源",
         "preview_mode": "excerpt_only",
         "anchor_mode": "excerpt_only",
         "original_available": False,
@@ -459,7 +482,8 @@ async def build_evidence_preview(
         },
         "render": None,
         "highlights": [],
-        "ocr_text_fallback": spec_val.source_excerpt if spec_val else (matched_link.basis if matched_link else None),
+        "ocr_text_fallback": excerpt_text,
+        "product_description_context": description_context,
         "sibling_specs_in_doc": sibling_specs,
     }
 

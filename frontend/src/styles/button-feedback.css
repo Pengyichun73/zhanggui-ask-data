@@ -484,8 +484,10 @@
 
 /* Coordinate-aware tap ripple (driven by services/button-feedback.ts) */
 [data-tap-pulse='active']:not(.gallery-thumb[data-unavailable]):not(.gallery-thumbnails button[data-unavailable]):not(.admin-segmented-tabs a[aria-current='page']):not([aria-busy='true']) {
-  position: relative;
   overflow: hidden;
+}
+[data-tap-pulse='active'][data-tap-static='true']:not(.gallery-thumb[data-unavailable]):not(.gallery-thumbnails button[data-unavailable]):not(.admin-segmented-tabs a[aria-current='page']):not([aria-busy='true']) {
+  position: relative;
 }
 [data-tap-pulse='active']:not(.gallery-thumb[data-unavailable]):not(.gallery-thumbnails button[data-unavailable]):not(.admin-segmented-tabs a[aria-current='page']):not([aria-busy='true'])::after {
   content: '';

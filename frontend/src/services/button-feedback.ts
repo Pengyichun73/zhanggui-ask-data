@@ -88,12 +88,16 @@ export function installButtonFeedback(root: Document = document): () => void {
       window.clearTimeout(activeTimer)
     }
 
+    const isStatic = window.getComputedStyle(target).position === 'static'
     target.removeAttribute('data-tap-pulse')
+    target.removeAttribute('data-tap-static')
     void target.offsetWidth
+    if (isStatic) target.setAttribute('data-tap-static', 'true')
     target.setAttribute('data-tap-pulse', 'active')
 
     const nextTimer = window.setTimeout(() => {
       target.removeAttribute('data-tap-pulse')
+      target.removeAttribute('data-tap-static')
       timers.delete(target)
     }, PULSE_DURATION_MS)
     timers.set(target, nextTimer)

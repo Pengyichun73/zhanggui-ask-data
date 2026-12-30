@@ -33,7 +33,7 @@ const callResult = ref('')
 const callError = ref('')
 const callArgsSummary = computed(() => {
   try {
-    const value = JSON.parse(callArgsDraft.value)
+    const value = JSON.parse(stripExternalJsonComments(callArgsDraft.value))
     if (!value || typeof value !== 'object' || Array.isArray(value)) return '参数对象无效'
     const keys = Object.keys(value)
     return keys.length ? `字段：${keys.join('、')}（值已脱敏）` : '空参数对象'
@@ -178,24 +178,61 @@ async function removeServer(server: ExternalMcpServerItem) {
   }
 }
 
+function stripExternalJsonComments(input: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!
+    const next = input[i + 1]
+    if (inString) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') { inString = true; out += ch; continue }
+    if (ch === '/' && next === '/') {
+      i += 1
+      while (i + 1 < input.length && input[i + 1] !== '\n') i += 1
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      i += 1
+      while (i + 1 < input.length && !(input[i + 1] === '*' && input[i + 2] === '/')) i += 1
+      i += 2
+      continue
+    }
+    out += ch
+  }
+  return out.replace(/,\s*([}\]])/g, '$1')
+}
+
 function buildExternalToolSample(schema: unknown): string {
-  if (!schema || typeof schema !== 'object') return '{}'
+  if (!schema || typeof schema !== 'object') return '{\n  // 该工具无需参数\n}'
   const s = schema as Record<string, unknown>
   const props = (s.properties && typeof s.properties === 'object' ? s.properties : {}) as Record<string, unknown>
   const required = new Set(Array.isArray(s.required) ? s.required.filter((x): x is string => typeof x === 'string') : [])
-  const out: Record<string, unknown> = {}
-  for (const [k, raw] of Object.entries(props)) {
-    if (required.size > 0 && !required.has(k)) continue
+  const entries = Object.entries(props)
+  if (!entries.length) return '{\n  // 该工具无需参数\n}'
+  const lines = ['{']
+  entries.forEach(([k, raw], idx) => {
     const prop = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-    if (prop.default !== undefined) out[k] = prop.default
-    else if (Array.isArray(prop.enum) && prop.enum.length) out[k] = prop.enum[0]
-    else if (prop.type === 'integer' || prop.type === 'number') out[k] = 1
-    else if (prop.type === 'boolean') out[k] = false
-    else if (prop.type === 'array') out[k] = []
-    else if (prop.type === 'object') out[k] = {}
-    else out[k] = `<请填写 ${k}>`
-  }
-  return JSON.stringify(out, null, 2)
+    let val: unknown = `请填写_${k}`
+    if (prop.default !== undefined) val = prop.default
+    else if (Array.isArray(prop.enum) && prop.enum.length) val = prop.enum[0]
+    else if (prop.type === 'integer' || prop.type === 'number') val = 1
+    else if (prop.type === 'boolean') val = false
+    else if (prop.type === 'array') val = []
+    else if (prop.type === 'object') val = {}
+    const reqTag = required.has(k) ? '必填' : '选填'
+    const desc = typeof prop.description === 'string' && prop.description.trim() ? prop.description.trim() : `参数 ${k}`
+    const comma = idx < entries.length - 1 ? ',' : ''
+    lines.push(`  "${k}": ${JSON.stringify(val)}${comma} // [${reqTag}] ${desc}`)
+  })
+  lines.push('}')
+  return lines.join('\n')
 }
 
 function openToolTest(server: ExternalMcpServerItem, tool: NonNullable<ExternalMcpServerItem['tools']>[number]) {
@@ -220,7 +257,7 @@ async function runToolTest() {
   callResult.value = ''
   let parsedArgs: Record<string, unknown>
   try {
-    const val = JSON.parse(callArgsDraft.value)
+    const val = JSON.parse(stripExternalJsonComments(callArgsDraft.value))
     if (!val || typeof val !== 'object' || Array.isArray(val)) throw new Error('参数必须是 JSON 对象。')
     parsedArgs = val as Record<string, unknown>
   } catch (err) {

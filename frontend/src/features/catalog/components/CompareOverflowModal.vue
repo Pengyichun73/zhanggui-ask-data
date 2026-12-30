@@ -110,6 +110,7 @@ watch(
             <button
               type="button"
               class="co-remove-btn"
+              data-no-tap-feedback
               :aria-label="`移出对比：${item.detail?.name ?? item.skuId}`"
               @pointerdown.stop
               @click.stop.prevent="handleRemoveCard(item.skuId)"
