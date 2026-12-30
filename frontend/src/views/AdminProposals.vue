@@ -4,6 +4,7 @@ import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation
 import Icon from '../components/Icon.vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess } from '../services/admin'
+import { readCatalogAccess } from '../services/catalog-management'
 import { PlatformApiError } from '../services/api'
 import {
   abandonDraftWait,
@@ -37,6 +38,7 @@ const selectedDocIds = ref<string[]>(initialHash.doc ? [initialHash.doc] : [])
 const docSearch = ref('')
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-proposals-access')
+const catalogAccess = useCatalogRead(readCatalogAccess, () => access.data.value?.can_access_admin ? 'admin-proposals-catalog-access' : null)
 const capability = useCatalogRead(readProposalAccess, () => access.data.value?.permissions.includes('ai.propose') ? 'admin-proposals-capability' : null)
 const unboundDocs = useCatalogRead(readUnboundDocuments, () => capability.data.value?.can_propose ? 'admin-proposals-unbound-docs' : null)
 const ids = ref('')
@@ -213,7 +215,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 
 <template>
   <div class="proposals-page">
-    <AdminModuleNavigation v-if="access.data.value?.can_access_admin" :permissions="access.data.value.permissions" current="/admin/proposals" />
+    <AdminModuleNavigation v-if="access.data.value?.can_access_admin" :permissions="access.data.value.permissions" :can-manage-catalog="catalogAccess.data.value?.can_manage" current="/admin/proposals" />
 
     <header class="view-header">
       <div>

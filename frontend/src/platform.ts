@@ -141,11 +141,21 @@ export function createSession() {
   state.sessionId = created.id
   navigate('/workspace')
 }
-export function preparePurchasedSupport(skuId: string, model: string) {
+export function preparePurchasedSupport(skuId: string, model: string, brand?: string) {
   createSession()
   session.value.catalogSkuHint = skuId
+  session.value.catalogBrandHint = brand?.trim() || undefined
+  session.value.catalogModelHint = model.trim() || undefined
   session.value.title = `${model} · 已购设备服务`
   session.value.draft = '查询已购商品订单的物流和售后资格'
+}
+export function prepareCatalogManual(skuId: string, model: string, brand?: string) {
+  const target = session.value
+  target.catalogSkuHint = skuId.trim() || undefined
+  target.catalogBrandHint = brand?.trim() || undefined
+  target.catalogModelHint = model.trim() || undefined
+  if (target.title === '新的会话') target.title = `${model} · 商品手册咨询`
+  target.mode = 'knowledge'
 }
 export async function askKnowledge(question: string) {
   if (!requireRecovered(state.sessionId)) return

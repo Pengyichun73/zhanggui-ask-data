@@ -1,15 +1,15 @@
 export const catalogRoute = '/catalog'
 
 export const administrationNavigation = [
-  { path: '/catalog/manage', title: '商品管理', group: '商品知识', permission: 'catalog.manage' },
-  { path: '/admin/knowledge', title: '已发布资料', group: '商品知识', permission: 'knowledge.manage' },
-  { path: '/admin/knowledge/uploads', title: '上传与处理记录', group: '商品知识', permission: 'knowledge.manage' },
-  { path: '/admin/express', title: '快递关联台账', group: '业务台账（只读）', permission: 'express.read' },
-  { path: '/admin/users', title: '业务客户', group: '业务台账（只读）', permission: 'customers.read' },
-  { path: '/admin/products', title: '商品主数据', group: '业务台账（只读）', permission: 'catalog.read' },
-  { path: '/admin', title: '权限与审计', group: '系统管理', permission: 'admin.access' },
-  { path: '/admin/accounts', title: '账号与角色', group: '系统管理', permission: 'accounts.manage' },
-  { path: '/admin/proposals', title: 'AI 商品提案', group: '系统管理', permission: 'ai.propose' },
+  { path: '/catalog/manage', title: '商品管理', hint: '维护商品信息、规格与关联资料', group: '商品知识', permission: 'catalog.manage' },
+  { path: '/admin/knowledge', title: '已发布资料', hint: '查看已发布且可用于问答的资料', group: '商品知识', permission: 'knowledge.manage' },
+  { path: '/admin/knowledge/uploads', title: '上传与处理记录', hint: '查看资料上传、解析和发布状态', group: '商品知识', permission: 'knowledge.manage' },
+  { path: '/admin/express', title: '快递关联台账', hint: '只读查看订单与物流关联', group: '业务台账（只读）', permission: 'express.read' },
+  { path: '/admin/users', title: '业务客户', hint: '只读查看业务客户范围', group: '业务台账（只读）', permission: 'customers.read' },
+  { path: '/admin/products', title: '商品主数据', hint: '只读查看目录主数据', group: '业务台账（只读）', permission: 'catalog.read' },
+  { path: '/admin', title: '权限与审计', hint: '查看权限、服务状态和审计记录', group: '系统管理', permission: 'admin.access' },
+  { path: '/admin/accounts', title: '账号与角色', hint: '维护账号、角色和授权范围', group: '系统管理', permission: 'accounts.manage' },
+  { path: '/admin/proposals', title: 'AI 商品提案', hint: '审核 AI 生成的商品变更提案', group: '系统管理', permission: 'ai.propose' },
 ]
 
 export function administrationLinks(permissions: readonly string[], canManageCatalog = false) {

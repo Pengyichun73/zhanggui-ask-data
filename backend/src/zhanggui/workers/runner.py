@@ -1,10 +1,12 @@
 import asyncio
+import json
 import logging
 import socket
 import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.exc import DBAPIError
@@ -45,6 +47,101 @@ class RunWorker:
         self._worker_id = f"{socket.gethostname()}:{uuid.uuid4()}"
         self._draining: set[asyncio.Task[Any]] = set()
         self._suggestion_generator = SuggestionGenerator(repository._sessions, settings)
+        self._health_last_written = 0.0
+        self._health_status = "starting"
+        self._shared_hb_table_ready = False
+
+    async def _write_shared_heartbeat(self, status: str | None = None, *, active_runs: int | None = None) -> None:
+        now = time.time()
+        if status is not None:
+            self._health_status = status
+        payload = {
+            "status": self._health_status,
+            "worker_id": self._worker_id,
+            "source_sha": self._settings.source_sha,
+            "image_tag": self._settings.image_tag,
+            "worker_concurrency": self._settings.worker_concurrency,
+            "active_runs": active_runs if active_runs is not None else len(self._draining),
+            "updated_at_epoch": now,
+        }
+        cache = getattr(self, "_cache", None)
+        if cache is None:
+            with suppress(Exception):
+                from zhanggui.core.cache import create_cache_service
+                cache = create_cache_service(self._settings)
+                self._cache = cache
+        if cache is not None and hasattr(cache, "set"):
+            try:
+                encoded = json.dumps(payload, ensure_ascii=True)
+                await cache.set(f"zhanggui:worker:heartbeat:{self._worker_id}", encoded, ttl=30)
+                await cache.set("zhanggui:worker:heartbeat:latest", encoded, ttl=30)
+                return
+            except Exception:
+                logger.debug("worker.shared_heartbeat_redis_failed", exc_info=True)
+        # Fallback: MySQL lightweight worker_heartbeats table
+        try:
+            from sqlalchemy import text
+            async with self._repository._sessions() as session:
+                if not self._shared_hb_table_ready:
+                    await session.execute(text(
+                        "CREATE TABLE IF NOT EXISTS worker_heartbeats ("
+                        "worker_id VARCHAR(128) PRIMARY KEY, "
+                        "status VARCHAR(32) NOT NULL, "
+                        "source_sha VARCHAR(128) NOT NULL, "
+                        "image_tag VARCHAR(128) NOT NULL, "
+                        "active_runs INT NOT NULL DEFAULT 0, "
+                        "updated_at DATETIME(6) NOT NULL"
+                        ")"
+                    ))
+                    self._shared_hb_table_ready = True
+                await session.execute(
+                    text(
+                        "INSERT INTO worker_heartbeats (worker_id, status, source_sha, image_tag, active_runs, updated_at) "
+                        "VALUES (:worker_id, :status, :source_sha, :image_tag, :active_runs, UTC_TIMESTAMP(6)) "
+                        "ON DUPLICATE KEY UPDATE status=VALUES(status), source_sha=VALUES(source_sha), "
+                        "image_tag=VALUES(image_tag), active_runs=VALUES(active_runs), updated_at=VALUES(updated_at)"
+                    ),
+                    {
+                        "worker_id": self._worker_id[:128],
+                        "status": str(payload["status"])[:32],
+                        "source_sha": str(payload["source_sha"])[:128],
+                        "image_tag": str(payload["image_tag"])[:128],
+                        "active_runs": int(payload["active_runs"]),
+                    },
+                )
+                await session.commit()
+        except Exception:
+            logger.debug("worker.shared_heartbeat_mysql_failed", exc_info=True)
+
+    async def _shared_heartbeat_loop(self) -> None:
+        while True:
+            await self._write_shared_heartbeat()
+            await asyncio.sleep(10.0)
+
+    def _write_health(self, status: str | None = None, *, active_runs: int | None = None) -> None:
+        now = time.time()
+        if status is not None:
+            self._health_status = status
+        if now - self._health_last_written < 2.0 and status is None:
+            return
+        target = Path(self._settings.worker_health_file)
+        payload = {
+            "status": self._health_status,
+            "worker_id": self._worker_id,
+            "source_sha": self._settings.source_sha,
+            "image_tag": self._settings.image_tag,
+            "worker_concurrency": self._settings.worker_concurrency,
+            "active_runs": active_runs if active_runs is not None else len(self._draining),
+            "last_heartbeat_epoch": now,
+        }
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(target.suffix + ".tmp")
+            temporary.write_text(json.dumps(payload, ensure_ascii=True), encoding="utf-8")
+            temporary.replace(target)
+            self._health_last_written = now
+        except OSError:
+            logger.warning("worker.health_write_failed", extra={"path": str(target)}, exc_info=True)
 
     def _schedule_suggestions(self, run_id: str) -> None:
         async def _run() -> None:
@@ -58,7 +155,9 @@ class RunWorker:
         task.add_done_callback(self._draining.discard)
 
     async def run_forever(self) -> None:
+        self._write_health("idle")
         async with asyncio.TaskGroup() as task_group:
+            task_group.create_task(self._shared_heartbeat_loop())
             for worker_index in range(self._settings.worker_concurrency):
                 task_group.create_task(self._run_loop(worker_index))
 
@@ -67,6 +166,7 @@ class RunWorker:
         connection_failures = 0
         while True:
             try:
+                self._write_health("idle")
                 run = await self._repository.claim_next_run(self._worker_id, analytics=analytics)
             except DBAPIError as error:
                 error_code = getattr(error.orig, "args", (None,))[0] if getattr(error.orig, "args", ()) else None
@@ -78,13 +178,16 @@ class RunWorker:
                     "worker_id": self._worker_id, "worker_index": worker_index,
                     "retry_delay_seconds": delay, "database_error_code": error_code,
                 })
+                self._write_health("degraded")
                 await asyncio.sleep(delay)
                 continue
             connection_failures = 0
             if run is None:
                 await asyncio.sleep(self._settings.worker_poll_interval_seconds)
                 continue
+            self._write_health("running", active_runs=1)
             await self._execute_run(run)
+            self._write_health("idle")
 
     async def _execute_run(self, run: Any) -> None:
         with log_context(
@@ -302,6 +405,7 @@ class RunWorker:
         interval = max(1.0, self._settings.worker_lease_seconds / 3)
         while not execution.done():
             await asyncio.sleep(interval)
+            self._write_health("running", active_runs=1)
             if execution.done() or (control is not None and control.get("reason")):
                 return
             if not await self._repository.extend_lease(run.id, self._worker_id, run.attempt):

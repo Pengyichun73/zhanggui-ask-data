@@ -153,7 +153,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
     </section>
 
     <div v-else class="admin-body">
-      <AdminModuleNavigation :permissions="access.data.value.permissions" current="/admin" />
+      <AdminModuleNavigation :permissions="access.data.value.permissions" :can-manage-catalog="catalog.data.value?.can_manage" current="/admin" />
 
       <section v-if="access.data.value.permissions.includes('catalog.manage')" class="adm-panel section-card" aria-labelledby="evidence-health-heading">
         <div class="section-head">

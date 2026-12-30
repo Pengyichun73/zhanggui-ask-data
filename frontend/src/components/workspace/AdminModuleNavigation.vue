@@ -2,8 +2,8 @@
 import { computed, ref } from 'vue'
 import { administrationLinks } from '../../services/navigation'
 import { useSlidingIndicator } from '../../services/sliding-indicator'
-const props = defineProps<{ permissions: string[]; current: string }>()
-const links = computed(() => administrationLinks(props.permissions))
+const props = withDefaults(defineProps<{ permissions: string[]; current: string; canManageCatalog?: boolean }>(), { canManageCatalog: false })
+const links = computed(() => administrationLinks(props.permissions, props.canManageCatalog))
 const navRef = ref<HTMLElement>()
 const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => props.current, links])
 </script>
@@ -22,7 +22,8 @@ const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => p
       :class="['subnav-link', { active: current === link.path }]"
       :aria-current="current === link.path ? 'page' : undefined"
     >
-      {{ link.title }}
+      <span>{{ link.title }}</span>
+      <small>{{ link.hint }}</small>
     </a>
   </nav>
 </template>
@@ -66,6 +67,13 @@ const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => p
 .subnav-link[aria-current="page"] {
   color: var(--color-primary);
   font-weight: 600;
+}
+.subnav-link {
+  gap: 6px;
+}
+.subnav-link small {
+  color: var(--color-muted);
+  font-size: 11px;
 }
 .subnav-indicator {
   border-radius: 8px;

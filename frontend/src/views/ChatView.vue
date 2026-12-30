@@ -33,6 +33,11 @@ const props = defineProps<{
   locateCitationTarget?: { key: string; seq: number }
 }>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
+const supportScopeLabel = computed(() => {
+  const brand = session.value.catalogBrandHint?.trim()
+  const model = session.value.catalogModelHint?.trim()
+  return [brand, model].filter(Boolean).join(' ')
+})
 const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation]; openMcpImport: [] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 
@@ -262,6 +267,11 @@ watch(
           <Icon name="arrow-left" :size="14" />
           <span>返回此型号的资料与支持</span>
         </a>
+        <div v-if="supportScopeLabel" class="support-scope-banner" role="status">
+          <Icon name="book-open" :size="14" />
+          <span>正在咨询：{{ supportScopeLabel }}</span>
+          <small>回答仅使用当前商品的已发布资料</small>
+        </div>
         <ServiceCaseCard />
 
         <template v-if="landing">
@@ -557,6 +567,21 @@ watch(
 .detail-back:hover {
   text-decoration: underline;
 }
+ .support-scope-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: 10px;
+  background: var(--color-selected);
+  color: var(--color-text);
+  font-size: 13px;
+ }
+ .support-scope-banner small {
+  color: var(--color-secondary);
+ }
 
 .welcome-head {
   display: flex;

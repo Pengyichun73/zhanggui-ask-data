@@ -15,6 +15,8 @@ services:
     env_file:
       - ${SERVER_APP_ENV_FILE:-/opt/zhanggui/app.env}
     environment:
+      APP_SOURCE_SHA: ${APP_SOURCE_SHA:-${APP_REVISION}}
+      APP_REVISION: ${APP_REVISION}
       KNOWLEDGE_INGEST_ENABLED: "false"
       AI_TRACING_ENABLED: "false"
       LOG_FORMAT: json
@@ -37,6 +39,9 @@ services:
     env_file:
       - ${SERVER_APP_ENV_FILE:-/opt/zhanggui/app.env}
     environment:
+      APP_SOURCE_SHA: ${APP_SOURCE_SHA:-${APP_REVISION}}
+      APP_REVISION: ${APP_REVISION}
+      WORKER_HEALTH_FILE: /tmp/zhanggui-worker-health.json
       KNOWLEDGE_INGEST_ENABLED: "false"
       AI_TRACING_ENABLED: "false"
       LOG_FORMAT: json
@@ -45,7 +50,11 @@ services:
     logging: *default-logging
     command: ["python", "-m", "zhanggui.worker"]
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "-c", "import json,os,time; p=os.environ.get('WORKER_HEALTH_FILE','/tmp/zhanggui-worker-health.json'); d=json.load(open(p,encoding='utf-8')); raise SystemExit(0 if d.get('status') in {'idle','running','degraded'} and time.time()-float(d.get('last_heartbeat_epoch',0)) < 90 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     depends_on:
       api:
         condition: service_healthy

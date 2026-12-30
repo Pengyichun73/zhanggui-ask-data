@@ -3,6 +3,7 @@ const anonymousRequirementDraftPath = '/api/v1/catalog/requirements/draft';
 const identifier = '[A-Za-z0-9_-]{1,128}';
 const routes = [
   ['GET', '/auth/(status|me)'], ['POST', '/auth/(login|logout|password)'],
+  ['GET', '/healthz'],
   ['PATCH', '/auth/profile'], ['POST', '/auth/avatar'], ['DELETE', '/auth/avatar'],
   ['GET', '/auth/avatars/[a-f0-9]{32}'],
   ['GET', '/admin/accounts'], ['POST', '/admin/accounts'], ['PATCH', '/admin/accounts/[a-f0-9]{32}'],
@@ -50,6 +51,7 @@ const routes = [
   ['POST', '/knowledge/figures/[0-9a-f]{64}/presign'], ['GET', '/knowledge/figures/[0-9a-f]{64}/content'],
   ['GET', `/knowledge/documents/[0-9a-f]{64}/original`], ['HEAD', `/knowledge/documents/[0-9a-f]{64}/original`],
   ['GET', '/analytics/tables'], ['GET', `/analytics/tables/${identifier}/columns`], ['GET', '/analytics/metrics'],
+  ['GET', '/analytics/schema-context'],
   ['POST', '/analytics/sql/explain'], ['POST', '/analytics/sql/preview'],
   ['GET', '/catalog/categories'], ['GET', '/catalog/skus'], ['POST', '/catalog/skus/batch-status'], ['POST', '/catalog/requirements/draft'], ['POST', '/catalog/selection/rank'],
   ['POST', '/catalog/compare'], ['POST', '/catalog/compare/analyze'], ['POST', '/catalog/compare/metrics'],

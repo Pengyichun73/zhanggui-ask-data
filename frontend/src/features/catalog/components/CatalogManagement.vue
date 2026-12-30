@@ -43,7 +43,7 @@ const read = useCatalogRead(
       ? readGallery(await managementApi.getCatalogGallery(props.skuId!, signal))
       : { sku_id: detail.sku_id, catalog_version: detail.catalog_version, images: [] }
     if (detail.catalog_version !== gallery.catalog_version) {
-      throw new Error('读取期间目录版本已变化，请重新读取后编辑。')
+      throw new Error('商品资料刚刚被其他维护操作更新，请刷新后确认最新内容。')
     }
     return { detail, gallery }
   },
@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
 
       <section v-if="pendingCatalogCommand" class="cm-alert warning" role="status">
         <div class="alert-body">
-          <strong>原管理请求回执待核对</strong>
+          <strong>上一笔商品资料操作待核对</strong>
           <p>请先读取原请求或使用当前页面保留的原请求重试，不会自动创建另一笔。</p>
         </div>
         <div class="inline-actions">

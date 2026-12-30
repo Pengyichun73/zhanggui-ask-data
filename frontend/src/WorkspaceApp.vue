@@ -31,7 +31,8 @@ import { claimOverlay, releaseOverlay } from './services/overlays'
 import { pages } from './services/page-loaders'
 
 function readRoute() {
-  return window.location.hash.slice(1) || (catalogEnabled ? catalogRoute : '/workspace')
+  const raw = window.location.hash.slice(1)
+  return !raw || raw === '/' ? (catalogEnabled ? catalogRoute : '/workspace') : raw
 }
 const route = ref(readRoute())
 const catalogPreview = computed(() => import.meta.env.DEV && route.value.split('?')[0] === '/catalog-preview')
@@ -440,6 +441,18 @@ onBeforeUnmount(() => {
 })
 
 const routePath = computed(() => route.value.split('?')[0] ?? '')
+const knownRoute = computed(() => {
+  const path = routePath.value
+  return catalogPreview.value || path === '/login'
+    || path === '/workspace' || path === '/knowledge' || path === '/analytics' || path === '/service'
+    || path === '/tasks' || path.startsWith('/tasks/')
+    || path === '/mcp'
+    || path === '/knowledge/governance' || path.startsWith('/knowledge/documents/')
+    || path === '/catalog' || path === '/catalog/compare' || path === '/catalog/selection'
+    || path === '/catalog/manage' || path === '/account' || path === '/orders'
+    || path.startsWith('/catalog/sku/')
+    || ['/admin', '/admin/accounts', '/admin/express', '/admin/users', '/admin/products', '/admin/proposals', '/admin/knowledge', '/admin/knowledge/uploads'].includes(path)
+})
 const active = computed(() => {
   if (routePath.value.startsWith('/knowledge/documents/')) return '/document'
   if (routePath.value === '/knowledge/governance') return '/knowledge-governance'
@@ -530,7 +543,15 @@ function showContext() {
 
 <template>
   <LazyMotion :features="domAnimation">
-    <section v-if="catalogMode && !catalogEnabled && !adminMode && !['/orders', '/account'].includes(route.split('?')[0]!)" class="page-view empty-state" role="status">
+    <section v-if="!knownRoute" class="page-view empty-state route-not-found" role="status">
+      <h1>页面不存在</h1>
+      <p>未找到路由“{{ routePath }}”。请返回工作台或检查访问地址。</p>
+      <div class="empty-state-actions">
+        <a class="button secondary" href="#/workspace">返回工作台</a>
+        <a class="button secondary" href="javascript:history.back()">返回上一页</a>
+      </div>
+    </section>
+    <section v-else-if="catalogMode && !catalogEnabled && !adminMode && !['/orders', '/account'].includes(route.split('?')[0]!)" class="page-view empty-state" role="status">
       <h1>商品选型入口暂未开放</h1>
       <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p>
       <a class="button secondary" href="#/workspace">返回工作台</a>

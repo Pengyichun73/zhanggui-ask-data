@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from zhanggui.api.dependencies import get_owner_id
 from zhanggui.api.routes.knowledge_uploads import can_manage_knowledge
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.cache_invalidation import invalidate_catalog_knowledge_cache
 from zhanggui.knowledge.ingestion.artifacts import Artifacts, source_path
 from zhanggui.knowledge.ingestion.models import KnowledgeSource
 from zhanggui.knowledge.visual_evidence import (
@@ -384,12 +385,7 @@ async def update_document_visibility(
         effective_vis, scope, updated = await set_document_visibility(session, document_id, vis)
     global _DOCS_CACHE_EPOCH
     _DOCS_CACHE_EPOCH += 1
-    cache = getattr(request.app.state, "cache", None)
-    if cache is not None and hasattr(cache, "delete"):
-        try:
-            await cache.delete(f"kb:doc:{document_id}")
-        except Exception:
-            pass
+    await invalidate_catalog_knowledge_cache(getattr(request.app.state, "cache", None))
     return {
         "document_id": document_id,
         "visibility": effective_vis,

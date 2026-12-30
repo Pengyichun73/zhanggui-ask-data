@@ -74,7 +74,8 @@ export default {
       const staticEntry = ['GET', 'HEAD'].includes(request.method) && (['/', '/index.html', '/zhanggui-icon.png'].includes(url.pathname) || /^\/assets\/[^/]+$/.test(url.pathname) || /^\/favicon[^/]*$/.test(url.pathname));
       const turnstileConfig = request.method === 'GET' && url.pathname === '/__access/turnstile-config' && !url.search;
       const authStatus = request.method === 'GET' && ['/api/v1/auth/status', '/backend/api/v1/auth/status'].includes(url.pathname) && !url.search;
-      if (!staticEntry && !turnstileConfig && !authStatus && !await hasEntryClearance(request, env, assertion, claims)) {
+      const healthzEndpoint = request.method === 'GET' && url.pathname === '/backend/api/v1/healthz' && !url.search;
+      if (!staticEntry && !turnstileConfig && !authStatus && !healthzEndpoint && !await hasEntryClearance(request, env, assertion, claims)) {
         return Response.json({ error: { code: 'ENTRY_VERIFICATION_REQUIRED', message: '请先完成页面安全核验后登录。' } }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
       }
     }

@@ -134,18 +134,112 @@ def create_app(
             content={"error": {"code": error.code, "message": error.message}},
         )
 
-    @app.get("/healthz")
-    async def health() -> dict[str, object]:
-        return {
+    async def _build_health_payload(*, include_worker: bool = False) -> dict[str, object]:
+        payload: dict[str, object] = {
             "status": "ready",
             "environment": resolved_settings.environment,
+            "source_sha": resolved_settings.source_sha,
+            "api_sha": resolved_settings.source_sha,
+            "image_tag": resolved_settings.image_tag,
             "cache_backend": cache.active_backend,
             "platform_database_configured": session_factory is not None,
             "analytics_databases": sorted(analytics_engines),
+            "worker_concurrency": resolved_settings.worker_concurrency,
             "available_capabilities": sum(
                 entry["available"] is True for entry in registry.public_status()
             ),
         }
+        if not include_worker:
+            return payload
+
+        import json
+        import time
+        from pathlib import Path
+        from sqlalchemy import text
+
+        now = time.time()
+        worker_info: dict[str, object] | None = None
+        heartbeat_source = "none"
+
+        # 1. Primary: Redis shared heartbeat
+        if hasattr(cache, "get"):
+            try:
+                raw = await cache.get("zhanggui:worker:heartbeat:latest")
+                if raw:
+                    worker_info = raw if isinstance(raw, dict) else json.loads(raw)
+                    heartbeat_source = "redis"
+            except Exception:
+                logger.debug("healthz.worker_redis_read_failed", exc_info=True)
+
+        # 2. Fallback: MySQL lightweight worker_heartbeats table
+        if worker_info is None and session_factory is not None:
+            try:
+                async with session_factory() as db_session:
+                    row = (await db_session.execute(
+                        text(
+                            "SELECT worker_id, status, source_sha, image_tag, active_runs, "
+                            "UNIX_TIMESTAMP(updated_at) AS updated_at_epoch "
+                            "FROM worker_heartbeats ORDER BY updated_at DESC LIMIT 1"
+                        )
+                    )).mappings().first()
+                    if row:
+                        worker_info = dict(row)
+                        heartbeat_source = "mysql"
+            except Exception:
+                logger.debug("healthz.worker_mysql_read_failed", exc_info=True)
+
+        # 3. Last-resort local file (only useful when API and Worker share /tmp)
+        if worker_info is None:
+            target = Path(resolved_settings.worker_health_file)
+            if target.exists():
+                try:
+                    worker_info = json.loads(target.read_text(encoding="utf-8"))
+                    heartbeat_source = "file"
+                except Exception:
+                    logger.debug("healthz.worker_file_read_failed", exc_info=True)
+
+        if worker_info is None:
+            payload["status"] = "degraded"
+            payload["worker"] = {
+                "status": "unknown",
+                "heartbeat_source": "none",
+                "version_consistent": False,
+                "reason": "heartbeat_missing",
+            }
+            return payload
+
+        hb_epoch = float(worker_info.get("updated_at_epoch") or worker_info.get("last_heartbeat_epoch") or 0.0)
+        age = max(0.0, round(now - hb_epoch, 2)) if hb_epoch > 0 else None
+        worker_sha = str(worker_info.get("source_sha") or "unknown")
+        version_consistent = (worker_sha == resolved_settings.source_sha)
+        reason = None
+        if age is None or age > 30.0:
+            payload["status"] = "degraded"
+            reason = "heartbeat_stale"
+        elif not version_consistent:
+            payload["status"] = "degraded"
+            reason = "version_mismatch"
+
+        payload["worker"] = {
+            "status": str(worker_info.get("status") or "unknown"),
+            "worker_id": str(worker_info.get("worker_id") or ""),
+            "source_sha": worker_sha,
+            "image_tag": str(worker_info.get("image_tag") or "unknown"),
+            "active_runs": int(worker_info.get("active_runs") or 0),
+            "heartbeat_age_seconds": age,
+            "heartbeat_source": heartbeat_source,
+            "version_consistent": version_consistent,
+            **({"reason": reason} if reason else {}),
+        }
+        return payload
+
+    @app.get("/healthz")
+    async def health() -> dict[str, object]:
+        return await _build_health_payload(include_worker=False)
+
+    @app.get("/api/v1/healthz")
+    async def api_health() -> dict[str, object]:
+        return await _build_health_payload(include_worker=True)
 
     from zhanggui.api.media_router import router as media_router
     app.include_router(media_router)

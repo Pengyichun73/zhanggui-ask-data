@@ -16,6 +16,7 @@ import { planId } from '../features/catalog/selection-plans'
 import CatalogPagination from '../features/catalog/components/CatalogPagination.vue'
 import { comparisonHref, loadSelection, parseComparisonIds, selection } from '../features/catalog/selection-store'
 import { prioritized, requirementsForQuery } from '../features/catalog/requirement-selection'
+import { prepareCatalogManual } from '../platform'
 import '../features/catalog/catalog.css'
 import '../features/catalog/selection.css'
 import '../features/catalog/management.css'
@@ -58,7 +59,8 @@ const modelLabels = ref<Record<string, string>>({})
 const gridDensity = ref<'comfortable' | 'compact'>('comfortable')
 
 let questionSku: string | undefined
-function openModelManual() {
+function openModelManual(skuId: string, model: string, brand?: string) {
+  prepareCatalogManual(skuId, model, brand)
   catalogContext.follow()
   assistant.value?.backFromSource()
   workspace.value?.revealCopilot()

@@ -46,7 +46,7 @@ const compareLink = computed(() => comparisonHref())
 
 const adminSubItems = computed(() => {
   return administrationLinks(admin.data.value?.permissions ?? auth.user?.permissions ?? [], access.data.value?.can_manage)
-    .map(link => ({ label: link.title, path: link.path, href: `#${link.path}`, hint: '', group: link.group === '业务台账（只读）' ? 'records' : 'governance' }))
+    .map(link => ({ label: link.title, path: link.path, href: `#${link.path}`, hint: link.hint, group: link.group === '业务台账（只读）' ? 'records' : 'governance' }))
 })
 
 const showAdminMenu = computed(() => adminSubItems.value.length > 0)
@@ -91,7 +91,6 @@ const links = computed(() => [
   { title: '我的订单', path: '/orders' },
   { title: '个人资料', path: '/account' },
   ...adminSubItems.value.map(item => ({ title: item.label, path: item.path })),
-  ...(auth.user?.permissions.includes('accounts.manage') ? [{ title: '账号与角色管理', path: '/admin/accounts' }] : []),
 ])
 
 function closeAllMenus() {

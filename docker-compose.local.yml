@@ -22,6 +22,8 @@ x-local-common: &local-common
     disable: true
   environment: &local-environment
     APP_ENV: local
+    APP_SOURCE_SHA: ${APP_SOURCE_SHA:-local}
+    APP_REVISION: ${APP_REVISION:-local}
     TRUSTED_GATEWAY_SECRET: ${ZHANGGUI_GATEWAY_SECRET:-}
     PLATFORM_DATABASE_URL: ${LOCAL_PLATFORM_DATABASE_URL:-}
     ANALYTICS_META_DATABASE_URL: ${LOCAL_ANALYTICS_META_DATABASE_URL:-}
@@ -99,12 +101,20 @@ services:
     environment:
       <<: *local-environment
       APP_WORKER_CONCURRENCY: ${APP_WORKER_CONCURRENCY:-3}
+      APP_SOURCE_SHA: ${APP_SOURCE_SHA:-local}
+      APP_REVISION: ${APP_REVISION:-local}
+      WORKER_HEALTH_FILE: /tmp/zhanggui-worker-health.json
     depends_on:
       tunnel:
         condition: service_healthy
       api:
         condition: service_healthy
-
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,os,time; p=os.environ.get('WORKER_HEALTH_FILE','/tmp/zhanggui-worker-health.json'); d=json.load(open(p,encoding='utf-8')); raise SystemExit(0 if d.get('status') in {'idle','running','degraded'} and time.time()-float(d.get('last_heartbeat_epoch',0)) < 90 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
   tunnel:
     image: zhanggui-ssh-tunnel:local
     build:

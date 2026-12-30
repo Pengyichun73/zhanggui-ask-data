@@ -11,7 +11,7 @@ from zhanggui.core.errors import PlatformError
 
 
 COOKIE = "zg_app_session"
-PUBLIC_PATHS = frozenset({"/api/v1/auth/status", "/api/v1/auth/login", "/api/v1/auth/logout"})
+PUBLIC_PATHS = frozenset({"/api/v1/auth/status", "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/healthz"})
 PASSWORD_PATHS = frozenset({"/api/v1/auth/me", "/api/v1/auth/password", "/api/v1/auth/logout"})
 ANONYMOUS_MODEL_PATHS = frozenset({("POST", "/api/v1/catalog/requirements/draft")})
 

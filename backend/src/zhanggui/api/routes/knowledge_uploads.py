@@ -20,6 +20,7 @@ from zhanggui.api.routes.catalog_management import check_admin_origin
 from zhanggui.catalog.models import Sku
 from zhanggui.core.async_io import blocking_io
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.cache_invalidation import invalidate_catalog_knowledge_cache
 from zhanggui.unified.contracts import request_hash
 from zhanggui.knowledge.ingestion.artifacts import file_hash
 from zhanggui.knowledge.ingestion.ocr import LocalOcrParser
@@ -326,7 +327,9 @@ async def revoke(relation_id: str, payload: Revocation, request: Request, owner:
                     target_id=relation.id, command_ref=uuid.uuid4().hex,
                     request_hash=request_hash("knowledge.relation.revoke", {"id": relation.id, "status": payload.status}),
                     summary={"status": payload.status})
-        return {"id": relation.id, "status": relation.status}
+        result = {"id": relation.id, "status": relation.status}
+    await invalidate_catalog_knowledge_cache(getattr(request.app.state, "cache", None))
+    return result
 
 
 @router.get('/knowledge/documents/{document_id}/governance')

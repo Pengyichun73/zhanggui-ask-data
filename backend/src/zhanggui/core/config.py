@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, case_sensitive=False, extra="ignore")
 
     environment: Literal["local", "staging", "production"] = Field("production", validation_alias="APP_ENV")
+    source_sha: str = Field("unknown", validation_alias="APP_SOURCE_SHA")
+    image_tag: str = Field("unknown", validation_alias="APP_REVISION")
     trusted_gateway_secret: SecretStr | None = Field(None, validation_alias="TRUSTED_GATEWAY_SECRET")
     app_auth_enabled: bool = Field(False, validation_alias="APP_AUTH_ENABLED")
     app_auth_require_gateway: bool = Field(True, validation_alias="APP_AUTH_REQUIRE_GATEWAY")
@@ -224,6 +226,7 @@ class Settings(BaseSettings):
     knowledge_rerank_concurrency: int = Field(2, ge=1, le=4, validation_alias="KNOWLEDGE_RERANK_CONCURRENCY")
     worker_lease_seconds: int = Field(60, ge=15, validation_alias="APP_WORKER_LEASE_SECONDS")
     worker_concurrency: int = Field(3, ge=1, le=16, validation_alias="APP_WORKER_CONCURRENCY")
+    worker_health_file: str = Field("/tmp/zhanggui-worker-health.json", validation_alias="WORKER_HEALTH_FILE")
     llm_provider: str = Field("openai", validation_alias="LLM_PROVIDER")
     llm_model: str | None = Field(None, validation_alias="LLM_MODEL")
     llm_api_key: SecretStr | None = Field(None, validation_alias="LLM_API_KEY")

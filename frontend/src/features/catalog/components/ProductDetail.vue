@@ -13,7 +13,7 @@ import { catalogCopilotEnabled } from '../copilot-store'
 import { preparePurchasedSupport } from '../../../platform'
 
 const props = defineProps<{ skuId: string; backHref: string }>()
-const emit = defineEmits<{ manual: [] }>()
+const emit = defineEmits<{ manual: [skuId: string, model: string, brand?: string] }>()
 
 const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`)
 const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => `documents:${props.skuId}`)
@@ -145,7 +145,7 @@ function openDocumentPreview(doc: CatalogDocument) {
         <p class="catalog-reading-note">{{ detail.data.value.source_note }}</p>
 
         <div class="hero-action-bar">
-          <button v-if="catalogCopilotEnabled" class="button primary" type="button" @click="emit('manual')">咨询该商品</button>
+          <button v-if="catalogCopilotEnabled" class="button primary" type="button" @click="emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)">咨询该商品</button>
           <SelectionButtons :sku-id="skuId" />
           <a
             v-if="detail.data.value.source_url"
@@ -173,12 +173,12 @@ function openDocumentPreview(doc: CatalogDocument) {
         <div v-if="catalogCopilotEnabled">
           <h3>了解规格与用法</h3>
           <p>以当前型号的已登记资料为依据，查看手册说明和引用。</p>
-          <button class="btn-secondary tactile" type="button" @click="emit('manual')">咨询此型号手册</button>
+          <button class="btn-secondary tactile" type="button" @click="emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)">咨询此型号手册</button>
         </div>
         <div>
           <h3>查询已购设备</h3>
           <p>新建独立会话，按本人授权订单核对设备与服务范围。</p>
-          <button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code)">
+          <button class="btn-secondary tactile" type="button" @click="preparePurchasedSupport(skuId, detail.data.value.model_code, detail.data.value.brand)">
             我已购买，查询订单服务
           </button>
         </div>
@@ -220,7 +220,7 @@ function openDocumentPreview(doc: CatalogDocument) {
       :all-specs="detail.data.value.specifications"
       @close="previewSpec = null"
       @select-spec="selectSpecById"
-      @consult-manual="previewSpec = null; emit('manual')"
+      @consult-manual="previewSpec = null; emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)"
     />
   </template>
 </template>

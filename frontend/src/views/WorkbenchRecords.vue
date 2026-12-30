@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/admin'
+import { readCatalogAccess } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import Icon from '../components/Icon.vue'
@@ -11,6 +12,7 @@ const props = defineProps<{ kind: ReadKind; orderId?: string }>()
 const admin = computed(() => !['orders', 'logistics'].includes(props.kind))
 const permission = computed(() => ({ express: 'express.read', users: 'customers.read', products: 'catalog.read', orders: '', logistics: '' })[props.kind])
 const access = useCatalogRead(readAdminAccess, () => admin.value ? 'records-access' : null)
+const catalogAccess = useCatalogRead(readCatalogAccess, () => admin.value ? 'records-catalog-access' : null)
 const allowed = computed(() => !admin.value || !!access.data.value?.permissions.includes(permission.value))
 const draft = ref(props.orderId ?? '')
 const exact = ref(props.orderId ?? '')
@@ -192,6 +194,7 @@ function restart() {
     <AdminModuleNavigation
       v-if="admin && access.data.value"
       :permissions="access.data.value.permissions"
+      :can-manage-catalog="catalogAccess.data.value?.can_manage"
       :current="`/admin/${kind}`"
     />
 

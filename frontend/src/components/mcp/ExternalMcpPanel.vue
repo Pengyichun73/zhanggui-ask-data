@@ -26,9 +26,21 @@ const importVisited = ref(false)
 const autoSync = ref(true)
 
 const callingTool = ref('')
+const pendingCall = ref<{ serverName: string; toolName: string; namespacedName: string; readOnly: boolean; externalSource: string } | null>(null)
+const callConfirmOpen = ref(false)
 const callArgsDraft = ref('{}')
 const callResult = ref('')
 const callError = ref('')
+const callArgsSummary = computed(() => {
+  try {
+    const value = JSON.parse(callArgsDraft.value)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return '参数对象无效'
+    const keys = Object.keys(value)
+    return keys.length ? `字段：${keys.join('、')}（值已脱敏）` : '空参数对象'
+  } catch {
+    return '参数尚未通过 JSON 校验'
+  }
+})
 
 const filteredServers = computed(() => {
   const kw = search.value.trim().toLowerCase()
@@ -166,8 +178,17 @@ async function removeServer(server: ExternalMcpServerItem) {
   }
 }
 
-function openToolTest(namespacedName: string) {
+function openToolTest(server: ExternalMcpServerItem, tool: NonNullable<ExternalMcpServerItem['tools']>[number]) {
+  const namespacedName = tool.namespaced_name || `ext__${server.slug}__${tool.name}`
+  pendingCall.value = {
+    serverName: server.display_name,
+    toolName: tool.name,
+    namespacedName,
+    readOnly: tool.read_only_hint === true && tool.destructive_hint === false,
+    externalSource: '外部 MCP 服务',
+  }
   callingTool.value = namespacedName
+  callConfirmOpen.value = false
   callArgsDraft.value = '{}'
   callResult.value = ''
   callError.value = ''
@@ -186,6 +207,11 @@ async function runToolTest() {
     callError.value = err instanceof Error ? err.message : '参数格式错误。'
     return
   }
+  if (!callConfirmOpen.value) {
+    callConfirmOpen.value = true
+    return
+  }
+  callConfirmOpen.value = false
   busy.value = true
   try {
     const res = await externalMcpApi.callVisibleTool(callingTool.value, parsedArgs)
@@ -195,6 +221,9 @@ async function runToolTest() {
   } finally {
     busy.value = false
   }
+}
+function cancelToolTestConfirmation() {
+  callConfirmOpen.value = false
 }
 
 onMounted(() => void loadServers())
@@ -275,9 +304,22 @@ onMounted(() => void loadServers())
           <h2>在线试调只读工具</h2>
           <p class="ext-sub"><code class="ext-slug">{{ callingTool }}</code></p>
         </div>
-        <button type="button" class="ext-btn ext-btn-sm" @click="callingTool = ''">关闭</button>
+        <button type="button" class="ext-btn ext-btn-sm" @click="callingTool = ''; callConfirmOpen = false; pendingCall = null">关闭</button>
       </div>
       <textarea v-model="callArgsDraft" class="ext-json-args mono" rows="4" spellcheck="false"></textarea>
+      <div v-if="callConfirmOpen && pendingCall" class="ext-confirm-card" role="alertdialog" aria-label="确认外部 MCP 调用">
+        <strong>请确认外部工具调用</strong>
+        <p>服务：{{ pendingCall.serverName }}</p>
+        <p>工具：<code>{{ pendingCall.toolName }}</code></p>
+        <p>属性：{{ pendingCall.readOnly ? '只读调用' : '写入或破坏性风险未确认' }}</p>
+        <p>来源：{{ pendingCall.externalSource }}</p>
+        <p>参数：{{ callArgsSummary }}</p>
+        <p class="ext-sub">调用将写入审计记录，结果必须按第三方来源理解。</p>
+        <div class="ext-actions">
+          <button type="button" class="ext-btn ext-btn-primary ext-btn-sm" :disabled="!pendingCall.readOnly || busy" @click="runToolTest">确认并调用</button>
+          <button type="button" class="ext-btn ext-btn-sm" :disabled="busy" @click="cancelToolTestConfirmation">取消</button>
+        </div>
+      </div>
       <div class="ext-actions">
         <button type="button" class="ext-btn ext-btn-primary ext-btn-sm" :disabled="busy" @click="runToolTest">
           {{ busy ? '调用中…' : '执行调用' }}
@@ -354,7 +396,7 @@ onMounted(() => void loadServers())
                   class="ext-btn ext-btn-sm ext-btn-primary"
                   type="button"
                   :disabled="busy"
-                  @click="openToolTest(tool.namespaced_name || `ext__${srv.slug}__${tool.name}`)"
+                  @click="openToolTest(srv, tool)"
                 >
                   在线试调
                 </button>
@@ -446,6 +488,8 @@ onMounted(() => void loadServers())
 .ext-alert.is-danger { background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); }
 .ext-alert.is-success { background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); }
 .ext-empty { margin: 0; padding: 24px; text-align: center; background: var(--color-surface-subtle); border: 1px dashed var(--color-border-strong); border-radius: 10px; font-size: 13px; color: var(--color-secondary); }
+.ext-confirm-card { display: grid; gap: 4px; margin: 10px 0; padding: 12px; border: 1px solid var(--color-warning-border); border-radius: 10px; background: var(--color-warning-bg); color: var(--color-text); font-size: 12px; line-height: 1.5; }
+.ext-confirm-card p { margin: 0; }
 
 .ext-server-grid {
   display: grid;
