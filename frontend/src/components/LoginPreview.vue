@@ -239,11 +239,7 @@ onScopeDispose(() => {
   flex-direction: column;
   justify-content: space-between;
   padding: 28px 32px 24px;
-  background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 48%),
-    radial-gradient(circle at 100% 100%, color-mix(in srgb, var(--color-info) 7%, transparent), transparent 46%),
-    radial-gradient(color-mix(in srgb, var(--color-primary) 8%, transparent) 1px, transparent 1px) 0 0 / 20px 20px,
-    var(--color-canvas);
+  background: linear-gradient(155deg, var(--color-canvas) 0%, var(--color-surface-subtle) 100%);
   border-right: 1px solid var(--color-border);
 }
 
@@ -272,16 +268,6 @@ onScopeDispose(() => {
   font-size: 15.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-.version-pill {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-primary);
-  background: var(--color-surface);
-  border: 1px solid var(--color-primary-border);
-  border-radius: 999px;
-  padding: 2px 9px;
 }
 .autoplay-btn {
   margin-left: auto;
@@ -363,18 +349,6 @@ onScopeDispose(() => {
   align-items: center;
   gap: 10px;
   min-width: 0;
-}
-.window-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
-.window-dots span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-border-strong);
 }
 .mini-nav {
   display: flex;

@@ -163,7 +163,7 @@ h1,
   box-shadow: none !important;
   border-radius: 16px 16px 4px 16px !important;
 }
-.composer-dock .composer-card {
+.composer-dock .composer-box {
   border-radius: 18px !important;
   background: var(--color-overlay-glass) !important;
   backdrop-filter: blur(16px) saturate(140%) !important;
@@ -173,14 +173,16 @@ h1,
 }
 
 /* 10. Museum-Mat Visual Evidence Gallery Frame */
-.vev-canvas-wrap,
-.vev-stage {
+.visual-evidence .visual-thumb-btn,
+.visual-evidence .visual-stage {
   background: var(--color-surface-subtle) !important;
   border-radius: 14px !important;
-  padding: 14px !important;
 }
-.vev-canvas-wrap img,
-.vev-stage img {
+.visual-evidence .visual-thumb-btn {
+  padding: 12px !important;
+  border: 1px solid var(--color-border) !important;
+}
+.visual-evidence .visual-img {
   border-radius: 8px;
   box-shadow: 0 8px 28px -12px rgba(28, 25, 23, 0.24);
 }
@@ -222,24 +224,39 @@ h1,
 
 /* 14. Clean Proposal Diff Highlights */
 .diff-before,
-.val-before {
+.val-before,
+.proposal-diff-table .diff-before-pill {
   text-decoration: line-through;
   color: var(--color-text-muted);
   background: var(--color-surface-subtle);
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 5px;
+  display: inline-block;
 }
 .diff-after,
-.val-after {
+.val-after,
+.proposal-diff-table .diff-after-pill {
   color: var(--color-success);
   background: var(--color-success-bg);
   border: 1px solid var(--color-success-border);
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 5px;
   font-weight: 600;
+  display: inline-block;
 }
 
 /* 15. Strip Legacy Selection Eyebrow */
 .selection-hero .hero-eyebrow {
   display: none;
+}
+
+/* 16. Warm Stone Session Rail */
+.ws-session-rail {
+  background: var(--color-surface-subtle) !important;
+  border-right-color: var(--color-border) !important;
+}
+.ws-session-rail .session-card.is-active {
+  background: var(--color-surface) !important;
+  border-color: var(--color-border-strong) !important;
+  box-shadow: var(--shadow-card) !important;
 }

@@ -139,14 +139,16 @@ function submit() {
           <path d="m21 21-4.3-4.3" />
         </svg>
         <input
+          ref="searchInput"
           v-model="draft.q"
           aria-label="商品关键词快速搜索"
           type="search"
           maxlength="200"
-          placeholder="搜索型号、品牌或规格…"
+          placeholder="搜索型号、品牌或规格（按 / 聚焦）"
           @keydown.enter.prevent="submit"
         />
         <button v-if="draft.q" type="button" class="search-clear-btn" aria-label="清空关键词" @click="draft.q = ''; submit()">×</button>
+        <span v-else class="kbd-hint">/</span>
       </div>
       <div class="cft-actions">
         <button
@@ -168,6 +170,13 @@ function submit() {
         </button>
       </div>
     </div>
+    <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
+    <TransitionGroup v-if="chips.length" name="filter-chip" tag="div" class="active-chips" role="group" aria-label="已生效筛选条件">
+      <button v-for="chip in chips" :key="chip.id" type="button" class="chip-remove" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">
+        {{ chip.label }} <span aria-hidden="true">×</span>
+      </button>
+      <a key="__reset__" class="text-link reset-all-link" href="#/catalog">重置全部筛选</a>
+    </TransitionGroup>
     <Transition name="cft-slide">
       <div v-if="aiDraftOpen && metadataReady && requirementsEnabled" class="cft-ai-drawer">
         <RequirementDraft :query="query" :categories="requirementCategories" :metadata="metadata" />
@@ -210,26 +219,7 @@ function submit() {
         <button type="button" class="mobile-sheet-close" aria-label="关闭筛选抽屉" @click="mobileSheetOpen = false">完成</button>
       </div>
     </div>
-    <DomainStrip v-if="metadata" :metadata="metadata" :query="query" />
-
     <div class="filter-row">
-      <div class="search-box">
-        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="11" cy="11" r="8" />
-          <path d="m21 21-4.3-4.3" />
-        </svg>
-        <input
-          ref="searchInput"
-          v-model="draft.q"
-          aria-label="商品、品牌或型号"
-          type="search"
-          maxlength="200"
-          placeholder="搜索型号、品牌或关键规格（按 / 聚焦）"
-        />
-        <button v-if="draft.q" type="button" class="search-clear-btn" aria-label="清空关键词" @click="draft.q = ''; searchInput?.focus()">×</button>
-        <span v-else class="kbd-hint">/</span>
-      </div>
-
       <div class="select-group">
         <AppSelect
           :model-value="draft.category_id ?? ''"
@@ -302,13 +292,6 @@ function submit() {
       </div>
       <button type="button" class="text-link add-spec-btn" :disabled="!attributes.length || draft.filters.length >= 10" @click="addFilter">+ 添加规格条件</button>
     </details>
-
-    <TransitionGroup v-if="chips.length" name="filter-chip" tag="div" class="active-chips" role="group" aria-label="已生效筛选条件">
-      <button v-for="chip in chips" :key="chip.id" type="button" class="chip-remove" :aria-label="`移除条件：${chip.label}`" @click="removeChip(chip.id)">
-        {{ chip.label }} <span aria-hidden="true">×</span>
-      </button>
-      <a key="__reset__" class="text-link reset-all-link" href="#/catalog">重置全部筛选</a>
-    </TransitionGroup>
 
     <Transition name="slide-fade">
       <p v-if="error" class="filter-error form-error-hint" role="alert">{{ error }}</p>
@@ -408,6 +391,9 @@ function submit() {
   display: none;
 }
 @media (max-width: 768px) {
+  .cft-main-row {
+    display: none;
+  }
   .mobile-filter-bar {
     display: flex;
     align-items: center;

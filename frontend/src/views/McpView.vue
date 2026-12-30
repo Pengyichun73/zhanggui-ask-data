@@ -6,6 +6,7 @@ import AppSelect from '../components/AppSelect.vue'
 import { prefersReducedMotion } from '../services/motion'
 import Icon from '../components/Icon.vue'
 import CodeBlock from '../components/blocks/CodeBlock.vue'
+import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import { useSlidingIndicator } from '../services/sliding-indicator'
 import { resolveBaseUrl } from '../services/analytics'
 import type { McpAuditItem, McpKey, McpKeyCounts, McpStatus, McpTool } from '../services/mcp'
@@ -660,11 +661,7 @@ onScopeDispose(() => {
   <section class="page-view mcp-page">
     <header class="page-heading">
       <div class="heading-main">
-        <span class="mcp-eyebrow">
-          <Icon name="layout-dashboard" :size="13" />
-          <span>MCP 开放平台</span>
-        </span>
-        <h1>MCP 接入</h1>
+        <h1 class="atelier-serif">MCP 接入</h1>
         <p>将本站能力连接到外部 AI 客户端。直接在网页中咨询商品无需配置 MCP。</p>
       </div>
       <div class="heading-actions">
@@ -710,14 +707,14 @@ onScopeDispose(() => {
       </article>
       <article class="mcp-panel mcp-stat-card">
         <span class="mcp-stat-label">有效 API Key</span>
-        <strong class="mcp-stat-value">{{ activeKeyCount }} / 3</strong>
+        <strong class="mcp-stat-value tabular"><CountUpNumber :value="activeKeyCount" suffix=" / 3" /></strong>
         <span class="mcp-stat-sub">
           {{ status?.key_management_enabled ? '支持创建与撤销' : '凭据管理未开启' }}
         </span>
       </article>
       <article class="mcp-panel mcp-stat-card">
         <span class="mcp-stat-label">已开放工具</span>
-        <strong class="mcp-stat-value">{{ status?.registered_tools ?? tools.length }}</strong>
+        <strong class="mcp-stat-value tabular"><CountUpNumber :value="status?.registered_tools ?? tools.length" /></strong>
         <span class="mcp-stat-sub">
           Resources {{ status?.registered_resources ?? 0 }} · Prompts {{ status?.registered_prompts ?? 0 }}
         </span>

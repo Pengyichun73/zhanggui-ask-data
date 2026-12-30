@@ -17,6 +17,7 @@ import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
+import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import { PAGE_SIZE } from '../services/pagination'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
@@ -182,11 +183,7 @@ function usePrompt(prompt: string) {
   <section class="page-view kb-main">
     <header class="page-header">
       <div class="header-copy">
-        <div class="header-eyebrow">
-          <Icon name="book-open" :size="13" />
-          <span>企业知识资产与入库管线</span>
-        </div>
-        <h1>知识库与资料治理</h1>
+        <h1 class="atelier-serif">知识库与资料治理</h1>
         <p>管理企业产品手册与规范文档，追踪 OCR、向量化发布状态与原件溯源。</p>
       </div>
       <div class="header-actions">
@@ -200,20 +197,20 @@ function usePrompt(prompt: string) {
       </div>
     </header>
 
-    <section v-if="ingestionRead.data.value" class="kpi-strip" aria-label="知识库状态概览">
+    <section v-if="ingestionRead.data.value" class="kpi-strip atelier-ribbon" aria-label="知识库状态概览">
       <button type="button" :class="['kpi-card', { 'is-active': statusFilter === '' }]" @click="statusFilter = ''">
         <span class="kpi-label">文档总数</span>
-        <strong class="kpi-value">{{ totalDocsCount }}</strong>
+        <strong class="kpi-value tabular"><CountUpNumber :value="totalDocsCount" /></strong>
         <span class="kpi-sub">已纳入索引与队列</span>
       </button>
       <button type="button" :class="['kpi-card', { 'is-active': statusFilter === 'published' }]" @click="statusFilter = 'published'">
         <span class="kpi-label">已发布可检索</span>
-        <strong class="kpi-value is-success">{{ publishedCount }}</strong>
+        <strong class="kpi-value is-success tabular"><CountUpNumber :value="publishedCount" /></strong>
         <span class="kpi-sub">发布覆盖率 {{ publishedRate }}%</span>
       </button>
       <div class="kpi-card is-static">
         <span class="kpi-label">处理中 / 排队</span>
-        <strong class="kpi-value is-info">{{ processingCount }}</strong>
+        <strong class="kpi-value is-info tabular"><CountUpNumber :value="processingCount" /></strong>
         <span class="kpi-sub">{{ ingestionRead.data.value.scan_running ? '正在扫描来源目录' : '按周期巡检更新' }}</span>
       </div>
       <button
@@ -222,7 +219,7 @@ function usePrompt(prompt: string) {
         @click="statusFilter = (countsMap.failed ?? 0) > 0 ? 'failed' : 'needs_ocr'"
       >
         <span class="kpi-label">待 OCR / 异常</span>
-        <strong :class="['kpi-value', attentionCount > 0 ? 'is-warn' : '']">{{ attentionCount }}</strong>
+        <strong :class="['kpi-value', 'tabular', attentionCount > 0 ? 'is-warn' : '']"><CountUpNumber :value="attentionCount" /></strong>
         <span class="kpi-sub">{{ attentionCount > 0 ? '点击快速筛查异常文档' : '当前无异常阻断' }}</span>
       </button>
     </section>

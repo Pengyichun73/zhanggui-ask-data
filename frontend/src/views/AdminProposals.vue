@@ -219,11 +219,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 
     <header class="view-header">
       <div>
-        <span class="prop-eyebrow">
-          <Icon name="list-checks" :size="13" />
-          <span>AI 治理 · 先审后写</span>
-        </span>
-        <h1>AI 商品提案</h1>
+        <h1 class="atelier-serif">AI 商品提案</h1>
         <p>先整理、再核对；确认前只保存提案，不修改商品。任一目标版本变化，整批不执行。</p>
       </div>
       <button class="prop-btn" type="button" :disabled="busy" @click="access.refresh(); capability.refresh(); current = null">
@@ -546,8 +542,12 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                   </div>
                   <small class="sku-sub">{{ change.sku_id }}</small>
                 </th>
-                <td>{{ change.before ?? '未设置' }}</td>
-                <td class="after-cell">{{ change.after }}</td>
+                <td>
+                  <span :class="change.before !== change.after ? 'diff-before-pill' : 'muted-small'">{{ change.before ?? '未设置' }}</span>
+                </td>
+                <td class="after-cell">
+                  <span :class="change.before !== change.after ? 'diff-after-pill' : ''">{{ change.after }}</span>
+                </td>
                 <td class="mono">v{{ change.expected_version }}</td>
               </tr>
             </tbody>

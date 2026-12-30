@@ -308,11 +308,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 
     <main class="account-main">
       <header class="account-header">
-        <span class="acct-eyebrow">
-          <Icon name="layout-dashboard" :size="13" />
-          <span>账号与权限中心</span>
-        </span>
-        <h1>{{ section === 'accounts' ? '账号与角色管理' : section === 'security' ? '账号安全与密码' : '个人资料与头像' }}</h1>
+        <h1 class="atelier-serif">{{ section === 'accounts' ? '账号与角色管理' : section === 'security' ? '账号安全与密码' : '个人资料与头像' }}</h1>
         <p>管理当前账号资料与系统成员权限，所有变更均经后端严格校验。</p>
       </header>
 

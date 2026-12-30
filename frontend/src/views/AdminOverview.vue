@@ -4,6 +4,7 @@ import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readAdminAudit, readServiceReadiness, permissionLabels, roleLabels } from '../services/admin'
 import { readCatalogAccess, readCatalogEvidenceAudit } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
+import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import Icon from '../components/Icon.vue'
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-overview-access')
@@ -52,28 +53,36 @@ const evidenceCards = computed(() => {
   return [
     {
       label: '全库规格覆盖率',
-      value: `${specPct.toFixed(1)}%`,
+      numValue: specPct,
+      decimals: 1,
+      suffix: '%',
       sub: `${coveredSkus} / ${ev.total_skus} SKU · 0 规格 ${ev.zero_spec_skus} 款 · 已核实 ${ev.specifications.known_rows.toLocaleString()} 条`,
       pct: Math.min(100, Math.max(0, specPct)),
       tone: meterTier(ev.spec_coverage_rate),
     },
     {
       label: '受控语义标签覆盖',
-      value: `${tagPct.toFixed(1)}%`,
+      numValue: tagPct,
+      decimals: 1,
+      suffix: '%',
       sub: `${ev.semantic_tags.skus_with_tags} / ${ev.total_skus} SKU · 共 ${ev.semantic_tags.total_tag_links.toLocaleString()} 条标签关联`,
       pct: Math.min(100, Math.max(0, tagPct)),
       tone: meterTier(ev.semantic_tag_coverage_rate),
     },
     {
       label: 'PDF BBox 高亮锚点',
-      value: `${ev.evidence_anchors.bbox_anchors}`,
+      numValue: ev.evidence_anchors.bbox_anchors,
+      decimals: 0,
+      suffix: '',
       sub: `覆盖 ${ev.evidence_anchors.skus_with_anchors} 款 SKU · 模式 A 原件坐标框选就绪`,
       pct: ev.evidence_anchors.bbox_anchors > 0 ? 100 : 0,
       tone: ev.evidence_anchors.bbox_anchors > 0 ? 'info' : 'warn',
     },
     {
       label: '已确认活跃图示',
-      value: `${ev.matched_media_figures.matched_active_figures}`,
+      numValue: ev.matched_media_figures.matched_active_figures,
+      decimals: 0,
+      suffix: '',
       sub: `覆盖 ${ev.matched_media_figures.skus_with_figures} 款 SKU · 含结构图 / 规格表 / 曲线图`,
       pct: ev.matched_media_figures.matched_active_figures > 0 ? 100 : 0,
       tone: ev.matched_media_figures.matched_active_figures > 0 ? 'info' : 'warn',
@@ -85,12 +94,12 @@ const dataCards = computed(() => {
   const data = readiness.data.value?.data
   if (!data) return []
   return [
-    { label: '商品型号', value: data.skus, note: '当前目录登记数量', warn: false, tone: 'info' },
-    { label: '已核实规格', value: `${data.known_specifications} / ${data.applicable_specifications}`, note: '分母含未登记项，不含不适用项', warn: false, tone: 'success' },
-    { label: '待核对手册关联', value: data.without_current_manual, note: '缺少当前版本已确认手册关联的型号', warn: data.without_current_manual > 0, tone: 'warn' },
-    { label: '缺少默认图', value: data.without_image, note: '不代表没有品类示意或其他图片', warn: data.without_image > 0, tone: 'warn' },
-    { label: '已发布文档', value: data.published_documents, note: '发布状态不代表逐份人工核验', warn: false, tone: 'success' },
-    { label: '失败处理版本', value: data.failed_revisions, note: '包含历史失败，不等于当前不可用文档数', warn: data.failed_revisions > 0, tone: 'warn' },
+    { label: '商品型号', numValue: data.skus, denom: null as number | null, note: '当前目录登记数量', warn: false, tone: 'info' },
+    { label: '已核实规格', numValue: data.known_specifications, denom: data.applicable_specifications, note: '分母含未登记项，不含不适用项', warn: false, tone: 'success' },
+    { label: '待核对手册关联', numValue: data.without_current_manual, denom: null as number | null, note: '缺少当前版本已确认手册关联的型号', warn: data.without_current_manual > 0, tone: 'warn' },
+    { label: '缺少默认图', numValue: data.without_image, denom: null as number | null, note: '不代表没有品类示意或其他图片', warn: data.without_image > 0, tone: 'warn' },
+    { label: '已发布文档', numValue: data.published_documents, denom: null as number | null, note: '发布状态不代表逐份人工核验', warn: false, tone: 'success' },
+    { label: '失败处理版本', numValue: data.failed_revisions, denom: null as number | null, note: '包含历史失败，不等于当前不可用文档数', warn: data.failed_revisions > 0, tone: 'warn' },
   ]
 })
 
@@ -114,11 +123,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   <div class="admin-page">
     <header class="page-heading">
       <div>
-        <span class="adm-eyebrow">
-          <Icon name="layout-dashboard" :size="13" />
-          <span>管理控制台 · 权限与审计</span>
-        </span>
-        <h1>管理权限与审计</h1>
+        <h1 class="atelier-serif">管理权限与审计</h1>
         <p>基于当前身份读取权限，管理变更仅在事务提交后记入审计。</p>
       </div>
       <div class="inline-actions">
@@ -185,7 +190,9 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
             <article v-for="card in evidenceCards" :key="card.label" :class="['ev-health-card', 'atelier-card', `tone-${card.tone}`]">
               <div class="ev-card-top">
                 <span class="ev-card-label">{{ card.label }}</span>
-                <strong class="ev-card-val">{{ card.value }}</strong>
+                <strong class="ev-card-val tabular">
+                  <CountUpNumber :value="card.numValue" :decimals="card.decimals" :suffix="card.suffix" />
+                </strong>
               </div>
               <div class="ev-bar-track" aria-hidden="true">
                 <div class="ev-bar-fill" :style="{ transform: `scaleX(${card.pct / 100})` }"></div>
@@ -236,10 +243,12 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
             <div
               v-for="card in dataCards"
               :key="card.label"
-              :class="['readiness-item', card.warn ? 'is-warn' : `tone-${card.tone}`]"
+              :class="['readiness-item', 'atelier-card', card.warn ? 'is-warn' : `tone-${card.tone}`]"
             >
               <dt>{{ card.label }}</dt>
-              <dd :class="{ warn: card.warn }">{{ card.value }}</dd>
+              <dd :class="['tabular', { warn: card.warn }]">
+                <CountUpNumber :value="card.numValue" /><template v-if="card.denom !== null"> / {{ card.denom }}</template>
+              </dd>
               <small>{{ card.note }}</small>
             </div>
           </dl>

@@ -398,11 +398,7 @@ const progressPercent = computed(() => {
       <section id="doc-overview" :class="['doc-panel', 'doc-header-panel', `accent-${statusBadgeTone(doc.status)}`]">
         <div class="doc-header-top">
           <div class="doc-header-info">
-            <span class="doc-eyebrow">
-              <Icon name="book-open" :size="13" />
-              <span>文档资料与原件溯源</span>
-            </span>
-            <h1 class="doc-title">{{ doc.title || doc.name }}</h1>
+            <h1 class="doc-title atelier-serif">{{ doc.title || doc.name }}</h1>
             <p v-if="doc.name && doc.title && doc.name !== doc.title" class="doc-filename">{{ doc.name }}</p>
             <p class="doc-desc">{{ knowledgeStatusDescription(doc) }}</p>
           </div>
