@@ -250,5 +250,8 @@ def resolve_scope(query: str, catalog: list[dict[str, str]]) -> ScopeResolution:
             # unify them into one specific scope instead of blocking the user with an ambiguity prompt.
             if all(sku_sets) and len(set.intersection(*sku_sets)) >= 1 and all(len(s) == 1 for s in sku_sets):
                 ambiguous = False
+                public_docs = tuple(d for d in selected_docs if d.get("access_scope") == "public_catalog")
+                if public_docs:
+                    selected_docs = public_docs
         return ScopeResolution("ambiguous" if ambiguous else "specific", selected_docs, "explicit_reference" if explicit_reference else "explicit_model")
     return ScopeResolution("general", reason="no_explicit_document_or_model")

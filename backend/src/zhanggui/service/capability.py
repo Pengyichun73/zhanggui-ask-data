@@ -74,9 +74,9 @@ class CustomerServiceExecutor:
                     row = (
                         await pdb.execute(
                             text(
-                                "SELECT customer_user_id FROM service_customer_grants "
+                                "SELECT customer_id FROM service_customer_grants "
                                 "WHERE owner_id = :owner AND active = 1 "
-                                "ORDER BY is_default DESC LIMIT 1"
+                                "ORDER BY demo ASC LIMIT 1"
                             ),
                             {"owner": owner_id},
                         )

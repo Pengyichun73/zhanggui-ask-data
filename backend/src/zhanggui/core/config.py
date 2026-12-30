@@ -112,7 +112,7 @@ class Settings(BaseSettings):
     )
     rerank_max_documents: int = Field(64, ge=1, le=500, validation_alias="RERANK_MAX_DOCUMENTS")
     inference_timeout_seconds: float = Field(
-        60, gt=0, le=300, validation_alias="INFERENCE_TIMEOUT_SECONDS"
+        180, gt=0, le=300, validation_alias="INFERENCE_TIMEOUT_SECONDS"
     )
     milvus_uri: str = Field("http://127.0.0.1:19530", validation_alias="MILVUS_URI")
     milvus_column_collection: str = Field(
@@ -183,7 +183,7 @@ class Settings(BaseSettings):
     cache_max_entries: int = Field(1024, ge=64, le=50000, validation_alias="CACHE_MAX_ENTRIES")
     knowledge_llm_model: str | None = Field(None, validation_alias="KNOWLEDGE_LLM_MODEL")
     knowledge_llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = Field(None, validation_alias="KNOWLEDGE_LLM_REASONING_EFFORT")
-    knowledge_first_text_timeout_seconds: float = Field(6, ge=0, le=60, validation_alias="KNOWLEDGE_FIRST_TEXT_TIMEOUT_SECONDS")
+    knowledge_first_text_timeout_seconds: float = Field(60, ge=0, le=180, validation_alias="KNOWLEDGE_FIRST_TEXT_TIMEOUT_SECONDS")
     knowledge_extractive_fallback_enabled: bool = Field(True, validation_alias="KNOWLEDGE_EXTRACTIVE_FALLBACK_ENABLED")
     knowledge_candidate_k: int = Field(20, ge=5, le=100, validation_alias="KNOWLEDGE_CANDIDATE_K")
     knowledge_hybrid_retrieval_enabled: bool = Field(False, validation_alias="KNOWLEDGE_HYBRID_RETRIEVAL_ENABLED")
@@ -230,7 +230,7 @@ class Settings(BaseSettings):
     llm_fallback_model: str | None = Field(None, validation_alias="LLM_FALLBACK_MODEL")
     llm_fallback_api_key: SecretStr | None = Field(None, validation_alias="LLM_FALLBACK_API_KEY")
     llm_fallback_base_url: str | None = Field(None, validation_alias="LLM_FALLBACK_BASE_URL")
-    llm_timeout_seconds: float = Field(60, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
+    llm_timeout_seconds: float = Field(180, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
     llm_request_streaming_enabled: bool = Field(True, validation_alias="LLM_REQUEST_STREAMING_ENABLED")
     auto_router_llm_model: str | None = Field(None, validation_alias="AUTO_ROUTER_LLM_MODEL")
     auto_router_timeout_seconds: float = Field(5, gt=0, le=15, validation_alias="AUTO_ROUTER_TIMEOUT_SECONDS")

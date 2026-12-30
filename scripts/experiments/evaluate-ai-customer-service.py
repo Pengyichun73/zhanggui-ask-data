@@ -168,7 +168,10 @@ async def main() -> int:
             elif len(expected_route) > 1:
                 rec["route_ok"] = bool(det and set(expected_route).issubset(set(det)))
                 res = await router.execute({"query": query}, ctx)
-                blocks = res.get("blocks") or []
+                blocks = list(res.get("blocks") or [])
+                for outcome in (res.get("outcomes") or []):
+                    if isinstance(outcome, dict):
+                        blocks.extend(outcome.get("blocks") or [])
             else:
                 rec["route_ok"] = det == ["knowledge"] or det is None
                 res = await kb_exec.execute({"query": query}, ctx)

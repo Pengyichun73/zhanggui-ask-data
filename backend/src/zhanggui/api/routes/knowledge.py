@@ -27,6 +27,7 @@ from zhanggui.core.async_io import blocking_io
 
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+_DOCS_CACHE_EPOCH = 0
 
 
 async def allowed_figure(request, owner, run_id, figure_id, *, live=False):
@@ -81,10 +82,12 @@ async def documents(
     status: Literal["queued", "parsing", "chunking", "embedding", "indexing", "published", "failed", "needs_ocr"] | None = None,
     owner_id: str = Depends(get_owner_id),
 ):
+    global _DOCS_CACHE_EPOCH
+    _DOCS_CACHE_EPOCH += 1
     cache = getattr(request.app.state, "cache", None)
     if cache is not None:
         return await cache.get_or_set(
-            f"kb:docs:{status or 'all'}:{limit}:{offset}", 120,
+            f"kb:docs:e{_DOCS_CACHE_EPOCH}:{status or 'all'}:{limit}:{offset}", 120,
             lambda: _repository(request).list_documents(limit=limit, offset=offset, status=status),
         )
     return await _repository(request).list_documents(limit=limit, offset=offset, status=status)
@@ -97,6 +100,8 @@ async def document_detail(document_id: str, request: Request, owner_id: str = De
         if document is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
         return document
+    global _DOCS_CACHE_EPOCH
+    _DOCS_CACHE_EPOCH += 1
     cache = getattr(request.app.state, "cache", None)
     if cache is not None:
         return await cache.get_or_set(f"kb:doc:{document_id}", 120, load)
@@ -377,6 +382,8 @@ async def update_document_visibility(
 
     async with factory() as session, session.begin():
         effective_vis, scope, updated = await set_document_visibility(session, document_id, vis)
+    global _DOCS_CACHE_EPOCH
+    _DOCS_CACHE_EPOCH += 1
     cache = getattr(request.app.state, "cache", None)
     if cache is not None and hasattr(cache, "delete"):
         try:

@@ -777,10 +777,14 @@ class KnowledgeExecutor:
                 [d["title"] for d in catalog if d["revision_id"] in revisions]
                 + [d.get("model_code", "") for d in catalog if d["revision_id"] in revisions]
             ) if revisions else set()
-            # Filter out pure page-header / product-label boilerplate chunks BEFORE reranking
-            # so they cannot crowd out real specification tables (e.g. "6 of 6 ThinkVision T27i-30 - Nov 24 2025").
-            if scope_entities and candidates:
-                non_label = [c for c in candidates if not is_low_info_label_chunk(c.content, scope_entities)]
+            # Filter out pure page-header / product-label boilerplate & Table-of-Contents chunks
+            # BEFORE reranking so they cannot crowd out real specification tables or diagram pages.
+            if candidates:
+                non_label = [
+                    c for c in candidates
+                    if not (scope_entities and is_low_info_label_chunk(c.content, scope_entities))
+                    and not is_toc_or_index_chunk(c.content)
+                ]
                 if non_label:
                     candidates = non_label
             # Verified Figure-Asset Evidence Fallback: when a scoped document has 0 text vectors
@@ -814,6 +818,40 @@ class KnowledgeExecutor:
                                 content=f"[已登记图示 · 第 {fpage} 页] {fcap}",
                                 score=0.85,
                             ))
+                    # Spec-anchor fallback when a scoped document still has 0 chunks (e.g. MinIO flagship manuals).
+                    if not candidates:
+                        doc_ids = [d["document_id"] for d in catalog if d["revision_id"] in revisions]
+                        if doc_ids:
+                            dph = ", ".join(f":d{i}" for i in range(len(doc_ids)))
+                            dparams = {f"d{i}": d for i, d in enumerate(doc_ids)}
+                            async with self._platform_sessions() as adb:
+                                arows = (await adb.execute(sa_text(
+                                    f"SELECT document_sha256, page_number, matched_text "
+                                    f"FROM catalog_spec_evidence_anchors "
+                                    f"WHERE document_sha256 IN ({dph}) AND matched_text IS NOT NULL "
+                                    f"ORDER BY page_number LIMIT 40"
+                                ), dparams)).fetchall()
+                            by_page: dict[tuple[str, int], list[str]] = {}
+                            for adoc, apage, atext in arows:
+                                by_page.setdefault((str(adoc), int(apage or 1)), []).append(str(atext).strip())
+                            rev_by_doc = {d["document_id"]: d["revision_id"] for d in catalog if d["revision_id"] in revisions}
+                            for (adoc, apage), texts in by_page.items():
+                                frev = rev_by_doc.get(adoc, "")
+                                if not frev:
+                                    continue
+                                dtitle = doc_title_map.get(adoc, "")
+                                candidates.append(KnowledgeChunk(
+                                    chunk_id=f"anchor:{adoc[:12]}:p{apage}",
+                                    document_id=adoc,
+                                    revision_id=frev,
+                                    title=dtitle or "规格证据锚点",
+                                    parent_title=f"已核验规格 · 第 {apage} 页",
+                                    item_name=dtitle or "规格证据锚点",
+                                    page_start=apage,
+                                    page_end=apage,
+                                    content="\n".join(texts)[:1200],
+                                    score=0.88,
+                                ))
                 except Exception:
                     logger.debug("knowledge.figure_fallback.skipped", exc_info=True)
             filtered = await self._rerank(

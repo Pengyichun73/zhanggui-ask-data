@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$Build,
     [switch]$SkipMcp,
     [string]$EcsIp = '',
@@ -53,8 +53,14 @@ if ($EcsIp) {
             }
         }
     } else {
-        Write-Warning '本机未安装 aliyun CLI，跳过自动探测；如需手动同步请传入 -EcsIp <公网IP>。'
+        Write-Host '  本机未安装 aliyun CLI，尝试通过 scripts/public-access/operations.mjs resolve 同步 ECS IP...' -ForegroundColor Yellow
+        if ((Get-Command node -ErrorAction SilentlyContinue) -and (Test-Path 'scripts/public-access/operations.mjs')) {
+            & node scripts/public-access/operations.mjs resolve --start-if-stopped
+        } else {
+            Write-Warning '如需手动同步请传入 -EcsIp <公网IP>。'
+        }
     }
+    Write-Host '  [提醒] 本机隧道接管公网流量时，请保持 ECS 上 zg-cloudflared 处于停止状态，避免双活分流。' -ForegroundColor DarkYellow
 }
 
 Write-Host '[1/4] 检查 Docker 服务状态...' -ForegroundColor Cyan

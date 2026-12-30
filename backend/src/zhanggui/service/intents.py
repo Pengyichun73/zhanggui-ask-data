@@ -17,9 +17,9 @@ class ServiceIntent(StrEnum):
     UNKNOWN = "unknown"
 
 
-# 旧库订单号形如 `ord03101db1213249ed`（前缀 + 十六进制），也兼容纯数字单号。
+# 旧库订单号形如 `ord03101db1213249ed`（前缀 + 十六进制），也兼容带连字符单号 `ORD-ACC-20261222-0002` 与纯数字单号。
 _ORDER_ID = re.compile(
-    r"\b(?:[A-Za-z]{2,6}[0-9a-fA-F]{10,}|[A-Za-z]{0,4}\d{8,})\b", re.ASCII
+    r"\b(?:[A-Za-z]{2,8}(?:-[A-Za-z0-9]{2,12}){2,}|[A-Za-z]{2,6}[0-9a-fA-F]{10,}|[A-Za-z]{0,4}\d{8,})\b", re.ASCII
 )
 
 _ORDER_LIST = ("我的订单", "订单列表", "查订单", "查询订单", "有哪些订单")
@@ -40,8 +40,10 @@ def detect_intent(text: str) -> ServiceIntent:
         return ServiceIntent.POSTSALE_CHECK
     if "logistics" in goals:
         return ServiceIntent.LOGISTICS
+    if extract_order_id(selected_content):
+        return ServiceIntent.ORDER_DETAIL
     if "order" in goals and any(keyword in selected_content for keyword in _ORDER_LIST):
         return ServiceIntent.ORDER_LIST
-    if "order" in goals or extract_order_id(selected_content):
+    if "order" in goals:
         return ServiceIntent.ORDER_DETAIL
     return ServiceIntent.UNKNOWN

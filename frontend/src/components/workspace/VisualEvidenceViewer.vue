@@ -24,14 +24,18 @@ let dragOriginY = 0
 let activeAbort: AbortController | undefined
 
 // Module-level short LRU cache to keep switching citations instantaneous
-const previewCache = new Map<string, CitationVisualPreview>()
+const previewCache = new Map<string, { data: CitationVisualPreview; cachedAt: number }>()
 const CACHE_MAX = 40
+const CACHE_TTL_MS = 60_000
 
 function cacheKey(docId: string, revId: string | undefined, page: number, pageEnd: number | undefined, autoLocate: boolean, query: string, excerpt: string) {
   return `${docId}:${revId ?? ''}:${page}:${pageEnd ?? ''}:${autoLocate ? 1 : 0}:${query.slice(0, 32)}:${excerpt.slice(0, 64)}`
 }
 
-function isCacheFresh(item: CitationVisualPreview): boolean {
+function isCacheFresh(entry: { data: CitationVisualPreview; cachedAt: number }): boolean {
+  if (Date.now() - entry.cachedAt > CACHE_TTL_MS) return false
+  const item = entry.data
+  if (item.fallback_reason === 'PRIVATE_DOCUMENT_RESTRICTED') return false
   if (!item.expires_at) return true
   const expiresMs = Date.parse(item.expires_at)
   return Number.isFinite(expiresMs) && expiresMs - Date.now() > 30_000
@@ -59,9 +63,11 @@ async function fetchPreview(page: number, autoLocate = true) {
   const key = cacheKey(docId, props.citation.revisionId, page, props.citation.pageEnd, autoLocate, props.query || '', props.citation.text || '')
   const cached = previewCache.get(key)
   if (cached && isCacheFresh(cached)) {
-    preview.value = cached
-    currentPage.value = cached.page
+    preview.value = cached.data
+    currentPage.value = cached.data.page
     return
+  } else if (cached) {
+    previewCache.delete(key)
   }
 
   activeAbort?.abort()
@@ -83,11 +89,15 @@ async function fetchPreview(page: number, autoLocate = true) {
       },
       activeAbort.signal,
     )
-    if (previewCache.size >= CACHE_MAX) {
-      const oldest = previewCache.keys().next().value
-      if (oldest) previewCache.delete(oldest)
+    if (res.fallback_reason === 'PRIVATE_DOCUMENT_RESTRICTED') {
+      previewCache.delete(key)
+    } else {
+      if (previewCache.size >= CACHE_MAX) {
+        const oldest = previewCache.keys().next().value
+        if (oldest) previewCache.delete(oldest)
+      }
+      previewCache.set(key, { data: res, cachedAt: Date.now() })
     }
-    previewCache.set(key, res)
     preview.value = res
     currentPage.value = res.page
   } catch (err) {

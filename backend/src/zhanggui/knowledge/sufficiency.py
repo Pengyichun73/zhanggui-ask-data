@@ -57,7 +57,11 @@ _CLAUSE_BOUNDARY = re.compile(
     re.IGNORECASE,
 )
 _NEGATED_SPAN = re.compile(
-    r"(?:不支持|不具备|未配备|没有配备|不含|无此|不提供|未提供|未记载|未覆盖)[^，,。；;！？!?\n]*",
+    r"(?:[^，,。；;！？!?\n]{0,28}[:：]\s*(?:不支持|不具备|未提供|未记载|未覆盖|暂无|未知)[^，,。；;！？!?\n]*|(?:不支持|不具备|未配备|没有配备|不含|无此|不提供|未提供|未记载|未覆盖)[^，,。；;！？!?\n]*)",
+    re.IGNORECASE,
+)
+_INTRO_FRAMING = re.compile(
+    r"^(?:依据|根据|按)(?:给定|现有|上述)?资料(?:逐项)?(?:核查|核对|梳理|说明|查询)[^，,。]{0,48}(?:情况|如下|规格|参数)?$",
     re.IGNORECASE,
 )
 _URL = re.compile(r"https?://[^\s\]）)】,，;；<>\"']+", re.IGNORECASE)
@@ -265,9 +269,10 @@ class Assessment:
         attached = _CITATION_BOUNDARY.sub(r"\1\n", attached)
         for position, clause in enumerate(_split_clauses(attached), 1):
             cited = set(citation_numbers(clause))
-            claim = canonical_text(_CITATION_NUMBER.sub("", clause))
-            values = quantities(claim)
-            if boundary_statement(claim):
+            raw_claim = _CITATION_NUMBER.sub("", clause)
+            claim = canonical_text(raw_claim)
+            values = quantities(_NEGATED_SPAN.sub("", raw_claim))
+            if boundary_statement(claim) or _INTRO_FRAMING.fullmatch(claim.strip()):
                 continue
             if not cited and _HEADING.fullmatch(claim) and not (has_action(claim) or _ASSERTIVE.search(claim) or values):
                 continue
@@ -283,12 +288,11 @@ class Assessment:
                     detail.update(check="action", clause=position, cited=sorted(cited), expected=self.action_references[topic])
                     return "unsupported_claim"
             if values and self.evidence:
-                pos_values = quantities(_NEGATED_SPAN.sub("", claim))
                 cited_text = " ".join(self.evidence[index - 1] for index in cited)
                 evidence_values = quantities(cited_text)
-                if pos_values and not pos_values.issubset(evidence_values):
+                if not values.issubset(evidence_values):
                     detail.update(check="quantity", clause=position, cited=sorted(cited),
-                                  units=sorted({unit for unit, _ in pos_values - evidence_values}))
+                                  units=sorted({unit for unit, _ in values - evidence_values}))
                     return "unsupported_claim"
             if not cited and (has_action(claim) or _ASSERTIVE.search(claim)):
                 return "missing_citation"
