@@ -23,7 +23,7 @@ export function selectionConditions(requirements: PlanRequirement[]) {
 export function rankSelection(requirements: PlanRequirement[], details: CatalogDetail[], method: 'equal' | 'weighted' | 'topsis' = 'weighted') {
   const conditions = selectionConditions(requirements)
   if (!conditions.length) return []
-  return details.filter(detail => conditions.every(item => item.categoryId === detail.category_id)).map(detail => {
+  const results = details.filter(detail => conditions.every(item => item.categoryId === detail.category_id)).map(detail => {
     const checks = conditions.map(item => {
       const condition = item.condition!
       const spec = detail.specifications.find(value => value.id === condition.attribute_id)
@@ -34,18 +34,42 @@ export function rankSelection(requirements: PlanRequirement[], details: CatalogD
     const preferences = checks.filter(check => check.item.priority === 'preferred')
     const matches = preferences.filter(check => check.verdict === '满足').length
     const coverage = checks.filter(check => check.verdict !== '待核对').length / checks.length
-    let earned = 0, total = 0, best = 0, worst = 0
+    let earned = 0, total = 0
     for (const { item, verdict } of preferences) {
       const weight = method === 'equal' || !Number.isFinite(item.weight) ? 1 : Math.min(5, Math.max(1, item.weight!))
-      const utility = Number(verdict === '满足')
-      earned += weight * utility
+      earned += weight * Number(verdict === '满足')
       total += weight
-      best += (weight * (1 - utility)) ** 2
-      worst += (weight * utility) ** 2
     }
-    const score = !total ? 0 : method === 'topsis' ? Math.sqrt(worst) / (Math.sqrt(best) + Math.sqrt(worst)) : earned / total
+    const score = total ? earned / total : 0
     return { detail, eligible, matches, checks, coverage, score }
-  }).sort((left, right) => Number(right.eligible) - Number(left.eligible) || right.score - left.score
+  })
+  if (method === 'topsis') {
+    const preferred = conditions.filter(item => item.priority === 'preferred' && (Number.isFinite(item.weight) ? item.weight! : 1) > 0)
+    const eligibleIndexes = results.map((row, idx) => (row.eligible ? idx : -1)).filter(idx => idx >= 0)
+    if (preferred.length && eligibleIndexes.length) {
+      const weightedColumns = preferred.map(req => {
+        const w = Number.isFinite(req.weight) ? req.weight! : 1
+        const values = results.map(row => {
+          const hit = row.checks.find(c => c.item.condition?.attribute_id === req.condition?.attribute_id && c.item.text === req.text)
+          return hit?.verdict === '满足' ? 1 : 0
+        })
+        const norm = Math.sqrt(eligibleIndexes.reduce((sum, idx) => sum + values[idx] * values[idx], 0))
+        return values.map(v => (norm ? (v / norm) * w : 0))
+      })
+      const ideal = weightedColumns.map(col => Math.max(...eligibleIndexes.map(idx => col[idx])))
+      const anti = weightedColumns.map(col => Math.min(...eligibleIndexes.map(idx => col[idx])))
+      results.forEach((row, idx) => {
+        if (!row.eligible) {
+          row.score = 0
+          return
+        }
+        const best = Math.sqrt(weightedColumns.reduce((sum, col, ci) => sum + (col[idx] - ideal[ci]) ** 2, 0))
+        const worst = Math.sqrt(weightedColumns.reduce((sum, col, ci) => sum + (col[idx] - anti[ci]) ** 2, 0))
+        row.score = best + worst ? Number((worst / (best + worst)).toFixed(6)) : 0
+      })
+    }
+  }
+  return results.sort((left, right) => Number(right.eligible) - Number(left.eligible) || right.score - left.score || right.coverage - left.coverage
     || (left.detail.sku_id < right.detail.sku_id ? -1 : Number(left.detail.sku_id > right.detail.sku_id)))
 }
 export interface Plan {

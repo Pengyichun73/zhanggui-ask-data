@@ -87,7 +87,7 @@ def rank_selection(requirements: list[SelectionRequirement], details: list[dict[
                 },
             })
         hard_failed = any((row["priority"] == "required" and row["verdict"] != "match")
-                          or (row["priority"] == "excluded" and row["verdict"] == "match")
+                          or (row["priority"] == "excluded" and row["verdict"] != "mismatch")
                           for row in checks)
         preferences = [row for row in checks if row["priority"] == "preferred"]
         total_weight = sum(row["weight"] for row in preferences)
@@ -105,7 +105,7 @@ def rank_selection(requirements: list[SelectionRequirement], details: list[dict[
             "score": round(score, 6),
             "evidence_coverage": round(coverage, 6),
             "checks": checks,
-            "reason": ("满足全部可核验硬条件" if not hard_failed else "未满足硬条件或硬条件缺少已发布资料依据"),
+            "reason": ("满足全部可核验硬条件" if not hard_failed else "未满足硬条件、命中排除项或硬条件缺少已发布资料依据"),
         })
     if method == "topsis":
         preferred = [item for item in usable if item.priority == "preferred" and item.weight > 0]

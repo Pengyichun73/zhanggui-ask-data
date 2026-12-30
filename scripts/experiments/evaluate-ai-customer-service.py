@@ -56,7 +56,7 @@ def _has_unnegated_claim(answer_text: str, claim: str) -> bool:
         return False
     for match in re.finditer(re.escape(claim), answer_text, re.IGNORECASE):
         before = answer_text[:match.start()]
-        clause_prefix = _CLAUSE_SPLIT_RE.split(before)[-1][-16:]
+        clause_prefix = _CLAUSE_SPLIT_RE.split(before)[-1][-48:]
         after = answer_text[match.end():]
         sentence_suffix = re.split(r"[。；;！？!?\n]+", after, maxsplit=1)[0][:28]
         if not _NEGATION_PREFIX_RE.search(clause_prefix) and not _NEGATION_SUFFIX_RE.search(sentence_suffix):

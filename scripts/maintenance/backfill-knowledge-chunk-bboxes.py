@@ -33,10 +33,10 @@ def _load_doc_entity_map(settings) -> dict[str, list[str]]:
         try:
             async with eng.connect() as conn:
                 rows = (await conn.execute(text(
-                    "SELECT d.document_id, d.title, s.model_code "
-                    "FROM knowledge_documents d "
-                    "LEFT JOIN catalog_document_links l ON l.document_id = d.document_id AND l.confirmed = 1 "
-                    "LEFT JOIN catalog_skus s ON s.sku_id = l.sku_id"
+                    "SELECT d.id, d.title, s.model_code "
+                    "FROM knowledge_ingest_documents d "
+                    "LEFT JOIN catalog_document_links l ON l.document_id = d.id AND l.confirmed = 1 "
+                    "LEFT JOIN catalog_skus s ON s.id = l.sku_id"
                 ))).fetchall()
                 for doc_id, title, model_code in rows:
                     if not doc_id:
@@ -51,7 +51,8 @@ def _load_doc_entity_map(settings) -> dict[str, list[str]]:
 
     try:
         return asyncio.run(_query())
-    except Exception:
+    except Exception as exc:
+        print(f"[warn] entity_map load failed: {exc}", file=sys.stderr)
         return {}
 
 

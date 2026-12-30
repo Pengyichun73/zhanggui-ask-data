@@ -133,8 +133,17 @@ def prepare_import(payload, settings):
         auth_type, auth_header_name, secret = 'none', None, None
         secret_env = cfg.get('secret_env')
         if secret_env is not None:
-            if not isinstance(secret_env, str) or not re.fullmatch(r'FIRECRAWL_[A-Z0-9_]{2,60}', secret_env):
-                raise PlatformError('MCP_EXTERNAL_SECRET_REF_INVALID', 'secret_env 只允许受控的 FIRECRAWL_* 环境变量名。', 422)
+            prefixes = tuple(
+                p.strip()
+                for p in str(getattr(settings, 'mcp_external_allowed_env_prefixes', 'FIRECRAWL_,EXT_MCP_')).split(',')
+                if p.strip()
+            )
+            if (
+                not isinstance(secret_env, str)
+                or not re.fullmatch(r'[A-Z][A-Z0-9_]{2,63}', secret_env)
+                or not any(secret_env.startswith(p) for p in prefixes)
+            ):
+                raise PlatformError('MCP_EXTERNAL_SECRET_REF_INVALID', f'secret_env 只允许受控前缀 ({", ".join(prefixes)}) 的环境变量名。', 422)
             env_token = os.environ.get(secret_env)
             if not env_token:
                 raise PlatformError('MCP_EXTERNAL_SECRET_UNAVAILABLE', f'服务器环境变量 {secret_env} 未配置。', 422)

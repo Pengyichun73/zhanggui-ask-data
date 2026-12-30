@@ -193,6 +193,8 @@ class Settings(BaseSettings):
     knowledge_native_bm25_enabled: bool = Field(False, validation_alias="KNOWLEDGE_NATIVE_BM25_ENABLED")
     knowledge_native_bm25_collection: str = Field("zg_knowledge_bm25_v1", validation_alias="KNOWLEDGE_NATIVE_BM25_COLLECTION")
     knowledge_native_bm25_timeout_seconds: float = Field(5.0, gt=0, le=15, validation_alias="KNOWLEDGE_NATIVE_BM25_TIMEOUT_SECONDS")
+    mcp_external_allowed_env_prefixes: str = Field("FIRECRAWL_,EXT_MCP_", validation_alias="MCP_EXTERNAL_ALLOWED_ENV_PREFIXES")
+    mcp_external_rate_limit_per_minute: int = Field(30, ge=1, le=600, validation_alias="MCP_EXTERNAL_RATE_LIMIT_PER_MINUTE")
     knowledge_rerank_budget_enabled: bool = Field(False, validation_alias="KNOWLEDGE_RERANK_BUDGET_ENABLED")
     knowledge_rerank_max_windows: int = Field(64, ge=20, le=256, validation_alias="KNOWLEDGE_RERANK_MAX_WINDOWS")
     knowledge_rerank_windows_per_chunk: int = Field(4, ge=1, le=16, validation_alias="KNOWLEDGE_RERANK_WINDOWS_PER_CHUNK")

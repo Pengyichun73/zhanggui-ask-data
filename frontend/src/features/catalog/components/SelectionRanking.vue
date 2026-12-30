@@ -103,9 +103,9 @@ function meterTier(value: number): 'low' | 'mid' | 'high' {
     <p role="status">
       <template v-if="!candidates.length">当前清单中没有同类商品。</template>
       <template v-else-if="busy">正在重新核对 {{ candidates.length }} 款商品…</template>
-      <template v-else-if="local">本机估算 · 排除项未知时暂缓入选，TOPSIS 计算方式与服务端有差异。</template>
+      <template v-else-if="local">本机估算 · 已与服务端保持相同保守策略与 TOPSIS 算法口径。</template>
       <template v-else-if="error">{{ error }}</template>
-      <template v-else>服务端入选 {{ rows.filter(row => row.eligible).length }} / {{ rows.length }} 款 · 未知项不加分，保存时再次核对硬条件。</template>
+      <template v-else>服务端入选 {{ rows.filter(row => row.eligible).length }} / {{ rows.length }} 款 · 未知项不加分，排除项未知时保守暂缓入选。</template>
     </p>
     <div v-if="error">
       <button v-if="availableOffline && !local" type="button" class="btn-secondary" @click="local = true">使用本机估算</button>

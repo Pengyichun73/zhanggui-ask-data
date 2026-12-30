@@ -177,6 +177,13 @@ def ensure_query_structure(
     if nested:
         if reject_nested:
             raise PlatformError("SQL_NESTED_QUERY_UNSUPPORTED", "本次查询只允许直接 SELECT，禁止 CTE 或子查询。", 422)
+        known_nested = {str(table["name"]) for table in table_infos}
+        cte_names = {cte.alias_or_name for cte in tree.find_all(exp.CTE) if cte.alias_or_name}
+        physical_tables = [t.name for t in tree.find_all(exp.Table) if t.name and t.name not in cte_names]
+        if not physical_tables:
+            raise PlatformError("SQL_TABLE_MISSING", "SQL 未使用候选 Schema 中的表。", 422)
+        if any(name not in known_nested for name in physical_tables):
+            raise PlatformError("SQL_TABLE_OWNERSHIP", "SQL 使用了候选 Schema 之外的表。", 422)
         return
     if not isinstance(tree, exp.Select):
         raise PlatformError("SQL_STRUCTURE_UNSUPPORTED", "本次查询只允许 SELECT 结构。", 422)

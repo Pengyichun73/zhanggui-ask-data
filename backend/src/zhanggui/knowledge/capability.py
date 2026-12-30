@@ -33,7 +33,7 @@ from zhanggui.knowledge.sufficiency import assess, citation_numbers
 logger = logging.getLogger(__name__)
 
 _GATEWAY_META_PREAMBLE_RE = re.compile(
-    r"^\s*(?:我先核对|先核对|先复读|严格按(?:本轮|所给|给定)?资料(?:逐项)?核对|按照已更新的证据作答规则)[^。\n]{0,140}(?:[。.\n]+|$)",
+    r"^\s*(?:我来查一下|我先核对|先核对|先复读|严格按(?:本轮|所给|给定)?资料(?:逐项)?核对|按照已更新的证据作答规则)[^。\n]{0,140}(?:[。.\n]+|$)",
     re.IGNORECASE,
 )
 
@@ -923,6 +923,12 @@ class KnowledgeExecutor:
                 max_page_distance=2 if is_procedural else 1,
                 max_per_anchor=2 if (is_procedural or has_short_chunks) else 1,
             )
+            if is_procedural and len(filtered) > 1:
+                step_re = re.compile(r"(?:^|\n)\s*[1-3][\.\、\s]+[^\n]{6,}")
+                filtered = sorted(
+                    filtered,
+                    key=lambda c: (0 if step_re.search(c.content or "") else 1),
+                )
             self.last_retrieval_trace["parent_child_expanded_count"] = max(0, len(filtered) - pre_expand_count)
             self.last_retrieval_trace["final_evidence_count"] = len(filtered)
             selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)

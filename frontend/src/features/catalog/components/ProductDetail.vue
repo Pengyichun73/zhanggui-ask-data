@@ -22,9 +22,12 @@ const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
 const previewSpec = ref<CatalogSpecification | null>(null)
 const previewOpen = computed(() => previewSpec.value !== null)
 
-const highlightSpecs = computed(() =>
-  (detail.data.value?.specifications ?? []).filter(item => item.quality === 'known').slice(0, 4),
-)
+const highlightSpecs = computed(() => {
+  const known = (detail.data.value?.specifications ?? []).filter(item => item.quality === 'known')
+  const verified = known.filter(item => item.evidence_status === 'verified' && item.evidence_origin === 'published_document')
+  const contextual = known.filter(item => !(item.evidence_status === 'verified' && item.evidence_origin === 'published_document'))
+  return [...verified, ...contextual].slice(0, 4)
+})
 
 const completeness = computed(() => {
   const specs = detail.data.value?.specifications ?? []
