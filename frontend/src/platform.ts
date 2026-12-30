@@ -133,7 +133,18 @@ export function notify(message: string) {
     if (!state.notices.length) state.notice = ''
   }, 4600)
 }
-export function navigate(path: string) { window.location.hash = path }
+export function navigate(path: string) {
+  if (window.location.hash === `#${path}`) return
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (typeof doc.startViewTransition === 'function' && !reduced) {
+    doc.startViewTransition(() => {
+      window.location.hash = path
+    })
+    return
+  }
+  window.location.hash = path
+}
 export function selectSession(id: string) { if (state.sessions.some(item => item.id === id)) state.sessionId = id; navigate(`/sessions/${state.sessionId}`) }
 export function createSession() {
   const created: Session = { id: uid('session'), title: '新的会话', messages: [], draft: '', mode: 'auto', attachments: [] }

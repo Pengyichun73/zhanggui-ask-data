@@ -7,6 +7,7 @@ import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import ProductFilters from '../features/catalog/components/ProductFilters.vue'
 import ProductCard from '../features/catalog/components/ProductCard.vue'
 import MotionDrawer from '../components/ui/MotionDrawer.vue'
+import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import ProductQuickPreview from '../features/catalog/components/ProductQuickPreview.vue'
 import ProductDetail from '../features/catalog/components/ProductDetail.vue'
 import CatalogCopilot from '../features/catalog/components/CatalogCopilot.vue'
@@ -208,7 +209,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
             <div class="hero-stat-pill">
               <span class="stat-dot" aria-hidden="true"></span>
               <span>确定性查询</span>
-              <strong v-if="categories.data.value">{{ categories.data.value.total }} 款型号</strong>
+              <strong v-if="categories.data.value"><CountUpNumber :value="categories.data.value.total" /> 款型号</strong>
             </div>
           </div>
         </header>

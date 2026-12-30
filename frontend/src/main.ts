@@ -6,6 +6,7 @@ import './themes.css'
 import './styles/v2-workbench.css'
 import './styles/v2-polish.css'
 import './styles/button-feedback.css'
+import './styles/atelier.css'
 import { initializeTheme } from './services/theme'
 
 initializeTheme()

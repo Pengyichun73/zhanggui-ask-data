@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CountUpNumber from '../ui/CountUpNumber.vue'
 import { currentTheme } from '../../services/theme'
 import type { ChartMode } from '../../services/chart-engine'
 import type { EChartsType } from 'echarts/core'
@@ -129,7 +130,7 @@ const chartModes: { value: ChartMode; label: string }[] = [
 <template>
   <div class="bi-chart">
     <div v-if="kpiStats" class="bi-kpi-ribbon" aria-label="核心统计摘要">
-      <div class="bi-kpi-cell"><span>有效样本</span><strong class="tabular">{{ kpiStats.count }}</strong></div>
+      <div class="bi-kpi-cell"><span>有效样本</span><strong class="tabular"><CountUpNumber :value="kpiStats.count" /></strong></div>
       <div class="bi-kpi-cell"><span>合计</span><strong class="tabular">{{ kpiStats.total }}</strong></div>
       <div class="bi-kpi-cell"><span>均值</span><strong class="tabular">{{ kpiStats.mean }}</strong></div>
       <div class="bi-kpi-cell"><span>最高 · {{ kpiStats.maxLabel }}</span><strong class="tabular is-max">{{ kpiStats.max }}</strong></div>

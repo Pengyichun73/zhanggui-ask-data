@@ -1,0 +1,148 @@
+/* Warm Commerce Atelier — Global Editorial Layer & Expressive Motion */
+
+/* 1. Editorial Serif Display Hierarchy */
+h1,
+.catalog-hero-header h1,
+.compare-hero h1,
+.selection-hero h1,
+.plan-hero h1,
+.view-header h1,
+.page-heading h1,
+.detail-hero-v2 h1,
+.brand-wordmark,
+.atelier-serif {
+  font-family: var(--font-serif);
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+/* 2. Soften repetitive uppercase English eyebrows across legacy panels */
+.hero-eyebrow,
+.cond-eyebrow,
+.ranking-eyebrow,
+.invite-eyebrow,
+.plan-eyebrow,
+.sbx-eyebrow,
+.adm-sbx-eyebrow,
+.som-badge {
+  font-family: var(--font-sans);
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+/* 3. View Transition Route Cross-Fade + Subtle Rise */
+::view-transition-old(root) {
+  animation: atelier-vt-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+::view-transition-new(root) {
+  animation: atelier-vt-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes atelier-vt-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes atelier-vt-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 4. Staggered Gallery Card Entrance & Subtle Sheen Hover */
+@keyframes atelier-card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.atelier-card,
+.catalog-product-grid > *,
+.v2-volume-grid > *,
+.order-card-list > * {
+  animation: atelier-card-rise 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.catalog-product-grid > *:nth-child(2),
+.v2-volume-grid > *:nth-child(2) { animation-delay: 40ms; }
+.catalog-product-grid > *:nth-child(3),
+.v2-volume-grid > *:nth-child(3) { animation-delay: 80ms; }
+.catalog-product-grid > *:nth-child(4),
+.v2-volume-grid > *:nth-child(4) { animation-delay: 120ms; }
+.catalog-product-grid > *:nth-child(5) { animation-delay: 150ms; }
+.catalog-product-grid > *:nth-child(6) { animation-delay: 180ms; }
+
+.atelier-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+.atelier-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--color-border-strong);
+}
+
+/* 5. Warm Surface Polish for Hero Panels & Cards */
+.catalog-hero-header,
+.compare-hero,
+.selection-hero,
+.plan-hero,
+.sbx-panel,
+.cond-builder {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-card);
+}
+
+/* 6. Unified Sticky Frosted Table Headers & Soft Horizontal Scroll Hints */
+.table-scroll {
+  position: relative;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-table-header-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.table-scroll tbody tr {
+  transition: background-color 140ms ease;
+}
+.table-scroll tbody tr:hover {
+  background: var(--color-row-hover);
+}
+
+/* 7. Tabular Numerals Enforcement */
+.tabular,
+.rank-meter-val,
+.kpi-chip strong,
+.v2-volume-card strong,
+.sbx-amount,
+.som-total strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 8. Respect Reduced Motion Globally */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .atelier-card,
+  .catalog-product-grid > *,
+  .v2-volume-grid > *,
+  .order-card-list > * {
+    animation: none !important;
+  }
+  .atelier-card:hover {
+    transform: none;
+  }
+}

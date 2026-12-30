@@ -62,9 +62,9 @@ defineEmits<{ retry: [] }>()
   padding: 24px 16px;
   overflow: hidden;
   background:
-    radial-gradient(circle at 22% 18%, color-mix(in srgb, var(--color-primary, #2563eb) 8%, transparent), transparent 44%),
-    radial-gradient(circle at 78% 82%, color-mix(in srgb, var(--color-primary, #2563eb) 6%, transparent), transparent 48%),
-    var(--color-canvas, #f8fafc);
+    radial-gradient(circle at 22% 18%, color-mix(in srgb, var(--color-primary) 5%, transparent), transparent 44%),
+    radial-gradient(circle at 78% 82%, color-mix(in srgb, var(--color-primary) 3%, transparent), transparent 48%),
+    var(--color-canvas, #faf8f5);
 }
 
 .pls-top-bar {
@@ -72,10 +72,10 @@ defineEmits<{ retry: [] }>()
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
+  height: 2.5px;
   z-index: 60;
   overflow: hidden;
-  background: color-mix(in srgb, var(--color-primary, #2563eb) 14%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
 }
 
 .pls-top-beam {
@@ -83,8 +83,8 @@ defineEmits<{ retry: [] }>()
   width: 42%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent 0%, #3b82f6 38%, #60a5fa 68%, transparent 100%);
-  box-shadow: 0 0 12px rgba(59, 130, 246, 0.55);
+  background: linear-gradient(90deg, transparent 0%, var(--color-primary) 42%, var(--color-secondary) 68%, transparent 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-primary) 30%, transparent);
   animation: pls-beam-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -115,9 +115,10 @@ defineEmits<{ retry: [] }>()
   border-radius: 16px;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--color-primary, #2563eb) 14%, #ffffff), color-mix(in srgb, var(--color-primary, #2563eb) 6%, #ffffff));
-  border: 1px solid color-mix(in srgb, var(--color-primary, #2563eb) 22%, transparent);
-  box-shadow: 0 8px 20px -10px rgba(37, 99, 235, 0.4);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-serif);
 }
 
 .pls-emblem.is-error {

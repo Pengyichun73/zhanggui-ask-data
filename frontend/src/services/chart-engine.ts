@@ -54,9 +54,12 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
   const horizontal = mode === 'horizontal_bar'
   const style = getComputedStyle(element)
   const color = (name: string) => style.getPropertyValue(name).trim()
-  const primary = color('--color-primary') || '#2563eb'
-  const primaryHover = color('--color-primary-hover') || '#1d4ed8'
-  const palette = [primary, '#0ea5e9', '#10b981', '#6366f1', '#f59e0b', '#64748b']
+  const primary = color('--color-primary') || '#1c1917'
+  const primaryHover = color('--color-primary-hover') || '#292524'
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark' || document.documentElement.getAttribute('data-theme') === 'emerald'
+  const palette = isDark
+    ? ['#f5f2ec', '#52b788', '#e07a5f', '#e9c46a', '#7aa2d4', '#a8a29e']
+    : ['#1c1917', '#2d6a4f', '#b54132', '#a4661b', '#2a5c8f', '#78716c']
 
   const rows = dataset.rows.map((row, index) => {
     const raw = row[series.columnKey]
@@ -132,8 +135,9 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
     }
     option = {
       animation: !prefersReducedMotion(),
-      animationDuration: 420,
+      animationDuration: 480,
       animationEasing: 'cubicOut',
+      animationDelay: (idx: number) => Math.min(idx * 40, 360),
       textStyle: { fontFamily: color('--font-sans'), color: color('--color-secondary') },
       aria: { enabled: true, label: { description: `${column.label}，${mode === 'line' ? '趋势折线图' : '柱状图'}；精确原值与缺失值请切换明细表读取。` } },
       grid: { left: 20, right: 20, top: 32, bottom: 24, containLabel: true },
