@@ -1116,19 +1116,27 @@ function restart() {
 }
 
 .order-progress li.complete:not(:last-child)::after {
-  background: linear-gradient(90deg, #10b981 0%, #34d399 45%, #2563eb 75%, #10b981 100%);
+  background: linear-gradient(
+    90deg,
+    #10b981 0%,
+    #34d399 28%,
+    #60a5fa 50%,
+    #34d399 72%,
+    #10b981 100%
+  );
   background-size: 200% 100%;
-  animation: logistics-flow 2.4s linear infinite;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.28);
+  animation: logistics-flow-ltr 2.2s linear infinite;
 }
 
 .order-progress li.next:not(:last-child)::after {
   background: repeating-linear-gradient(
     90deg,
-    color-mix(in srgb, var(--rec-brand) 55%, transparent) 0 6px,
-    transparent 6px 12px
+    color-mix(in srgb, var(--rec-brand) 68%, transparent) 0 8px,
+    transparent 8px 16px
   );
-  background-size: 24px 100%;
-  animation: logistics-dash 1.2s linear infinite;
+  background-size: 16px 100%;
+  animation: logistics-dash-ltr 0.95s linear infinite;
 }
 
 .progress-node {
@@ -1152,17 +1160,19 @@ function restart() {
 .order-progress li.next .progress-node {
   background: var(--rec-brand-soft);
   border: 2px solid var(--rec-brand);
-  animation: logistics-pulse 2s ease-out infinite;
+  animation: logistics-pulse 1.9s ease-out infinite;
 }
 
-@keyframes logistics-flow {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+/* Strictly left-to-right flow: on 200% width background, 200% -> 0% shifts pixels from -2W to 0 (+2W rightward) */
+@keyframes logistics-flow-ltr {
+  0% { background-position: 200% 50%; }
+  100% { background-position: 0% 50%; }
 }
 
-@keyframes logistics-dash {
+/* Strictly left-to-right dash advance: pixel offset 0 -> +16px moves rightward */
+@keyframes logistics-dash-ltr {
   0% { background-position: 0 0; }
-  100% { background-position: 24px 0; }
+  100% { background-position: 16px 0; }
 }
 
 @keyframes logistics-pulse {

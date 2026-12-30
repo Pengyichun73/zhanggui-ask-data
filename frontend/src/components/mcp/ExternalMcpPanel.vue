@@ -178,6 +178,26 @@ async function removeServer(server: ExternalMcpServerItem) {
   }
 }
 
+function buildExternalToolSample(schema: unknown): string {
+  if (!schema || typeof schema !== 'object') return '{}'
+  const s = schema as Record<string, unknown>
+  const props = (s.properties && typeof s.properties === 'object' ? s.properties : {}) as Record<string, unknown>
+  const required = new Set(Array.isArray(s.required) ? s.required.filter((x): x is string => typeof x === 'string') : [])
+  const out: Record<string, unknown> = {}
+  for (const [k, raw] of Object.entries(props)) {
+    if (required.size > 0 && !required.has(k)) continue
+    const prop = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+    if (prop.default !== undefined) out[k] = prop.default
+    else if (Array.isArray(prop.enum) && prop.enum.length) out[k] = prop.enum[0]
+    else if (prop.type === 'integer' || prop.type === 'number') out[k] = 1
+    else if (prop.type === 'boolean') out[k] = false
+    else if (prop.type === 'array') out[k] = []
+    else if (prop.type === 'object') out[k] = {}
+    else out[k] = `<请填写 ${k}>`
+  }
+  return JSON.stringify(out, null, 2)
+}
+
 function openToolTest(server: ExternalMcpServerItem, tool: NonNullable<ExternalMcpServerItem['tools']>[number]) {
   const namespacedName = tool.namespaced_name || `ext__${server.slug}__${tool.name}`
   pendingCall.value = {
@@ -189,7 +209,7 @@ function openToolTest(server: ExternalMcpServerItem, tool: NonNullable<ExternalM
   }
   callingTool.value = namespacedName
   callConfirmOpen.value = false
-  callArgsDraft.value = '{}'
+  callArgsDraft.value = buildExternalToolSample(tool.input_schema)
   callResult.value = ''
   callError.value = ''
 }

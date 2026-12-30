@@ -5,7 +5,9 @@ import { readSelectionDetails } from '../selection-export'
 import { compareSemanticTags, compareSpecifications } from '../comparison'
 import { comparisonHref, selection } from '../selection-store'
 import { catalogClient, catalogMediaUrl, type ComparisonAnalysis } from '../../../services/catalog'
+import type { CatalogDetail } from '../types'
 import { createSession, navigate, prepare } from '../../../platform'
+import { prefersReducedMotion } from '../../../services/motion'
 import SelectionButtons from './SelectionButtons.vue'
 import RequirementComparison from './RequirementComparison.vue'
 
@@ -41,6 +43,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   analysisRequest?.abort()
   window.removeEventListener('scroll', updateCompactHeader)
+  for (const timer of removeTimers.values()) window.clearTimeout(timer)
+  removeTimers.clear()
 })
 
 function thumbUrl(path: string | null | undefined): string {
@@ -67,8 +71,37 @@ const metricsRead = useCatalogRead(
   () => (props.ids.length >= 2 ? `metrics:${props.ids.join(',')}` : null),
 )
 
-const comparison = computed(() => compareSpecifications(read.data.value ?? []))
-const tagComparison = computed(() => compareSemanticTags(read.data.value ?? []))
+const cachedDetails = ref<Record<string, CatalogDetail>>({})
+const removingIds = ref<string[]>([])
+const removeTimers = new Map<string, number>()
+
+watch(
+  () => read.data.value,
+  items => {
+    if (!items?.length) return
+    const next = { ...cachedDetails.value }
+    for (const item of items) next[item.sku_id] = item
+    cachedDetails.value = next
+  },
+  { immediate: true },
+)
+
+const activeItems = computed<CatalogDetail[]>(() => {
+  if (read.data.value?.length && read.data.value.length === props.ids.length) {
+    const byId = new Map(read.data.value.map(item => [item.sku_id, item]))
+    const ordered = props.ids.map(id => byId.get(id)).filter((v): v is CatalogDetail => Boolean(v))
+    if (ordered.length === props.ids.length) return ordered
+  }
+  const fromCache = props.ids
+    .map(id => cachedDetails.value[id])
+    .filter((v): v is CatalogDetail => Boolean(v))
+  return fromCache.length === props.ids.length ? fromCache : (read.data.value ?? [])
+})
+
+const showLoadingSkeleton = computed(() => read.loading.value && activeItems.value.length === 0)
+
+const comparison = computed(() => compareSpecifications(activeItems.value))
+const tagComparison = computed(() => compareSemanticTags(activeItems.value))
 
 const rowStats = computed(() => {
   const all = comparison.value.rows
@@ -103,10 +136,26 @@ watch(
   },
 )
 
+function isRemoving(id: string): boolean {
+  return removingIds.value.includes(id)
+}
+
 function remove(id: string) {
-  const ids = props.ids.filter(value => value !== id)
-  selection.compareIds = ids
-  window.location.hash = comparisonHref(ids).slice(1)
+  if (removingIds.value.includes(id)) return
+  const applyRemoval = () => {
+    removingIds.value = removingIds.value.filter(value => value !== id)
+    removeTimers.delete(id)
+    const ids = props.ids.filter(value => value !== id)
+    selection.compareIds = ids
+    window.location.hash = comparisonHref(ids).slice(1)
+  }
+  if (prefersReducedMotion()) {
+    applyRemoval()
+    return
+  }
+  removingIds.value = [...removingIds.value, id]
+  const timer = window.setTimeout(applyRemoval, 210)
+  removeTimers.set(id, timer)
 }
 
 async function runAnalysis(customScenario?: string) {
@@ -129,8 +178,8 @@ async function runAnalysis(customScenario?: string) {
 }
 
 function sendToWorkbench() {
-  if (!read.data.value?.length) return
-  const modelList = read.data.value.map(item => `${item.brand} ${item.model_code}`).join('、')
+  if (!activeItems.value.length) return
+  const modelList = activeItems.value.map(item => `${item.brand} ${item.model_code}`).join('、')
   const diffLabels = comparison.value.rows
     .filter(r => r.status === 'different')
     .slice(0, 5)
@@ -145,8 +194,8 @@ function sendToWorkbench() {
 }
 
 function exportMarkdown() {
-  if (!read.data.value?.length) return
-  const models = read.data.value
+  if (!activeItems.value.length) return
+  const models = activeItems.value
   const lines = [
     '# 可信选型对比单',
     '',
@@ -194,8 +243,8 @@ function exportMarkdown() {
       <div class="hero-left">
         <h1>规格对比</h1>
         <p class="hero-subtitle">先核对已登记的规格差异，再按需结合场景分析。最多比较 4 个同类商品。</p>
-        <div v-if="read.data.value?.length && !comparison.reason" class="hero-kpis">
-          <span class="kpi-chip">对比 <strong>{{ read.data.value.length }}</strong> 款型号</span>
+        <div v-if="activeItems.length && !comparison.reason" class="hero-kpis">
+          <span class="kpi-chip">对比 <strong>{{ activeItems.length }}</strong> 款型号</span>
           <span class="kpi-chip is-diff">差异项 <strong>{{ rowStats.diff }}</strong> 项</span>
           <span v-if="rowStats.gaps > 0" class="kpi-chip is-gap">缺口待核 <strong>{{ rowStats.gaps }}</strong> 项</span>
         </div>
@@ -203,7 +252,7 @@ function exportMarkdown() {
 
       <div class="hero-actions">
         <button
-          v-if="read.data.value?.length && !comparison.reason"
+          v-if="activeItems.length && !comparison.reason"
           class="btn-primary"
           type="button"
           @click="sendToWorkbench"
@@ -211,7 +260,7 @@ function exportMarkdown() {
           带入 AI 工作台追问
         </button>
         <button
-          v-if="read.data.value?.length && !comparison.reason"
+          v-if="activeItems.length && !comparison.reason"
           class="btn-secondary"
           type="button"
           @click="exportMarkdown"
@@ -224,52 +273,53 @@ function exportMarkdown() {
 
     <p v-if="exportNotice" class="export-toast" role="status">{{ exportNotice }}</p>
 
-    <section v-if="ids.length === 0" class="compare-empty-state">
+    <Transition name="cmp-stage" mode="out-in">
+    <section v-if="ids.length === 0" key="empty" class="compare-empty-state">
       <h2>还没有选择对比型号</h2>
       <p>请选择 1 至 4 条目录记录；单品可先预览核心参数，选满 2–4 款后开启横向差异对比。</p>
       <a class="btn-secondary" href="#/catalog">前往目录挑选中意型号</a>
     </section>
 
-    <div v-else-if="read.loading.value" class="catalog-read-skeleton detail" role="status" aria-label="正在读取所选型号"></div>
+    <div v-else-if="showLoadingSkeleton" key="loading" class="catalog-read-skeleton detail" role="status" aria-label="正在读取所选型号"></div>
 
-    <section v-else-if="read.error.value" class="compare-empty-state" role="alert">
+    <section v-else-if="read.error.value && !activeItems.length" key="error" class="compare-empty-state" role="alert">
       <h2>对比资料暂不可读取</h2>
       <p>{{ read.error.value.message }}</p>
       <button type="button" class="btn-secondary" @click="read.refresh">重新读取</button>
     </section>
 
-    <section v-else-if="ids.length === 1 && read.data.value?.[0]" class="single-compare-stage" aria-label="已选单品预览">
-      <article class="single-item-card">
+    <section v-else-if="ids.length === 1 && activeItems[0]" key="single" class="single-compare-stage" aria-label="已选单品预览">
+      <article :class="['single-item-card', { 'is-removing-card': isRemoving(activeItems[0].sku_id) }]">
         <div class="single-card-top">
-          <span class="model-brand">{{ read.data.value[0].brand }}</span>
+          <span class="model-brand">{{ activeItems[0].brand }}</span>
           <button
             type="button"
             class="model-remove-btn"
-            :aria-label="`移出对比：${read.data.value[0].model_code}`"
-            @click="remove(read.data.value[0].sku_id)"
+            :aria-label="`移出对比：${activeItems[0].model_code}`"
+            @click="remove(activeItems[0].sku_id)"
           >×</button>
         </div>
         <div class="single-card-body">
           <div class="single-thumb">
             <img
-              v-if="thumbUrl(read.data.value[0].image_path) && !brokenThumbs[read.data.value[0].sku_id]"
-              :src="thumbUrl(read.data.value[0].image_path)"
-              :alt="read.data.value[0].name"
-              @error="markThumbBroken(read.data.value[0].sku_id)"
+              v-if="thumbUrl(activeItems[0].image_path) && !brokenThumbs[activeItems[0].sku_id]"
+              :src="thumbUrl(activeItems[0].image_path)"
+              :alt="activeItems[0].name"
+              @error="markThumbBroken(activeItems[0].sku_id)"
             />
-            <span v-else class="single-thumb-fallback">{{ read.data.value[0].brand.slice(0, 2) }}</span>
+            <span v-else class="single-thumb-fallback">{{ activeItems[0].brand.slice(0, 2) }}</span>
           </div>
           <div class="single-info">
-            <h2>{{ read.data.value[0].name }}</h2>
+            <h2>{{ activeItems[0].name }}</h2>
             <p class="single-meta">
-              <code>{{ read.data.value[0].model_code }}</code>
-              <span>· {{ read.data.value[0].category_name }}</span>
-              <span>· v{{ read.data.value[0].catalog_version }}</span>
+              <code>{{ activeItems[0].model_code }}</code>
+              <span>· {{ activeItems[0].category_name }}</span>
+              <span>· v{{ activeItems[0].catalog_version }}</span>
             </p>
-            <p class="single-desc">{{ read.data.value[0].description }}</p>
+            <p class="single-desc">{{ activeItems[0].description }}</p>
             <div class="single-actions">
-              <a class="btn-secondary" :href="`#/catalog/sku/${encodeURIComponent(read.data.value[0].sku_id)}`">查看完整详情 ↗</a>
-              <button type="button" class="btn-secondary" @click="remove(read.data.value[0].sku_id)">移出对比栏</button>
+              <a class="btn-secondary" :href="`#/catalog/sku/${encodeURIComponent(activeItems[0].sku_id)}`">查看完整详情 ↗</a>
+              <button type="button" class="btn-secondary" @click="remove(activeItems[0].sku_id)">移出对比栏</button>
             </div>
           </div>
         </div>
@@ -282,14 +332,18 @@ function exportMarkdown() {
       </aside>
     </section>
 
-    <div v-else-if="read.data.value" class="comparison-sections">
+    <div v-else-if="activeItems.length" key="multi" class="comparison-sections">
       <section v-if="comparison.reason" class="compare-empty-state">
         <h2>暂不能生成规格对比</h2>
         <p>{{ comparison.reason }}</p>
       </section>
 
-      <div class="model-cards-grid">
-        <article v-for="item in read.data.value" :key="item.sku_id" class="model-summary-card">
+      <TransitionGroup name="cmp-flip" tag="div" class="model-cards-grid">
+        <article
+          v-for="item in activeItems"
+          :key="item.sku_id"
+          :class="['model-summary-card', { 'is-removing-card': isRemoving(item.sku_id) }]"
+        >
           <div class="model-card-top">
             <span class="model-brand">{{ item.brand }}</span>
             <button
@@ -321,7 +375,7 @@ function exportMarkdown() {
             <SelectionButtons :sku-id="item.sku_id" />
           </div>
         </article>
-      </div>
+      </TransitionGroup>
 
       <section v-if="comparison.rows.length" class="compare-table-panel" aria-label="商品横向规格对比">
         <div class="table-head-bar">
@@ -355,7 +409,12 @@ function exportMarkdown() {
             <thead>
               <tr>
                 <th scope="col" class="sticky-corner">规格项</th>
-                <th v-for="item in read.data.value" :key="item.sku_id" scope="col">
+                <th
+                  v-for="item in activeItems"
+                  :key="item.sku_id"
+                  scope="col"
+                  :class="{ 'is-removing-col': isRemoving(item.sku_id) }"
+                >
                   <div class="th-sku-head">
                     <span class="th-thumb" aria-hidden="true">
                       <img
@@ -392,7 +451,11 @@ function exportMarkdown() {
                     <span v-else-if="row.status !== 'same'" class="row-badge is-gap">{{ row.statusLabel }}</span>
                   </div>
                 </th>
-                <td v-for="(value, index) in row.values" :key="index">
+                <td
+                  v-for="(value, index) in row.values"
+                  :key="activeItems[index]?.sku_id ?? index"
+                  :class="{ 'is-removing-col': activeItems[index] ? isRemoving(activeItems[index]!.sku_id) : false }"
+                >
                   <div class="cell-val" :class="{ 'is-unknown': value.missing || value.text === '未提供' || value.text === '暂无可核实数据' }">{{ value.text }}</div>
                   <details v-if="value.spec?.source_title" class="source-details">
                     <summary>
@@ -464,7 +527,7 @@ function exportMarkdown() {
           <p class="disclaimer-note">{{ analysis.disclaimer }}</p>
         </div>
       </section>
-      <RequirementComparison :models="read.data.value" />
+      <RequirementComparison :models="activeItems" />
 
       <section v-if="!comparison.reason" class="compare-card compare-metrics-card" aria-labelledby="compare-metrics-heading">
         <div class="card-head">
@@ -495,6 +558,7 @@ function exportMarkdown() {
         </div>
       </section>
     </div>
+    </Transition>
   </div>
 </template>
 
@@ -762,4 +826,65 @@ function exportMarkdown() {
 .cmp-tag-pill.is-scene { background: var(--color-success-bg); border-color: var(--color-success-border); color: var(--color-success); }
 .cmp-tag-pill.is-accessory { background: var(--color-warning-bg); border-color: var(--color-warning-border); color: var(--color-warning); }
 .tags-none { font-size: 12px; color: var(--color-secondary); }
+
+/* Elastic collapse + FLIP smooth reorder on compare item removal */
+.model-cards-grid { position: relative; }
+.model-summary-card,
+.single-item-card {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, filter 0.2s ease, box-shadow 0.2s ease;
+  will-change: transform, opacity;
+}
+.model-summary-card.is-removing-card,
+.single-item-card.is-removing-card {
+  opacity: 0;
+  transform: scale(0.9) translateY(-6px);
+  filter: blur(1.5px);
+  pointer-events: none;
+}
+.compare-table th.is-removing-col,
+.compare-table td.is-removing-col {
+  opacity: 0;
+  transform: scaleX(0.92);
+  transform-origin: center top;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cmp-flip-move {
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cmp-flip-enter-active {
+  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1), transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cmp-flip-leave-active {
+  position: absolute;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.55, 0, 1, 0.45);
+}
+.cmp-flip-enter-from,
+.cmp-flip-leave-to {
+  opacity: 0;
+  transform: scale(0.9) translateY(-6px);
+}
+.cmp-stage-enter-active,
+.cmp-stage-leave-active {
+  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cmp-stage-enter-from {
+  opacity: 0;
+  transform: translateY(8px) scale(0.985);
+}
+.cmp-stage-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-summary-card,
+  .single-item-card,
+  .cmp-flip-move,
+  .cmp-flip-enter-active,
+  .cmp-flip-leave-active,
+  .cmp-stage-enter-active,
+  .cmp-stage-leave-active {
+    transition: none;
+  }
+}
 </style>

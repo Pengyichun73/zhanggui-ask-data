@@ -171,12 +171,7 @@ tbody tr:hover { background: var(--color-sidebar); }
 .empty-state { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; text-align: center; padding: 64px 24px; color: var(--color-secondary); }
 .empty-state h2, .empty-state h1 { color: var(--color-text); }
 .empty-state p { max-width: 560px; font-size: var(--font-body); line-height: var(--line-body); }
-.page-load-state { min-height: calc(100dvh - var(--header-height)); justify-content: flex-start; }
-.page-load-state > .button { align-self: flex-start; min-height: var(--layout-touch-target); white-space: normal; }
-.page-load-skeleton { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-24); min-height: var(--layout-page-placeholder-min); border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); }
-.page-load-skeleton span { height: var(--space-24); border-radius: var(--radius-small); background: var(--skeleton-fill) 0 0 / 200% 100%; animation: var(--skeleton-motion); }
-.page-load-skeleton span:first-child { width: 40%; }
-.page-load-skeleton span:last-child { width: 80%; }
+.page-load-state { min-height: calc(100dvh - var(--header-height)); }
 .back-link { align-self: flex-start; margin-bottom: -4px; }
 
 .chat-page { display: flex; flex-direction: column; gap: var(--space-16); width: 100%; height: 100%; min-height: 0; min-width: 0; padding: var(--space-20) var(--space-20) var(--space-12); }

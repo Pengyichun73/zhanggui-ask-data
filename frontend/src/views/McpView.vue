@@ -227,13 +227,82 @@ function formatJsonArguments() {
   }
 }
 
+const presetToolArguments: Record<string, Record<string, unknown>> = {
+  catalog_list_categories: {},
+  catalog_search: { q: '路由器', page: 1, page_size: 5 },
+  catalog_get_sku: { sku_id: 'sku-tenda-ac8-v5' },
+  catalog_get_documents: { sku_id: 'sku-tenda-ac8-v5' },
+  catalog_compare_skus: { sku_ids: ['sku-tenda-ac8-v5', 'sku-asus-rt-ac68u'] },
+  platform_list_sessions: { limit: 10 },
+  platform_get_run: { run_id: '00000000-0000-0000-0000-000000000000' },
+  ai_create_session: { title: 'MCP 调试会话', mode: 'auto' },
+  ai_create_service_case: { session_id: '<替换为本人会话ID>', idempotency_key: 'mcp-debug-case-01' },
+  ai_submit_task: { session_id: '<替换为本人会话ID>', mode: 'auto', input: 'Tenda AC8 V5.0 有几个 WAN/LAN 网口？' },
+  ai_get_task: { run_id: '00000000-0000-0000-0000-000000000000' },
+  ai_submit_input: { session_id: '<替换为本人会话ID>', interaction_id: '<替换为交互ID>', value: '<补充内容>' },
+  ai_cancel_task: { run_id: '00000000-0000-0000-0000-000000000000' },
+  knowledge_list_documents: { limit: 10, offset: 0, query: 'Tenda' },
+  knowledge_get_original_access: { document_id: '<64位文档SHA256>', revision_id: '<64位修订SHA256>', run_id: '<任务ID>', page: 1 },
+  knowledge_get_figure: { figure_id: '<64位图示ID>', run_id: '<任务ID>' },
+}
+
+function sampleValueFromSchema(schema: unknown, key = ''): unknown {
+  if (!schema || typeof schema !== 'object') return ''
+  const s = schema as Record<string, unknown>
+  if (s.default !== undefined) return s.default
+  if (Array.isArray(s.enum) && s.enum.length > 0) return s.enum[0]
+  const anyOf = Array.isArray(s.anyOf) ? s.anyOf : null
+  if (anyOf) {
+    const nonNull = anyOf.find(item => item && typeof item === 'object' && (item as Record<string, unknown>).type !== 'null')
+    if (nonNull) return sampleValueFromSchema(nonNull, key)
+  }
+  const type = s.type
+  if (type === 'integer' || type === 'number') return typeof s.minimum === 'number' ? s.minimum : 1
+  if (type === 'boolean') return false
+  if (type === 'array') return [sampleValueFromSchema(s.items, key)]
+  if (type === 'object') {
+    const props = (s.properties && typeof s.properties === 'object' ? s.properties : {}) as Record<string, unknown>
+    const required = new Set(Array.isArray(s.required) ? s.required.filter((x): x is string => typeof x === 'string') : [])
+    const obj: Record<string, unknown> = {}
+    for (const [k, propSchema] of Object.entries(props)) {
+      if (required.has(k) || required.size === 0) {
+        obj[k] = sampleValueFromSchema(propSchema, k)
+      }
+    }
+    return obj
+  }
+  if (key.includes('uuid') || key === 'run_id') return '00000000-0000-0000-0000-000000000000'
+  return `<请填写 ${key || '参数'}>`
+}
+
+function buildToolDebugArguments(tool: McpTool | null | undefined): string {
+  if (!tool) return '{}'
+  const preset = presetToolArguments[tool.name]
+  if (preset) return JSON.stringify(preset, null, 2)
+  const generated = sampleValueFromSchema(tool.input_schema)
+  if (generated && typeof generated === 'object' && !Array.isArray(generated)) {
+    return JSON.stringify(generated, null, 2)
+  }
+  return '{}'
+}
+
+function fillSampleForSelectedTool() {
+  callArguments.value = buildToolDebugArguments(selectedToolMeta.value)
+  callError.value = ''
+}
+
 function selectToolForDebug(tool: McpTool) {
   selectedTool.value = tool.name
-  callArguments.value = '{}'
+  callArguments.value = buildToolDebugArguments(tool)
   callError.value = ''
   const panel = document.getElementById('mcp-console-panel')
   panel?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
 }
+
+watch(selectedTool, () => {
+  const current = tools.value.find(item => item.name === selectedTool.value)
+  if (current) callArguments.value = buildToolDebugArguments(current)
+})
 
 let disposed = false
 const controller = new AbortController()
@@ -878,9 +947,14 @@ onScopeDispose(() => {
           <div class="field">
             <div class="field-label-row">
               <label for="mcp-args-input">JSON 参数</label>
-              <button type="button" class="link-btn" :disabled="calling" @click="formatJsonArguments">
-                格式化 JSON
-              </button>
+              <div class="field-label-actions">
+                <button type="button" class="link-btn" :disabled="calling" @click="fillSampleForSelectedTool">
+                  填入示例参数
+                </button>
+                <button type="button" class="link-btn" :disabled="calling" @click="formatJsonArguments">
+                  格式化 JSON
+                </button>
+              </div>
             </div>
             <div class="input-box">
               <textarea
@@ -1338,6 +1412,11 @@ onScopeDispose(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.field-label-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
 .req {
   color: var(--color-danger);

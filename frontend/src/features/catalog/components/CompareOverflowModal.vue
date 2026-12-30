@@ -13,6 +13,10 @@ import type { CatalogDetail } from '../types'
 const details = ref<Record<string, CatalogDetail>>({})
 const loading = ref(false)
 
+function handleRemoveCard(skuId: string) {
+  removeComparison(skuId)
+}
+
 const currentItems = computed(() =>
   selection.compareIds.map(id => ({
     skuId: id,
@@ -107,7 +111,8 @@ watch(
               type="button"
               class="co-remove-btn"
               :aria-label="`移出对比：${item.detail?.name ?? item.skuId}`"
-              @click="removeComparison(item.skuId)"
+              @pointerdown.stop
+              @click.stop.prevent="handleRemoveCard(item.skuId)"
             >
               ×
             </button>
@@ -260,8 +265,9 @@ watch(
   position: absolute;
   top: 10px;
   right: 10px;
-  width: 28px;
-  height: 28px;
+  z-index: 5;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
   border: 1px solid #fecaca;
   background: #fef2f2;
@@ -272,8 +278,11 @@ watch(
   display: grid;
   place-items: center;
   cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
-.co-remove-btn:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
+.co-remove-btn:hover { background: #dc2626; color: #fff; border-color: #dc2626; transform: scale(1.08); }
+.co-remove-btn:active { transform: scale(0.92); }
 .co-thumb {
   width: 78px;
   height: 60px;
@@ -295,15 +304,22 @@ watch(
 .co-name { font-size: 14.5px; color: var(--color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-code { font-size: 12px; color: var(--color-secondary); }
 
-.co-flow-move,
-.co-flow-enter-active,
+.co-flow-move {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.co-flow-enter-active {
+  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1), transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
 .co-flow-leave-active {
-  transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.2s cubic-bezier(0.55, 0, 1, 0.45), transform 0.22s cubic-bezier(0.55, 0, 1, 0.45);
 }
 .co-flow-enter-from,
 .co-flow-leave-to {
   opacity: 0;
-  transform: scale(0.92);
+  transform: scale(0.9) translateY(-4px);
 }
 
 .co-loading, .co-empty {

@@ -71,15 +71,19 @@ class ExternalMcpRegistry:
 
     async def list(self, owner, offset=0, limit=15):
         async with self.sessions() as session, session.begin():
-            _, is_admin = await self.require(session, owner)
-            base_count = select(func.count()).select_from(ExternalMcpServer)
-            base_rows = select(ExternalMcpServer)
-            if not is_admin:
-                base_count = base_count.where(ExternalMcpServer.created_by == owner)
-                base_rows = base_rows.where(ExternalMcpServer.created_by == owner)
-            total = await session.scalar(base_count)
-            rows = list(await session.scalars(base_rows.order_by(ExternalMcpServer.created_at.desc(), ExternalMcpServer.id).offset(offset).limit(limit)))
-            return {'items': [view(row, include_tools=True, owner=owner) for row in rows], 'total': int(total or 0), 'offset': offset, 'limit': limit}
+            access, is_admin = await self.require(session, owner)
+            if is_admin:
+                total = await session.scalar(select(func.count()).select_from(ExternalMcpServer))
+                rows = list(await session.scalars(select(ExternalMcpServer).order_by(ExternalMcpServer.created_at.desc(), ExternalMcpServer.id).offset(offset).limit(limit)))
+                return {'items': [view(row, include_tools=True, owner=owner) for row in rows], 'total': int(total or 0), 'offset': offset, 'limit': limit}
+            user_roles = set(access.get('roles') or ())
+            all_rows = list(await session.scalars(select(ExternalMcpServer).order_by(ExternalMcpServer.created_at.desc(), ExternalMcpServer.id)))
+            visible = [
+                row for row in all_rows
+                if row.created_by == owner or (not row.slug.startswith('u_') and row.enabled and bool(user_roles.intersection(roles_of(row))))
+            ]
+            paged = visible[offset:offset + limit]
+            return {'items': [view(row, include_tools=True, owner=owner) for row in paged], 'total': len(visible), 'offset': offset, 'limit': limit}
 
     async def get(self, session, identifier, *, owner=None, is_admin=True, lock=False):
         statement = select(ExternalMcpServer).where(ExternalMcpServer.id == identifier)
