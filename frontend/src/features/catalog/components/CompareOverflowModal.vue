@@ -260,7 +260,7 @@ watch(
 }
 .co-card:hover {
   border-color: var(--color-primary-border);
-  box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.16);
+  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--color-link) calc(0.16 * 100%), transparent);
 }
 .co-remove-btn {
   position: absolute;
@@ -353,7 +353,7 @@ watch(
 .co-btn-primary {
   border: 0;
   color: #fff;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
 }
 .co-btn-primary:disabled, .co-btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
 .co-btn-secondary { border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); }

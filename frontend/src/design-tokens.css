@@ -75,7 +75,7 @@
   --color-shadow: #09090b;
   --color-media-ink: #fff;
   --color-media-overlay: rgba(9, 9, 11, .78);
-  --avatar-0: #2563eb;
+  --avatar-0: var(--color-link);
   --avatar-1: #0891b2;
   --avatar-2: #15803d;
   --avatar-3: #4f46e5;

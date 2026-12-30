@@ -354,7 +354,20 @@ const totalActive = computed(() => orders.value.length)
 }
 .sbx-stepper li.is-done { background: var(--color-success-bg); border-color: var(--color-success-border); color: var(--color-success); font-weight: 600; }
 .sbx-stepper li.is-active { background: var(--color-selected); border-color: var(--color-primary); color: var(--color-primary-hover); font-weight: 700; }
-.sbx-stepper li.is-anomaly { background: var(--color-danger-bg); border-color: var(--color-danger); color: var(--color-danger); font-weight: 700; }
+.sbx-stepper li.is-anomaly {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+  font-weight: 700;
+  animation: sbx-anomaly-pulse 1.8s ease-in-out infinite;
+}
+@keyframes sbx-anomaly-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-danger) 28%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-danger) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sbx-stepper li.is-anomaly { animation: none; }
+}
 .step-dot {
   width: 20px;
   height: 20px;

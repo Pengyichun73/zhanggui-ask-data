@@ -201,8 +201,8 @@ function scorePct(score?: number) {
 .channel-chip {
   font-size: 11px;
   color: #1e3a8a;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  background: var(--color-selected);
+  border: 1px solid var(--color-primary-border);
   border-radius: 999px;
   padding: 1px 7px;
   white-space: nowrap;

@@ -101,7 +101,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
   overflow-y: auto;
   padding: 18px 14px 28px;
   border-right: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: var(--color-sidebar);
   display: flex;
   flex-direction: column;
 }

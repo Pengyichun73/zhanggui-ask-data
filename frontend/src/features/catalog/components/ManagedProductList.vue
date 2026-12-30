@@ -248,8 +248,8 @@ watch(query, value => {
 .mpl-btn-primary {
   border: 0;
   color: #fff;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 3px 10px -2px rgba(37, 99, 235, 0.35);
+  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
+  box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--color-link) calc(0.35 * 100%), transparent);
 }
 .mpl-btn-primary:hover { filter: brightness(1.04); }
 .mpl-btn-secondary {
@@ -290,7 +290,7 @@ watch(query, value => {
 }
 .mpl-row:hover {
   border-color: var(--color-primary-border);
-  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--color-link) calc(0.14 * 100%), transparent);
   transform: translateY(-1px);
 }
 .mpl-thumb {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import CountUpNumber from '../../../components/ui/CountUpNumber.vue'
 import { PlatformApiError } from '../../../services/api'
 import { rankCatalogSelection } from '../../../services/catalog'
 import { useSlidingIndicator } from '../../../services/sliding-indicator'
@@ -296,9 +297,9 @@ function deltaLabel(delta: number): string {
         <button type="button" class="btn-small" @click="retry++">重试服务端排序</button>
       </template>
       <template v-else>
-        <span class="audit-pill is-ok">硬约束违反 {{ hardViolations }} 次</span>
-        <span class="audit-pill is-info">入选 {{ eligibleCount }} / {{ compareRows.length }} 款</span>
-        <span class="audit-pill is-neutral">未知属性保守不计分（待核对 {{ unknownChecksCount }} 项）</span>
+        <span class="audit-pill is-ok">硬约束违反 <CountUpNumber :value="hardViolations" /> 次</span>
+        <span class="audit-pill is-info">入选 <CountUpNumber :value="eligibleCount" /> / {{ compareRows.length }} 款</span>
+        <span class="audit-pill is-neutral">未知属性保守不计分（待核对 <CountUpNumber :value="unknownChecksCount" /> 项）</span>
         <span v-if="local" class="audit-pill is-warn">本机离线保守估算 · 与服务端同口径</span>
       </template>
     </div>

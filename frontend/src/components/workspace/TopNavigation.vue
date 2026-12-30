@@ -416,11 +416,13 @@ watch(() => props.modal, value => {
 .v2-topbar {
   position: relative;
   width: 100%;
-  height: 64px;
-  min-height: 64px;
-  max-height: 64px;
-  padding: 0 20px;
-  background: var(--color-surface);
+  height: 60px;
+  min-height: 60px;
+  max-height: 60px;
+  padding: 0 22px;
+  background: var(--color-header-glass);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
   border: 0;
   border-bottom: 1px solid var(--color-border);
   border-radius: 0;
@@ -456,8 +458,10 @@ watch(() => props.modal, value => {
   box-shadow: none;
 }
 .v2-brand-title {
-  font-size: 15px;
-  font-weight: 700;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }

@@ -457,7 +457,7 @@ onBeforeUnmount(() => abortController?.abort())
   white-space: nowrap;
 }
 .evidence-pill.is-original { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-.evidence-pill.is-excerpt { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.evidence-pill.is-excerpt { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
 .evidence-pill.is-catalog { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
 
 .evidence-sha {
@@ -684,7 +684,7 @@ onBeforeUnmount(() => abortController?.abort())
 .evidence-btn-primary {
   padding: 8px 15px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
@@ -722,7 +722,7 @@ onBeforeUnmount(() => abortController?.abort())
 .inspector-label { display: block; font-size: 11px; font-weight: 700; color: var(--color-secondary); letter-spacing: 0.04em; }
 .inspector-tier-dot { font-size: 11px; font-weight: 700; }
 .inspector-tier-dot.is-original { color: #047857; }
-.inspector-tier-dot.is-excerpt { color: #1d4ed8; }
+.inspector-tier-dot.is-excerpt { color: var(--color-primary); }
 .inspector-tier-dot.is-catalog { color: #b45309; }
 .inspector-hero-card h3 { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--color-text); }
 .inspector-value { margin: 0; font-size: 18px; font-weight: 800; color: var(--color-primary-hover); font-variant-numeric: tabular-nums; }
@@ -793,7 +793,7 @@ onBeforeUnmount(() => abortController?.abort())
 .lightbox-title { font-size: 13.5px; font-weight: 600; }
 .lightbox-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .lightbox-controls button { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 6px; background: rgba(255, 255, 255, 0.08); color: #f8fafc; font-size: 12px; cursor: pointer; }
-.lightbox-controls button.active { background: #2563eb; border-color: #3b82f6; }
+.lightbox-controls button.active { background: var(--color-link); border-color: var(--color-link); }
 .lightbox-zoom-val { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 42px; text-align: center; }
 .lightbox-close { background: rgba(239, 68, 68, 0.22) !important; border-color: rgba(248, 113, 113, 0.5) !important; }
 .lightbox-stage { flex: 1; overflow: auto; padding: 24px; display: flex; justify-content: center; align-items: flex-start; }

@@ -566,7 +566,7 @@ function restart() {
 }
 
 .records-page {
-  --rec-accent: #2563eb;
+  --rec-accent: var(--color-link);
   --rec-canvas: var(--color-canvas);
   --rec-surface: var(--color-surface);
   --rec-subtle: var(--color-surface-subtle);
@@ -603,7 +603,7 @@ function restart() {
 
 .records-page.kind-express { --rec-accent: #0284c7; }
 .records-page.kind-users { --rec-accent: #4f46e5; }
-.records-page.kind-products { --rec-accent: #1d4ed8; }
+.records-page.kind-products { --rec-accent: var(--color-primary); }
 .records-page.kind-orders,
 .records-page.kind-logistics { --rec-accent: #059669; }
 .records-page .view-header {
@@ -1132,7 +1132,7 @@ function restart() {
     90deg,
     #10b981 0%,
     #34d399 28%,
-    #60a5fa 50%,
+    var(--color-info) 50%,
     #34d399 72%,
     #10b981 100%
   );
@@ -1188,9 +1188,9 @@ function restart() {
 }
 
 @keyframes logistics-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.42); }
-  70% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-link) calc(0.42 * 100%), transparent); }
+  70% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-link) calc(0 * 100%), transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-link) calc(0 * 100%), transparent); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -98,7 +98,7 @@ defineEmits<{ retry: [] }>()
   border: 1px solid color-mix(in srgb, var(--color-border-strong, #cbd5e1) 70%, #ffffff 30%);
   box-shadow:
     0 20px 44px -20px rgba(15, 23, 42, 0.18),
-    0 4px 14px -6px rgba(37, 99, 235, 0.1),
+    0 4px 14px -6px color-mix(in srgb, var(--color-link) calc(0.1 * 100%), transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.72);
   display: flex;
   flex-direction: column;
@@ -135,15 +135,15 @@ defineEmits<{ retry: [] }>()
   inset: -4px;
   border-radius: 20px;
   border: 2px solid transparent;
-  border-top-color: var(--color-primary, #2563eb);
-  border-right-color: color-mix(in srgb, var(--color-primary, #2563eb) 45%, transparent);
+  border-top-color: var(--color-primary, var(--color-link));
+  border-right-color: color-mix(in srgb, var(--color-primary, var(--color-link)) 45%, transparent);
   animation: pls-orbit 1.15s linear infinite;
 }
 
 .pls-core {
   font-size: 19px;
   font-weight: 800;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary, var(--color-link));
   letter-spacing: -0.02em;
   animation: pls-breathe 2.2s ease-in-out infinite;
 }
@@ -186,7 +186,7 @@ defineEmits<{ retry: [] }>()
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--color-border, #e2e8f0) 75%, transparent) 0%,
-    color-mix(in srgb, var(--color-primary, #2563eb) 18%, #ffffff) 50%,
+    color-mix(in srgb, var(--color-primary, var(--color-link)) 18%, #ffffff) 50%,
     color-mix(in srgb, var(--color-border, #e2e8f0) 75%, transparent) 100%
   );
   background-size: 200% 100%;

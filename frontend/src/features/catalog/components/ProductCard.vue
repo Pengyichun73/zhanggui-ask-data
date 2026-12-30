@@ -119,41 +119,40 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   position: relative;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 3%, transparent);
-  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  box-shadow: var(--shadow-card);
+  transition: border-color 200ms ease, box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .product-card:hover {
-  border-color: var(--color-primary-border);
-  box-shadow: 0 12px 28px var(--color-border);
-  transform: translateY(-2px);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-3px);
 }
 .product-card.is-compared {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 25%, transparent), 0 8px 20px color-mix(in srgb, var(--color-primary) 8%, transparent);
+  box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-card-hover);
   background: var(--color-surface);
 }
 
 .card-stage {
   position: relative;
-  height: 176px;
-  background:
-    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--color-surface) 90%, transparent), color-mix(in srgb, var(--color-surface-subtle) 70%, transparent) 75%),
-    radial-gradient(color-mix(in srgb, var(--color-primary) 7%, transparent) 1px, transparent 1px) 0 0 / 16px 16px,
-    var(--color-surface-subtle);
-  border-bottom: 1px solid var(--color-surface-subtle);
+  aspect-ratio: 4 / 3;
+  height: auto;
+  min-height: 204px;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border);
   overflow: hidden;
   cursor: pointer;
 }
 .card-stage :deep(.card-visual) {
-  height: 176px;
-  aspect-ratio: auto;
+  height: 100%;
+  aspect-ratio: 4 / 3;
   background: transparent;
   border: 0;
-  padding: 16px;
+  padding: 20px;
 }
 .card-stage :deep(.card-visual::after) {
   display: none;
@@ -162,10 +161,10 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transition: transform 240ms ease;
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .product-card:hover .card-stage :deep(.card-photo) {
-  transform: scale(1.04);
+  transform: scale(1.035);
 }
 
 .stage-badges {

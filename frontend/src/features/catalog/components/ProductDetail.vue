@@ -248,12 +248,13 @@ function openDocumentPreview(doc: CatalogDocument) {
 
 .detail-hero-v2 {
   display: grid;
-  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
-  gap: 24px;
-  padding: 22px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+  padding: 26px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 16px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-card);
   margin-bottom: 18px;
 }
 .hero-gallery-wrap {

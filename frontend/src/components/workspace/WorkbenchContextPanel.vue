@@ -704,7 +704,7 @@ onBeforeUnmount(() => {
 .score-bar-fill {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--color-primary) 0%, #3b82f6 100%);
+  background: linear-gradient(90deg, var(--color-primary) 0%, var(--color-link) 100%);
 }
 .focus-excerpt {
   margin: 0;
@@ -1023,7 +1023,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .seg-user { background: var(--color-primary); display: block; height: 100%; }
-.seg-ai { background: #3b82f6; display: block; height: 100%; }
+.seg-ai { background: var(--color-link); display: block; height: 100%; }
 .seg-draft { background: #f59e0b; display: block; height: 100%; }
 .token-legend {
   display: flex;

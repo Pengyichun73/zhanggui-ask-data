@@ -182,7 +182,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
         <p v-else-if="evidenceAudit.error.value" class="adm-error" role="alert">{{ evidenceAudit.error.value.message }}</p>
         <template v-else-if="evidenceAudit.data.value">
           <div class="ev-health-grid">
-            <article v-for="card in evidenceCards" :key="card.label" :class="['ev-health-card', `tone-${card.tone}`]">
+            <article v-for="card in evidenceCards" :key="card.label" :class="['ev-health-card', 'atelier-card', `tone-${card.tone}`]">
               <div class="ev-card-top">
                 <span class="ev-card-label">{{ card.label }}</span>
                 <strong class="ev-card-val">{{ card.value }}</strong>
@@ -383,7 +383,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .admin-page .page-heading {
   padding: 20px 24px;
   border: 1px solid var(--color-border);
-  border-left: 4px solid #2563eb;
+  border-left: 4px solid var(--color-link);
   border-radius: 14px;
   background: var(--color-surface);
   box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);

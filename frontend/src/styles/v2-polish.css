@@ -399,13 +399,13 @@
 .workspace .product-card:hover {
   transform: translateY(-2px);
   border-color: var(--color-primary-border);
-  box-shadow: 0 10px 24px -6px rgba(37, 99, 235, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-link) calc(0.14 * 100%), transparent), 0 2px 6px rgba(15, 23, 42, 0.05);
 }
 .workspace .user-bubble {
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
   color: #ffffff;
   border-radius: 16px 16px 4px 16px;
-  box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--color-link) calc(0.35 * 100%), transparent);
 }
 .workspace .answer-card {
   padding: 18px 22px;
@@ -426,7 +426,7 @@
 .workspace .feature-card:hover {
   transform: translateY(-2px);
   border-color: var(--color-primary);
-  box-shadow: 0 10px 24px -6px rgba(37, 99, 235, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-link) calc(0.14 * 100%), transparent), 0 2px 6px rgba(15, 23, 42, 0.05);
 }
 .workspace .composer-area-wrap {
   padding-bottom: 18px;

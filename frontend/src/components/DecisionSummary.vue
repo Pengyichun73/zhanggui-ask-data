@@ -342,9 +342,9 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
   color: var(--color-danger, #dc2626);
 }
 .verify-pill.tone-info {
-  background: var(--color-selected, #eff6ff);
-  border-color: var(--color-primary-border, #bfdbfe);
-  color: var(--color-primary, #1d4ed8);
+  background: var(--color-selected, var(--color-selected));
+  border-color: var(--color-primary-border, var(--color-primary-border));
+  color: var(--color-primary, var(--color-primary));
 }
 .verify-strip-toggle {
   font-size: 11.5px;

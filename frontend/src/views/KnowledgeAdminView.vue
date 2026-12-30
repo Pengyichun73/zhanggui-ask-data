@@ -160,7 +160,7 @@ watch(status, () => { offset.value = 0 })
   gap: 14px;
   padding: 20px 24px;
   border: 1px solid var(--color-border);
-  border-left: 4px solid #2563eb;
+  border-left: 4px solid var(--color-link);
   border-radius: 14px;
   background: var(--color-surface);
   box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -229,7 +229,7 @@ watch(status, () => { offset.value = 0 })
   cursor: pointer;
   white-space: nowrap;
 }
-.ka-btn-primary { border: 0; color: #fff; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); box-shadow: 0 3px 10px -2px rgba(37, 99, 235, 0.35); }
+.ka-btn-primary { border: 0; color: #fff; background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%); box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--color-link) calc(0.35 * 100%), transparent); }
 .ka-btn-secondary { border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); }
 .ka-btn-secondary:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-selected); }
 .ka-btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -248,7 +248,7 @@ watch(status, () => { offset.value = 0 })
 .ka-doc-row.is-ok { border-left-color: #059669; }
 .ka-doc-row.is-warn { border-left-color: #d97706; }
 .ka-doc-row.is-danger { border-left-color: #dc2626; }
-.ka-doc-row.is-info { border-left-color: #2563eb; }
+.ka-doc-row.is-info { border-left-color: var(--color-link); }
 .ka-doc-row:hover { box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.08); }
 .ka-doc-icon { width: 36px; height: 36px; border-radius: 9px; background: var(--color-surface-subtle); color: var(--color-primary); display: grid; place-items: center; flex-shrink: 0; }
 .ka-doc-info { flex: 1; min-width: 0; display: grid; gap: 5px; }
@@ -259,7 +259,7 @@ watch(status, () => { offset.value = 0 })
 .ka-badge.is-ok { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
 .ka-badge.is-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
 .ka-badge.is-danger { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
-.ka-badge.is-info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.ka-badge.is-info { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
 .ka-page-chip { font-size: 11.5px; color: var(--color-secondary); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; }
 .ka-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--color-border); }
 .ka-pager-info { font-size: 12.5px; color: var(--color-secondary); }

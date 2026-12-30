@@ -1605,7 +1605,7 @@ onScopeDispose(() => {
   border-radius: 999px;
 }
 .tf-badge.is-req { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
-.tf-badge.is-opt { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.tf-badge.is-opt { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
 .tf-type { font-size: 11px; color: var(--color-secondary); }
 .tf-desc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--color-secondary); }
 .req {

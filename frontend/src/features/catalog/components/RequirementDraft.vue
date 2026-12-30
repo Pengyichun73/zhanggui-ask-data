@@ -429,11 +429,11 @@ function confirm() {
 .req-card {
   position: relative;
   border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--color-primary, #2563eb) 22%, var(--color-border, #e2e8f0));
+  border: 1px solid color-mix(in srgb, var(--color-primary, var(--color-link)) 22%, var(--color-border, #e2e8f0));
   background:
-    radial-gradient(circle at 96% 8%, color-mix(in srgb, var(--color-primary, #2563eb) 10%, transparent), transparent 46%),
-    linear-gradient(180deg, color-mix(in srgb, var(--color-selected, #eff6ff) 55%, var(--color-surface, #fff)) 0%, var(--color-surface, #fff) 100%);
-  box-shadow: 0 8px 24px -14px rgba(37, 99, 235, 0.16);
+    radial-gradient(circle at 96% 8%, color-mix(in srgb, var(--color-primary, var(--color-link)) 10%, transparent), transparent 46%),
+    linear-gradient(180deg, color-mix(in srgb, var(--color-selected, var(--color-selected)) 55%, var(--color-surface, #fff)) 0%, var(--color-surface, #fff) 100%);
+  box-shadow: 0 8px 24px -14px color-mix(in srgb, var(--color-link) calc(0.16 * 100%), transparent);
   padding: 18px 20px;
   display: grid;
   gap: 14px;
@@ -459,8 +459,8 @@ function confirm() {
   font-size: 11.5px;
   font-weight: 700;
   color: #fff;
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.5);
+  background: linear-gradient(135deg, var(--color-link) 0%, #4f46e5 100%);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--color-link) calc(0.5 * 100%), transparent);
   margin-top: 2px;
 }
 .req-head-copy h2 {
@@ -578,12 +578,12 @@ function confirm() {
   padding: 7px 15px;
   border: 0;
   border-radius: 9px;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
   color: #fff;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.45);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--color-link) calc(0.45 * 100%), transparent);
 }
 .req-btn-primary:disabled, .req-btn-apply:disabled { opacity: 0.48; cursor: not-allowed; box-shadow: none; }
 .req-spinner {
@@ -612,7 +612,7 @@ function confirm() {
   width: 38%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, #2563eb, #60a5fa, transparent);
+  background: linear-gradient(90deg, transparent, var(--color-link), var(--color-info), transparent);
   animation: req-beam 1.2s ease-in-out infinite;
 }
 .req-stage-note { margin: 0; font-size: 12.5px; color: var(--color-secondary); }
@@ -697,14 +697,14 @@ function confirm() {
   display: grid;
   gap: 8px;
 }
-.req-condition-item.is-required { border-left-color: #2563eb; }
+.req-condition-item.is-required { border-left-color: var(--color-link); }
 .req-condition-item.is-excluded { border-left-color: #dc2626; }
 .req-condition-item.is-preferred { border-left-color: #059669; }
 .req-condition-item.is-review { border-left-color: #d97706; }
 
 .req-cond-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .req-priority-tag { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-.req-priority-tag.is-required { background: #eff6ff; color: #1d4ed8; }
+.req-priority-tag.is-required { background: var(--color-selected); color: var(--color-primary); }
 .req-priority-tag.is-excluded { background: #fef2f2; color: #dc2626; }
 .req-priority-tag.is-preferred { background: #ecfdf5; color: #059669; }
 .req-priority-tag.is-review { background: #fffbeb; color: #b45309; }
@@ -750,7 +750,7 @@ function confirm() {
 .req-saved-head strong { font-size: 13px; color: var(--color-text); }
 .req-saved-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .req-saved-pill { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.req-saved-pill.is-required { background: #eff6ff; color: #1d4ed8; }
+.req-saved-pill.is-required { background: var(--color-selected); color: var(--color-primary); }
 .req-saved-pill.is-excluded { background: #fef2f2; color: #dc2626; }
 .req-saved-pill.is-preferred { background: #ecfdf5; color: #059669; }
 .req-saved-pill.is-review { background: #fffbeb; color: #b45309; }
