@@ -46,6 +46,7 @@ x-local-common: &local-common
     KNOWLEDGE_ARTIFACTS_DIR: /data/knowledge-artifacts
     CATALOG_MINIO_ENDPOINT: tunnel:19000
     CATALOG_MINIO_SECURE: "false"
+    WORKER_HEALTH_FILE: /run/worker-health/health.json
   networks:
     - offline
   depends_on:
@@ -86,6 +87,7 @@ services:
       - knowledge_artifacts:/data/knowledge-originals:ro
       - knowledge_artifacts:/data/knowledge-artifacts:ro
       - knowledge_uploads:/data/knowledge-uploads
+      - worker_health:/run/worker-health:ro
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
@@ -103,7 +105,9 @@ services:
       APP_WORKER_CONCURRENCY: ${APP_WORKER_CONCURRENCY:-3}
       APP_SOURCE_SHA: ${APP_SOURCE_SHA:-local}
       APP_REVISION: ${APP_REVISION:-local}
-      WORKER_HEALTH_FILE: /tmp/zhanggui-worker-health.json
+      WORKER_HEALTH_FILE: /run/worker-health/health.json
+    volumes:
+      - worker_health:/run/worker-health
     depends_on:
       tunnel:
         condition: service_healthy
@@ -261,6 +265,7 @@ services:
 volumes:
   knowledge_uploads:
   knowledge_artifacts:
+  worker_health:
 
 networks:
   offline:

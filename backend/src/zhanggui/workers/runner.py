@@ -75,44 +75,8 @@ class RunWorker:
                 encoded = json.dumps(payload, ensure_ascii=True)
                 await cache.set(f"zhanggui:worker:heartbeat:{self._worker_id}", encoded, ttl_seconds=30.0)
                 await cache.set("zhanggui:worker:heartbeat:latest", encoded, ttl_seconds=30.0)
-                if getattr(cache, "active_backend", None) == "redis":
-                    return
             except Exception:
-                logger.warning("worker.shared_heartbeat_redis_failed", exc_info=True)
-        # Fallback: MySQL lightweight worker_heartbeats table
-        try:
-            from sqlalchemy import text
-            async with self._repository._sessions() as session:
-                if not self._shared_hb_table_ready:
-                    await session.execute(text(
-                        "CREATE TABLE IF NOT EXISTS worker_heartbeats ("
-                        "worker_id VARCHAR(128) PRIMARY KEY, "
-                        "status VARCHAR(32) NOT NULL, "
-                        "source_sha VARCHAR(128) NOT NULL, "
-                        "image_tag VARCHAR(128) NOT NULL, "
-                        "active_runs INT NOT NULL DEFAULT 0, "
-                        "updated_at DATETIME(6) NOT NULL"
-                        ")"
-                    ))
-                    self._shared_hb_table_ready = True
-                await session.execute(
-                    text(
-                        "INSERT INTO worker_heartbeats (worker_id, status, source_sha, image_tag, active_runs, updated_at) "
-                        "VALUES (:worker_id, :status, :source_sha, :image_tag, :active_runs, UTC_TIMESTAMP(6)) "
-                        "ON DUPLICATE KEY UPDATE status=VALUES(status), source_sha=VALUES(source_sha), "
-                        "image_tag=VALUES(image_tag), active_runs=VALUES(active_runs), updated_at=VALUES(updated_at)"
-                    ),
-                    {
-                        "worker_id": self._worker_id[:128],
-                        "status": str(payload["status"])[:32],
-                        "source_sha": str(payload["source_sha"])[:128],
-                        "image_tag": str(payload["image_tag"])[:128],
-                        "active_runs": int(payload["active_runs"]),
-                    },
-                )
-                await session.commit()
-        except Exception:
-            logger.warning("worker.shared_heartbeat_mysql_failed", exc_info=True)
+                logger.debug("worker.shared_heartbeat_redis_failed", exc_info=True)
 
     async def _shared_heartbeat_loop(self) -> None:
         while True:
