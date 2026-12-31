@@ -5,6 +5,7 @@ from contextlib import suppress
 
 from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.capabilities.bootstrap import register_capabilities
+from zhanggui.commerce.expiry import scan_due_orders
 from zhanggui.core.config import load_settings
 from zhanggui.core.database import (
     create_analytics_engines,
@@ -36,6 +37,19 @@ async def main() -> None:
         CapabilityRegistry(), settings, analytics_sessions, customer_sessions, sessions
     )
     try:
+        async def expiry_loop() -> None:
+            delay = settings.commerce_expiry_scan_interval_seconds
+            while True:
+                try:
+                    released = await scan_due_orders(sessions)
+                    if released:
+                        logging.getLogger(__name__).info("commerce.expiry.released", extra={"orders": released})
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logging.getLogger(__name__).exception("commerce.expiry.scan_failed")
+                await asyncio.sleep(delay)
+
         worker = RunWorker(
             PlatformRepository(sessions, settings.worker_lease_seconds, settings.worker_concurrency),
             registry,
@@ -43,6 +57,7 @@ async def main() -> None:
         )
         logging.getLogger(__name__).info("worker.started")
         execution = asyncio.create_task(worker.run_forever())
+        expiry_execution = asyncio.create_task(expiry_loop())
         loop = asyncio.get_running_loop()
         managed_signal = False
         try:
@@ -59,6 +74,10 @@ async def main() -> None:
                 execution.cancel()
             with suppress(asyncio.CancelledError):
                 await execution
+            if not expiry_execution.done():
+                expiry_execution.cancel()
+            with suppress(asyncio.CancelledError):
+                await expiry_execution
     except asyncio.CancelledError:
         logging.getLogger(__name__).info("worker.shutdown", extra={"reason": "worker_shutdown"})
     except Exception:

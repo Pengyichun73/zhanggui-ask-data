@@ -1,44 +1,68 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { orderHref } from '../services/order-targets'
+import { PlatformApiError } from '../services/api'
+import { listPersonalOrders, readOrder, type RealOrder } from '../services/order-reading'
+import { onAccessInvalidated } from '../services/access-context'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess, readWorkbenchPage, type ReadKind } from '../services/admin'
 import { readCatalogAccess } from '../services/catalog-management'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import MetricRibbon from '../components/ui/MetricRibbon.vue'
+import MotionDrawer from '../components/ui/MotionDrawer.vue'
+import OrderFulfillmentTimeline from '../components/records/OrderFulfillmentTimeline.vue'
 import SandboxOrdersPanel from '../components/commerce/SandboxOrdersPanel.vue'
 import AdminFulfillmentPanel from '../components/commerce/AdminFulfillmentPanel.vue'
 import Icon from '../components/Icon.vue'
 import { prepareOrderLookup } from '../platform'
+import {
+  downloadRecordsCsv,
+  readRecordsDensity,
+  saveRecordsDensity,
+  type TableDensity,
+} from '../services/records-export'
 
 const props = defineProps<{ kind: ReadKind; orderId?: string }>()
 const admin = computed(() => !['orders', 'logistics'].includes(props.kind))
 const permission = computed(() => ({ express: 'express.read', users: 'customers.read', products: 'catalog.read', orders: '', logistics: '' })[props.kind])
-const access = useCatalogRead(readAdminAccess, () => admin.value ? 'records-access' : null)
-const catalogAccess = useCatalogRead(readCatalogAccess, () => admin.value ? 'records-catalog-access' : null)
+const access = useCatalogRead(readAdminAccess, () => admin.value ? 'records-access' : null, { cache: 'no-store' })
+const catalogAccess = useCatalogRead(readCatalogAccess, () => admin.value ? 'records-catalog-access' : null, { cache: 'no-store' })
 const allowed = computed(() => !admin.value || !!access.data.value?.permissions.includes(permission.value))
 const draft = ref(props.orderId ?? '')
 const exact = ref(props.orderId ?? '')
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
-const tableDensity = ref<'standard' | 'compact'>('standard')
+const tableDensity = ref<TableDensity>(readRecordsDensity())
+watch(tableDensity, value => saveRecordsDensity(value))
+type PageQuickFilter = 'all' | 'with_logistics' | 'signed' | 'unsigned'
+const pageFilter = ref<PageQuickFilter>('all')
 const notice = ref('')
 const copiedOrderId = ref('')
-const sandboxOrderIds = ref<Set<string>>(new Set())
+const copiedCellKey = ref('')
+const drawerOrder = ref<OrderGroup | null>(null)
+const drawerRecord = ref<ReadItem | null>(null)
 let copyTimer: number | undefined
-
-function onSandboxLoaded(ids: string[]) {
-  sandboxOrderIds.value = new Set(ids)
-}
+let cellCopyTimer: number | undefined
 
 onBeforeUnmount(() => {
   if (copyTimer !== undefined) window.clearTimeout(copyTimer)
+  if (cellCopyTimer !== undefined) window.clearTimeout(cellCopyTimer)
 })
 
-const page = useCatalogRead(
-  signal => readWorkbenchPage(props.kind, cursor.value, exact.value, signal),
-  () => allowed.value ? JSON.stringify([props.kind, exact.value, cursor.value]) : null,
-)
+const page = useCatalogRead(async signal => {
+  if (props.kind !== 'orders') {
+    const value = await readWorkbenchPage(props.kind, cursor.value, exact.value, signal)
+    return { ...value, orders: [] as OrderGroup[], total: undefined }
+  }
+  const query = new URLSearchParams({ limit: '30' })
+  if (cursor.value) query.set('cursor', cursor.value)
+  if (exact.value) query.set('exact', exact.value)
+  const value = await listPersonalOrders(query, signal)
+  const orders = value.items.map(renderOrder)
+  return { orders, items: orders.flatMap(order => order.lines), total: value.total, next_cursor: value.next_cursor }
+}, () => allowed.value ? JSON.stringify([props.kind, exact.value, cursor.value]) : null,
+{ cache: 'no-store' })
 const title = computed(() => ({
   express: '快递关联台账',
   users: '业务客户',
@@ -55,56 +79,100 @@ const eyebrow = computed(() => ({
 })[props.kind])
 
 type ReadItem = { reference: string; values: (string | null)[] }
-type OrderGroup = { id: string; items: ReadItem[] }
+type OrderGroup = RealOrder & { id: string; summary: string; lines: ReadItem[] }
 type FulfillmentStage = { label: string; state: 'complete' | 'pending' | 'next'; detail: string }
 
-const orderGroups = computed<OrderGroup[]>(() => {
-  const groups: OrderGroup[] = []
-  for (const item of page.data.value?.items ?? []) {
-    const id = item.values[0] ?? item.reference
-    if (sandboxOrderIds.value.has(id)) continue
-    const group = groups.find(value => value.id === id)
-    if (group) group.items.push(item)
-    else groups.push({ id, items: [item] })
-  }
-  return groups
-})
+function renderOrder(order: RealOrder): OrderGroup {
+  const summary = `订单关联物流 ${order.logistics_count} 条 / 已签收 ${order.signed_count} 条`
+  const lines = order.items.map(line => ({
+    reference: line.order_detail_id,
+    values: [order.order_id, line.order_detail_id, line.sku_name, String(line.sku_count),
+      order.order_status, order.create_time, summary],
+  }))
+  return { ...order, id: order.order_id, summary, lines }
+}
 
-const orderVolume = computed(() => {
-  const totalOrders = orderGroups.value.length
-  const totalLines = page.data.value?.items.length ?? 0
-  let withLogistics = 0
-  let signed = 0
-  for (const g of orderGroups.value) {
-    const s = g.items[0]?.values[6] ?? ''
-    if (countFromSummary(s, '物流') > 0) withLogistics++
-    if (countFromSummary(s, '已签收') > 0) signed++
-  }
-  return { totalOrders, totalLines, withLogistics, signed }
-})
+const orderGroups = computed(() => page.data.value?.orders ?? [])
+const orderVolume = computed(() => ({
+  totalOrders: orderGroups.value.length,
+  totalLines: page.data.value?.items.length ?? 0,
+  withLogistics: orderGroups.value.filter(order => order.logistics_count > 0).length,
+  signed: orderGroups.value.filter(order => order.signed_count > 0).length,
+}))
 
 const currentPageNumber = computed(() => trail.value.length + 1)
+
+const quickFilterOptions = computed<{ value: PageQuickFilter; label: string; count: number }[]>(() => {
+  if (props.kind === 'orders') {
+    const all = orderGroups.value.length
+    const withLogistics = orderGroups.value.filter(group => group.logistics_count > 0).length
+    const signed = orderGroups.value.filter(group => group.signed_count > 0).length
+    return [
+      { value: 'all', label: '全部', count: all },
+      { value: 'with_logistics', label: '已关联物流', count: withLogistics },
+      { value: 'signed', label: '已签收', count: signed },
+      { value: 'unsigned', label: '待签收', count: Math.max(0, all - signed) },
+    ]
+  }
+  if (props.kind === 'express' || props.kind === 'logistics') {
+    const rows = page.data.value?.items ?? []
+    const signed = rows.filter(item => !!item.values[3]).length
+    return [
+      { value: 'all', label: '全部', count: rows.length },
+      { value: 'signed', label: '已签收', count: signed },
+      { value: 'unsigned', label: '未登记签收', count: Math.max(0, rows.length - signed) },
+    ]
+  }
+  return []
+})
+
+const filteredOrderGroups = computed<OrderGroup[]>(() => {
+  if (pageFilter.value === 'with_logistics') {
+    return orderGroups.value.filter(group => group.logistics_count > 0)
+  }
+  if (pageFilter.value === 'signed') {
+    return orderGroups.value.filter(group => group.signed_count > 0)
+  }
+  if (pageFilter.value === 'unsigned') {
+    return orderGroups.value.filter(group => group.signed_count === 0)
+  }
+  return orderGroups.value
+})
+
+const filteredItems = computed<ReadItem[]>(() => {
+  const rows = page.data.value?.items ?? []
+  if (props.kind === 'express' || props.kind === 'logistics') {
+    if (pageFilter.value === 'signed') return rows.filter(item => !!item.values[3])
+    if (pageFilter.value === 'unsigned') return rows.filter(item => !item.values[3])
+  }
+  return rows
+})
+
+watch([() => props.kind, cursor, exact], () => {
+  pageFilter.value = 'all'
+  drawerOrder.value = null
+  drawerRecord.value = null
+})
 
 const recordCountHint = computed(() => {
   if (page.loading.value) return '正在读取记录…'
   if (!page.data.value) return ''
-  if (props.kind === 'orders') return `本页 ${orderGroups.value.length} 笔订单`
-  return `本页 ${page.data.value.items.length} 条记录`
+  if (props.kind === 'orders') {
+    return pageFilter.value === 'all'
+      ? `本页 ${orderGroups.value.length} 笔订单`
+      : `本页筛选 ${filteredOrderGroups.value.length} / ${orderGroups.value.length} 笔订单`
+  }
+  const total = page.data.value.items.length
+  return pageFilter.value === 'all'
+    ? `本页 ${total} 条记录`
+    : `本页筛选 ${filteredItems.value.length} / ${total} 条记录`
 })
 
-function countFromSummary(summary: string | null | undefined, label: string): number {
-  const match = summary?.match(new RegExp(`${label}\\s+(\\d+)`))
-  const value = match ? Number(match[1]) : 0
-  return Number.isSafeInteger(value) && value >= 0 ? value : 0
-}
-
 function fulfillmentStages(group: OrderGroup): FulfillmentStage[] {
-  const first = group.items[0]
-  const summary = first?.values[6] ?? ''
-  const logisticsCount = countFromSummary(summary, '物流')
-  const signedCount = countFromSummary(summary, '已签收')
+  const logisticsCount = group.logistics_count
+  const signedCount = group.signed_count
   return [
-    { label: '订单登记', state: first?.values[4] ? 'complete' : 'pending', detail: first?.values[4] ?? '未登记' },
+    { label: '订单登记', state: group.order_status ? 'complete' : 'pending', detail: group.order_status },
     { label: '物流关联', state: logisticsCount > 0 ? 'complete' : 'pending', detail: logisticsCount > 0 ? `${logisticsCount} 条` : '未登记' },
     { label: '签收登记', state: signedCount > 0 ? 'complete' : 'pending', detail: signedCount > 0 ? `${signedCount} 条` : '未登记' },
     { label: '售后核对', state: 'next', detail: '进入工作台核对' },
@@ -132,16 +200,138 @@ async function copyOrder(id: string) {
   }
 }
 
-async function toggleLogistics(id: string) {
-  expanded.value = expanded.value === id ? '' : id
-  if (!expanded.value || logistics.value[id]) return
+async function copyCellValue(key: string, value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedCellKey.value = key
+    notice.value = `${label} ${value} 已复制。`
+    if (cellCopyTimer !== undefined) window.clearTimeout(cellCopyTimer)
+    cellCopyTimer = window.setTimeout(() => {
+      if (copiedCellKey.value === key) copiedCellKey.value = ''
+    }, 1800)
+  } catch {
+    notice.value = `复制未完成，请手动选择${label}。`
+  }
+}
+
+function isCopyableColumn(index: number): boolean {
+  if (props.kind === 'express' || props.kind === 'logistics') return index === 0 || index === 1
+  return index === 0
+}
+
+function exportCurrentCsv() {
+  const cols = columns.value
+  const rows = props.kind === 'orders'
+    ? filteredOrderGroups.value.flatMap(group => group.lines)
+    : filteredItems.value
+  if (!rows.length) {
+    notice.value = '当前视图没有可导出的记录。'
+    return
+  }
+  downloadRecordsCsv(
+    `zhanggui-${props.kind}-page-${currentPageNumber.value}.csv`,
+    rows,
+    cols.map((label, idx) => ({
+      label,
+      value: row => row.values[idx] ?? '',
+    })),
+  )
+  notice.value = `已导出当前页 ${rows.length} 条记录至 CSV。`
+}
+
+let details = new AbortController()
+let retryingScope = false
+function clearOrderState() {
+  details.abort()
+  details = new AbortController()
+  expanded.value = ''
+  logistics.value = {}
+  drawerOrder.value = drawerRecord.value = null
+}
+function recoverScope(error: unknown) {
+  if (!(error instanceof PlatformApiError)) return false
+  if (['CUSTOMER_SCOPE_CHANGED', 'READ_CURSOR_INVALID', 'INVALID_CURSOR'].includes(error.code)) {
+    clearOrderState()
+    const hadCursor = !!cursor.value
+    cursor.value = null
+    trail.value = []
+    if (!retryingScope) {
+      retryingScope = true
+      notice.value = '授权或分页条件已变化，正在重读首页。'
+      if (!hadCursor) void page.refresh()
+    }
+    return true
+  }
+  if ([401, 403, 404].includes(error.status)) {
+    clearOrderState()
+    trail.value = []
+    cursor.value = null
+    page.data.value = null
+    page.error.value = error
+    return true
+  }
+  return false
+}
+watch(page.error, error => { if (error) recoverScope(error) })
+watch(page.data, value => {
+  clearOrderState()
+  if (value) retryingScope = false
+}, { flush: 'sync' })
+const release = onAccessInvalidated(() => {
+  clearOrderState()
+  cursor.value = null
+  trail.value = []
+  notice.value = draft.value = exact.value = ''
+})
+onBeforeUnmount(() => { details.abort(); release() })
+
+async function loadLogistics(id: string) {
+  if (logistics.value[id]?.loading) return
+  const current = details
   logistics.value[id] = { loading: true, error: '', items: [] }
   try {
-    const value = await readWorkbenchPage('logistics', null, id, AbortSignal.timeout(15_000))
-    logistics.value[id] = { loading: false, error: '', items: value.items }
+    const value = await readWorkbenchPage('logistics', null, id, AbortSignal.any([current.signal, AbortSignal.timeout(15_000)]))
+    if (!current.signal.aborted) logistics.value[id] = { loading: false, error: '', items: value.items }
   } catch (failure) {
-    logistics.value[id] = { loading: false, error: failure instanceof Error ? failure.message : '物流暂不可读', items: [] }
+    if (current.signal.aborted || recoverScope(failure)) return
+    logistics.value[id] = { loading: false, error: '物流暂不可读。', items: [] }
   }
+}
+
+let opening = 0
+async function openOrderDrawer(group: OrderGroup) {
+  drawerRecord.value = null
+  const attempt = ++opening
+  const current = details
+  try {
+    const order = await readOrder({ source: 'real', order_id: group.id }, current.signal)
+    if (current.signal.aborted || attempt !== opening || order.source !== 'real') return
+    drawerOrder.value = renderOrder(order)
+    void loadLogistics(group.id)
+  } catch (failure) {
+    if (current.signal.aborted || attempt !== opening || recoverScope(failure)) return
+    notice.value = '真实订单详情暂不可用，请重新读取。'
+  }
+}
+
+function openRecordDrawer(item: ReadItem) {
+  drawerOrder.value = null
+  drawerRecord.value = item
+}
+
+function closeDetailDrawer() {
+  drawerOrder.value = null
+  drawerRecord.value = null
+}
+
+function viewOrderLogistics(id: string) {
+  closeDetailDrawer()
+  window.location.hash = `/orders?source=real&view=logistics&order=${encodeURIComponent(id)}`
+}
+
+function toggleLogistics(id: string) {
+  expanded.value = expanded.value === id ? '' : id
+  if (expanded.value) void loadLogistics(id)
 }
 
 const columns = computed(() => ({
@@ -214,7 +404,7 @@ function restart() {
           <span>{{ eyebrow }}</span>
         </span>
         <h1>{{ title }}</h1>
-        <p class="view-subtitle">只读记录 · 按稳定编号顺序分页 · 翻页期间记录可能变化</p>
+        <p class="view-subtitle">只读记录 · 各来源独立分页 · 翻页期间记录可能变化</p>
       </div>
       <div class="inline-actions">
         <span class="rec-badge success">
@@ -269,12 +459,13 @@ function restart() {
           <Icon name="file-text" :size="14" />
           <span>数据口径说明</span>
         </summary>
-        <p>物流属于订单关联，不能证明某件商品被分配到特定包裹；类别为空不代表运输异常。SIM- 前缀为沙箱演示订单（含模拟物流轨迹），历史订单保留源库含义。</p>
+        <p>物流记录按订单关联，无法据此判断单件商品所属包裹。平台沙箱与历史业务明细分别读取，编号前缀不能证明订单来源。</p>
       </details>
 
-      <SandboxOrdersPanel v-if="kind === 'orders'" @loaded-ids="onSandboxLoaded" @changed="page.refresh" />
-      <AdminFulfillmentPanel v-else-if="kind === 'express'" @changed="page.refresh" />
+      <SandboxOrdersPanel v-if="kind === 'orders'" :initial-exact="orderId" />
+      <AdminFulfillmentPanel v-else-if="kind === 'express'" />
 
+      <h2 v-if="kind === 'orders'">真实订单 · 只读<span v-if="page.data.value"> · 共 {{ page.data.value.total }} 笔</span></h2>
       <section v-if="kind !== 'logistics'" class="rec-panel filter-bar">
         <form class="filter-form" @submit.prevent="filter">
           <label class="filter-label" :for="`exact-id-${kind}`">
@@ -286,7 +477,7 @@ function restart() {
               :id="`exact-id-${kind}`"
               v-model="draft"
               type="text"
-              maxlength="64"
+              :maxlength="kind === 'orders' || kind === 'express' ? 50 : 64"
               autocomplete="off"
               placeholder="输入完整编号精确查询，留空读取全部"
             />
@@ -306,6 +497,28 @@ function restart() {
         <div class="filter-meta">
           <span v-if="exact" class="rec-badge info mono">编号：{{ exact }}</span>
           <span v-if="recordCountHint" class="count-pill mono">{{ recordCountHint }}</span>
+          <button
+            v-if="page.data.value && (kind === 'orders' ? filteredOrderGroups.length : filteredItems.length)"
+            type="button"
+            class="rec-btn rec-btn-sm"
+            @click="exportCurrentCsv"
+          >
+            导出当前页 CSV
+          </button>
+        </div>
+        <div v-if="quickFilterOptions.length && page.data.value" class="quick-filter-strip" role="group" aria-label="本页状态快捷筛选">
+          <span class="quick-filter-title">本页筛选</span>
+          <button
+            v-for="option in quickFilterOptions"
+            :key="option.value"
+            type="button"
+            :class="['quick-filter-pill', { 'is-active': pageFilter === option.value }]"
+            :aria-pressed="pageFilter === option.value"
+            @click="pageFilter = option.value"
+          >
+            <span>{{ option.label }}</span>
+            <em class="mono">{{ option.count }}</em>
+          </button>
         </div>
       </section>
 
@@ -352,7 +565,7 @@ function restart() {
       <WorkbenchEmptyState
         v-else-if="page.error.value"
         tone="error"
-        title="记录暂不可读"
+        :title="page.error.value.code === 'PERSONAL_ORDERS_UNAVAILABLE' ? '真实订单暂不可用' : '记录暂不可读'"
         :description="page.error.value.message"
       >
           <button class="rec-btn" type="button" @click="page.refresh">重读本页</button>
@@ -373,22 +586,22 @@ function restart() {
 
           <div class="order-card-list">
             <article
-              v-for="group in orderGroups"
+              v-for="group in filteredOrderGroups"
               :key="group.id"
-              :class="['order-card', `tone-${orderStatusTone(group.items[0]?.values[4])}`]"
+              :class="['order-card', `tone-${orderStatusTone(group.order_status)}`]"
             >
               <header class="order-card-head">
                 <div class="order-head-left">
-                  <span class="order-id-code">{{ group.id }}</span>
+                  <a class="order-id-code" :href="'#' + orderHref({ source: 'real', order_id: group.id })">{{ group.id }}</a>
                   <button type="button" :class="['rec-btn', 'rec-btn-sm', { 'is-copied': copiedOrderId === group.id }]" @click="copyOrder(group.id)">
                     <Icon :name="copiedOrderId === group.id ? 'check' : 'file-text'" :size="12" />
                     <span>{{ copiedOrderId === group.id ? '已复制编号' : '复制订单编号' }}</span>
                   </button>
-                  <span class="muted-small mono">{{ group.items[0]?.values[5] ?? '时间未登记' }}</span>
+                  <span class="muted-small mono">{{ group.create_time ?? '时间未登记' }}</span>
                 </div>
-                <span class="rec-badge" :class="orderStatusTone(group.items[0]?.values[4])">
+                <span class="rec-badge" :class="orderStatusTone(group.order_status)">
                   <span class="badge-dot" aria-hidden="true"></span>
-                  <span>{{ group.items[0]?.values[4] ?? '状态未登记' }}</span>
+                  <span>{{ group.order_status ?? '状态未登记' }}</span>
                 </span>
               </header>
 
@@ -405,8 +618,9 @@ function restart() {
                 </li>
               </ol>
 
+              <p v-if="!group.lines.length">暂无可核实的订单明细。</p>
               <div class="order-lines">
-                <div v-for="item in group.items" :key="item.reference" class="order-line">
+                <div v-for="item in group.lines" :key="item.reference" class="order-line">
                   <strong class="order-line-name">{{ item.values[2] ?? '商品名称未登记' }}</strong>
                   <div class="order-line-meta">
                     <span class="line-chip mono">行号 {{ item.values[1] ?? '未登记' }}</span>
@@ -416,12 +630,15 @@ function restart() {
               </div>
 
               <footer class="order-card-foot">
-                <p class="logistics-summary-text">{{ group.items[0]?.values[6] ?? '物流汇总未登记' }}</p>
+                <p class="logistics-summary-text">{{ group.summary ?? '物流汇总未登记' }}</p>
                 <div class="inline-actions">
+                  <button type="button" class="rec-btn rec-btn-sm" @click="openOrderDrawer(group)">
+                    侧栏详情
+                  </button>
                   <button type="button" class="rec-btn rec-btn-sm" @click="toggleLogistics(group.id)">
                     {{ expanded === group.id ? '收起物流明细' : '展开物流明细' }}
                   </button>
-                  <a class="rec-btn rec-btn-sm" :href="`#/orders?order=${encodeURIComponent(group.id)}`">查看独立物流页</a>
+                  <a class="rec-btn rec-btn-sm" :href="`#/orders?source=real&view=logistics&order=${encodeURIComponent(group.id)}`">查看独立物流页</a>
                   <button type="button" class="rec-btn rec-btn-primary rec-btn-sm" @click="prepareOrderLookup(group.id)">
                     <Icon name="headset" :size="13" />
                     <span>带入工作台查询</span>
@@ -433,6 +650,7 @@ function restart() {
                 <p v-if="logistics[group.id]?.loading" class="muted-small" role="status">正在读取物流…</p>
                 <p v-else-if="logistics[group.id]?.error" class="logistics-error" role="alert">
                   {{ logistics[group.id]?.error }}
+                  <button type="button" class="rec-btn" @click="loadLogistics(group.id)">重读物流</button>
                 </p>
                 <template v-else-if="(logistics[group.id]?.items ?? []).length">
                   <div v-for="entry in logistics[group.id]?.items ?? []" :key="entry.reference" class="logistics-entry">
@@ -460,6 +678,14 @@ function restart() {
                 <p v-else class="muted-small">当前订单没有关联物流记录。</p>
               </section>
             </article>
+            <WorkbenchEmptyState
+              v-if="!filteredOrderGroups.length"
+              icon="list-checks"
+              title="本页筛选下暂无匹配订单"
+              description="该筛选仅作用于当前已加载页，可切换回「全部」查看本页完整订单。"
+            >
+              <button type="button" class="rec-btn rec-btn-sm" @click="pageFilter = 'all'">查看本页全部</button>
+            </WorkbenchEmptyState>
           </div>
         </div>
 
@@ -474,7 +700,10 @@ function restart() {
                 <button type="button" :class="{ active: tableDensity === 'standard' }" :aria-pressed="tableDensity === 'standard'" @click="tableDensity = 'standard'">标准</button>
                 <button type="button" :class="{ active: tableDensity === 'compact' }" :aria-pressed="tableDensity === 'compact'" @click="tableDensity = 'compact'">紧凑</button>
               </div>
-              <span class="count-pill mono">第 {{ currentPageNumber }} 页 · {{ page.data.value.items.length }} 条</span>
+              <button type="button" class="rec-btn rec-btn-sm" :disabled="!filteredItems.length" @click="exportCurrentCsv">
+                导出 CSV
+              </button>
+              <span class="count-pill mono">第 {{ currentPageNumber }} 页 · {{ filteredItems.length }} 条</span>
             </div>
           </div>
           <div
@@ -487,11 +716,16 @@ function restart() {
               <thead>
                 <tr>
                   <th v-for="column in columns" :key="column" scope="col" :class="{ numeric: column === '数量' }">{{ column }}</th>
-                  <th v-if="kind === 'products'" scope="col">详情</th>
+                  <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="item in page.data.value.items" :key="item.reference">
+                <tr
+                  v-for="item in filteredItems"
+                  :key="item.reference"
+                  class="record-row-clickable"
+                  @click="openRecordDrawer(item)"
+                >
                   <td v-for="(cell, index) in item.values" :key="index" :class="{ mono: isMonoColumn(index), numeric: columns[index] === '数量' }">
                     <span v-if="cell === null || cell === ''" class="empty-val">未登记</span>
                     <span
@@ -500,19 +734,42 @@ function restart() {
                     >
                       {{ cell }}
                     </span>
+                    <span v-else-if="isCopyableColumn(index)" class="copy-cell-wrap">
+                      <span class="cell-ellipsis" :title="cell.length > 20 ? cell : undefined">{{ cell }}</span>
+                      <button
+                        type="button"
+                        :class="['cell-copy-btn', { 'is-copied': copiedCellKey === `${item.reference}:${index}` }]"
+                        :aria-label="`复制${columns[index]}`"
+                        @click.stop="copyCellValue(`${item.reference}:${index}`, cell, columns[index] ?? '编号')"
+                      >
+                        {{ copiedCellKey === `${item.reference}:${index}` ? '✓' : '复制' }}
+                      </button>
+                    </span>
                     <span v-else class="cell-ellipsis" :title="cell.length > 20 ? cell : undefined">{{ cell }}</span>
                   </td>
-                  <td v-if="kind === 'products'" class="product-actions-cell">
-                    <a class="action-pill" :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">
-                      查看前台 ↗
-                    </a>
-                    <a class="action-pill is-edit" :href="`#/catalog/manage?sku_id=${encodeURIComponent(item.reference)}`">
-                      去维护
-                    </a>
+                  <td class="product-actions-cell" @click.stop>
+                    <button type="button" class="action-pill" @click="openRecordDrawer(item)">详情</button>
+                    <template v-if="kind === 'products'">
+                      <a class="action-pill" :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">
+                        前台 ↗
+                      </a>
+                      <a class="action-pill is-edit" :href="`#/catalog/manage?sku_id=${encodeURIComponent(item.reference)}`">
+                        维护
+                      </a>
+                    </template>
                   </td>
                 </tr>
               </tbody>
             </table>
+          </div>
+          <div v-if="!filteredItems.length" class="table-filter-empty">
+            <WorkbenchEmptyState
+              icon="list-checks"
+              title="本页筛选下暂无匹配记录"
+              description="该筛选仅作用于当前已加载页，可点击下方按钮恢复查看本页全部记录。"
+            >
+              <button type="button" class="rec-btn rec-btn-sm" @click="pageFilter = 'all'">查看本页全部</button>
+            </WorkbenchEmptyState>
           </div>
         </section>
 
@@ -543,6 +800,96 @@ function restart() {
           重读第一页
         </button>
       </footer>
+
+      <MotionDrawer
+        :open="!!drawerOrder || !!drawerRecord"
+        labelled-by="record-detail-drawer-title"
+        side="right"
+        @close="closeDetailDrawer"
+      >
+        <section class="record-drawer-body">
+          <header class="record-drawer-head">
+            <div>
+              <span class="drawer-eyebrow">{{ eyebrow }}</span>
+              <h2 id="record-detail-drawer-title" class="mono">
+                {{ drawerOrder ? drawerOrder.id : drawerRecord?.values[0] || drawerRecord?.reference || '记录详情' }}
+              </h2>
+            </div>
+            <button type="button" class="rec-btn rec-btn-sm" aria-label="关闭详情抽屉" @click="closeDetailDrawer">
+              <Icon name="x" :size="14" />
+            </button>
+          </header>
+
+          <div v-if="drawerOrder" class="record-drawer-content">
+            <OrderFulfillmentTimeline
+              :order-id="drawerOrder.id"
+              :stages="fulfillmentStages(drawerOrder)"
+              :line-count="drawerOrder.lines.length"
+              :summary-text="drawerOrder.summary ?? undefined"
+              @view-logistics="viewOrderLogistics"
+              @ask-support="id => { closeDetailDrawer(); prepareOrderLookup(id) }"
+            />
+            <div class="drawer-section">
+              <h3>订单行明细（{{ drawerOrder.lines.length }}）</h3>
+              <div v-for="line in drawerOrder.lines" :key="line.reference" class="drawer-line-card">
+                <strong>{{ line.values[2] ?? '商品名称未登记' }}</strong>
+                <div class="drawer-line-meta mono">
+                  <span>行号 {{ line.values[1] ?? '未登记' }}</span>
+                  <span>数量 {{ line.values[3] ?? '未登记' }}</span>
+                  <span>{{ line.values[4] ?? '状态未登记' }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="drawer-section">
+              <h3>关联物流记录</h3>
+              <p v-if="logistics[drawerOrder.id]?.loading" class="muted-small" role="status">正在读取物流…</p>
+              <p v-else-if="logistics[drawerOrder.id]?.error" class="logistics-error" role="alert">
+                {{ logistics[drawerOrder.id]?.error }}
+                <button type="button" class="rec-btn" @click="loadLogistics(drawerOrder.id)">重读物流</button>
+              </p>
+              <template v-else-if="(logistics[drawerOrder.id]?.items ?? []).length">
+                <div v-for="entry in logistics[drawerOrder.id]?.items ?? []" :key="entry.reference" class="drawer-kv-card">
+                  <div><span>物流编号</span><strong class="mono">{{ entry.values[1] ?? '未登记' }}</strong></div>
+                  <div><span>物流类别</span><strong>{{ entry.values[4] ?? '未登记' }}</strong></div>
+                  <div><span>创建时间</span><strong class="mono">{{ entry.values[2] ?? '未登记' }}</strong></div>
+                  <div><span>签收时间</span><strong class="mono">{{ entry.values[3] ?? '未登记' }}</strong></div>
+                </div>
+              </template>
+              <p v-else class="muted-small">当前订单没有关联物流记录。</p>
+            </div>
+          </div>
+
+          <div v-else-if="drawerRecord" class="record-drawer-content">
+            <dl class="drawer-kv-list">
+              <div v-for="(column, index) in columns" :key="column" class="drawer-kv-row">
+                <dt>{{ column }}</dt>
+                <dd :class="{ mono: isMonoColumn(index) }">
+                  <template v-if="drawerRecord.values[index] !== null && drawerRecord.values[index] !== ''">
+                    <span>{{ drawerRecord.values[index] }}</span>
+                    <button
+                      v-if="isCopyableColumn(index)"
+                      type="button"
+                      class="cell-copy-btn"
+                      @click="copyCellValue(`drawer:${index}`, drawerRecord.values[index]!, column)"
+                    >
+                      {{ copiedCellKey === `drawer:${index}` ? '已复制 ✓' : '复制' }}
+                    </button>
+                  </template>
+                  <span v-else class="empty-val">未登记</span>
+                </dd>
+              </div>
+            </dl>
+            <div v-if="kind === 'products'" class="inline-actions">
+              <a class="rec-btn rec-btn-primary rec-btn-sm" :href="`#/catalog/sku/${encodeURIComponent(drawerRecord.reference)}`" @click="closeDetailDrawer">
+                打开前台详情 ↗
+              </a>
+              <a class="rec-btn rec-btn-sm" :href="`#/catalog/manage?sku_id=${encodeURIComponent(drawerRecord.reference)}`" @click="closeDetailDrawer">
+                前往商品维护
+              </a>
+            </div>
+          </div>
+        </section>
+      </MotionDrawer>
     </template>
   </main>
 </template>
@@ -552,7 +899,193 @@ function restart() {
   display: none !important;
 }
 
+.quick-filter-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+.quick-filter-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-right: 2px;
+}
+.quick-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro);
+}
+.quick-filter-pill em {
+  font-style: normal;
+  font-size: 11px;
+  opacity: 0.78;
+}
+.quick-filter-pill:hover {
+  border-color: var(--color-primary-border);
+  color: var(--color-text);
+}
+.quick-filter-pill.is-active {
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.record-row-clickable {
+  cursor: pointer;
+}
+.copy-cell-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.cell-copy-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  font-size: 10.5px;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro);
+}
+.record-row-clickable:hover .cell-copy-btn,
+.cell-copy-btn:focus-visible,
+.cell-copy-btn.is-copied {
+  opacity: 1;
+}
+.cell-copy-btn:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
+}
+.cell-copy-btn.is-copied {
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+.table-filter-empty {
+  padding: 16px;
+}
+.record-drawer-body {
+  width: min(480px, 94vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.record-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+.drawer-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  margin-bottom: 3px;
+}
+.record-drawer-head h2 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.record-drawer-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.drawer-section {
+  display: grid;
+  gap: 8px;
+}
+.drawer-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+.drawer-line-card,
+.drawer-kv-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.drawer-line-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--color-secondary);
+}
+.drawer-kv-card > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.drawer-kv-card span {
+  color: var(--color-text-muted);
+}
+.drawer-kv-list {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.drawer-kv-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+  display: grid;
+  gap: 4px;
+}
+.drawer-kv-row dt {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+.drawer-kv-row dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
 .records-page {
+  --records-drawer-width: min(460px, 94vw);
   --rec-accent: var(--color-link);
   --rec-canvas: var(--color-canvas);
   --rec-surface: var(--color-surface);

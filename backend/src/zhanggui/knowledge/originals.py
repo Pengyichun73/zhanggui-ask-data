@@ -14,7 +14,7 @@ from zhanggui.knowledge.ingestion.artifacts import source_path
 from zhanggui.knowledge.ingestion.errors import IngestionError
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.service.repository import CustomerRepository
-from zhanggui.storage.models import PlatformRun
+from zhanggui.storage.models import PlatformRun, visible_run
 from zhanggui.unified.repository import ScopeRepository
 from zhanggui.unified.models import ServiceCase
 
@@ -44,7 +44,7 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
         raise PlatformError("DEPENDENCY_UNAVAILABLE", "原件访问需要平台数据服务。", 503)
     async with sessions() as session:
         run = await session.scalar(select(PlatformRun).where(
-            PlatformRun.id == run_id, PlatformRun.owner_id == owner_id, PlatformRun.status.in_(("completed", "running") if live and figure is not None else ("completed",)),
+            PlatformRun.id == run_id, visible_run(owner_id), PlatformRun.status.in_(("completed", "running") if live and figure is not None else ("completed",)),
             PlatformRun.capability_id.in_(("knowledge.query", "orchestration.auto")),
         ))
         value = run.result_json if run else None
@@ -119,7 +119,7 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
     if customer_sessions is None or not any(grant["customer_id"] == customer_id for grant in await scopes.grants(owner_id)):
         raise PlatformError("ORIGINAL_FORBIDDEN", "业务数据访问权限已变化，原件未开放。", 403)
     async with customer_sessions() as session:
-        order = await CustomerRepository(session).get_order(customer_id, order_id)
+        order = await CustomerRepository(session, sessions).get_order(customer_id, order_id)
     line = next((item for item in order.items if item["order_detail_id"] == line_id), None) if order else None
     if line is None:
         raise PlatformError("ORIGINAL_FORBIDDEN", "订单商品访问范围已变化。", 403)

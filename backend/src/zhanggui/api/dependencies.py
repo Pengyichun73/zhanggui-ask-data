@@ -37,6 +37,20 @@ def _resolve_owner(request: Request) -> str:
     return "access:" + hashlib.sha256(subject.encode("utf-8")).hexdigest()[:48]
 
 
+async def require_commerce_scope(request: Request, owner: str, scope: str) -> bool:
+    if scope == "mine":
+        return False
+    if scope != "all":
+        raise PlatformError("INVALID_INPUT", "订单读取范围无效。", 422)
+    # 仅授予全部沙箱订单的查阅范围，履约与重置在事务中另行核验角色。
+    from zhanggui.admin.authorization import request_access
+
+    access = await request_access(request, owner)
+    if not access["enabled"] or "express.read" not in access["permissions"]:
+        raise PlatformError("ADMIN_PERMISSION_REQUIRED", "当前身份无权查看全部沙箱订单。", 403)
+    return True
+
+
 async def get_database_session(request: Request) -> AsyncIterator[AsyncSession]:
     factory = request.app.state.session_factory
     if factory is None:

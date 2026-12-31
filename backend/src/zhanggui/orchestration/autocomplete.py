@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from zhanggui.storage.models import PlatformRun, PlatformRunSuggestion, utc_now_naive
+from zhanggui.storage.models import PlatformRun, PlatformRunSuggestion, utc_now_naive, visible_run
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,11 @@ class AutocompleteService:
             try:
                 async with self.session_factory() as session:
                     row = await session.scalar(
-                        select(PlatformRunSuggestion).where(
+                        select(PlatformRunSuggestion)
+                        .join(PlatformRun, PlatformRun.id == PlatformRunSuggestion.run_id)
+                        .where(
+                            visible_run(owner_id),
+                            PlatformRun.session_id == session_id if session_id else True,
                             PlatformRunSuggestion.run_id == last_run_id,
                             PlatformRunSuggestion.owner_id == owner_id,
                         )
@@ -131,7 +135,7 @@ class AutocompleteService:
                             await session.scalars(
                                 select(PlatformRun)
                                 .where(
-                                    PlatformRun.owner_id == owner_id,
+                                    visible_run(owner_id),
                                     PlatformRun.created_at >= cutoff,
                                 )
                                 .order_by(PlatformRun.created_at.desc())

@@ -1,3 +1,5 @@
+import { scopedStorageKey } from './storage-scope'
+
 export interface SessionMetaRecord {
   pinned?: boolean
   customTitle?: string
@@ -21,7 +23,7 @@ const STORAGE_KEY = 'zhanggui.workspace.session-meta.v1'
 
 function readBlob(): WorkspaceStoreBlob {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(scopedStorageKey(STORAGE_KEY))
     if (!raw) return { meta: {}, deleted: [], feedback: {} }
     const parsed = JSON.parse(raw) as Partial<WorkspaceStoreBlob>
     return {
@@ -36,7 +38,7 @@ function readBlob(): WorkspaceStoreBlob {
 
 function writeBlob(blob: WorkspaceStoreBlob) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(blob))
+    window.localStorage.setItem(scopedStorageKey(STORAGE_KEY), JSON.stringify(blob))
   } catch {
     // Ignore quota/storage errors in private browsing mode
   }

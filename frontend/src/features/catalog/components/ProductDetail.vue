@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { catalogClient } from '../../../services/catalog'
 import { useCatalogRead } from '../useCatalogRead'
 import ProductGallery from './ProductGallery.vue'
@@ -7,6 +7,8 @@ import SpecificationTable from './SpecificationTable.vue'
 import RelatedDocuments from './RelatedDocuments.vue'
 import SelectionButtons from './SelectionButtons.vue'
 import EvidencePreviewModal from './EvidencePreviewModal.vue'
+import type { PurchaseChoice } from '../../../services/commerce-operations'
+import CheckoutAvailability from '../../../components/commerce/CheckoutAvailability.vue'
 import SandboxOrderModal from './SandboxOrderModal.vue'
 import { specLabel, type CatalogDocument, type CatalogSpecification } from '../types'
 import { readCatalogAccess } from '../../../services/catalog-management'
@@ -16,12 +18,19 @@ import { preparePurchasedSupport } from '../../../platform'
 const props = defineProps<{ skuId: string; backHref: string }>()
 const emit = defineEmits<{ manual: [skuId: string, model: string, brand?: string] }>()
 
-const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`)
-const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => `documents:${props.skuId}`)
-const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access')
+const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`, { cache: 'no-store' })
+const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, signal), () => `documents:${props.skuId}`, { cache: 'no-store' })
+const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access', { cache: 'no-store' })
 
 const previewSpec = ref<CatalogSpecification | null>(null)
 const previewOpen = computed(() => previewSpec.value !== null)
+const checkoutEntry = ref<InstanceType<typeof CheckoutAvailability>>()
+const purchaseChoice = shallowRef<PurchaseChoice>()
+function openCheckout(choice?: PurchaseChoice) {
+  if (detail.data.value?.sku_id !== props.skuId) return
+  purchaseChoice.value = choice
+  orderModalOpen.value = true
+}
 const orderModalOpen = ref(false)
 
 const highlightSpecs = computed(() => {
@@ -148,7 +157,7 @@ function openDocumentPreview(doc: CatalogDocument) {
 
         <div class="hero-action-bar">
           <button v-if="catalogCopilotEnabled" class="button primary" type="button" @click="emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)">咨询该商品</button>
-          <button class="button secondary" type="button" @click="orderModalOpen = true">模拟下单</button>
+          <CheckoutAvailability ref="checkoutEntry" @open="openCheckout" />
           <SelectionButtons :sku-id="skuId" />
           <a
             v-if="detail.data.value.source_url"
@@ -226,19 +235,21 @@ function openDocumentPreview(doc: CatalogDocument) {
       @consult-manual="previewSpec = null; emit('manual', skuId, detail.data.value.model_code, detail.data.value.brand)"
     />
 
-    <SandboxOrderModal
-      :open="orderModalOpen"
-      source-type="sku_detail"
-      :items="detail.data.value ? [{
-        skuId: detail.data.value.sku_id,
-        name: detail.data.value.name,
-        modelCode: detail.data.value.model_code,
-        brand: detail.data.value.brand,
-        quantity: 1,
-      }] : []"
-      @close="orderModalOpen = false"
-    />
   </template>
+  <SandboxOrderModal
+    :open="orderModalOpen"
+    :purchase-choice="purchaseChoice"
+    source-type="sku_detail"
+    :items="detail.data.value ? [{
+      skuId: detail.data.value.sku_id,
+      name: detail.data.value.name,
+      modelCode: detail.data.value.model_code,
+      brand: detail.data.value.brand,
+      quantity: 1,
+    }] : []"
+    @close="orderModalOpen = false; purchaseChoice = undefined"
+    @closed="checkoutEntry?.focus()"
+  />
 </template>
 
 <style scoped>

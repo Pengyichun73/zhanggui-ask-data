@@ -4,7 +4,6 @@
 售后提交属于真实业务写入，需要明确的字段映射与授权，未在此处实现。
 """
 
-import logging
 from datetime import datetime
 from typing import Any
 
@@ -12,8 +11,7 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.service.intents import ServiceIntent, detect_intent, extract_order_id
 from zhanggui.service.repository import CustomerRepository, OrderDetail, OrderSummary
-
-logger = logging.getLogger(__name__)
+from zhanggui.unified.repository import ScopeRepository
 
 
 def _money(value: Any) -> str:
@@ -65,28 +63,6 @@ class CustomerServiceExecutor:
         self._sessions = session_factory
         self._platform_sessions = platform_sessions
 
-    async def _resolve_customer_user_id(self, owner_id: str | None) -> str:
-        if owner_id and self._platform_sessions is not None:
-            try:
-                from sqlalchemy import text
-
-                async with self._platform_sessions() as pdb:
-                    row = (
-                        await pdb.execute(
-                            text(
-                                "SELECT customer_id FROM service_customer_grants "
-                                "WHERE owner_id = :owner AND active = 1 "
-                                "ORDER BY demo ASC LIMIT 1"
-                            ),
-                            {"owner": owner_id},
-                        )
-                    ).first()
-                    if row and row[0]:
-                        return str(row[0])
-            except Exception:
-                logger.debug("service.customer_grant_lookup.skipped", exc_info=True)
-        return self._settings.customer_default_user_id
-
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
         if not query:
@@ -96,14 +72,28 @@ class CustomerServiceExecutor:
                 "DEPENDENCY_UNAVAILABLE", "请配置 CUSTOMER_DATABASE_URL 后再使用客服办理。", 503
             )
 
-        user_id = str(payload.get("user_id") or "")
-        if not user_id:
-            user_id = await self._resolve_customer_user_id(getattr(context, "owner_id", None))
+        owner = getattr(context, "owner_id", None)
+        if not owner or self._platform_sessions is None:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请先核对业务客户授权。", 403)
+        scopes = ScopeRepository(self._platform_sessions)
+        grants = await scopes.grants(owner)
+        if len(grants) > 100:
+            raise PlatformError("CUSTOMER_SCOPE_LIMIT", "客户授权范围过大，请维护者核对。", 503)
+        ids = {grant["customer_id"] for grant in grants}
+        user_id = str(payload.get("user_id") or (next(iter(ids)) if len(ids) == 1 else ""))
+        if user_id not in ids:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请选择已授权的业务客户。", 403)
+        result = await self._read(query, user_id, payload)
+        if await scopes.grants(owner) != grants:
+            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "业务客户授权已变化，请重新查询。", 409)
+        return result
+
+    async def _read(self, query: str, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         intent = detect_intent(query)
         order_id = str(payload.get("order_id") or extract_order_id(query) or "")
 
         async with self._sessions() as session:
-            repository = CustomerRepository(session)
+            repository = CustomerRepository(session, self._platform_sessions)
             if intent is ServiceIntent.ORDER_LIST:
                 orders = await repository.list_orders(user_id)
                 if not orders:

@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import GlobalSelectionDock from './GlobalSelectionDock.vue'
+import { currentTheme, selectTheme, themes } from '../../services/theme'
 import WorkbenchThemeMenu from './WorkbenchThemeMenu.vue'
 import CommandPalette from './CommandPalette.vue'
 import MotionDrawer from '../ui/MotionDrawer.vue'
 import MotionPopover from '../ui/MotionPopover.vue'
-import { comparisonHref, selection } from '../../features/catalog/selection-store'
-import { useCatalogRead } from '../../features/catalog/useCatalogRead'
-import { readCatalogAccess } from '../../services/catalog-management'
-import { readAdminAccess } from '../../services/admin'
+import { comparisonHref, loadSelection, selection } from '../../features/catalog/selection-store'
+import { useAdministrationLinks } from '../../composables/useNavigationAccess'
 import { prefetchPage } from '../../services/page-loaders'
-import { administrationLinks, catalogRoute } from '../../services/navigation'
+import { catalogRoute, workbenchNavigation } from '../../services/navigation'
 import { catalogEnabled } from '../../features/catalog/features'
 import { auth, logout } from '../../services/auth'
 import { claimOverlay, releaseOverlay } from '../../services/overlays'
@@ -18,34 +18,30 @@ import { useSlidingIndicator } from '../../services/sliding-indicator'
 const props = withDefaults(defineProps<{ opened?: boolean; modal?: boolean; assistantAvailable?: boolean }>(), {
   opened: false,
   modal: false,
-  assistantAvailable: true,
+  assistantAvailable: false,
 })
 defineEmits<{ toggle: [event: MouseEvent] }>()
 
 const root = ref<HTMLElement>()
 const navCenter = ref<HTMLElement>()
-const selectionOpen = ref(false)
-const accountOpen = ref(false)
 const selectionBtn = ref<HTMLButtonElement>()
 const accountBtn = ref<HTMLButtonElement>()
-const mobileOpen = ref(false)
+const workspaceBtn = ref<HTMLButtonElement>()
 const mobileBtn = ref<HTMLButtonElement>()
-
-const selectionOverlay = Symbol('nav-selection')
-const accountOverlay = Symbol('nav-account')
-const mobileOverlay = Symbol('nav-mobile')
+const menu = ref<'selection' | 'workspace' | 'account' | 'mobile'>()
+const overlay = Symbol('navigation')
+const workspaceTools = workbenchNavigation.filter(link => link.path !== '/workspace')
 
 const route = ref(window.location.hash.slice(1) || '/workspace')
-const access = useCatalogRead(readCatalogAccess, () => (route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-access'))
-const admin = useCatalogRead(readAdminAccess, () => (route.value.split('?')[0] === '/catalog-preview' ? null : 'workbench-navigation-admin'))
+const administration = useAdministrationLinks()
 
 const currentPath = computed(() => route.value.split('?')[0] || '/workspace')
 
-const selectionTotal = computed(() => selection.compareIds.length + selection.items.length)
+const listCount = computed(() => selection.items.length || (selection.persistence === 'saved' ? 0 : '—'))
 const compareLink = computed(() => comparisonHref())
 
 const adminSubItems = computed(() => {
-  return administrationLinks(admin.data.value?.permissions ?? auth.user?.permissions ?? [], access.data.value?.can_manage)
+  return administration.value
     .map(link => ({ label: link.title, path: link.path, href: `#${link.path}`, hint: link.hint, group: link.group === '业务台账（只读）' ? 'records' : 'governance' }))
 })
 
@@ -55,7 +51,7 @@ const activeGroup = computed(() => {
   const path = currentPath.value
   if (path === '/workspace' || path.startsWith('/sessions/') || path.startsWith('/analytics') || path.startsWith('/service')) return 'workspace'
   if (path.startsWith('/catalog/compare') || path.startsWith('/catalog/selection')) return 'selection'
-  if (path === '/tasks' || path.startsWith('/tasks/') || path === '/mcp' || path.startsWith('/knowledge')) return 'ops'
+  if (path === '/tasks' || path.startsWith('/tasks/') || path === '/mcp' || path.startsWith('/knowledge')) return 'workspace'
   if (path.startsWith('/orders')) return 'orders'
   if (path.startsWith('/catalog/manage') || path.startsWith('/admin')) return 'admin'
   if (path.startsWith('/catalog')) return 'catalog'
@@ -64,8 +60,8 @@ const activeGroup = computed(() => {
 
 const navIndicator = useSlidingIndicator(
   navCenter,
-  ':scope > a[aria-current="page"], :scope > .v2-nav-dropdown.is-active > .v2-nav-dropdown-trigger',
-  [currentPath, activeGroup, selectionTotal],
+  ':scope > a[aria-current="page"], :scope > .v2-nav-dropdown.is-active > .v2-nav-dropdown-trigger, :scope > .workspace-group > a[aria-current="page"]',
+  [currentPath, activeGroup, listCount, () => selection.compareIds.length],
 )
 
 function isPathActive(target: string) {
@@ -78,7 +74,6 @@ function isPathActive(target: string) {
 }
 
 const links = computed(() => [
-  { title: 'AI 工作台', path: '/workspace' },
   ...(catalogEnabled
     ? [
         { title: '商品目录', path: catalogRoute },
@@ -86,59 +81,21 @@ const links = computed(() => [
         { title: '选型清单', path: '/catalog/selection' },
       ]
     : []),
-  { title: '任务记录', path: '/tasks' },
-  { title: 'MCP 接入', path: '/mcp' },
+  ...workbenchNavigation,
   { title: '我的订单', path: '/orders' },
   { title: '个人资料', path: '/account' },
   ...adminSubItems.value.map(item => ({ title: item.label, path: item.path })),
 ])
 
 function closeAllMenus() {
-  selectionOpen.value = false
-  accountOpen.value = false
-  mobileOpen.value = false
-  releaseOverlay(selectionOverlay)
-  releaseOverlay(accountOverlay)
-  releaseOverlay(mobileOverlay)
+  menu.value = undefined
+  releaseOverlay(overlay)
 }
 
-function toggleSelectionMenu() {
-  if (selectionOpen.value) {
-    selectionOpen.value = false
-    releaseOverlay(selectionOverlay)
-    return
-  }
-  claimOverlay(selectionOverlay, () => {
-    selectionOpen.value = false
-    releaseOverlay(selectionOverlay)
-  })
-  selectionOpen.value = true
-}
-
-function toggleAccountMenu() {
-  if (accountOpen.value) {
-    accountOpen.value = false
-    releaseOverlay(accountOverlay)
-    return
-  }
-  claimOverlay(accountOverlay, () => {
-    accountOpen.value = false
-    releaseOverlay(accountOverlay)
-  })
-  accountOpen.value = true
-}
-
-function toggleMobile() {
-  if (mobileOpen.value) {
-    mobileOpen.value = false
-    releaseOverlay(mobileOverlay)
-    return
-  }
-  claimOverlay(mobileOverlay, () => {
-    mobileOpen.value = false
-    releaseOverlay(mobileOverlay)
-  })
-  mobileOpen.value = true
+function toggleMenu(name: NonNullable<typeof menu.value>) {
+  if (menu.value === name) return closeAllMenus()
+  claimOverlay(overlay, closeAllMenus)
+  menu.value = name
 }
 
 function navigateTo(href: string) {
@@ -153,46 +110,32 @@ function syncRoute() {
   route.value = window.location.hash.slice(1) || '/workspace'
 }
 
-function outsideClick(event: PointerEvent) {
-  if (event.target instanceof Node && root.value && !root.value.contains(event.target)) {
-    closeAllMenus()
-  }
+function outsideClick(event: Event) {
+  if (!menu.value || menu.value === 'mobile' || !(event.target instanceof Node)) return
+  if (!root.value?.querySelector('.is-open')?.contains(event.target)) closeAllMenus()
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
-  if (selectionOpen.value) {
-    event.preventDefault()
-    selectionOpen.value = false
-    releaseOverlay(selectionOverlay)
-    selectionBtn.value?.focus({ preventScroll: true })
-    return
-  }
-  if (accountOpen.value) {
-    event.preventDefault()
-    accountOpen.value = false
-    releaseOverlay(accountOverlay)
-    accountBtn.value?.focus({ preventScroll: true })
-    return
-  }
-  if (mobileOpen.value) {
-    event.preventDefault()
-    mobileOpen.value = false
-    releaseOverlay(mobileOverlay)
-    mobileBtn.value?.focus({ preventScroll: true })
-  }
+  if (event.key !== 'Escape' || !menu.value || event.defaultPrevented) return
+  event.preventDefault()
+  const trigger = { selection: selectionBtn, account: accountBtn, workspace: workspaceBtn, mobile: mobileBtn }[menu.value]
+  closeAllMenus()
+  trigger.value?.focus({ preventScroll: true })
 }
 
 onMounted(() => {
+  if (catalogEnabled) loadSelection()
   syncRoute()
   window.addEventListener('hashchange', syncRoute)
   document.addEventListener('pointerdown', outsideClick)
+  document.addEventListener('focusin', outsideClick)
   window.addEventListener('keydown', onWindowKeydown)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', syncRoute)
   document.removeEventListener('pointerdown', outsideClick)
+  document.removeEventListener('focusin', outsideClick)
   window.removeEventListener('keydown', onWindowKeydown)
   closeAllMenus()
 })
@@ -204,18 +147,16 @@ watch(() => props.modal, value => {
 
 <template>
   <div ref="root" class="v2-topbar-shell" @pointerover="prefetchPage" @focusin="prefetchPage" :inert="modal">
-    <header class="topbar v2-topbar">
+    <header class="v2-topbar">
       <!-- Left: Brand -->
       <div class="v2-topbar-left">
         <slot name="leading" />
-        <a class="v2-brand" :href="`#${catalogRoute}`" aria-label="掌柜智元商品目录">
+        <a class="v2-brand" :href="catalogEnabled ? `#${catalogRoute}` : '#/workspace'" :aria-label="catalogEnabled ? '掌柜智元商品目录' : '掌柜智元 AI 工作台'">
           <img src="/zhanggui-icon.png" width="28" height="28" alt="" />
           <span class="v2-brand-title">掌柜智元</span>
-          <span class="v2-brand-tag">V2.0</span>
         </a>
       </div>
 
-      <!-- Center: 6 Domain-Grouped Primary Items (Zero Wrap on >= 1024px) -->
       <nav ref="navCenter" class="v2-nav-center has-sliding-indicator" aria-label="主导航">
         <span
           class="sliding-indicator v2-nav-indicator"
@@ -232,76 +173,60 @@ watch(() => props.modal, value => {
           商品目录
         </a>
 
-        <div
-          v-if="catalogEnabled"
-          :class="['v2-nav-dropdown', { 'is-active': activeGroup === 'selection', 'is-open': selectionOpen }]"
-        >
-          <button
-            ref="selectionBtn"
-            type="button"
-            class="v2-nav-dropdown-trigger"
-            aria-haspopup="menu"
-            :aria-expanded="selectionOpen"
-            @click="toggleSelectionMenu"
-          >
-            <span>选型对比</span>
-            <span class="v2-nav-badge">{{ selectionTotal }}</span>
+        <div v-if="catalogEnabled" class="v2-nav-dropdown selection-group" :class="{ 'is-active': activeGroup === 'selection', 'is-open': menu === 'selection' }">
+          <button ref="selectionBtn" type="button" class="v2-nav-dropdown-trigger"
+            :aria-current="activeGroup === 'selection' ? 'page' : undefined"
+            :aria-expanded="menu === 'selection'" aria-controls="nav-selection" @click="toggleMenu('selection')">
+            <span class="selection-name">选型</span>
+            <span class="v2-nav-badge">对比 {{ selection.compareIds.length }}</span>
+            <span class="v2-nav-badge">清单 {{ listCount }}</span>
             <svg class="v2-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <MotionPopover :open="selectionOpen" class="v2-dropdown-panel" role="menu" aria-label="选型对比菜单">
-            <span class="v2-dropdown-group-label">商品选型工具</span>
-            <a
-              :class="['v2-dropdown-link', { 'is-active': isPathActive('/catalog/compare') }]"
-              :href="compareLink"
-              @click="closeAllMenus"
-            >
-              <span>规格对比</span>
-              <span class="v2-nav-badge">{{ selection.compareIds.length }}</span>
-            </a>
-            <a
-              :class="['v2-dropdown-link', { 'is-active': isPathActive('/catalog/selection') }]"
-              href="#/catalog/selection"
-              @click="closeAllMenus"
-            >
-              <span>选型清单</span>
-              <span class="v2-nav-badge">{{ selection.items.length }}</span>
-            </a>
+          <MotionPopover :open="menu === 'selection'" id="nav-selection" class="v2-dropdown-panel selection-panel">
+            <GlobalSelectionDock menu @navigate="closeAllMenus" />
           </MotionPopover>
         </div>
 
-        <a class="v2-nav-item tactile" href="#/workspace" :aria-current="activeGroup === 'workspace' ? 'page' : undefined">AI 工作台</a>
-        <a class="v2-nav-item tactile" href="#/tasks" :aria-current="isPathActive('/tasks') ? 'page' : undefined">任务记录</a>
+        <div class="v2-nav-dropdown workspace-group" :class="{ 'is-open': menu === 'workspace' }">
+          <a class="v2-nav-item tactile" href="#/workspace" :aria-current="activeGroup === 'workspace' ? 'page' : undefined" @click="closeAllMenus">AI 工作台</a>
+          <button ref="workspaceBtn" type="button" class="v2-nav-dropdown-trigger" aria-label="工作台更多入口"
+            :aria-expanded="menu === 'workspace'" aria-controls="nav-workspace" @click="toggleMenu('workspace')">
+            <svg class="v2-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <MotionPopover :open="menu === 'workspace'" id="nav-workspace" class="v2-dropdown-panel">
+            <a v-for="item in workspaceTools" :key="item.path" class="v2-dropdown-link" :href="'#' + item.path"
+              :aria-current="isPathActive(item.path) ? 'page' : undefined" @click="closeAllMenus">{{ item.title }}</a>
+          </MotionPopover>
+        </div>
+        <a class="v2-nav-item tactile" href="#/orders" :aria-current="activeGroup === 'orders' ? 'page' : undefined">我的订单</a>
       </nav>
+
       <div class="v2-topbar-right">
-
-        <a
-          :class="['v2-nav-item', 'tactile', { 'is-active': activeGroup === 'orders' }]"
-          href="#/orders"
-          :aria-current="activeGroup === 'orders' ? 'page' : undefined"
-        >
-          我的订单
-        </a>
-
-        <a v-if="showAdminMenu" :href="adminSubItems[0]?.href" :class="['v2-nav-item', { 'is-active': activeGroup === 'admin' }]">管理中心</a>
+        <a v-if="showAdminMenu" :href="adminSubItems[0]?.href" class="v2-nav-item" :aria-current="activeGroup === 'admin' ? 'page' : undefined">管理中心</a>
         <slot name="session" />
-        <a class="v2-nav-item" href="#/mcp">MCP 接入</a>
-        <WorkbenchThemeMenu />
+        <button v-if="assistantAvailable" id="catalog-copilot-trigger" type="button" class="assistant-trigger"
+          aria-controls="catalog-copilot" :aria-expanded="opened" :aria-label="opened ? '收起 AI 助手' : '展开 AI 助手'" @click="$emit('toggle', $event)">
+          AI<span> 助手</span>
+        </button>
         <CommandPalette :links="links" :disabled="modal" />
+        <WorkbenchThemeMenu />
 
         <div
           v-if="auth.user"
-          :class="['v2-account-menu', { 'is-open': accountOpen }]"
+          :class="['v2-account-menu', { 'is-open': menu === 'account' }]"
         >
           <button
             ref="accountBtn"
             type="button"
             class="v2-account-trigger"
             aria-haspopup="menu"
-            :aria-expanded="accountOpen"
+            :aria-expanded="menu === 'account'"
             :aria-label="`当前用户：${auth.user.display_name}`"
-            @click="toggleAccountMenu"
+            @click="toggleMenu('account')"
           >
             <span class="v2-avatar-wrap">
               <img v-if="auth.user.avatar_url" class="v2-avatar v2-avatar-image" :src="auth.user.avatar_url" alt="" />
@@ -316,14 +241,14 @@ watch(() => props.modal, value => {
               <path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <MotionPopover :open="accountOpen" class="v2-account-panel" role="menu" aria-label="用户账号菜单">
+          <MotionPopover :open="menu === 'account'" class="v2-account-panel" role="menu" aria-label="用户账号菜单">
             <div class="v2-account-header">
               <strong>{{ auth.user.display_name }}</strong>
               <small>@{{ auth.user.username }} · {{ auth.user.permissions.includes('accounts.manage') ? '超级管理员' : '普通成员' }}</small>
             </div>
             <a class="v2-dropdown-link" href="#/account" @click="closeAllMenus">个人资料与头像</a>
             <a
-              v-if="auth.user.permissions.includes('accounts.manage')"
+              v-if="administration.some(link => link.path === '/admin/accounts')"
               :class="['v2-dropdown-link', { 'is-active': isPathActive('/admin/accounts') }]"
               href="#/admin/accounts"
               @click="closeAllMenus"
@@ -345,9 +270,9 @@ watch(() => props.modal, value => {
           type="button"
           class="v2-tool-btn icon-only v2-mobile-trigger tactile"
           aria-label="展开导航菜单"
-          :aria-expanded="mobileOpen"
+          :aria-expanded="menu === 'mobile'"
           aria-controls="v2-mobile-nav-drawer"
-          @click="toggleMobile"
+          @click="toggleMenu('mobile')"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke-linecap="round" />
@@ -356,35 +281,18 @@ watch(() => props.modal, value => {
       </div>
     </header>
 
-    <!-- Mobile / Narrow Screen Drawer (< 960px) -->
-    <MotionDrawer :open="mobileOpen" side="left" labelled-by="v2-mobile-nav-heading" @close="closeAllMenus">
+    <MotionDrawer :open="menu === 'mobile'" side="left" labelled-by="v2-mobile-nav-heading" @close="closeAllMenus">
       <nav id="v2-mobile-nav-drawer" class="v2-mobile-drawer" aria-label="窄屏导航抽屉">
         <div class="v2-mobile-drawer-head">
           <strong id="v2-mobile-nav-heading">导航菜单</strong>
           <button type="button" class="v2-tool-btn icon-only" aria-label="关闭导航菜单" autofocus @click="closeAllMenus">✕</button>
         </div>
-        <button type="button" :class="['v2-dropdown-link', { 'is-active': activeGroup === 'workspace' }]" @click="navigateTo('#/workspace')">
-            <span>AI 工作台</span>
-        </button>
-        <template v-if="catalogEnabled">
-          <button type="button" :class="['v2-dropdown-link', { 'is-active': activeGroup === 'catalog' }]" @click="navigateTo(`#${catalogRoute}`)">
-            <span>商品目录</span>
-          </button>
-          <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/catalog/compare') }]" @click="navigateTo(compareLink)">
-            <span>规格对比</span><span class="v2-nav-badge">{{ selection.compareIds.length }}</span>
-          </button>
-          <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/catalog/selection') }]" @click="navigateTo('#/catalog/selection')">
-            <span>选型清单</span><span class="v2-nav-badge">{{ selection.items.length }}</span>
-          </button>
-        </template>
-        <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/tasks') }]" @click="navigateTo('#/tasks')">
-          <span>任务记录</span>
-        </button>
-        <button type="button" :class="['v2-dropdown-link', { 'is-active': isPathActive('/mcp') }]" @click="navigateTo('#/mcp')">
-          <span>MCP 接入</span>
-        </button>
-        <button type="button" :class="['v2-dropdown-link', { 'is-active': activeGroup === 'orders' }]" @click="navigateTo('#/orders')">
-          <span>我的订单</span>
+        <button v-for="item in links.filter(link => !administration.some(entry => entry.path === link.path))"
+          :key="item.path" type="button"
+          :class="['v2-dropdown-link', { 'is-active': isPathActive(item.path.split('?')[0]!) }]"
+          :aria-current="isPathActive(item.path.split('?')[0]!) ? 'page' : undefined"
+          @click="navigateTo('#' + item.path)">
+          <span>{{ item.title }}</span>
         </button>
         <template v-if="showAdminMenu && adminSubItems.length">
           <div class="v2-dropdown-divider"></div>
@@ -399,6 +307,13 @@ watch(() => props.modal, value => {
             <span>{{ item.label }}</span><small>{{ item.hint }}</small>
           </button>
         </template>
+        <div class="v2-dropdown-divider"></div>
+        <label class="v2-dropdown-link">界面配色
+          <select :value="currentTheme" @change="selectTheme(($event.target as HTMLSelectElement).value)">
+            <option v-for="theme in themes" :key="theme.id" :value="theme.id">{{ theme.label }}</option>
+          </select>
+        </label>
+        <button v-if="auth.user" type="button" class="v2-dropdown-link v2-logout-btn" @click="closeAllMenus(); logout()">退出应用登录</button>
       </nav>
     </MotionDrawer>
   </div>
@@ -416,10 +331,8 @@ watch(() => props.modal, value => {
 .v2-topbar {
   position: relative;
   width: 100%;
-  height: 60px;
-  min-height: 60px;
-  max-height: 60px;
-  padding: 0 22px;
+  height: var(--header-height);
+  padding: 0 var(--layout-content-inset);
   background: var(--color-header-glass);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
@@ -457,24 +370,19 @@ watch(() => props.modal, value => {
   flex-shrink: 0;
   box-shadow: none;
 }
-.v2-brand-title {
-  font-family: var(--font-serif);
-  font-size: 16px;
+.v2-brand-title { font-size: 16px; font-weight: 600; }
+.workspace-group { display: flex; align-items: center; }
+.workspace-group > .v2-nav-item { padding-right: 0; }
+.workspace-group > .v2-nav-dropdown-trigger { padding: 0 8px; }
+.assistant-trigger {
+  flex: none;
+  padding: 0 10px;
+  min-height: 40px;
+  color: var(--color-primary);
+  border-radius: var(--radius-control);
   font-weight: 600;
-  letter-spacing: -0.02em;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
 }
-.v2-brand-tag {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--color-selected);
-  color: var(--color-primary-hover);
-  border: 1px solid var(--color-primary-border);
-  white-space: nowrap;
-}
+.assistant-trigger[aria-expanded="true"], .assistant-trigger:hover { background: var(--color-selected); }
 
 .v2-nav-center {
   position: relative;
@@ -493,12 +401,7 @@ watch(() => props.modal, value => {
   z-index: 1;
 }
 
-.v2-nav-indicator {
-  border-radius: 6px;
-  background: var(--color-selected);
-  border: 1px solid var(--color-primary-border);
-  box-shadow: var(--rim-light);
-}
+.v2-nav-indicator { background: transparent; border: 0; box-shadow: none; }
 
 .v2-nav-indicator::after {
   content: '';
@@ -516,13 +419,13 @@ watch(() => props.modal, value => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 34px;
-  padding: 0 11px;
+  height: 40px;
+  padding: 0 10px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--color-secondary);
-  font-size: 13px;
+  font-size: var(--font-table);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
@@ -544,6 +447,7 @@ watch(() => props.modal, value => {
   border-color: var(--color-primary-border);
   font-weight: 600;
 }
+.workspace-group > a[aria-current="page"],
 .v2-nav-center.has-sliding-indicator > .v2-nav-item.is-active,
 .v2-nav-center.has-sliding-indicator > .v2-nav-item[aria-current="page"],
 .v2-nav-center.has-sliding-indicator > .v2-nav-dropdown.is-active > .v2-nav-dropdown-trigger {
@@ -555,10 +459,10 @@ watch(() => props.modal, value => {
   display: inline-grid;
   place-items: center;
   min-width: 18px;
-  height: 18px;
+  height: 24px;
   padding: 0 5px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   background: var(--color-surface-subtle);
@@ -601,6 +505,12 @@ watch(() => props.modal, value => {
   gap: 2px;
 }
 
+.selection-group :deep(.selection-panel) {
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--header-height) - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .v2-dropdown-group-label {
   padding: 6px 10px 4px;
   font-size: 11px;
@@ -825,31 +735,37 @@ watch(() => props.modal, value => {
   min-height: var(--layout-touch-target);
 }
 
-@media (max-width: 1120px) {
-  .v2-topbar {
-    padding: 0 14px;
-    gap: 10px;
-  }
-  .v2-brand-tag {
-    display: none;
-  }
-  .v2-nav-item,
-  .v2-nav-dropdown-trigger {
-    padding: 0 9px;
-    font-size: 12.5px;
-  }
-}
-
-@media (max-width: 1240px) {
-  .v2-nav-center {
-    display: none;
-  }
-  .v2-mobile-trigger {
-    display: inline-flex;
-  }
-}
-@media (max-width: 767px) {
-  .v2-topbar-right > .v2-nav-item, .v2-topbar-right > .v2-nav-dropdown { display: none; }
+@media (max-width: 1350px) {
   .v2-account-name, .v2-role-pill { display: none; }
+  .v2-topbar, .v2-topbar-right { gap: 6px; }
+}
+@media (max-width: 1160px) {
+  .v2-topbar { padding-inline: 12px; }
+  .v2-nav-item, .v2-nav-dropdown-trigger { padding-inline: 6px; }
+  .assistant-trigger span { display: none; }
+}
+@media (max-width: 1080px) {
+  .v2-mobile-trigger { display: inline-flex; }
+  .v2-nav-center > .v2-nav-item, .v2-nav-center > .workspace-group, .v2-nav-indicator,
+  .v2-topbar-right > .v2-nav-item, .v2-account-menu, .v2-topbar-right :deep(.v2-theme-wrap) { display: none; }
+  .v2-nav-center, .v2-nav-center > .selection-group { position: static; }
+  .selection-group :deep(.selection-panel) { left: 0; right: 0; margin: auto; top: 100%; }
+  .v2-mobile-drawer .v2-dropdown-link { white-space: normal; flex-wrap: wrap; }
+  .v2-mobile-drawer select { background: var(--color-surface); color: var(--color-text); min-height: 44px; }
+  .v2-topbar-right .v2-mobile-trigger, .assistant-trigger { width: 44px; height: 44px; padding: 0; }
+}
+@media (max-width: 580px) {
+  .v2-brand-title, .selection-name, .selection-group .v2-chevron { display: none; }
+  .v2-topbar { padding-inline: 8px; }
+  .v2-topbar-right { gap: 0; }
+  .v2-nav-dropdown-trigger { padding-inline: 2px; gap: 4px; }
+  .v2-topbar-right :slotted(.context-trigger) { min-width: 0; padding: 2px 6px; width: 48px; line-height: 18px; white-space: normal; }
+}
+@media (max-width: 359px) {
+  .selection-name, .selection-group .v2-chevron { display: inline; }
+  .selection-group .v2-nav-badge { display: none; }
+}
+@media (pointer: coarse) {
+  .v2-nav-item, .v2-nav-dropdown-trigger, .v2-tool-btn.icon-only, .v2-account-trigger, .v2-dropdown-link { min-height: 44px; min-width: 44px; }
 }
 </style>

@@ -1,6 +1,7 @@
 import { onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { PlatformApiError } from '../../services/api'
-import { auth } from '../../services/auth'
+import { auth, loginCheck } from '../../services/auth'
+import { onAccessInvalidated } from '../../services/access-context'
 
 const L1_TTL_MS = 30_000
 const L1_MAX_ENTRIES = 120
@@ -84,10 +85,16 @@ async function sharedRead<Value>(cacheKey: string, load: (signal: AbortSignal) =
   }
 }
 
-export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Value>, key: () => string | null) {
+export function useCatalogRead<Value>(
+  load: (signal: AbortSignal) => Promise<Value>,
+  key: () => string | null,
+  options?: { keepPreviousData?: boolean; cache?: 'default' | 'no-store' },
+) {
   const data = shallowRef<Value | null>(null)
   const error = shallowRef<PlatformApiError | null>(null)
   const loading = ref(false)
+  const cacheable = options?.cache !== 'no-store'
+  const keepPrevious = cacheable && options?.keepPreviousData === true
   let controller: AbortController | undefined
   let mounted = false
 
@@ -96,16 +103,16 @@ export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Val
     error.value = null
     loading.value = false
     const rawKey = key()
-    if (!mounted || rawKey === null) {
+    if (!mounted || rawKey === null || (!cacheable && loginCheck.refreshing)) {
       data.value = null
       return
     }
     const cacheKey = scopedKey(rawKey)
-    const cached = force ? { hit: false, stale: false, value: null } : readCache<Value>(cacheKey)
+    const cached = force || !cacheable ? { hit: false, stale: false, value: null } : readCache<Value>(cacheKey)
     if (cached.hit) {
       data.value = cached.value
       if (!cached.stale) return
-    } else {
+    } else if (!keepPrevious) {
       data.value = null
     }
 
@@ -113,10 +120,11 @@ export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Val
     controller = current
     if (!cached.hit) loading.value = true
     try {
-      const value = await sharedRead(cacheKey, load, current.signal, force)
+      const value = cacheable ? await sharedRead(cacheKey, load, current.signal, force) : await load(current.signal)
       if (controller === current && !current.signal.aborted) data.value = value
     } catch (failure) {
       if (controller === current && !current.signal.aborted && !cached.hit) {
+        if (keepPrevious) data.value = null
         error.value = failure instanceof PlatformApiError
           ? failure
           : new PlatformApiError(
@@ -131,7 +139,14 @@ export function useCatalogRead<Value>(load: (signal: AbortSignal) => Promise<Val
   }
 
   onMounted(() => { mounted = true; void refresh(false) })
-  watch(key, () => { void refresh(false) })
-  onScopeDispose(() => { mounted = false; controller?.abort(); controller = undefined })
+  watch([key, () => !cacheable && loginCheck.refreshing], () => { void refresh(false) })
+  const release = onAccessInvalidated(() => {
+    controller?.abort()
+    controller = undefined
+    data.value = null
+    error.value = null
+    loading.value = false
+  })
+  onScopeDispose(() => { release(); mounted = false; controller?.abort(); controller = undefined })
   return { data, error, loading, refresh: () => refresh(true) }
 }

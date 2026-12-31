@@ -48,11 +48,6 @@ function imageFailed() {
 .is-blueprint {
   position: relative;
   background-color: var(--color-surface-subtle);
-  background-image:
-    radial-gradient(color-mix(in srgb, var(--blueprint-stroke) 18%, transparent) 1px, transparent 1px),
-    linear-gradient(180deg, color-mix(in srgb, var(--color-surface) 74%, var(--color-surface-subtle)) 0%, var(--color-surface-subtle) 100%);
-  background-size: 16px 16px, 100% 100%;
-  background-position: center, 0 0;
 }
 
 .is-blueprint::after {
@@ -81,8 +76,8 @@ function imageFailed() {
   bottom: 10px;
   z-index: 1;
   text-align: center;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
+  line-height: 18px;
   letter-spacing: 0.02em;
   color: var(--color-text-muted);
   pointer-events: none;
@@ -97,7 +92,7 @@ function imageFailed() {
   border: 1px solid var(--color-border-strong);
   background: var(--color-media-overlay);
   color: var(--color-media-ink);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -134,8 +129,9 @@ function imageFailed() {
   position: relative;
   z-index: 2;
   opacity: 0;
-  transform: scale(1.015);
-  transition: opacity 0.28s var(--ease-panel), transform 0.34s var(--ease-panel);
+  transform: scale(.97);
+  object-fit: contain;
+  transition: opacity 180ms var(--ease-panel), transform 340ms var(--ease-panel);
 }
 
 .card-photo.is-ready {

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from zhanggui.capabilities.registry import RunMode
 from zhanggui.core.errors import PlatformError
-from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive
+from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive, visible_run
 from zhanggui.unified.contracts import check_idempotency, request_hash
 from zhanggui.unified.repository import case_for_session, finish_case, prepare_case_run, transition
 from zhanggui.orchestration.delivery import apply_delivery, stable_blocks
@@ -71,7 +71,7 @@ class PlatformRepository:
                             PlatformMessage.run_id.not_in(select(PlatformRun.id).where(
                                 PlatformRun.owner_id == owner_id, PlatformRun.status == "cancelled"))))
                         .order_by(PlatformMessage.created_at.desc(), PlatformMessage.id.desc())
-                        .limit(50)
+                        .limit(51)
                     )
                 ).all()
             )
@@ -87,8 +87,9 @@ class PlatformRepository:
                     "run_id": message.run_id,
                     "created_at": message.created_at.isoformat(),
                 }
-                for message in reversed(messages)
+                for message in reversed(messages[:50])
             ],
+            "next_cursor": _encode_message_cursor(messages[49]) if len(messages) > 50 else None,
         }
 
     async def list_sessions(
@@ -101,7 +102,9 @@ class PlatformRepository:
         pinned: bool | None = None,
         offset: int = 0,
     ) -> dict[str, Any]:
-        cursor_values = _decode_cursor(cursor)
+        if cursor and offset:
+            raise PlatformError("INVALID_CURSOR", "游标与偏移量不能同时使用。", 400)
+        cursor_values = _decode_session_cursor(cursor)
         base_stmt = select(PlatformSession).where(
             PlatformSession.owner_id == owner_id,
             PlatformSession.deleted_at.is_(None),
@@ -110,23 +113,21 @@ class PlatformRepository:
             base_stmt = base_stmt.where(PlatformSession.is_pinned.is_(pinned))
         keyword = q.strip().lower() if isinstance(q, str) and q.strip() else None
         if keyword:
-            base_stmt = base_stmt.where(func.lower(PlatformSession.title).like(f"%{keyword}%"))
+            base_stmt = base_stmt.where(func.lower(PlatformSession.title).contains(keyword, autoescape=True))
 
         async with self._sessions() as session:
             total = int(await session.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0)
             statement = base_stmt
             if cursor_values is not None:
-                created_at, record_id = cursor_values
-                statement = statement.where(
-                    or_(
-                        PlatformSession.created_at < created_at,
-                        and_(PlatformSession.created_at == created_at, PlatformSession.id < record_id),
-                    )
+                pinned_value, updated_at, record_id = cursor_values
+                older = or_(
+                    PlatformSession.updated_at < updated_at,
+                    and_(PlatformSession.updated_at == updated_at, PlatformSession.id < record_id),
                 )
-                statement = statement.order_by(PlatformSession.created_at.desc(), PlatformSession.id.desc()).limit(limit + 1)
-                rows = list((await session.scalars(statement)).all())
-                next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
-                return {"items": [_encode_session(record) for record in rows[:limit]], "next_cursor": next_cursor, "total": total}
+                same_group = and_(PlatformSession.is_pinned.is_(pinned_value), older)
+                statement = statement.where(
+                    or_(PlatformSession.is_pinned.is_(False), same_group) if pinned_value else same_group
+                )
             statement = (
                 statement.order_by(
                     PlatformSession.is_pinned.desc(),
@@ -137,7 +138,7 @@ class PlatformRepository:
                 .limit(limit + 1)
             )
             rows = list((await session.scalars(statement)).all())
-        next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
+        next_cursor = _encode_session_cursor(rows[limit - 1]) if len(rows) > limit else None
         return {"items": [_encode_session(record) for record in rows[:limit]], "next_cursor": next_cursor, "total": total}
 
     async def update_session(
@@ -176,7 +177,7 @@ class PlatformRepository:
             record.updated_at = now
         return _encode_session(record)
 
-    async def soft_delete_session(self, owner_id: str, session_id: str) -> None:
+    async def soft_delete_session(self, owner_id: str, session_id: str, expected_version: int) -> None:
         now = utc_now_naive()
         async with self._sessions() as session, session.begin():
             record = await session.scalar(
@@ -184,14 +185,26 @@ class PlatformRepository:
                 .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
                 .with_for_update()
             )
-            if record is None:
+            if record is None or record.deleted_at is not None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
-            if record.deleted_at is None:
-                record.deleted_at = now
-                record.is_pinned = False
-                record.pinned_at = None
-                record.version += 1
-                record.updated_at = now
+            if record.version != expected_version:
+                raise PlatformError("VERSION_CONFLICT", "会话已更新，请重新核对后删除。", 409)
+            # 新任务、补充输入、取消和删除均先锁定父会话。
+            blockers = (await session.scalars(
+                select(PlatformRun).where(
+                    PlatformRun.session_id == record.id, PlatformRun.owner_id == owner_id,
+                    PlatformRun.status.in_((*ACTIVE_RUN_STATUSES, "waiting_input")),
+                ).order_by(PlatformRun.created_at, PlatformRun.id).with_for_update()
+            )).all()
+            if blockers:
+                raise PlatformError("SESSION_BUSY", "请先处理会话中的未结束任务。", 409, {
+                    "blocking_runs": [_blocking_run(run) for run in blockers],
+                })
+            record.deleted_at = now
+            record.is_pinned = False
+            record.pinned_at = None
+            record.version += 1
+            record.updated_at = now
 
     async def list_messages(self, owner_id: str, session_id: str, limit: int, cursor: str | None) -> dict[str, Any]:
         await self.get_session(owner_id, session_id)
@@ -291,7 +304,7 @@ class PlatformRepository:
                     select(PlatformRun.id)
                     .where(
                         PlatformRun.session_id == session_id,
-                        PlatformRun.status.in_(ACTIVE_RUN_STATUSES),
+                        PlatformRun.status.in_((*ACTIVE_RUN_STATUSES, "waiting_input")),
                     )
                     .limit(1)
                 )
@@ -349,7 +362,7 @@ class PlatformRepository:
     async def get_run(self, owner_id: str, run_id: str) -> PlatformRun:
         async with self._sessions() as session:
             run = await session.scalar(
-                select(PlatformRun).where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id)
+                select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id))
             )
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
@@ -376,7 +389,7 @@ class PlatformRepository:
             select(PlatformRunEvent.run_id, func.max(PlatformRunEvent.sequence).label("sequence"))
             .join(PlatformRun, PlatformRun.id == PlatformRunEvent.run_id)
             .where(
-                PlatformRun.owner_id == owner_id,
+                visible_run(owner_id),
                 PlatformRunEvent.run_id.in_(run_ids),
                 PlatformRunEvent.event_type.in_(("run.queued", "run.started")),
             )
@@ -402,7 +415,7 @@ class PlatformRepository:
         session_id: str | None = None,
     ) -> dict[str, Any]:
         cursor_values = _decode_cursor(cursor)
-        statement = select(PlatformRun).where(PlatformRun.owner_id == owner_id)
+        statement = select(PlatformRun).where(visible_run(owner_id))
         if session_id is not None:
             statement = statement.where(PlatformRun.session_id == session_id)
         if cursor_values is not None:
@@ -426,7 +439,7 @@ class PlatformRepository:
             await self._lock_session_for_run(session, run_id)
             run = await session.scalar(
                 select(PlatformRun)
-                .where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id)
+                .where(PlatformRun.id == run_id, visible_run(owner_id))
                 .with_for_update()
             )
             if run is None:
@@ -542,6 +555,7 @@ class PlatformRepository:
                     capability_id="customer_service.turn",
                     status="queued",
                     input_json={
+                        "query": latest.input_json.get("query"),
                         "action_id": action_id,
                         "service_version": service_version,
                         "pending_action": pending_action,
@@ -708,7 +722,8 @@ class PlatformRepository:
         async with self._sessions() as session, session.begin():
             session_record = await session.scalar(
                 select(PlatformSession)
-                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id,
+                       PlatformSession.deleted_at.is_(None))
                 .with_for_update()
             )
             if session_record is None:
@@ -752,7 +767,7 @@ class PlatformRepository:
         self, owner_id: str, run_id: str, after_sequence: int,
     ) -> tuple[PlatformRun, list[PlatformRunEvent]]:
         async with self._sessions() as session:
-            run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id))
+            run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id)))
             if run is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
             statement = (
@@ -767,6 +782,12 @@ class PlatformRepository:
                 .limit(200)
             )
             events = list((await session.scalars(statement)).all())
+            if after_sequence > run.last_event_sequence:
+                raise PlatformError("INVALID_CURSOR", "事件游标超出当前进度。", 400)
+            if (not events and after_sequence < run.last_event_sequence) or any(
+                event.sequence != after_sequence + index for index, event in enumerate(events, start=1)
+            ):
+                raise PlatformError("EVENT_CURSOR_EXPIRED", "历史事件不完整，请重新读取任务。", 409)
             if run.status in {"cancelling", "cancelled", "failed", "interrupted"}:
                 content_types = {"content.delta", "content.completed", "block.upsert", "run.completed", "run.waiting_input", "input.required"}
                 events = [PlatformRunEvent(id=event.id, run_id=event.run_id, sequence=event.sequence,
@@ -1186,7 +1207,8 @@ class PlatformRepository:
         async with self._sessions() as session, session.begin():
             session_record = await session.scalar(
                 select(PlatformSession)
-                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id)
+                .where(PlatformSession.id == session_id, PlatformSession.owner_id == owner_id,
+                       PlatformSession.deleted_at.is_(None))
                 .with_for_update()
             )
             if session_record is None:
@@ -1229,7 +1251,7 @@ class PlatformRepository:
         async with self._sessions() as session:
             run = await session.scalar(
                 select(PlatformRun).where(
-                    PlatformRun.owner_id == owner_id,
+                    visible_run(owner_id),
                     PlatformRun.idempotency_key == idempotency_key,
                 )
             )
@@ -1287,6 +1309,35 @@ def _claimed_execution_channel(analytics: bool | None) -> str:
     if analytics is None:
         return "shared"
     return "analytics" if analytics else "general"
+
+
+def _blocking_run(run: PlatformRun) -> dict[str, Any]:
+    actions = ["wait"]
+    if run.status == "waiting_input":
+        actions = ["continue", "close_case" if run.input_json.get("case_id") else "abandon"]
+    elif run.status in {"queued", "running"}:
+        actions.append("cancel")
+    return {"run_id": run.id, "status": run.status, "actions": actions}
+
+
+def _encode_session_cursor(record: PlatformSession) -> str:
+    data = json.dumps([bool(record.is_pinned), record.updated_at.isoformat(), record.id]).encode()
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def _decode_session_cursor(cursor: str | None) -> tuple[bool, datetime, str] | None:
+    if not cursor:
+        return None
+    try:
+        raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
+        pinned, updated, identifier = json.loads(raw)
+        timestamp = datetime.fromisoformat(updated)
+        if (not isinstance(pinned, bool) or not isinstance(identifier, str) or not identifier
+                or timestamp.tzinfo is not None):
+            raise ValueError
+        return pinned, timestamp, identifier
+    except (ValueError, TypeError, UnicodeDecodeError):
+        raise PlatformError("INVALID_CURSOR", "会话游标已失效，请重新读取首页。", 400) from None
 
 
 def _encode_run_summary(record: PlatformRun) -> dict[str, Any]:

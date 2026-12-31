@@ -31,6 +31,15 @@ async def require_transaction_permission(session, settings, owner, permission):
         raise PlatformError("ADMIN_PERMISSION_REQUIRED", "当前身份未获此管理权限，请联系维护者。", 403)
 
 
+async def require_commerce_manager(session, settings, owner, *, reset=False):
+    if not settings.admin_governance_enabled:
+        raise PlatformError("ADMIN_PERMISSION_REQUIRED", "后台履约权限不可用。", 403)
+    access = await role_access(session, owner, lock=True)
+    allowed = {"super_admin"} if reset else {"platform_admin", "super_admin"}
+    if not allowed.intersection(access["roles"]):
+        raise PlatformError("ADMIN_PERMISSION_REQUIRED", "当前账号无此沙箱管理权限。", 403)
+
+
 async def request_access(request, owner):
     settings = request.app.state.settings
     if not settings.admin_governance_enabled:

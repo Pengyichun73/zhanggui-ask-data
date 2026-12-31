@@ -12,9 +12,12 @@ export const administrationNavigation = [
   { path: '/admin/proposals', title: 'AI 商品提案', hint: '审核 AI 生成的商品变更提案', group: '系统管理', permission: 'ai.propose' },
 ]
 
-export function administrationLinks(permissions: readonly string[], canManageCatalog = false) {
-  return administrationNavigation.filter(link => permissions.includes(link.permission)
-    || (link.permission === 'catalog.manage' && canManageCatalog))
+export function administrationLinks(permissions: readonly string[], canManageCatalog = false, canManageKnowledge = false) {
+  return administrationNavigation.filter(link => {
+    if (link.permission === 'catalog.manage') return canManageCatalog
+    if (link.permission === 'knowledge.manage') return canManageKnowledge
+    return permissions.includes(link.permission)
+  })
 }
 
 export const workbenchNavigation = [

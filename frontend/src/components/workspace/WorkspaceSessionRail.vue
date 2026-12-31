@@ -13,8 +13,9 @@ export interface SessionRailItem {
   pinned: boolean
   updatedAt: number
   mode: Mode
-  messageCount: number
-  tokenCount: number
+  remote: boolean
+  messageCount?: number
+  tokenCount?: number
 }
 
 export interface SessionRailGroup {
@@ -30,6 +31,12 @@ const props = defineProps<{
   width: number
   isResizing: boolean
   search: string
+  pinnedOnly: boolean
+  loading: boolean
+  hasMore: boolean
+  error: string
+  changeError: string
+  modifying: boolean
   openActionMenuId: string
   renamingId: string
   renameDraft: string
@@ -37,6 +44,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   create: []
+  more: []
+  toggleFilter: []
   select: [id: string]
   collapse: []
   'update:search': [value: string]
@@ -113,6 +122,9 @@ const railStyle = computed(() => {
       </div>
 
       <div class="ws-rail-list">
+        <button type="button" class="ws-btn ws-btn-sm" :aria-pressed="pinnedOnly" @click="emit('toggleFilter')">
+          {{ pinnedOnly ? '显示全部' : '只看置顶' }}
+        </button>
         <div v-for="group in groups" :key="group.label" class="ws-rail-group">
           <div class="ws-rail-group-head">
             <span class="ws-rail-group-label">{{ group.label }}</span>
@@ -128,13 +140,18 @@ const railStyle = computed(() => {
                 <input
                   :value="renameDraft"
                   type="text"
-                  maxlength="80"
+                  maxlength="120"
                   autofocus
                   @input="emit('update:renameDraft', ($event.target as HTMLInputElement).value)"
                   @keydown.enter.prevent="emit('commitRename', item.id)"
                   @keydown.esc.prevent="emit('cancelRename')"
-                  @blur="emit('commitRename', item.id)"
+                  :disabled="modifying"
                 />
+              </div>
+              <div>
+                <p v-if="changeError" role="alert">{{ changeError }}</p>
+                <button class="ws-btn ws-btn-sm" :disabled="modifying" @click="emit('commitRename', item.id)">保存</button>
+                <button class="ws-btn ws-btn-sm" :disabled="modifying" @click="emit('cancelRename')">取消</button>
               </div>
             </template>
             <template v-else>
@@ -148,13 +165,13 @@ const railStyle = computed(() => {
                     <span v-if="item.pinned" class="session-pin-badge">置顶</span>
                   </span>
                   <span class="session-card-meta mono">
-                    <span>{{ item.messageCount }} 条</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{{ item.tokenCount > 0 ? `${formatTokenCount(item.tokenCount)} tok` : modeLabels[item.mode] }}</span>
+                    <span>{{ modeLabels[item.mode] }}</span>
+                    <span v-if="item.messageCount !== undefined"> · {{ item.messageCount }} 条</span>
+                    <span v-if="item.tokenCount"> · {{ formatTokenCount(item.tokenCount) }} tok</span>
                   </span>
                 </span>
               </button>
-              <div class="ws-session-menu-wrap">
+              <div v-if="item.remote" class="ws-session-menu-wrap">
                 <button
                   type="button"
                   class="ws-more-btn"
@@ -175,7 +192,12 @@ const railStyle = computed(() => {
             </template>
           </div>
         </div>
-        <p v-if="!groups.length" class="ws-empty-hint">未找到匹配的历史会话</p>
+        <p v-if="loading" role="status" class="ws-empty-hint">正在读取历史…</p>
+        <p v-else-if="error" class="ws-empty-hint" role="alert">{{ error }}</p>
+        <p v-else-if="!groups.some(group => group.items.some(item => item.remote))" class="ws-empty-hint">
+          {{ search || pinnedOnly ? '未找到匹配的历史会话' : '暂无已保存会话' }}
+        </p>
+        <button v-if="!loading && (hasMore || error)" class="ws-btn" type="button" @click="emit('more')">{{ error ? '重读历史' : '加载更多' }}</button>
       </div>
 
       <div class="ws-rail-footer">

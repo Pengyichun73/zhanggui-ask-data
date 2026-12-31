@@ -14,13 +14,17 @@ const routes = [
   ['GET', '/admin/ai/proposals/unbound-documents'],
   ['GET', '/admin/ai/proposals/[a-f0-9]{32}'], ['POST', '/admin/ai/proposals/[a-f0-9]{32}/(confirm|reject)'],
   ['GET', '/admin/(express|users|products)'], ['GET', '/me/order-lines'],
+  ['GET', '/me/orders'], ['GET', '/me/orders/[A-Za-z0-9_-]{1,50}'],
   ['GET', '/me/orders/[A-Za-z0-9_-]{1,50}/logistics'],
   ['GET', '/commerce/regions'], ['POST', '/commerce/quote'],
   ['GET', '/commerce/orders'], ['POST', '/commerce/orders'],
   ['GET', '/commerce/orders/[A-Za-z0-9_-]{1,50}'],
-  ['POST', '/commerce/orders/[A-Za-z0-9_-]{1,50}/(pay|cancel|confirm-receipt|postsale)'],
+  ['POST', '/commerce/orders/[A-Za-z0-9_-]{1,50}/(pay|cancel|confirm-receipt|complete|postsale)'],
   ['POST', '/commerce/orders/[A-Za-z0-9_-]{1,50}/logistics/(advance|anomaly)'],
-  ['POST', '/commerce/postsales/[A-Za-z0-9_-]{1,50}/review'],
+  ['POST', '/commerce/postsales/[A-Za-z0-9_-]{1,50}/(review|return|inspect|refund|reship|confirm-receipt)'],
+  ['POST', '/commerce/postsales/[A-Za-z0-9_-]{1,50}/logistics/(advance|anomaly)'],
+  ['GET', '/commerce/operations/[A-Za-z0-9_-]{8,128}'],
+  ['POST', '/commerce/operations/[A-Za-z0-9_-]{8,128}/close-if-unprocessed'],
   ['DELETE', '/commerce/sandbox-orders'],
   ['GET', '/capabilities'],
   ['GET', '/mcp/status'], ['GET', '/mcp/tools'], ['GET', '/mcp/keys'], ['GET', '/mcp/audit-logs'],
@@ -103,6 +107,11 @@ export function classifyRequest(method, pathname, external = false) {
 
 export function businessHeaders(incoming, upstreamPath) {
   const headers = new Headers();
+  if (upstreamPath === '/api/v1/commerce/sandbox-orders') {
+    for (const name of ['x-sandbox-round', 'idempotency-key']) {
+      if (incoming.has(name)) headers.set(name, incoming.get(name));
+    }
+  }
   if (incoming.has('if-none-match')) headers.set('if-none-match', incoming.get('if-none-match'));
   if (upstreamPath === '/api/v1/mcp/call' && incoming.has('x-mcp-key')) headers.set('x-mcp-key', incoming.get('x-mcp-key'));
   for (const name of ['accept', 'accept-language', 'content-type', 'authorization', 'last-event-id', 'x-request-id', 'range', 'if-range', 'origin', 'sec-fetch-site', 'x-catalog-intent', 'x-catalog-image-metadata', 'x-knowledge-intent', 'x-mcp-intent']) {

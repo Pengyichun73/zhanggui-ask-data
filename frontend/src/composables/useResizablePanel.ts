@@ -16,7 +16,7 @@ export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
   const mode = computed(() => available.value > 980 ? 'docked' : 'overlay')
   const maximum = computed(() => Math.max(380, Math.min(620, available.value - 520)))
   const minimum = 380
-  const defaultWidth = () => Math.min(maximum.value, available.value >= 1600 ? 500 : 468)
+  const defaultWidth = () => Math.min(maximum.value, available.value >= 1600 ? 440 : available.value >= 1280 ? 400 : 380)
   const width = ref(savedWidth ?? defaultWidth())
   const opened = ref(mode.value === 'docked' && !savedCollapsed)
   const dragging = ref(false)
@@ -31,11 +31,12 @@ export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
     cancelAnimationFrame(measureFrame)
     measureFrame = requestAnimationFrame(() => {
       available.value = container.value?.clientWidth || window.innerWidth
-      width.value = clamp(savedWidth ?? defaultWidth())
+      if (!dragging.value) width.value = clamp(savedWidth ?? defaultWidth())
     })
   }
   watch(mode, value => {
     finishDrag?.(true)
+    width.value = clamp(savedWidth ?? defaultWidth())
     opened.value = value === 'docked' && !savedCollapsed
   })
   function setOpen(value: boolean) {
@@ -104,9 +105,9 @@ export function useResizablePanel(container: Ref<HTMLElement | undefined>) {
     if (event.key === 'Escape' && !dragging.value) return
     event.preventDefault()
     event.stopPropagation()
-    if (event.key !== 'Escape') finishDrag?.(true)
-    if (event.key === 'Escape') finishDrag?.(true)
-    else if (event.key === 'Home') resetWidth()
+    finishDrag?.(true)
+    if (event.key === 'Escape') return
+    if (event.key === 'Home') resetWidth()
     else if (event.key === 'End') setWidth(maximum.value)
     else setWidth(width.value + (event.key === 'ArrowLeft' ? 16 : -16))
   }

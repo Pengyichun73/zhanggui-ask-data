@@ -584,6 +584,7 @@ function usePrompt(prompt: string) {
   border-radius: var(--radius-panel, 12px);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 4px;
   cursor: pointer;
@@ -594,8 +595,8 @@ function usePrompt(prompt: string) {
   box-shadow: var(--shadow-card-hover);
 }
 .kpi-card.is-active {
-  border-color: var(--color-primary);
-  background: var(--color-surface-subtle);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
 }
 .kpi-card.is-static {
   cursor: default;

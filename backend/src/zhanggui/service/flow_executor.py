@@ -179,7 +179,7 @@ class CustomerFlowExecutor:
             checkpointer = SqlCheckpointSaver(self._platform_sessions, run_context=context)
 
         async with self._sessions() as session:
-            repository = CustomerRepository(session)
+            repository = CustomerRepository(session, self._platform_sessions)
             catalog = self._cache.catalog()
 
             if pending and pending.get("flow_id"):
@@ -211,11 +211,17 @@ class CustomerFlowExecutor:
                 snapshot = await graph.aget_state(config)
                 if snapshot.values.get("slots", {}).get("user_id") != customer_id:
                     raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "原办理与当前客户范围不匹配。", 403)
+                original_order = snapshot.values.get("slots", {}).get("order_id")
+                if original_order and original_order != "false" and not await repository.get_order(customer_id, original_order):
+                    raise PlatformError("ORDER_NOT_FOUND", "记录不存在或当前账号不可访问。", 404)
                 if not any(task.interrupts for task in snapshot.tasks):
                     raise PlatformError("STALE_ACTION", "原办理已结束或状态不可恢复，请查看会话。", 409)
                 options = pending.get("options") or []
                 if options and answer not in [option.get("value") for option in options]:
                     raise PlatformError("INVALID_INPUT", "请选择当前有效选项。", 400)
+                if any(str(option.get("action_id", "")).startswith("select_order:") for option in options):
+                    if not await repository.get_order(customer_id, answer):
+                        raise PlatformError("ORDER_NOT_FOUND", "记录不存在或当前账号不可访问。", 404)
                 command = Command(resume={"value": answer, "action_id": action_id})
                 result = await graph.ainvoke(command, config=config)
             else:

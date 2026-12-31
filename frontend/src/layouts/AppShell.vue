@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import TopNavigation from '../components/workspace/TopNavigation.vue'
+import GlobalSelectionDock from '../components/workspace/GlobalSelectionDock.vue'
 import AdministrationSidebar from '../components/workspace/AdministrationSidebar.vue'
 import { administrationNavigation } from '../services/navigation'
 import CopilotRail from '../components/workspace/CopilotRail.vue'
@@ -39,8 +40,8 @@ const administrationPage = computed(() => administrationNavigation.find(item => 
 function syncAdministrationPath() { administrationPath.value = window.location.hash.slice(1).split('?')[0] }
 const panelElement = ref<HTMLElement>()
 
-const hasCopilot = computed(() => props.variant !== 'admin' && !!slots.copilot)
-const navAssistantAvailable = computed(() => props.assistantAvailable ?? false)
+const hasCopilot = computed(() => props.variant !== 'admin' && props.assistantAvailable !== false && !!slots.copilot)
+const navAssistantAvailable = computed(() => props.assistantAvailable ?? hasCopilot.value)
 const resolvedMainId = computed(() => props.mainId ?? (props.variant === 'workbench' ? 'main-content' : 'catalog-main'))
 
 const {
@@ -73,7 +74,7 @@ function focusMain() {
 
 function returnFocus() {
   void nextTick(() => {
-    const target = trigger?.isConnected && !trigger.closest('[inert]')
+    const target = trigger?.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')
       ? trigger
       : document.getElementById('catalog-copilot-trigger')
     target?.focus({ preventScroll: true })
@@ -100,7 +101,7 @@ function toggleCopilot(event: MouseEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (!hasCopilot.value || !opened.value || !panelElement.value?.contains(event.target as Node)) return
+  if (event.defaultPrevented || !hasCopilot.value || !opened.value || !panelElement.value?.contains(event.target as Node)) return
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
@@ -131,6 +132,10 @@ watch(copilotModal, (isModal, _, onCleanup) => {
   onCleanup(() => {
     document.body.style.overflow = previousOverflow
   })
+})
+
+watch(hasCopilot, available => {
+  if (!available && mode.value === 'overlay') setOpen(false)
 })
 
 watch(mode, (nextMode, prevMode) => {
@@ -192,6 +197,7 @@ defineExpose({
 
     <div class="app-shell-main-column" :class="{ 'main-shell': variant === 'workbench' }" :inert="contentInert">
       <div class="app-shell-header-wrap" :inert="copilotModal">
+        <a class="skip-main" :href="`#${resolvedMainId}`" @click.prevent="focusMain">跳到主内容</a>
         <TopNavigation
           :assistant-available="navAssistantAvailable"
           :opened="hasCopilot && opened"
@@ -230,7 +236,7 @@ defineExpose({
         </main>
       </div>
 
-      <div v-else-if="hasCopilot" class="workspace-split">
+      <div v-else-if="hasCopilot" class="workspace-split" :class="{ 'is-overlay': mode === 'overlay' }">
         <div class="workspace-primary-column" :inert="copilotModal">
           <main
             :id="resolvedMainId"
@@ -250,6 +256,7 @@ defineExpose({
               <slot />
             </div>
           </main>
+          <GlobalSelectionDock v-if="administrationPath === '/catalog'" />
         </div>
 
         <ResizeHandle
@@ -337,11 +344,40 @@ defineExpose({
   flex: 0 0 auto;
   width: 100%;
 }
-
-.app-shell-unified .workspace-split {
-  flex: 1;
-  min-height: 0;
+.skip-main {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 110;
+  padding: 8px 16px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  transform: translateY(-160%);
 }
+.skip-main:focus { transform: none; }
+
+.workspace-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.workspace-primary-column > main { min-height: 0; }
+.app-shell-unified .mobile-scrim.is-open {
+  inset: 0;
+  z-index: 55;
+  background: var(--color-scrim-mobile);
+}
+.workspace-split.is-overlay .copilot-panel.copilot-full-height {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: var(--z-drawer);
+  width: min(440px, 100%);
+  height: 100dvh;
+  box-shadow: var(--shadow-drawer);
+}
+.workspace-split.is-overlay .copilot-panel.is-collapsed { display: none; }
 
 .canvas-inner-full {
   max-width: none;

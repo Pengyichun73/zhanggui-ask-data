@@ -112,7 +112,11 @@ class VectorWriter:
         if not valid_vectors(vectors, len(chunks)):
             raise IngestionError("EMBEDDING_FAILED")
         try:
-            rows = [{**chunk, "dense_vector": vector} for chunk, vector in zip(chunks, vectors, strict=True)]
+            # 页内定位框保留在 chunks.json，固定集合只接收已声明的字段。
+            rows = [
+                {**{key: chunk[key] for key in FIELDS if key != "dense_vector"}, "dense_vector": vector}
+                for chunk, vector in zip(chunks, vectors, strict=True)
+            ]
             if self.sparse_collection == self.collection:
                 raise IngestionError("COLLECTION_INCOMPATIBLE")
             self.client.upsert(collection_name=self.collection, data=rows, timeout=self.timeout)

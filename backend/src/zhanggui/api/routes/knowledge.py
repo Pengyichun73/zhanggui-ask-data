@@ -83,8 +83,6 @@ async def documents(
     status: Literal["queued", "parsing", "chunking", "embedding", "indexing", "published", "failed", "needs_ocr"] | None = None,
     owner_id: str = Depends(get_owner_id),
 ):
-    global _DOCS_CACHE_EPOCH
-    _DOCS_CACHE_EPOCH += 1
     cache = getattr(request.app.state, "cache", None)
     if cache is not None:
         return await cache.get_or_set(
@@ -101,8 +99,6 @@ async def document_detail(document_id: str, request: Request, owner_id: str = De
         if document is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
         return document
-    global _DOCS_CACHE_EPOCH
-    _DOCS_CACHE_EPOCH += 1
     cache = getattr(request.app.state, "cache", None)
     if cache is not None:
         return await cache.get_or_set(f"kb:doc:{document_id}", 120, load)

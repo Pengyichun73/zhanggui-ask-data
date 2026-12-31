@@ -3,13 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { currentTheme, selectTheme, themes } from '../../services/theme'
 import { claimOverlay, releaseOverlay } from '../../services/overlays'
 import { createSession } from '../../platform'
-import { comparisonHref } from '../../features/catalog/selection-store'
-import { catalogClient } from '../../services/catalog'
+import { useWorkspaceSearch } from '../../composables/useWorkspaceSearch'
 import MotionModal from '../ui/MotionModal.vue'
 import Icon from '../Icon.vue'
 
 import { scopedStorageKey } from '../../services/storage-scope'
-import { resolveBaseUrl } from '../../services/analytics'
+import { loadWorkspaceHub, workspaceHub } from '../../services/workspace-hub'
+import { loginCheck } from '../../services/auth'
 import { catalogEnabled } from '../../features/catalog/features'
 
 const props = defineProps<{ links: { title: string; path: string }[]; disabled?: boolean }>()
@@ -44,34 +44,12 @@ const commands = computed<CommandItem[]>(() => [
   },
   {
     id: 'action-toggle-dark',
-    label: currentTheme.value === 'dark' ? '切换至日间暖白模式' : '切换至夜间深棕模式',
+    label: currentTheme.value === 'dark' ? '切换至瓷白湖青' : '切换至深色工程',
     group: '快捷动作',
-    subtitle: '一键切换 Warm Commerce Atelier 明暗画廊主题',
+    subtitle: '一键切换默认浅色与深色主题',
     shortcut: 'T',
     run: () => selectTheme(currentTheme.value === 'dark' ? 'light' : 'dark'),
   },
-  ...(catalogEnabled
-    ? [
-        {
-          id: 'action-compare',
-          label: '打开规格对比台',
-          group: '快捷动作',
-          subtitle: '查看已加入的 1–4 款商品逐项规格与证据溯源',
-          run: () => {
-            window.location.hash = comparisonHref().slice(1)
-          },
-        },
-        {
-          id: 'action-selection',
-          label: '进入智能商品选型',
-          group: '快捷动作',
-          subtitle: '运行 Equal / Weighted / TOPSIS 多准则排序',
-          run: () => {
-            window.location.hash = '/catalog/selection'
-          },
-        },
-      ]
-    : []),
   ...props.links.map(link => ({
     id: link.path,
     label: link.title,
@@ -88,121 +66,81 @@ const commands = computed<CommandItem[]>(() => [
   })),
 ])
 
-const results = ref<CommandItem[]>([])
-const searching = ref(false)
-const failure = ref('')
+const { sections, searching, failed, issues, retry } = useWorkspaceSearch(query, openState, () => props.links)
+const results = computed<CommandItem[]>(() => {
+  const found = new Map<string, CommandItem>()
+  for (const section of sections.value) {
+    for (const hit of section.hits) {
+      const id = section.group === 'actions' ? hit.path : 'remote-' + hit.path
+      found.set(id, {
+        id, group: section.label, label: hit.label, subtitle: hit.subtitle,
+        run: () => { window.location.hash = hit.path },
+      })
+    }
+  }
+  return [...found.values()]
+})
 const recent = ref<string[]>([])
 const recentKey = () => scopedStorageKey('zhanggui.recent-pages.v1')
+
+const pinnedCommands = computed<CommandItem[]>(() =>
+  workspaceHub.pinned.map(pin => ({
+    id: `pinned-${pin.id}`,
+    label: pin.label,
+    group: '置顶常用模板',
+    subtitle: pin.prompt,
+    run: () => {
+      window.location.hash = `/workspace?focus=prompt&request=${Date.now()}`
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('workspace:fill-prompt', { detail: { prompt: pin.prompt } }))
+      }, 60)
+    },
+  })),
+)
+
+const recentEntityCommands = computed<CommandItem[]>(() =>
+  workspaceHub.recent
+    .filter(item => item.kind !== 'page' && (item.kind !== 'sku' || catalogEnabled))
+    .map(item => ({
+      id: `recent-${item.kind}-${item.id}`,
+      label: item.label,
+      group: '最近访问实体',
+      subtitle: item.subtitle ?? (item.kind === 'sku' ? '商品 SKU' : '知识文档'),
+      run: () => {
+        window.location.hash = item.path
+      },
+    })),
+)
 
 const matches = computed<CommandItem[]>(() => {
   const term = query.value.trim().toLowerCase()
   if (term) {
-    const localHits = commands.value.filter(item =>
-      `${item.group} ${item.label} ${item.subtitle ?? ''}`.toLowerCase().includes(term),
-    )
-    return [...results.value, ...localHits]
+    const localHits = [
+      ...pinnedCommands.value,
+      ...recentEntityCommands.value,
+      ...commands.value,
+    ].filter(item => `${item.group} ${item.label} ${item.subtitle ?? ''}`.toLowerCase().includes(term))
+    const ids = new Set(results.value.map(item => item.id))
+    return [...results.value, ...localHits.filter(item => !ids.has(item.id))]
   }
   const visited = recent.value.flatMap(id =>
     commands.value.filter(item => item.id.split('?')[0] === id && item.group === '页面导航'),
   )
   return [
+    ...pinnedCommands.value,
+    ...recentEntityCommands.value,
     ...visited.map(item => ({ ...item, group: '最近访问' })),
     ...commands.value.filter(item => !visited.includes(item)),
   ]
 })
 
-watch(query, (value, _, cleanup) => {
-  const term = value.trim()
-  results.value = []
-  active.value = 0
-  failure.value = ''
-  searching.value = !!term
-  if (!term) return
-  const controller = new AbortController()
-  const timer = window.setTimeout(async () => {
-    const found: CommandItem[] = []
-    let hadWorkspaceSearch = false
-    try {
-      const response = await fetch(
-        `${resolveBaseUrl()}/api/v1/workspace/search?q=${encodeURIComponent(term)}&limit=5`,
-        { credentials: 'include', signal: controller.signal },
-      )
-      if (response.ok) {
-        hadWorkspaceSearch = true
-        const data = await response.json()
-        if (controller.signal.aborted) return
-        const groups = { products: '商品 SKU', documents: '知识文档', sessions: '历史会话' }
-        for (const [key, group] of Object.entries(groups)) {
-          if (key === 'products' && !catalogEnabled) continue
-          const rows = Array.isArray(data[key]) ? data[key] : []
-          for (const item of rows) {
-            if (typeof item?.title !== 'string' || typeof item.route !== 'string') continue
-            const path = item.route.replace(/^#/, '').replace(/^\/catalog\/products\//, '/catalog/sku/')
-            if (!/^\/(?:catalog\/sku\/|knowledge\/documents\/|workspace\?session=)[\w.-]+$/.test(path)) continue
-            found.push({
-              id: `remote-${path}`,
-              label: item.title,
-              group,
-              subtitle: typeof item.subtitle === 'string' ? item.subtitle : '',
-              run: () => {
-                window.location.hash = path
-              },
-            })
-          }
-        }
-      }
-    } catch {
-      // fall through to catalog fallback
-    }
-
-    const hasProducts = found.some(item => item.group === '商品 SKU')
-    if (catalogEnabled && !hasProducts && !controller.signal.aborted) {
-      try {
-        const page = await catalogClient.list(
-          {
-            q: term,
-            domain: null,
-            category_id: null,
-            brand: null,
-            brands: [],
-            doc_status: 'all',
-            filters: [],
-            sort: 'name_asc',
-            limit: 5,
-            offset: 0,
-          },
-          controller.signal,
-        )
-        if (!controller.signal.aborted) {
-          for (const sku of page.items) {
-            found.unshift({
-              id: `sku-${sku.sku_id}`,
-              label: `${sku.brand} ${sku.model_code} · ${sku.name}`,
-              group: '商品 SKU',
-              subtitle: `${sku.category_name} · ${sku.document_count} 份资料 · 已登记 ${sku.specifications.filter(s => s.quality === 'known').length} 项规格`,
-              run: () => {
-                window.location.hash = `/catalog/sku/${encodeURIComponent(sku.sku_id)}`
-              },
-            })
-          }
-        }
-      } catch {
-        if (!hadWorkspaceSearch && !controller.signal.aborted) {
-          failure.value = '跨模块检索暂不可用，仍可使用页面导航与快捷动作。'
-        }
-      }
-    }
-
-    if (!controller.signal.aborted) {
-      results.value = found
-      searching.value = false
-    }
-  }, 220)
-  cleanup(() => {
-    clearTimeout(timer)
-    controller.abort()
-  })
-})
+watch(matches, (items, previous) => {
+  const selected = previous[active.value]
+  if (selected) active.value = items.findIndex(item => item.id === selected.id)
+  else if (!previous.length && items.length) active.value = 0
+}, { flush: 'sync' })
+watch(query, () => { active.value = 0 }, { flush: 'sync' })
+watch(() => loginCheck.refreshing, checking => { if (checking) close(false) })
 
 function highlightParts(label: string): { text: string; hit: boolean }[] {
   const needle = query.value.trim()
@@ -224,8 +162,8 @@ function highlightParts(label: string): { text: string; hit: boolean }[] {
 
 function groupIcon(group: string) {
   if (group === '商品 SKU') return 'search'
-  if (group === '知识文档') return 'book-open'
-  if (group === '历史会话') return 'list-checks'
+  if (group === '知识文档' || group === '最近访问实体') return 'book-open'
+  if (group === '历史会话' || group === '置顶常用模板') return 'list-checks'
   if (group === '快捷动作') return 'layout-dashboard'
   return 'chevron-right'
 }
@@ -243,12 +181,13 @@ function close(restoreFocus = true) {
 }
 
 async function open() {
-  if (props.disabled || openState.value) return
+  if (props.disabled || openState.value || loginCheck.refreshing) return
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   claimOverlay(overlay, () => close(false))
   query.value = ''
   active.value = 0
   recent.value = readRecent()
+  loadWorkspaceHub(true)
   openState.value = true
   await nextTick()
   input.value?.focus()
@@ -295,8 +234,8 @@ function move(event: KeyboardEvent) {
     execute(active.value)
     return
   }
-  if (event.key === 'Home') active.value = 0
-  else if (event.key === 'End') active.value = Math.max(0, matches.value.length - 1)
+  if (event.key === 'Home' || (active.value < 0 && event.key === 'ArrowDown')) active.value = 0
+  else if (event.key === 'End' || active.value < 0) active.value = Math.max(0, matches.value.length - 1)
   else active.value = (active.value + (event.key === 'ArrowDown' ? 1 : -1) + matches.value.length) % Math.max(1, matches.value.length)
   scrollActive()
 }
@@ -307,7 +246,10 @@ function scrollActive() {
   )
 }
 
+const retireResults = () => close(false)
+
 onMounted(() => {
+  window.addEventListener('zhanggui:round-changed', retireResults)
   recordVisit()
   window.addEventListener('hashchange', recordVisit)
   window.addEventListener('keydown', keyboard)
@@ -315,6 +257,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('zhanggui:round-changed', retireResults)
   window.removeEventListener('hashchange', recordVisit)
   window.removeEventListener('keydown', keyboard)
   window.removeEventListener('workspace:search', open)
@@ -324,15 +267,15 @@ onBeforeUnmount(() => {
 
 <template>
   <button
-    class="inline-flex h-8 items-center gap-2 rounded-full border border-border-strong bg-surface px-2.5 text-xs font-medium text-secondary shadow-xs transition-all hover:border-primary/40 hover:bg-surface-subtle hover:text-text"
+    class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium text-secondary hover:bg-surface-subtle hover:text-text xl:w-auto xl:px-3"
     type="button"
     aria-label="打开全局命令面板（Ctrl 或 Command 加 K）"
     :disabled="disabled"
     @click="open"
   >
-    <Icon name="search" :size="13" />
-    <span class="hidden lg:inline">快速搜索…</span>
-    <kbd class="rounded border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-secondary">⌘K</kbd>
+    <Icon name="search" :size="17" />
+    <span class="hidden xl:inline">搜索</span>
+    <kbd class="hidden rounded border border-border bg-surface-subtle px-1.5 font-mono text-xs xl:inline">Ctrl / ⌘ K</kbd>
   </button>
 
   <MotionModal :open="openState" labelled-by="command-palette-title" @close="close()">
@@ -349,13 +292,13 @@ onBeforeUnmount(() => {
           ref="input"
           v-model="query"
           role="combobox"
-          aria-label="搜索商品 SKU、知识文档、会话、页面或快捷动作"
+          aria-label="搜索商品、资料、会话、任务、本人订单或功能"
           aria-controls="workbench-command-results"
           :aria-expanded="true"
           :aria-activedescendant="matches[active] ? `command-${active}` : undefined"
-          placeholder="搜索商品型号、知识文档、页面导航或快捷动作…"
+          placeholder="搜索商品、会话、任务、订单或功能…"
           class="min-w-0 flex-1 border-0 bg-transparent text-sm text-text outline-none placeholder:text-secondary/70"
-          @input="active = 0"
+          maxlength="80"
           @keydown="move"
         />
         <span v-if="searching" class="text-[11px] text-secondary">检索中…</span>
@@ -391,7 +334,7 @@ onBeforeUnmount(() => {
             role="option"
             :aria-selected="active === index"
             :class="[
-              'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors',
+              'flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors',
               active === index
                 ? 'bg-selected text-text ring-1 ring-inset ring-border-strong'
                 : 'text-text/90 hover:bg-surface-subtle',
@@ -428,10 +371,18 @@ onBeforeUnmount(() => {
           </button>
         </template>
 
-        <p v-if="!matches.length && !searching && !failure" class="px-3 py-8 text-center text-xs text-secondary" role="status">
-          没有匹配的命令或商品，请换个关键词试试。
+        <p v-if="!matches.length && !searching && !issues.length" class="px-3 py-8 text-center text-xs text-secondary" role="status">
+          没有匹配结果，请换个关键词试试。
         </p>
-        <p v-if="failure" class="px-3 py-2 text-xs text-warning" role="status">{{ failure }}</p>
+      </div>
+      <div v-if="issues.length" class="border-t border-border px-3 py-2 text-xs text-secondary">
+        <p role="status">{{ failed ? '搜索服务暂不可用，仍可使用本地导航。' : '部分来源暂不可用，可单独重试。' }}</p>
+        <div class="flex flex-wrap gap-x-3">
+          <button v-for="item in issues" :key="item.group" type="button"
+            class="min-h-11 text-primary" @click="retry(item.group)">
+            {{ item.label }} · {{ item.missing ?? (item.status === 'partial' ? '部分可用' : '暂不可用') }} · 重试
+          </button>
+        </div>
       </div>
 
       <!-- Footer Hints -->

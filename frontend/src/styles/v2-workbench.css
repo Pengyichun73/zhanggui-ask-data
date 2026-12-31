@@ -4,10 +4,10 @@
 .workspace {
   --rim-primary: 0 0 0 0 transparent;
   --shadow-panel: none;
-  --shadow-panel-raised: none;
+  --shadow-panel-raised: var(--shadow-card);
   --radius-shell: 12px;
   --radius-panel: 12px;
-  --radius-card: 8px;
+  --radius-card: var(--radius-panel);
   --radius-sub: 8px;
   --radius-control: 8px;
   --radius-chip: 6px;
@@ -18,15 +18,14 @@
   --shadow-nav: none;
 
   /* 流体字阶与间距 */
-  --font-title: clamp(1.2rem, 1.05rem + 0.85cqi, 1.45rem);
-  --font-body: 0.875rem;
-  --font-copilot: clamp(0.8125rem, 0.78rem + 0.35cqi, 0.875rem);
-  --font-meta: 0.75rem;
+  --font-title: var(--font-heading);
+  --font-copilot: var(--font-fluid-copilot);
+  --font-meta: var(--font-auxiliary);
   --space-canvas: clamp(16px, 2.2cqi, 24px);
   --space-copilot: clamp(12px, 3cqi, 16px);
 
   /* 空间尺寸 */
-  --header-h: 64px;
+  --header-h: var(--header-height);
   --copilot-w: 420px;
   --rail-w: 48px;
   --radius-sm: var(--radius-chip);
@@ -44,7 +43,7 @@
 :scope {
   font-family: var(--font-sans);
   font-size: var(--font-body);
-  line-height: 1.55;
+  line-height: var(--line-body);
   color: var(--color-text);
   background: var(--color-canvas);
   -webkit-font-smoothing: antialiased;
@@ -52,14 +51,11 @@
 }
 
 .tabular, td, time, code, .spec-val, .badge-count, .kpi-value, .muted, .card-model, .gallery-counter { font-variant-numeric: tabular-nums; }
-button, input, textarea, select { font: inherit; color: inherit; }
+button, input, textarea, select { color: inherit; }
 button { border: 0; background: transparent; cursor: pointer; padding: 0; }
 button:focus-visible {
   outline: var(--focus-width) solid var(--focus-color);
   outline-offset: var(--focus-offset);
-}
-input:focus-visible, textarea:focus-visible {
-  outline: none;
 }
 
 .tactile {
@@ -111,7 +107,6 @@ input:focus-visible, textarea:focus-visible {
   gap: 10px;
   flex-shrink: 0;
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 .brand-mark {
   width: 30px;
@@ -376,8 +371,7 @@ input:focus-visible, textarea:focus-visible {
 .view-header h1 {
   margin: 0;
   font-size: var(--font-title);
-  line-height: 1.3;
-  letter-spacing: -0.02em;
+  line-height: var(--line-heading);
   font-weight: 650;
 }
 .view-subtitle { margin: 4px 0 0; font-size: 13px; color: var(--color-secondary); }
@@ -555,21 +549,20 @@ input:focus-visible, textarea:focus-visible {
 .result-meta { font-size: 12px; color: var(--color-muted); }
 
 /* 容器驱动商品网格 */
-.product-grid,
-.catalog-loading-grid {
+.product-grid {
   display: grid;
   gap: 14px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 @container catalog-canvas (max-width: 900px) {
-  .product-grid, .catalog-loading-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .product-grid.balance-two-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container catalog-canvas (max-width: 780px) {
-  .product-grid, .catalog-loading-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container catalog-canvas (max-width: 500px) {
-  .product-grid, .product-grid.balance-two-columns, .catalog-loading-grid { grid-template-columns: minmax(0, 1fr); }
+  .product-grid, .product-grid.balance-two-columns { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* 商品卡片 */
@@ -1804,22 +1797,6 @@ textarea.bom-note-input { min-height: 40px; max-height: 160px; resize: vertical;
 .requirement-picks { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 12px; }
 @media (max-width: 920px) {
   .brand-tag, .search-box { display: none; }
-  .resize-handle { display: none; }
-  .copilot-panel {
-    position: fixed;
-    top: var(--header-h);
-    right: 0;
-    bottom: 0;
-    height: auto;
-    width: min(400px, 92vw);
-    z-index: 40;
-    transform: translate3d(100%, 0, 0);
-    transition: transform var(--dur-panel) var(--ease-panel);
-  }
-  .copilot-panel.is-mobile-open { transform: translate3d(0, 0, 0); }
-  .copilot-panel.is-collapsed { width: min(400px, 92vw); }
-  .copilot-panel.is-collapsed .copilot-rail { display: none; }
-  .copilot-panel.is-collapsed .copilot-full { display: flex; }
 }
 @media (max-width: 600px) {
   .topbar { padding-inline: 10px; gap: 8px; }

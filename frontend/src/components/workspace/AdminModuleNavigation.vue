@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { administrationLinks } from '../../services/navigation'
+import { ref } from 'vue'
+import { useAdministrationLinks } from '../../composables/useNavigationAccess'
 import { useSlidingIndicator } from '../../services/sliding-indicator'
 const props = withDefaults(defineProps<{ permissions: string[]; current: string; canManageCatalog?: boolean }>(), { canManageCatalog: false })
-const links = computed(() => administrationLinks(props.permissions, props.canManageCatalog))
+const links = useAdministrationLinks()
 const navRef = ref<HTMLElement>()
 const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => props.current, links])
 </script>

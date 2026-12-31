@@ -82,7 +82,9 @@ class AskOrderIdAction:
     async def run(
         self, repository: CustomerRepository, slots: dict[str, Any], settings: Settings
     ) -> ActionOutcome:
-        user_id = str(slots.get("user_id") or settings.customer_default_user_id)
+        user_id = str(slots.get("user_id") or "")
+        if not user_id:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请重新核对客户授权。", 403)
         goto = str(slots.get("goto") or "")
         max_status = {
             "action_ask_order_id_before_shipped": 310,
@@ -122,7 +124,9 @@ class GetOrderDetailAction:
         order_id = str(slots.get("order_id") or "")
         if not order_id or order_id == "false":
             return ActionOutcome(blocks=[{"type": "text", "text": "请先选择订单。"}])
-        user_id = str(slots.get("user_id") or settings.customer_default_user_id)
+        user_id = str(slots.get("user_id") or "")
+        if not user_id:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请重新核对客户授权。", 403)
         detail = await repository.get_order(user_id, order_id)
         if detail is None:
             return ActionOutcome(blocks=[{"type": "text", "text": f"未找到订单 {order_id}。"}])
@@ -157,7 +161,9 @@ class GetLogisticsInfoAction:
         order_id = str(slots.get("order_id") or "")
         if not order_id or order_id == "false":
             return ActionOutcome(blocks=[{"type": "text", "text": "请先选择订单。"}])
-        user_id = str(slots.get("user_id") or settings.customer_default_user_id)
+        user_id = str(slots.get("user_id") or "")
+        if not user_id:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请重新核对客户授权。", 403)
         records = await repository.get_logistics(user_id, order_id)
         if not records:
             return ActionOutcome(
@@ -195,7 +201,9 @@ class CheckPostsaleEligibleAction:
         order_id = str(slots.get("order_id") or "")
         if not order_id or order_id == "false":
             return ActionOutcome(blocks=[{"type": "text", "text": "请先选择要申请售后的订单。"}])
-        user_id = str(slots.get("user_id") or settings.customer_default_user_id)
+        user_id = str(slots.get("user_id") or "")
+        if not user_id:
+            raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请重新核对客户授权。", 403)
         detail = await repository.get_order(user_id, order_id)
         if detail is None:
             return ActionOutcome(blocks=[{"type": "text", "text": f"未找到订单 {order_id}。"}])

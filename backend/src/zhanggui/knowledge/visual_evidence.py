@@ -546,6 +546,13 @@ async def _is_authorized_for_preview(
 ) -> tuple[bool, str | None]:
     state = request.app.state
     settings = state.settings
+    if run_id:
+        if not revision_id or not _HEX64.match(revision_id):
+            return False, None
+        await authorize_evidence(
+            settings, state.session_factory, state.customer_session_factory, owner_id, document_id, revision_id, run_id
+        )
+        return True, revision_id
     if await can_manage_knowledge(request, owner_id):
         effective_rev = revision_id
         if not effective_rev and state.session_factory is not None:
@@ -554,15 +561,6 @@ async def _is_authorized_for_preview(
                 if doc is not None:
                     effective_rev = doc.published_revision_id
         return True, effective_rev
-
-    if run_id and revision_id and _HEX64.match(revision_id):
-        try:
-            await authorize_evidence(
-                settings, state.session_factory, state.customer_session_factory, owner_id, document_id, revision_id, run_id
-            )
-            return True, revision_id
-        except PlatformError:
-            pass
 
     if state.session_factory is not None:
         async with state.session_factory() as session:

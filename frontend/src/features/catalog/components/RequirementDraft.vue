@@ -8,6 +8,7 @@ import { confirmedRequirements, requirementsForQuery, sameFilter as same } from 
 import type { CatalogCategory, CatalogMetadata, CatalogQuery, RequirementDraftResponse, RequirementItem, SpecFilter } from '../types'
 
 const props = defineProps<{ categories: CatalogCategory[]; query: CatalogQuery; metadata?: CatalogMetadata | null }>()
+const emit = defineEmits<{ applied: [] }>()
 const collapsed = ref(false)
 const description = ref('')
 const rows = ref<RequirementItem[]>([])
@@ -176,6 +177,7 @@ function confirm() {
     }))
     rows.value = []
     window.location.hash = target.slice(1)
+    emit('applied')
   } catch (failure) { error.value = failure instanceof Error ? failure.message : '请核对筛选条件。' }
 }
 </script>
@@ -428,13 +430,13 @@ function confirm() {
 <style scoped>
 .req-card {
   position: relative;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--color-primary, var(--color-link)) 22%, var(--color-border, #e2e8f0));
-  background:
-    radial-gradient(circle at 96% 8%, color-mix(in srgb, var(--color-primary, var(--color-link)) 10%, transparent), transparent 46%),
-    linear-gradient(180deg, color-mix(in srgb, var(--color-selected, var(--color-selected)) 55%, var(--color-surface, #fff)) 0%, var(--color-surface, #fff) 100%);
-  box-shadow: 0 8px 24px -14px color-mix(in srgb, var(--color-link) calc(0.16 * 100%), transparent);
-  padding: 18px 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  padding: 16px;
   display: grid;
   gap: 14px;
 }
@@ -458,8 +460,8 @@ function confirm() {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, var(--color-link) 0%, #4f46e5 100%);
+  color: var(--color-on-primary);
+  background: var(--color-primary);
   box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--color-link) calc(0.5 * 100%), transparent);
   margin-top: 2px;
 }
@@ -578,8 +580,8 @@ function confirm() {
   padding: 7px 15px;
   border: 0;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -650,7 +652,7 @@ function confirm() {
 
 .req-meta-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 12px;
   border-radius: 10px;
@@ -698,16 +700,16 @@ function confirm() {
   gap: 8px;
 }
 .req-condition-item.is-required { border-left-color: var(--color-link); }
-.req-condition-item.is-excluded { border-left-color: #dc2626; }
-.req-condition-item.is-preferred { border-left-color: #059669; }
-.req-condition-item.is-review { border-left-color: #d97706; }
+.req-condition-item.is-excluded { border-left-color: var(--color-danger); }
+.req-condition-item.is-preferred { border-left-color: var(--color-success); }
+.req-condition-item.is-review { border-left-color: var(--color-warning); }
 
 .req-cond-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .req-priority-tag { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
 .req-priority-tag.is-required { background: var(--color-selected); color: var(--color-primary); }
-.req-priority-tag.is-excluded { background: #fef2f2; color: #dc2626; }
-.req-priority-tag.is-preferred { background: #ecfdf5; color: #059669; }
-.req-priority-tag.is-review { background: #fffbeb; color: #b45309; }
+.req-priority-tag.is-excluded { background: var(--color-danger-bg); color: var(--color-danger); }
+.req-priority-tag.is-preferred { background: var(--color-success-bg); color: var(--color-success); }
+.req-priority-tag.is-review { background: var(--color-warning-bg); color: var(--color-warning); }
 .req-cond-quote { font-size: 13.5px; color: var(--color-text); flex: 1; }
 .req-cond-remove {
   border: 0;
@@ -751,9 +753,9 @@ function confirm() {
 .req-saved-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .req-saved-pill { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .req-saved-pill.is-required { background: var(--color-selected); color: var(--color-primary); }
-.req-saved-pill.is-excluded { background: #fef2f2; color: #dc2626; }
-.req-saved-pill.is-preferred { background: #ecfdf5; color: #059669; }
-.req-saved-pill.is-review { background: #fffbeb; color: #b45309; }
+.req-saved-pill.is-excluded { background: var(--color-danger-bg); color: var(--color-danger); }
+.req-saved-pill.is-preferred { background: var(--color-success-bg); color: var(--color-success); }
+.req-saved-pill.is-review { background: var(--color-warning-bg); color: var(--color-warning); }
 
 .req-error {
   margin: 0;
@@ -765,6 +767,13 @@ function confirm() {
   font-size: 12.5px;
 }
 
+@container catalog-results (max-width: 768px) {
+  .req-card { padding: 12px; }
+  .req-card-body, .req-result-panel, .req-condition-list, .req-condition-item { grid-template-columns: minmax(0, 1fr); }
+  .req-head-left, .req-ctrl-field, .req-composer-actions, .req-spec-input-group { max-width: 100%; flex-wrap: wrap; }
+  .req-card :is(textarea, input:not([type="checkbox"]), select) { min-width: 0; max-width: 100%; font-size: 16px; }
+  .req-card :is(.req-btn-primary, .req-btn-apply, .req-btn-ghost, .req-collapse-btn) { min-height: 44px; }
+}
 @keyframes req-spin { to { transform: rotate(360deg); } }
 @keyframes req-beam {
   0% { transform: translateX(-110%); }

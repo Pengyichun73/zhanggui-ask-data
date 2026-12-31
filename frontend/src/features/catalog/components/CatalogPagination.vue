@@ -62,6 +62,7 @@ function jump() {
   gap: 12px;
   flex-wrap: wrap;
 }
+.page-right, .page-btns, .page-jump { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .page-btns {
   display: flex;
   align-items: center;
@@ -71,14 +72,14 @@ function jump() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  height: 30px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0 10px;
   border-radius: 6px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--font-auxiliary);
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
@@ -107,7 +108,7 @@ function jump() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-auxiliary);
 }
 .page-size-wrap :deep(.app-select) {
   min-width: 84px;
@@ -116,19 +117,18 @@ function jump() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-auxiliary);
 }
 .page-jump input {
-  width: 56px;
-  height: 30px;
+  width: 76px;
+  height: 36px;
   padding: 0 8px;
   border: 1px solid var(--color-border-strong);
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 12px;
+  font-size: var(--font-auxiliary);
   font-variant-numeric: tabular-nums;
-  outline: none;
 }
 .page-jump input:focus {
   border-color: var(--color-primary);
@@ -138,6 +138,10 @@ function jump() {
   flex-basis: 100%;
   margin: 0;
   color: var(--color-danger);
-  font-size: 12px;
+  font-size: var(--font-auxiliary);
+}
+@media (pointer: coarse) {
+  .pg-btn, .page-jump input { min-width: 44px; min-height: 44px; }
+  .page-jump input { font-size: 16px; }
 }
 </style>

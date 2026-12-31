@@ -38,10 +38,10 @@ const activeTab = ref<'document-bind' | 'label'>(initialHash.tab)
 const selectedDocIds = ref<string[]>(initialHash.doc ? [initialHash.doc] : [])
 const docSearch = ref('')
 
-const access = useCatalogRead(readAdminAccess, () => 'admin-proposals-access')
-const catalogAccess = useCatalogRead(readCatalogAccess, () => access.data.value?.can_access_admin ? 'admin-proposals-catalog-access' : null)
-const capability = useCatalogRead(readProposalAccess, () => access.data.value?.permissions.includes('ai.propose') ? 'admin-proposals-capability' : null)
-const unboundDocs = useCatalogRead(readUnboundDocuments, () => capability.data.value?.can_propose ? 'admin-proposals-unbound-docs' : null)
+const access = useCatalogRead(readAdminAccess, () => 'admin-proposals-access', { cache: 'no-store' })
+const catalogAccess = useCatalogRead(readCatalogAccess, () => access.data.value?.can_access_admin ? 'admin-proposals-catalog-access' : null, { cache: 'no-store' })
+const capability = useCatalogRead(readProposalAccess, () => access.data.value?.permissions.includes('ai.propose') ? 'admin-proposals-capability' : null, { cache: 'no-store' })
+const unboundDocs = useCatalogRead(readUnboundDocuments, () => capability.data.value?.can_propose ? 'admin-proposals-unbound-docs' : null, { cache: 'no-store' })
 const ids = ref('')
 const label = ref('')
 const reviewed = ref(false)
@@ -613,6 +613,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-card);
 }
 
 .prop-btn {

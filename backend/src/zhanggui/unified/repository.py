@@ -5,6 +5,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from zhanggui.catalog.models import DocumentLink, LegacySkuLink, Product, Sku
 
+from zhanggui.commerce.provenance import reviewed
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.performance import timed
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
@@ -115,6 +116,7 @@ class CaseRepository:
             async with self.sessions() as session, session.begin():
                 session_record = await session.scalar(select(PlatformSession).where(
                     PlatformSession.id == session_id, PlatformSession.owner_id == owner_id,
+                    PlatformSession.deleted_at.is_(None),
                 ).with_for_update())
                 if session_record is None:
                     raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
@@ -142,6 +144,10 @@ class CaseRepository:
                 return result
         except IntegrityError:
             async with self.sessions() as session:
+                if not await session.scalar(select(PlatformSession.id).where(
+                    PlatformSession.id == session_id, PlatformSession.owner_id == owner_id, PlatformSession.deleted_at.is_(None)
+                )):
+                    raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
                 prior = await session.get(CaseCommand, (owner_id, idempotency_key))
                 if prior:
                     check_idempotency(prior.request_hash, digest)
@@ -154,8 +160,11 @@ class CaseRepository:
             if record is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
             session_record = await session.scalar(select(PlatformSession).where(
-                PlatformSession.id == record.session_id,
+                PlatformSession.id == record.session_id, PlatformSession.owner_id == owner_id,
+                PlatformSession.deleted_at.is_(None),
             ).with_for_update())
+            if session_record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
             record = await case_for_session(session, session_record)
             pending = session_record.state_json.get("pending_input")
             close_reason = None
@@ -175,6 +184,7 @@ class CaseRepository:
             return await self._command(owner_id, case_id, operation, payload)
         except IntegrityError:
             digest = request_hash(operation, {"case_id": case_id, **payload})
+            await self.get(owner_id, case_id)
             async with self.sessions() as session:
                 prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]))
                 if prior:
@@ -191,8 +201,11 @@ class CaseRepository:
             if record is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
             session_record = await session.scalar(select(PlatformSession).where(
-                PlatformSession.id == record.session_id,
+                PlatformSession.id == record.session_id, PlatformSession.owner_id == owner_id,
+                PlatformSession.deleted_at.is_(None),
             ).with_for_update())
+            if session_record is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
             record = await case_for_session(session, session_record)
             prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]))
             if prior:
@@ -260,7 +273,9 @@ class ScopeRepository:
     async def grants(self, owner_id: str) -> list[dict[str, Any]]:
         async with self.sessions() as session:
             rows = await session.scalars(select(CustomerGrant).where(
-                CustomerGrant.owner_id == owner_id, CustomerGrant.source_system == "ecs", CustomerGrant.active.is_(True),
+                CustomerGrant.owner_id.collate("utf8mb4_bin") == owner_id,
+                CustomerGrant.source_system == "ecs", CustomerGrant.active.is_(True),
+                reviewed("grant", CustomerGrant.owner_id, CustomerGrant.customer_id),
             ).order_by(CustomerGrant.customer_id).limit(101))
             return [{"customer_id": row.customer_id, "demo": row.demo} for row in rows]
 
@@ -271,8 +286,9 @@ class ScopeRepository:
     async def _product(self, session: Any, sku_id: str) -> dict[str, Any] | None:
         row = (await session.execute(select(ProductModel, SkuModelMapping).join(
             SkuModelMapping, SkuModelMapping.product_id == ProductModel.id,
-        ).where(SkuModelMapping.source_system == "ecs", SkuModelMapping.sku_id == sku_id,
-                SkuModelMapping.confirmed.is_(True)))).first()
+        ).where(SkuModelMapping.source_system == "ecs", SkuModelMapping.sku_id.collate("utf8mb4_bin") == sku_id,
+                SkuModelMapping.confirmed.is_(True),
+                reviewed("sku", ProductModel.id, SkuModelMapping.sku_id)))).first()
         if row is None:
             return None
         product, mapping = row
@@ -317,7 +333,10 @@ class ScopeRepository:
         ).select_from(KnowledgeApplicability).join(
             KnowledgeDocument, KnowledgeDocument.id == KnowledgeApplicability.document_id,
         ).join(KnowledgeRevision, KnowledgeRevision.id == KnowledgeApplicability.revision_id).where(
-            KnowledgeApplicability.product_id == product_id, KnowledgeApplicability.confirmed.is_(True),
+            KnowledgeApplicability.product_id.collate("utf8mb4_bin") == product_id,
+            KnowledgeApplicability.confirmed.is_(True),
+            reviewed("manual", KnowledgeApplicability.product_id, KnowledgeApplicability.document_id,
+                     KnowledgeApplicability.revision_id),
             KnowledgeRevision.document_id == KnowledgeDocument.id,
             KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
             KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection,

@@ -212,6 +212,9 @@ class Settings(BaseSettings):
     )
     worker_poll_interval_seconds: float = Field(0.1, gt=0, validation_alias="APP_WORKER_POLL_INTERVAL_SECONDS")
     worker_control_poll_interval_seconds: float = Field(1.0, ge=0.25, le=30, validation_alias="APP_WORKER_CONTROL_POLL_INTERVAL_SECONDS")
+    commerce_expiry_scan_interval_seconds: float = Field(
+        30.0, ge=1, le=3600, validation_alias="COMMERCE_EXPIRY_SCAN_INTERVAL_SECONDS"
+    )
     analytics_fast_path_enabled: bool = Field(False, validation_alias="ANALYTICS_FAST_PATH_ENABLED")
     analytics_deterministic_enabled: bool = Field(False, validation_alias="ANALYTICS_DETERMINISTIC_ENABLED")
     analytics_compact_context_enabled: bool = Field(False, validation_alias="ANALYTICS_COMPACT_CONTEXT_ENABLED")

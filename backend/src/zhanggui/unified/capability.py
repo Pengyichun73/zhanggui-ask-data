@@ -184,9 +184,11 @@ class UnifiedServiceExecutor:
         if self.customer_sessions is None:
             return {"result": self.unavailable(plan, "DEPENDENCY_UNAVAILABLE", "客服交易数据源尚未配置。")}
         async with self.customer_sessions() as session:
-            repository = CustomerRepository(session)
+            repository = CustomerRepository(session, self.platform_sessions)
             if not plan.get("order_id"):
                 orders = await repository.list_orders(plan["customer_id"], limit=11, **({'sku_ids': tuple(links)} if links else {}))
+                if grants != await self.scopes.grants(context.owner_id):
+                    raise PlatformError("CUSTOMER_SCOPE_CHANGED", "客户授权已变化，请重新选择。", 409)
                 if not orders:
                     return {"result": self.unavailable(plan, "ORDER_NOT_FOUND", '当前客户没有此型号可选的订单，可返回型号资料继续咨询。' if hint else "已授权客户范围内没有可选订单。")}
                 prompt = '请选择此型号对应的订单。' if hint else '请选择订单。'
@@ -196,6 +198,8 @@ class UnifiedServiceExecutor:
                     (order.order_id, f"{order.order_status} · {order.order_id} · {order.item_summary}") for order in orders[:10]
                 ], "order_id")}
             detail = await repository.get_order(plan["customer_id"], plan["order_id"])
+        if grants != await self.scopes.grants(context.owner_id):
+            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "客户授权已变化，请重新选择。", 409)
         if detail is None:
             return {"result": self.unavailable(plan, "ORDER_NOT_FOUND", "当前范围内无法读取所选订单，请重新开始选择。")}
         matching = [item for item in detail.items if links is None or item['sku_id'] in links]
@@ -344,7 +348,7 @@ class UnifiedServiceExecutor:
             raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "业务客户授权已变化，本轮结果未发布。", 403)
         plan["demo"] = next(grant["demo"] for grant in current_grants if grant["customer_id"] == plan["customer_id"])
         async with self.customer_sessions() as session:
-            latest_order = await CustomerRepository(session).get_order(plan["customer_id"], detail.order_id)
+            latest_order = await CustomerRepository(session, self.platform_sessions).get_order(plan["customer_id"], detail.order_id)
             if latest_order is None:
                 raise PlatformError("ORDER_NOT_FOUND", "订单访问范围已变化，本轮结果未发布。", 404)
         await self.check_catalog_line(plan, latest_order, line)
@@ -383,7 +387,7 @@ class UnifiedServiceExecutor:
         if not any(grant["customer_id"] == plan["customer_id"] for grant in grants):
             raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "业务客户授权已变化，结果未发布。", 403)
         async with self.customer_sessions() as session:
-            latest = await CustomerRepository(session).get_order(plan["customer_id"], detail.order_id)
+            latest = await CustomerRepository(session, self.platform_sessions).get_order(plan["customer_id"], detail.order_id)
         if latest is None:
             raise PlatformError("ORDER_NOT_FOUND", "订单归属已变化，结果未发布。", 404)
         await self.check_catalog_line(plan, latest, line)
@@ -438,7 +442,7 @@ class UnifiedServiceExecutor:
         if goal == "logistics":
             result.capability_id = "business.logistics.get"
             async with self.customer_sessions() as session:
-                records = await CustomerRepository(session).get_logistics(plan["customer_id"], detail.order_id)
+                records = await CustomerRepository(session, self.platform_sessions).get_logistics(plan["customer_id"], detail.order_id)
             result.data = {"records": [{"logistics_id": record.logistics_id, "tracking": record.tracking, "category": record.category} for record in records]}
             if not records:
                 result.warnings = [{"code": "NO_LOGISTICS_RECORD", "message": "当前没有物流记录，不能据此推断签收或发货情况。"}]

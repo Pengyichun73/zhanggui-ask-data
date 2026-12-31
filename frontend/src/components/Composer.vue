@@ -4,6 +4,7 @@ import BorderBeam from './ui/BorderBeam.vue'
 import { estimateSessionTokenBudget, formatTokenCount } from '../services/token-budget'
 import { useExternalMcp } from '../services/external-mcp'
 import { createSession } from '../platform'
+import { isPromptPinned, loadWorkspaceHub, togglePinPromptTemplate, workspaceHub } from '../services/workspace-hub'
 
 const emit = defineEmits<{ openMcpImport: [] }>()
 const mcp = useExternalMcp()
@@ -24,7 +25,7 @@ function toggleMcpMenu() {
   showMcpMenu.value = !showMcpMenu.value
   if (showMcpMenu.value && !mcp.loaded.value) void mcp.refreshAll()
 }
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   activeRun,
   attach,
@@ -40,6 +41,7 @@ import {
   serviceCases,
   session,
   sessionRecovery,
+  serverSessionId,
 } from '../platform'
 import { PlatformApi } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
@@ -162,7 +164,7 @@ watch(
       void fetchTurnSuggestions(runId, 0)
     }
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 watch(
@@ -182,7 +184,7 @@ watch(
       autoAbort = controller
       try {
         const res = await suggestionApi.autocompleteWorkspaceInput(
-          { last_run_id: runId, mode, prefix: draft },
+          { session_id: serverSessionId(session.value.id), last_run_id: runId, mode, prefix: draft },
           controller.signal,
         )
         if (controller.signal.aborted || session.value.draft !== draft) return
@@ -194,7 +196,34 @@ watch(
   },
 )
 
+function lastUserPrompt(): string {
+  const messages = session.value.messages
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message?.role !== 'user') continue
+    const text = message.blocks
+      .map(block => ('text' in block && typeof block.text === 'string' ? block.text : ''))
+      .join('\n')
+      .trim()
+    if (text) return text
+  }
+  return ''
+}
+
+function onFillPrompt(event: Event) {
+  const detail = (event as CustomEvent<{ prompt?: string }>).detail
+  if (typeof detail?.prompt === 'string' && detail.prompt.trim()) {
+    applyQuickPrompt(detail.prompt.trim())
+  }
+}
+
+onMounted(() => {
+  loadWorkspaceHub()
+  window.addEventListener('workspace:fill-prompt', onFillPrompt)
+})
+
 onBeforeUnmount(() => {
+  window.removeEventListener('workspace:fill-prompt', onFillPrompt)
   stopSuggestionPoll()
   stopAutocomplete()
 })
@@ -247,16 +276,46 @@ function onFiles(event: Event) {
 }
 function onInputKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return
+  if (
+    event.key === 'ArrowUp' &&
+    !session.value.draft &&
+    !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  ) {
+    const previous = lastUserPrompt()
+    if (previous) {
+      event.preventDefault()
+      session.value.draft = previous
+      void nextTick(() => {
+        const field = document.getElementById('task-input') as HTMLTextAreaElement | null
+        if (field) {
+          field.focus()
+          field.setSelectionRange(previous.length, previous.length)
+        }
+      })
+    }
+    return
+  }
   if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
     if (acceptGhostPrefill()) {
       event.preventDefault()
     }
     return
   }
-  if (event.key === 'Escape' && typingCompletion.value) {
-    typingCompletion.value = ''
-    stopAutocomplete()
-    return
+  if (event.key === 'Escape') {
+    if (showTemplates.value || showMcpMenu.value) {
+      event.stopPropagation()
+      showTemplates.value = false
+      showMcpMenu.value = false
+      return
+    }
+    if (typingCompletion.value) {
+      typingCompletion.value = ''
+      stopAutocomplete()
+      return
+    }
   }
   if (
     event.key !== 'Enter' ||
@@ -293,16 +352,53 @@ function onInputKeydown(event: KeyboardEvent) {
       </div>
 
       <MotionPopover origin="bottom" :open="showTemplates && !locked && !activeRun" class="template-drawer" role="region" aria-label="快捷提问模板">
-        <button
+        <div
+          v-for="pin in workspaceHub.pinned"
+          :key="pin.id"
+          class="template-row"
+        >
+          <button
+            type="button"
+            class="template-item is-pinned"
+            @click="applyQuickPrompt(pin.prompt)"
+          >
+            <span class="template-tag">置顶</span>
+            <span class="template-text">{{ pin.prompt }}</span>
+          </button>
+          <button
+            type="button"
+            class="template-pin-btn is-pinned"
+            aria-label="取消置顶模板"
+            title="取消置顶"
+            @click.stop="togglePinPromptTemplate(pin.label, pin.prompt)"
+          >
+            ★
+          </button>
+        </div>
+        <div
           v-for="item in templatePrompts"
           :key="item.text"
-          type="button"
-          class="template-item"
-          @click="applyQuickPrompt(item.text)"
+          class="template-row"
         >
-          <span class="template-tag">{{ item.tag }}</span>
-          <span class="template-text">{{ item.text }}</span>
-        </button>
+          <button
+            type="button"
+            class="template-item"
+            @click="applyQuickPrompt(item.text)"
+          >
+            <span class="template-tag">{{ item.tag }}</span>
+            <span class="template-text">{{ item.text }}</span>
+          </button>
+          <button
+            type="button"
+            class="template-pin-btn"
+            :class="{ 'is-pinned': isPromptPinned(item.text) }"
+            :aria-label="isPromptPinned(item.text) ? '取消置顶此模板' : '置顶此模板到工作台'"
+            :title="isPromptPinned(item.text) ? '已置顶' : '置顶到工作台'"
+            @click.stop="togglePinPromptTemplate(item.tag, item.text)"
+          >
+            {{ isPromptPinned(item.text) ? '★' : '☆' }}
+          </button>
+        </div>
       </MotionPopover>
 
       <form class="composer-box relative" @submit.prevent="send()">
@@ -375,7 +471,7 @@ function onInputKeydown(event: KeyboardEvent) {
               v-model="session.mode"
               aria-label="本次任务模式"
               size="sm"
-              :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id]"
+              :disabled="!!activeRun || !!pendingInput || !!serviceCases[session.id] || !!serverSessionId(session.id)"
               :options="modes.map(mode => ({ value: mode, label: modeLabels[mode] }))"
             />
             <span v-else class="route-pill">自动路由</span>
@@ -451,7 +547,7 @@ function onInputKeydown(event: KeyboardEvent) {
 
       <input ref="picker" class="sr-only" type="file" multiple accept=".pdf,.md,.txt,.docx,.xlsx,.xls" @change="onFiles" />
       <p id="composer-note" class="composer-foot">
-        <template v-if="showIdleGhost || showTypingGhost">Tab 采纳预选 · </template>Enter 发送 · Shift + Enter 换行 · 仅基于已授权资料与只读业务数据作答
+        <template v-if="showIdleGhost || showTypingGhost">Tab 采纳预选 · </template><template v-else-if="!session.draft && session.messages.length">↑ 回填上条提问 · </template>Enter 发送 · Shift + Enter 换行 · 仅基于已授权资料与只读业务数据作答
       </p>
       <p v-if="activeRun?.displayFrozen" class="composer-foot" role="status">
         {{ activeRun.note ?? '已停止本地显示，正在确认后端停止状态。' }}
@@ -698,6 +794,8 @@ function onInputKeydown(event: KeyboardEvent) {
   border: 1px solid var(--color-border);
 }
 .template-item {
+  flex: 1;
+  min-width: 0;
   text-align: left;
   padding: 7px 10px;
   border-radius: var(--radius-chip, 6px);
@@ -708,6 +806,33 @@ function onInputKeydown(event: KeyboardEvent) {
   gap: 7px;
   cursor: pointer;
   transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
+}
+.template-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+.template-item.is-pinned {
+  border-color: var(--color-primary-border);
+  background: color-mix(in srgb, var(--color-selected) 55%, var(--color-surface));
+}
+.template-pin-btn {
+  width: 28px;
+  flex-shrink: 0;
+  border-radius: var(--radius-chip, 6px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: color var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro);
+}
+.template-pin-btn:hover,
+.template-pin-btn.is-pinned {
+  color: var(--color-primary);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
 }
 .template-item:hover {
   border-color: var(--color-primary-border);
@@ -734,7 +859,7 @@ function onInputKeydown(event: KeyboardEvent) {
   padding: 12px 15px 10px;
   display: grid;
   gap: 8px;
-  box-shadow: 0 12px 34px -8px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  box-shadow: var(--shadow-floating), var(--rim-light);
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 .composer-box:hover {

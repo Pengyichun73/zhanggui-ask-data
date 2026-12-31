@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { catalogClient } from '../../../services/catalog'
 import { useCatalogRead } from '../useCatalogRead'
 import { specLabel } from '../types'
 import { addSelection, loadSelection, selection, toggleComparison } from '../selection-store'
+import { recordRecentEntity } from '../../../services/workspace-hub'
 import ProductGallery from './ProductGallery.vue'
+import type { PurchaseChoice } from '../../../services/commerce-operations'
+import CheckoutAvailability from '../../../components/commerce/CheckoutAvailability.vue'
+import SandboxOrderModal, { type SandboxOrderDraftItem } from './SandboxOrderModal.vue'
 
 const props = defineProps<{
   skuId: string
@@ -19,9 +23,41 @@ const isCompared = computed(() => selection.compareIds.includes(props.skuId))
 const isSelected = computed(() => selection.items.some(item => item.skuId === props.skuId))
 const addingSelection = ref(false)
 const selectionError = ref('')
+const checkoutEntry = ref<InstanceType<typeof CheckoutAvailability>>()
+const purchaseChoice = shallowRef<PurchaseChoice>()
+function openCheckout(choice?: PurchaseChoice) {
+  if (detail.data.value?.sku_id !== props.skuId) return
+  purchaseChoice.value = choice
+  sandboxOrderOpen.value = true
+}
+const sandboxOrderOpen = ref(false)
+
+const sandboxDraftItems = computed<SandboxOrderDraftItem[]>(() => {
+  const item = detail.data.value
+  if (!item) return []
+  return [{
+    skuId: item.sku_id,
+    name: item.name,
+    modelCode: item.model_code,
+    brand: item.brand,
+    quantity: 1,
+  }]
+})
 
 watch(() => props.skuId, () => {
   selectionError.value = ''
+  sandboxOrderOpen.value = false
+  purchaseChoice.value = undefined
+})
+watch(() => detail.data.value, item => {
+  if (!item) return
+  recordRecentEntity({
+    kind: 'sku',
+    id: item.sku_id,
+    label: `${item.brand} ${item.model_code} · ${item.name}`,
+    path: `/catalog/sku/${encodeURIComponent(item.sku_id)}`,
+    subtitle: item.category_name,
+  })
 })
 
 const completeness = computed(() => {
@@ -45,7 +81,7 @@ const previewSpecs = computed(() => {
 })
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
+  if (sandboxOrderOpen.value || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
   if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
   if (event.key === 'ArrowLeft' && props.hasPrev) {
     event.preventDefault()
@@ -83,7 +119,7 @@ function handleAsk() {
 }
 </script>
 <template>
-  <section class="quick-preview-dialog">
+  <section class="quick-preview-dialog" :inert="sandboxOrderOpen">
     <header class="modal-head">
       <div class="modal-head-copy">
         <span v-if="detail.data.value" class="modal-eyebrow">
@@ -98,13 +134,13 @@ function handleAsk() {
         </strong>
       </div>
       <div class="modal-head-controls">
-        <div v-if="positionLabel" class="preview-stepper" role="group" aria-label="切换本页相邻型号（快捷键 Alt + 左/右方向键）">
+        <div v-if="positionLabel" class="preview-stepper" role="group" aria-label="切换本页相邻型号（快捷键 左/右方向键）">
           <button
             type="button"
             class="stepper-btn"
             :disabled="!hasPrev"
-            aria-label="上一款型号（Alt + 左方向键）"
-            title="上一款（Alt + ←）"
+            aria-label="上一款型号（左方向键）"
+            title="上一款（←）"
             @click="emit('step', -1)"
           >
             ‹ 上一款
@@ -114,12 +150,13 @@ function handleAsk() {
             type="button"
             class="stepper-btn"
             :disabled="!hasNext"
-            aria-label="下一款型号（Alt + 右方向键）"
-            title="下一款（Alt + →）"
+            aria-label="下一款型号（右方向键）"
+            title="下一款（→）"
             @click="emit('step', 1)"
           >
             下一款 ›
           </button>
+          <kbd class="stepper-kbd" aria-hidden="true">← / →</kbd>
         </div>
         <button type="button" class="modal-close-btn" autofocus aria-label="关闭商品预览" @click="emit('close')">✕</button>
       </div>
@@ -205,6 +242,7 @@ function handleAsk() {
     <footer class="modal-foot">
       <a class="modal-detail-link" :href="detailHref" @click="emit('close')">查看完整详情与文档 →</a>
       <div class="modal-foot-actions">
+        <CheckoutAvailability ref="checkoutEntry" :disabled="!detail.data.value" @open="openCheckout" />
         <button
           type="button"
           :class="['modal-btn-outline', { 'is-picked': isSelected }]"
@@ -220,6 +258,14 @@ function handleAsk() {
       </div>
     </footer>
   </section>
+  <SandboxOrderModal
+    :open="sandboxOrderOpen"
+    :purchase-choice="purchaseChoice"
+    source-type="sku_detail"
+    :items="sandboxDraftItems"
+    @close="sandboxOrderOpen = false; purchaseChoice = undefined"
+    @closed="checkoutEntry?.focus()"
+  />
 </template>
 <style scoped>
 .quick-preview-dialog {
@@ -285,6 +331,17 @@ function handleAsk() {
   border-radius: 10px;
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
+}
+.stepper-kbd {
+  margin: 0 4px 0 2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
 }
 .stepper-btn {
   height: 28px;

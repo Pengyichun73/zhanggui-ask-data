@@ -10,6 +10,7 @@ const key = ['zhanggui', 'catalog-selection', 'v1'].join('.')
 export const selection = reactive({
   items: [] as SelectionEntry[],
   compareIds: [] as string[],
+  compareLabels: {} as Record<string, string>,
   compareOverflow: { open: false, pendingSkuId: null as string | null },
   notice: '',
   persistence: 'not_loaded' as 'not_loaded' | 'saved' | 'unavailable' | 'conflict',
@@ -51,6 +52,7 @@ function canEdit(): boolean {
   } catch { selection.persistence = 'unavailable' }
   return true
 }
+export { canEdit as checkSelectionStorage }
 function changed() {
   selection.revision++
   try {
@@ -81,6 +83,24 @@ export function editSelection(id: string, quantity: number, note: string) {
   Object.assign(item, { quantity, note }); changed()
 }
 export function removeSelection(id: string) { if (canEdit()) { selection.items = selection.items.filter(item => item.skuId !== id); changed() } }
+export function removeSelections(ids: string[]) {
+  if (!ids.length || selection.persistence !== 'saved' || !canEdit()) return false
+  const wanted = new Set(ids)
+  const next = selection.items.filter(item => !wanted.has(item.skuId))
+  try {
+    const value = JSON.stringify({ schemaVersion: 'catalog-selection.v1', items: next })
+    localStorage.setItem(scopedStorageKey(key), value)
+    selection.items = next
+    selection.revision++
+    storedValue = value
+    selection.persistence = 'saved'
+    return true
+  } catch {
+    selection.persistence = 'unavailable'
+    selection.notice = '浏览器保存失败，本次清单未自动移除，请手动核对。'
+    return false
+  }
+}
 export async function acceptCurrentDetail(detail: CatalogDetail) {
   if (selection.persistence === 'conflict') return
   const revision = selection.revision
@@ -99,6 +119,16 @@ export function toggleComparison(id: string) {
 }
 export function removeComparison(id: string) {
   selection.compareIds = selection.compareIds.filter(value => value !== id)
+}
+export function clearComparison() {
+  selection.compareIds = []
+}
+export function rememberCompareLabel(id: string, label: string) {
+  const clean = label.trim()
+  if (catalogId.test(id) && clean) selection.compareLabels[id] = clean
+}
+export function rememberCompareLabels(entries: Record<string, string>) {
+  for (const [id, label] of Object.entries(entries)) rememberCompareLabel(id, label)
 }
 export function closeCompareOverflow() {
   selection.compareOverflow = { open: false, pendingSkuId: null }

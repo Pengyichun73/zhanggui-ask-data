@@ -197,11 +197,15 @@ class AutoRouter:
         await publish_progress({"step_id": "route_" + goal, "step": f"完成{GOAL_LABELS[goal]}线路", "status": "success"})
         return result
 
-    async def _dispatch(self, query: str, route: dict[str, Any], payload: dict[str, Any], context: Any) -> dict[str, Any]:
+    async def _dispatch(self, query: str, route: dict[str, Any], payload: dict[str, Any], context: Any,
+                        *, retained: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
         goals = list(route.get("targets") or [])[:3]
         items = []
         target_queries = route.get("target_queries") if isinstance(route.get("target_queries"), dict) else {}
         for goal in goals:
+            if retained and goal in retained:
+                items.append(retained[goal])
+                continue
             try:
                 pending_action = payload.get("pending_action")
                 result = await self._call(goal, str(target_queries.get(goal) or query), context,
@@ -220,6 +224,7 @@ class AutoRouter:
             else:
                 items.append(self._item(goal, result))
         return self._combine(query, route, items, context,
+                             retained=retained,
                              mcp_request=payload.get("mcp_request") if isinstance(payload.get("mcp_request"), dict) else None)
 
     @staticmethod
@@ -249,18 +254,25 @@ class AutoRouter:
         route = dict(pending.get("route") or {})
         current_goal = pending.get("current_goal")
         child_pending = pending.get("pending_action")
-        if current_goal not in set(route.get("targets") or []) or not isinstance(child_pending, dict):
+        targets = route.get("targets") or []
+        if (current_goal not in targets or not isinstance(child_pending, dict)
+                or len(targets) > 3 or len(set(targets)) != len(targets) or any(g not in GOAL_LABELS for g in targets)):
             raise PlatformError("STALE_INPUT", "待续办的路由目标已变化，请重新读取任务。", 409)
+        retained = pending.get("retained", {})
+        if (not isinstance(retained, dict) or set(retained) != set(targets) - {current_goal}
+                or any(not isinstance(item, dict) or item.get("goal") != goal for goal, item in retained.items())):
+            raise PlatformError("STALE_INPUT", "多目标查询缺少原有结果，请重新发起查询。", 409)
         answer = str(payload.get("answer") or "")
         ensure_readonly_request(answer)
         resume_payload = {**payload, "query": query,
                           "pending_action": {**child_pending, "goal": current_goal}}
         if isinstance(pending.get("mcp_request"), dict):
             resume_payload["mcp_request"] = pending["mcp_request"]
-        return await self._dispatch(query, route, resume_payload, context)
+        return await self._dispatch(query, route, resume_payload, context, retained=retained)
 
     def _combine(self, query: str, route: dict[str, Any], items: list[dict[str, Any]], context: Any,
-                 *, mcp_request: dict[str, Any] | None = None) -> dict[str, Any]:
+                 *, mcp_request: dict[str, Any] | None = None,
+                 retained: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
         waiting = next((item for item in items if item.get("status") == "awaiting_input"), None)
         blocks: list[dict[str, Any]] = []
         outcomes = []
@@ -268,6 +280,8 @@ class AutoRouter:
         for item in items:
             goal = item["goal"]
             blocks.append({"type": "text", "text": GOAL_LABELS[goal] + " · " + str(item["status"])})
+            if retained and goal in retained and item["status"] == "succeeded":
+                blocks.append({"type": "text", "text": "沿用上轮查询结果。如需最新状态，请重新查询。"})
             child_blocks = item.get("blocks") or []
             source_map: dict[int, int] = {}
             for child_block in child_blocks:
@@ -338,10 +352,13 @@ class AutoRouter:
             if public_options:
                 blocks.append({"type": "options", "prompt": prompt, "options": public_options,
                                "target": {"kind": "input", "interactionId": interaction_id, "interactionVersion": 1}})
+            # 保存合并前的分支，避免续接时重复改写引用编号、块 ID 或丢失其他待答目标。
+            siblings = {item["goal"]: item for item in items if item is not waiting}
             result.update({"status": "awaiting_input", "interaction": {"interaction_id": interaction_id, "question": prompt,
                            "source": "auto", "kind": "routed_followup", "options": options},
                            "pending_action": {"kind": "auto_dispatch", "query": query, "route": route,
                                               "current_goal": waiting["goal"], "pending_action": child_pending,
+                                              "retained": siblings,
                                               "options": options,
                                               **({"mcp_request": mcp_request} if isinstance(mcp_request, dict) else {})}})
             result["blocks"] = blocks

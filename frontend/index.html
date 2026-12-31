@@ -3,11 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#faf8f5" />
+    <meta name="theme-color" content="#f3f7f7" />
+    <script>
+      // 在样式和应用模块加载前恢复画布色，挂载时交还主题服务。
+      (() => {
+        const colors = { dark: '#141210', nordic: '#e8edf4', emerald: '#070c0b', alabaster: '#eeeae1' }
+        const meta = document.querySelector('meta[name="theme-color"]')
+        try {
+          const saved = localStorage.getItem('zhanggui.appearance.v1')
+          if (Object.prototype.hasOwnProperty.call(colors, saved)) {
+            document.documentElement.dataset.theme = saved
+            meta.content = colors[saved]
+          }
+        } catch {}
+        document.documentElement.style.backgroundColor = meta.content
+      })()
+    </script>
     <meta name="description" content="掌柜智元 · 可信商品选型与智能服务工作台" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
     <link rel="icon" type="image/png" href="/zhanggui-icon.png" />
     <link rel="apple-touch-icon" href="/zhanggui-icon.png" />
     <title>掌柜智元 · 企业 AI 工作台</title>

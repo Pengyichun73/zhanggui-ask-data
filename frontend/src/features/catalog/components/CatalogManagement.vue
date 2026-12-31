@@ -26,7 +26,7 @@ const creating = ref(false)
 const section = ref('basic')
 const sectionNav = ref<HTMLElement>()
 const sectionIndicator = useSlidingIndicator(sectionNav, 'button[aria-pressed="true"]', [section, () => props.skuId])
-const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access')
+const access = useCatalogRead(readCatalogAccess, () => 'catalog-admin-access', { cache: 'no-store' })
 const SpecReview = defineAsyncComponent(() => import('./SpecReview.vue'))
 const ManagedDocuments = defineAsyncComponent(() => import('./ManagedDocuments.vue'))
 const ManagedGallery = defineAsyncComponent(() => import('./ManagedGallery.vue'))
@@ -48,6 +48,7 @@ const read = useCatalogRead(
     return { detail, gallery }
   },
   () => (access.data.value?.can_manage && props.skuId ? props.skuId : null),
+  { cache: 'no-store' },
 )
 
 const empty = () => ({

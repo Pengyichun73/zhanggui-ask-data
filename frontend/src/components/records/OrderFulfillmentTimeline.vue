@@ -47,8 +47,8 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.order-card { padding: 16px 20px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; display: flex; flex-direction: column; gap: 14px; }
-.order-card:hover { border-color: var(--color-border-strong); box-shadow: 0 4px 16px color-mix(in srgb, var(--color-shadow) 4%, transparent); }
+.order-card { padding: 16px 20px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 14px; transition: border-color var(--duration-micro) var(--ease-micro), box-shadow var(--duration-micro) var(--ease-micro); }
+.order-card:hover { border-color: var(--color-border-strong); box-shadow: var(--shadow-card-hover); }
 .order-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .order-id-group { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .order-code { font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--color-text); }
@@ -57,7 +57,7 @@ const emit = defineEmits<{
 .btn-outline { padding: 6px 12px; border: 1px solid var(--color-border-strong); border-radius: 8px; background: var(--color-surface); color: var(--color-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .btn-outline:hover { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
 .btn-primary-soft { padding: 6px 12px; border: 1px solid var(--color-primary-border); border-radius: 8px; background: var(--color-selected); color: var(--color-primary-hover); font-size: 12px; font-weight: 600; cursor: pointer; }
-.btn-primary-soft:hover { background: var(--color-selected); }
+.btn-primary-soft:hover { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
 .fulfillment-track { list-style: none; margin: 0; padding: 12px 14px; background: var(--color-surface-subtle); border-radius: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .track-step { display: flex; align-items: flex-start; gap: 10px; }
 .step-node { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; flex-shrink: 0; background: var(--color-border-strong); }

@@ -19,7 +19,7 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <nav ref="nav" class="domain-strip" aria-label="业务领域，计数为未筛选的全库型号数">
     <a class="domain-btn" :class="{ 'is-active': !query.domain }" :href="href(null)" :aria-current="!query.domain ? 'page' : undefined">
-      全部领域 <span class="domain-cnt">{{ metadata.total }}</span>
+      全部领域 · 全库 <span class="domain-cnt">{{ metadata.total }}</span>
     </a>
     <a
       v-for="domain in metadata.domains"
@@ -36,10 +36,11 @@ onBeforeUnmount(() => observer?.disconnect())
 <style scoped>
 .domain-strip {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  padding-bottom: 12px;
+  padding-block: 4px 12px;
   border-bottom: 1px solid var(--color-border);
 }
 .domain-btn {
@@ -51,10 +52,12 @@ onBeforeUnmount(() => observer?.disconnect())
   border: 1px solid transparent;
   background: var(--color-surface-subtle);
   color: var(--color-secondary);
-  font-size: 12.5px;
+  min-height: 36px;
+  max-width: 100%;
+  font-size: var(--font-table);
   font-weight: 500;
   text-decoration: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
 }
 .domain-btn:hover {
@@ -68,11 +71,14 @@ onBeforeUnmount(() => observer?.disconnect())
   font-weight: 600;
 }
 .domain-cnt {
-  font-size: 11px;
+  font-size: var(--font-auxiliary);
   font-variant-numeric: tabular-nums;
   color: var(--color-secondary);
 }
 .domain-btn.is-active .domain-cnt {
   color: var(--color-primary-hover);
+}
+@media (pointer: coarse) {
+  .domain-btn { min-height: 44px; }
 }
 </style>

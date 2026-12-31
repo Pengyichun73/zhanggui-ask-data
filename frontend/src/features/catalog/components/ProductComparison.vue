@@ -783,7 +783,7 @@ function exportMarkdown() {
   border-radius: 14px;
   background: var(--color-surface);
   padding: 20px 22px;
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 14px;
 }

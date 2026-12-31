@@ -4,6 +4,7 @@ import { PlatformApi, PlatformApiError, type CreateRunRequest, type RunReference
 import { AnalyticsClient, resolveBaseUrl } from '../../services/analytics'
 import { createEventRun, freezeRun, isSettledRun, reduceRunEvent, reduceRunSnapshot } from '../../services/run-events'
 import { normalizeResultBlocks } from '../../services/result-contract'
+import { onAccessInvalidated } from '../../services/access-context'
 import { scopedStorageKey } from '../../services/storage-scope'
 import { catalogContext } from './context-store'
 import { readCatalogContext } from './copilot-contract'
@@ -19,6 +20,25 @@ let observer: AbortController | undefined
 let restoreVersion = 0
 let observing = false
 let submitting = false
+
+let generation = 0
+function clearThread() {
+  generation++
+  stopCatalogObservation()
+  copilot.liveRuns.clear()
+  Object.assign(copilot, { sessionId: '', currentRunId: '', messages: [], runs: {}, pending: null,
+    draft: '', error: '', busy: false, restoring: false })
+  catalogContext.stale()
+}
+onAccessInvalidated(clearThread)
+window.addEventListener('zhanggui:session-hidden', event => {
+  const id = (event as CustomEvent<string>).detail
+  if (copilot.sessionId === id) clearThread()
+  try {
+    const key = scopedStorageKey(storageKey)
+    if (JSON.parse(localStorage.getItem(key) ?? 'null')?.sessionId === id) localStorage.removeItem(key)
+  } catch {}
+})
 
 function save() {
   try { localStorage.setItem(scopedStorageKey(storageKey), JSON.stringify({ sessionId: copilot.sessionId, currentRunId: copilot.currentRunId, pending: copilot.pending })) } catch {}
@@ -127,16 +147,22 @@ export async function sendCatalogQuestion(retry = false) {
   copilot.busy = true
   submitting = true
   copilot.error = ''
+  const start = generation
   try {
     if (retry && !copilot.pending) throw new Error('没有可重试的原请求。')
     if (!retry && copilot.pending) throw new Error('原提交回执未确认，请使用原请求重试或重新读取状态。')
     const query = copilot.draft.trim()
     if (!retry && (!query || query.length > 32000)) throw new Error('请输入1至32000字的问题。')
     const input = retry ? copilot.pending! : { query, mode: 'auto' as const, artifact_ids: [], idempotency_key: crypto.randomUUID(), catalog_context: catalogContext.snapshot() }
-    if (!copilot.sessionId) copilot.sessionId = (await api.createSession('auto')).session_id
+    if (!copilot.sessionId) {
+      const created = await api.createSession('auto')
+      if (start !== generation) return
+      copilot.sessionId = created.session_id
+    }
     copilot.pending = input
     save()
     const reference = await api.createRun(copilot.sessionId, input)
+    if (start !== generation) return
     copilot.currentRunId = reference.run_id
     if (observing) copilot.liveRuns.add(reference.run_id)
     if (!copilot.messages.some(message => message.id === input.idempotency_key || message.role === 'user' && message.runId === reference.run_id)) copilot.messages.push({ id: input.idempotency_key, role: 'user', runId: reference.run_id, blocks: [{ type: 'text', text: input.query }] })
@@ -146,6 +172,7 @@ export async function sendCatalogQuestion(retry = false) {
     copilot.busy = false
     await follow(reference)
   } catch (error) {
+    if (start !== generation) return
     deny(error)
     if (error instanceof PlatformApiError && [400, 404, 409, 422].includes(error.status)) { copilot.pending = null; save() }
     copilot.error = error instanceof Error ? error.message : '提交回执未确认，请使用原请求重试。'
@@ -155,17 +182,21 @@ export async function sendCatalogQuestion(retry = false) {
 export async function cancelCatalogRun() {
   const run = copilot.runs[copilot.currentRunId]
   if (!run || isSettledRun(run.status)) return
+  const start = generation
   publish(freezeRun(run))
   try {
     const reference = await api.cancelRun(run.id)
+    if (start !== generation) return
     const current = copilot.runs[run.id]!
     publish({ ...current, cancelControl: 'accepted', status: reference.status === 'cancelled' ? 'cancelled' : reference.status === 'completed' ? 'completed' : 'cancelling',
       blocks: reference.status === 'cancelled' ? [] : current.blocks })
     if (reference.status === 'completed') {
       const snapshot = await api.getRun(run.id)
+      if (start !== generation) return
       publish(reduceRunSnapshot({ ...copilot.runs[run.id]!, displayFrozen: false, cancelControl: 'idle' }, snapshot))
     } else if (!copilot.busy && observing) await restoreCatalogThread()
   } catch (error) {
+    if (start !== generation) return
     deny(error)
     const current = copilot.runs[run.id]
     if (current) publish({ ...current, displayFrozen: true, cancelControl: 'unconfirmed' })

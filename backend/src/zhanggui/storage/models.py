@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint, and_, select
 from sqlalchemy.dialects.mysql import LONGBLOB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -61,6 +61,16 @@ class PlatformRun(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
 
     messages: Mapped[list["PlatformMessage"]] = relationship(back_populates="run")
+
+
+def visible_run(owner_id: str):
+    """面向用户的任务读取必须同时满足父会话可见。"""
+    return and_(
+        PlatformRun.owner_id == owner_id,
+        PlatformRun.session_id.in_(select(PlatformSession.id).where(
+            PlatformSession.owner_id == owner_id, PlatformSession.deleted_at.is_(None),
+        ).correlate(None)),
+    )
 
 
 class PlatformRunEvent(Base):

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { candidate, pendingRequirements, readPlan, savePlan, type Plan } from '../selection-plans'
-import { changedFacts } from '../decision-facts'
+import { changedFacts, factsFingerprint } from '../decision-facts'
 import { readSelectionDetails } from '../selection-export'
 import { useCatalogRead } from '../useCatalogRead'
 import { preparePurchasedSupport } from '../../../platform'
 import AppSelect from '../../../components/AppSelect.vue'
 import SelectionRanking from './SelectionRanking.vue'
+import type { PurchaseChoice } from '../../../services/commerce-operations'
+import CheckoutAvailability from '../../../components/commerce/CheckoutAvailability.vue'
 import SandboxOrderModal from './SandboxOrderModal.vue'
 
 const props = defineProps<{ id: string }>()
@@ -23,6 +25,10 @@ const reason = ref(plan.value?.reason ?? '')
 const chosen = ref(plan.value?.chosen ?? '')
 const busy = ref(false)
 const checked = ref<string[]>([])
+const checkoutEntry = ref<InstanceType<typeof CheckoutAvailability>>()
+const purchaseChoice = shallowRef<PurchaseChoice>()
+const savedFingerprint = ref('')
+const preparing = ref(false)
 const orderModalOpen = ref(false)
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
@@ -57,6 +63,23 @@ const chosenChangesConfirmed = computed(
 const savedChosenCandidate = computed(() =>
   plan.value?.candidates.find(item => item.skuId === plan.value?.chosen),
 )
+const savedDetail = computed(() => read.data.value?.find(row => row.current.skuId === plan.value?.chosen)?.detail)
+
+async function openCheckout(choice?: PurchaseChoice) {
+  const saved = savedChosenCandidate.value
+  if (!saved || preparing.value || busy.value) return
+  preparing.value = true
+  try {
+    savedFingerprint.value = await factsFingerprint(saved.facts)
+    if (controller.signal.aborted) return
+    purchaseChoice.value = choice
+    orderModalOpen.value = true
+  } catch {
+    error.value = '暂时无法核对原方案的选型依据，请重试。'
+  } finally {
+    preparing.value = false
+  }
+}
 
 function openPurchasedSupport() {
   if (!chosenChangesConfirmed.value || !chosenRow.value) return
@@ -121,9 +144,7 @@ const priorityLabel: Record<string, string> = {
           <p class="plan-date">保存于本机 · {{ new Date(plan.date).toLocaleString() }}</p>
         </div>
         <div class="plan-hero-actions">
-          <button type="button" class="btn-primary" @click="orderModalOpen = true">
-            按方案选定型号模拟下单
-          </button>
+          <CheckoutAvailability ref="checkoutEntry" :disabled="!savedChosenCandidate || preparing || busy" @open="openCheckout" />
           <a class="btn-outline" :href="`#/catalog/sku/${encodeURIComponent(plan.chosen)}`">
             查看选定型号资料 ↗
           </a>
@@ -276,18 +297,21 @@ const priorityLabel: Record<string, string> = {
     </template>
 
     <SandboxOrderModal
-      v-if="plan"
+      v-if="plan && savedChosenCandidate"
       :open="orderModalOpen"
+      :purchase-choice="purchaseChoice"
       source-type="selection_plan"
       :source-plan-id="plan.id"
       :items="[{
         skuId: plan.chosen,
-        name: chosenRow?.detail.name ?? savedChosenCandidate?.model ?? plan.chosen,
-        modelCode: chosenRow?.detail.model_code ?? savedChosenCandidate?.model ?? plan.chosen,
-        brand: chosenRow?.detail.brand ?? '',
-        quantity: savedChosenCandidate?.quantity ?? 1,
+        name: savedDetail?.name ?? savedChosenCandidate.model,
+        modelCode: savedDetail?.model_code ?? plan.chosen,
+        brand: savedDetail?.brand ?? '',
+        quantity: savedChosenCandidate.quantity,
+        evidenceFingerprint: savedFingerprint,
       }]"
-      @close="orderModalOpen = false"
+      @close="orderModalOpen = false; purchaseChoice = undefined"
+      @closed="checkoutEntry?.focus()"
     />
   </div>
 </template>

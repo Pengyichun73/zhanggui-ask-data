@@ -6,12 +6,17 @@ import type { Citation, Message, Run } from './types'
 import { catalogClient } from './services/catalog'
 import type { CatalogSpecification } from './features/catalog/types'
 const EvidencePreviewModal = defineAsyncComponent(() => import('./features/catalog/components/EvidencePreviewModal.vue'))
-import { dismissNotice, openSearchSession, activeRun, copy, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
+import { loadSessionDrafts, dismissNotice, openServerSession, serverSessionId, sessionPath, forgetServerSession, sessionRevision, notify, activeRun, copy, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { motionSprings } from './services/motion'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
 import { runViewTransition } from './services/view-transition'
-import { workspaceSessionClient } from './services/workspaceSessionClient'
+import { provideNavigationAccess } from './composables/useNavigationAccess'
+import { useSessionHistory } from './composables/useSessionHistory'
+import { PlatformApiError, type SessionSummary, type SessionDetail } from './services/api'
+import { legacyCandidates } from './services/session-references'
+import { captureAccess, isCurrentAccess } from './services/access-context'
+import { loginCheck } from './services/auth'
 import { estimateSessionTokenBudget, formatTokenCount } from './services/token-budget'
 import { externalMcpApi, SAMPLE_HTTP_MCP_JSON, useExternalMcp, validateHttpMcpJson } from './services/external-mcp'
 import { LEFT_RAIL, RIGHT_RAIL, useDualWorkspaceRails } from './composables/useDualWorkspaceRails'
@@ -34,6 +39,7 @@ function readRoute() {
   const raw = window.location.hash.slice(1)
   return !raw || raw === '/' ? (catalogEnabled ? catalogRoute : '/workspace') : raw
 }
+loadSessionDrafts()
 const route = ref(readRoute())
 const catalogPreview = computed(() => import.meta.env.DEV && route.value.split('?')[0] === '/catalog-preview')
 const knowledgeAdminMode = computed(() => ['/admin/knowledge', '/admin/knowledge/uploads', '/knowledge/governance'].includes(route.value.split('?')[0]!))
@@ -68,8 +74,36 @@ const {
   startDrag,
 } = useDualWorkspaceRails()
 const sessionSearch = ref('')
-const metaTick = ref(0)
+const inWorkspace = computed(() => /^\/(workspace|sessions|service|analytics|knowledge)(?:\?|$)/.test(route.value)
+  || route.value.startsWith('/sessions/'))
+const historyRead = useSessionHistory(sessionSearch, inWorkspace)
+const historyItems = historyRead.items
+const locationNotice = ref('')
+const choices = ref<SessionDetail[]>([])
+const locating = ref(false)
+const retryLocation = ref(0)
+const modifying = ref(false)
+const changeError = ref('')
+const editTarget = ref<SessionSummary>()
+const actionNames: Record<string, string> = { wait: '等待结束', cancel: '请求取消', continue: '继续补充', abandon: '放弃补充', close_case: '结束客服问题' }
+const blockingRuns = ref<{run_id: string; status: string; actions: string[]}[]>([])
+const historyKey = (id: string) => 'server:' + id
+const selectedHistory = computed(() => {
+  const id = serverSessionId(state.sessionId)
+  return id ? historyKey(id) : state.sessionId
+})
+const historyEntry = (key: string) => historyItems.value.find(item => historyKey(item.session_id) === key)
+watch(() => sessionRevision.value, () => { void historyRead.load() })
 const openActionMenuId = ref('')
+const menuTarget = ref<SessionSummary>()
+function openActions(key: string) {
+  if (modifying.value) return
+  menuTarget.value = historyEntry(key)
+  openActionMenuId.value = key
+}
+function actionTarget(key: string) {
+  return menuTarget.value && historyKey(menuTarget.value.session_id) === key ? menuTarget.value : historyEntry(key)
+}
 const pendingDelete = ref('')
 const renamingId = ref('')
 const renameDraft = ref('')
@@ -227,53 +261,34 @@ async function submitMcpImport() {
 }
 
 const sessionGroups = computed(() => {
-  void metaTick.value
-  const metaMap = workspaceSessionClient.getAllMeta()
-  const deleted = workspaceSessionClient.getDeletedIds()
-  const kw = sessionSearch.value.trim().toLowerCase()
-  const now = Date.now()
-  const dayMs = 86_400_000
-
-  const enriched = state.sessions
-    .filter(item => !deleted.has(item.id))
-    .map(item => {
-      const m = metaMap[item.id]
-      const title = m?.customTitle || item.title
-      const pinned = !!m?.pinned
-      const updatedAt = m?.updatedAt ?? now
-      const tokenCount = estimateSessionTokenBudget(item).historyTokens
-      return {
-        id: item.id,
-        title,
-        pinned,
-        updatedAt,
-        mode: item.mode,
-        messageCount: item.messages.length,
-        tokenCount,
-      }
-    })
-    .filter(item => !kw || item.title.toLowerCase().includes(kw))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
-
-  const pinnedList = enriched.filter(i => i.pinned)
-  const rest = enriched.filter(i => !i.pinned)
-  const today = rest.filter(i => now - i.updatedAt < dayMs)
-  const week = rest.filter(i => now - i.updatedAt >= dayMs && now - i.updatedAt < 7 * dayMs)
-  const earlier = rest.filter(i => now - i.updatedAt >= 7 * dayMs)
-
+  const remote = historyItems.value.map(item => ({
+    id: historyKey(item.session_id), title: item.title, pinned: item.is_pinned, mode: item.mode,
+    updatedAt: Date.parse(item.updated_at), remote: true,
+  }))
+  const term = sessionSearch.value.trim().toLowerCase()
+  const local = state.sessions.filter(item => !serverSessionId(item.id) && !historyRead.pinned.value
+    && (item.draft || item.attachments.length || item.messages.length || item.id === state.sessionId)
+    && (!term || item.title.toLowerCase().includes(term))).map(item => ({
+      id: item.id, title: item.title, mode: item.mode, pinned: false, updatedAt: 0, remote: false,
+      messageCount: item.messages.length, tokenCount: estimateSessionTokenBudget(item).historyTokens,
+    }))
   return [
-    { label: '已置顶', items: pinnedList },
-    { label: '今天', items: today },
-    { label: '近 7 天', items: week },
-    { label: '更早', items: earlier },
-  ].filter(g => g.items.length > 0)
+    { label: '已置顶', items: remote.filter(item => item.pinned) },
+    { label: '历史会话', items: remote.filter(item => !item.pinned) },
+    { label: '本机草稿与演示', items: local },
+  ].filter(group => group.items.length > 0)
 })
-
-const currentSessionDisplayTitle = computed(() => {
-  void metaTick.value
-  const m = workspaceSessionClient.getAllMeta()[session.value.id]
-  return m?.customTitle || session.value.title
-})
+const currentSessionDisplayTitle = computed(() =>
+  historyEntry(selectedHistory.value)?.title ?? session.value.title)
+function openHistory(key: string) {
+  const entry = historyEntry(key)
+  if (entry) {
+    const path = sessionPath(entry.session_id)
+    if (path === route.value) retryLocation.value++
+    else navigate(path)
+  } else selectSession(key)
+  if (isNarrow.value) setLeftOpen(false)
+}
 
 const sourceRun = ref<Run>()
 const documentCitation = ref<Citation>()
@@ -285,14 +300,23 @@ const chatPreview = ref<{ open: boolean; skuId: string; spec: CatalogSpecificati
   allSpecs: [],
 })
 
+let previewRequest: AbortController | undefined
+function clearPreview() {
+  previewRequest?.abort()
+  chatPreview.value = { open: false, skuId: '', spec: null, allSpecs: [] }
+}
+watch([route, () => state.sessionId], clearPreview, { flush: 'sync' })
+onBeforeUnmount(clearPreview)
 async function openEvidencePreview(citation: Citation) {
+  clearPreview()
   if (!citation.skuId) {
     showSource(citation)
     return
   }
-  const controller = new AbortController()
+  const controller = previewRequest = new AbortController()
   try {
     const detail = await catalogClient.detail(citation.skuId, controller.signal)
+    if (controller.signal.aborted) return
     const specs = detail.specifications ?? []
     const matched =
       specs.find(s => s.quality === 'known' && citation.pageStart && s.page_start === citation.pageStart) ??
@@ -305,7 +329,7 @@ async function openEvidencePreview(citation: Citation) {
     }
     chatPreview.value = { open: true, skuId: citation.skuId, spec: matched, allSpecs: specs }
   } catch {
-    showSource(citation)
+    if (!controller.signal.aborted) showSource(citation)
   }
 }
 
@@ -330,35 +354,115 @@ watch(() => sourceBlocks.value.filter(block => block.type === 'citation').map(bl
   if (documentCitation.value && !keys.includes(citationKey(documentCitation.value))) documentCitation.value = undefined
 })
 
-function handleTogglePin(id: string) {
-  workspaceSessionClient.togglePin(id)
+function handleTogglePin(key: string) {
+  const target = actionTarget(key)
   openActionMenuId.value = ''
-  metaTick.value += 1
+  if (target) void changeSession(target, { is_pinned: !target.is_pinned })
 }
-function startRename(id: string, currentTitle: string) {
-  renamingId.value = id
-  renameDraft.value = currentTitle
+function startRename(key: string, title: string) {
+  editTarget.value = actionTarget(key)
+  if (!editTarget.value) return
+  changeError.value = ''
+  renamingId.value = key
+  renameDraft.value = editTarget.value.title ?? title
   openActionMenuId.value = ''
 }
-function commitRename(id: string) {
-  if (renameDraft.value.trim()) {
-    workspaceSessionClient.rename(id, renameDraft.value)
-    const target = state.sessions.find(s => s.id === id)
-    if (target) target.title = renameDraft.value.trim()
+function commitRename(key: string) {
+  if (!editTarget.value || renamingId.value !== key || modifying.value) return
+  const title = renameDraft.value.trim()
+  if (!title) { changeError.value = '请填写会话标题。'; return }
+  if (title === editTarget.value.title) { renamingId.value = ''; return }
+  void changeSession(editTarget.value, { title })
+}
+function confirmDelete(key: string) {
+  editTarget.value = actionTarget(key)
+  if (!editTarget.value) return
+  changeError.value = ''
+  blockingRuns.value = []
+  openActionMenuId.value = ''
+  pendingDelete.value = key
+}
+async function changeSession(target: SessionSummary, change?: {title: string} | {is_pinned: boolean}) {
+  if (modifying.value) return
+  modifying.value = true
+  changeError.value = ''
+  const id = target.session_id
+  const epoch = captureAccess()
+  const currentScope = () => isCurrentAccess(epoch) && !disposed
+  const removeInvisible = () => {
+    forgetServerSession(id)
+    pendingDelete.value = renamingId.value = ''
+    notify('记录不存在或当前账号不可访问。')
   }
-  renamingId.value = ''
-  metaTick.value += 1
+  try {
+    if (change) {
+      const updated = await historyRead.api.updateSession(id, change, target.version)
+      if (!currentScope()) return
+      if (updated.session_id !== id || !Number.isInteger(updated.version)) throw new Error('未收到会话更新回执。')
+      const local = state.sessions.find(item => serverSessionId(item.id) === id)
+      if (local) local.title = updated.title
+      renamingId.value = ''
+    } else {
+      await historyRead.api.deleteSession(id, target.version)
+      if (!currentScope()) return
+      pendingDelete.value = ''
+      forgetServerSession(id)
+      closeSource(false)
+      notify('会话和关联任务已从历史隐藏。')
+    }
+    window.dispatchEvent(new Event('zhanggui:history-changed'))
+  } catch (failure) {
+    if (!currentScope()) return
+    if (failure instanceof PlatformApiError && [403, 404].includes(failure.status)) {
+      removeInvisible()
+    } else if (failure instanceof PlatformApiError && failure.code === 'SESSION_BUSY') {
+      const rows = (failure.details as { blocking_runs?: typeof blockingRuns.value } | undefined)?.blocking_runs
+      blockingRuns.value = Array.isArray(rows) ? rows.filter(row => row && typeof row.run_id === 'string'
+        && Array.isArray(row.actions)) : []
+      changeError.value = '请先处理未结束的任务，再重新发起删除。'
+    } else if (failure instanceof PlatformApiError && failure.status === 422) {
+      changeError.value = failure.message
+      if (!change || !('title' in change)) { pendingDelete.value = ''; notify(failure.message) }
+    } else {
+      let current: SessionDetail
+      try {
+        current = await historyRead.api.getSession(id)
+      } catch (reason) {
+        if (!currentScope()) return
+        if (reason instanceof PlatformApiError && [403, 404].includes(reason.status)) removeInvisible()
+        else {
+          pendingDelete.value = ''
+          changeError.value = '尚未确认操作结果，请重新读取历史。'
+          notify(changeError.value)
+        }
+        return
+      }
+      if (!currentScope() || current.session_id !== id) return
+      if (change && 'title' in change) {
+        editTarget.value = { ...target, version: current.version, title: current.title ?? target.title }
+        changeError.value = '目前标题为“' + (current.title ?? '未知') + '”。已保留你的修改，请核对后再保存。'
+      } else {
+        pendingDelete.value = ''
+        if (change) notify('当前状态为' + (current.is_pinned ? '已置顶' : '未置顶') +
+          '，原操作为' + (change.is_pinned ? '置顶' : '取消置顶') + '。请核对后再决定。')
+        else notify('会话仍可读取，请核对最新版本后重新确认删除。')
+      }
+    }
+  } finally {
+    if (currentScope()) {
+      modifying.value = false
+      if (!renamingId.value && !blockingRuns.value.length) void historyRead.load()
+    }
+  }
 }
-function handleDeleteSession() {
-  const id = pendingDelete.value
-  if (!id) return
+
+let disposed = false
+function reviewBlockers() {
+  const target = editTarget.value
   pendingDelete.value = ''
-  workspaceSessionClient.markDeleted(id)
-  openActionMenuId.value = ''
-  if (state.sessionId === id) {
-    createSession()
-  }
-  metaTick.value += 1
+  blockingRuns.value = []
+  if (target) openHistory(historyKey(target.session_id))
+  void historyRead.load()
 }
 
 function closeSource(restoreFocus = true) {
@@ -433,6 +537,7 @@ const onRoute = () => {
 window.addEventListener('hashchange', onRoute)
 
 onBeforeUnmount(() => {
+  disposed = true
   stopSessionRead()
   window.removeEventListener('hashchange', onRoute)
   window.removeEventListener('keydown', onSourceKey)
@@ -441,10 +546,12 @@ onBeforeUnmount(() => {
 })
 
 const routePath = computed(() => route.value.split('?')[0] ?? '')
+const navigationAccess = provideNavigationAccess(routePath)
 const knownRoute = computed(() => {
   const path = routePath.value
   return catalogPreview.value || path === '/login'
     || path === '/workspace' || path === '/knowledge' || path === '/analytics' || path === '/service'
+    || /^\/sessions\/[A-Za-z0-9_-]{1,128}$/.test(path)
     || path === '/tasks' || path.startsWith('/tasks/')
     || path === '/mcp'
     || path === '/knowledge/governance' || path.startsWith('/knowledge/documents/')
@@ -463,7 +570,7 @@ const active = computed(() => {
 
 function applyLegacyMode(path: string) {
   const clean = path.split('?')[0] ?? ''
-  if (['/knowledge', '/analytics', '/service', '/workspace'].includes(clean) && !activeRun.value && !state.inputs[session.value.id] && !serviceCases[session.value.id]) {
+  if (!session.value.draft && !session.value.attachments.length && !serverSessionId(state.sessionId) && ['/knowledge', '/analytics', '/service', '/workspace'].includes(clean) && !activeRun.value && !state.inputs[session.value.id] && !serviceCases[session.value.id]) {
     session.value.mode = 'auto'
   }
 }
@@ -474,16 +581,63 @@ const documentPage = computed(() => {
   return Number.isSafeInteger(page) && page > 0 ? page : undefined
 })
 const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.split('/')[2] : undefined)
-const missingSession = computed(() => route.value.startsWith('/sessions/') && !state.sessions.some(item => item.id === route.value.split('/')[2]))
-
-watch(route, value => { if (value.startsWith('/sessions/')) { const id = value.split('/')[2]; if (state.sessions.some(item => item.id === id)) state.sessionId = id! } }, { immediate: true })
-watch(route, (value, _, cleanup) => {
-  if (!value.startsWith('/workspace?')) return
-  const id = new URLSearchParams(value.split('?')[1]).get('session')
-  if (!id) return
+const missingSession = computed(() => locating.value || !!locationNotice.value || choices.value.length > 0)
+watch([route, retryLocation], async ([path], _, cleanup) => {
+  locationNotice.value = ''
+  inspectorCitation.value = undefined
+  choices.value = []
+  locating.value = false
+  const separator = path.indexOf('?')
+  const base = separator < 0 ? path : path.slice(0, separator)
+  const query = separator < 0 ? '' : path.slice(separator + 1)
+  const params = new URLSearchParams(query)
+  const legacy = base?.match(/^\/sessions\/([A-Za-z0-9_-]{1,128})$/)?.[1]
+  if (base === '/workspace' && params.get('history') === '1' && !params.has('session')) {
+    locationNotice.value = '请选择历史会话或新建会话。'
+    setLeftOpen(true)
+    return
+  }
+  if (!legacy && (base !== '/workspace' || !params.has('session'))) return
   const controller = new AbortController()
+  const signal = controller.signal
   cleanup(() => controller.abort())
-  void openSearchSession(id, controller.signal)
+  locating.value = true
+  try {
+    if (legacy) {
+      const matches = new Map<string, SessionDetail>()
+      const candidates = legacyCandidates(legacy)
+      for (const candidate of candidates) {
+        try {
+          const detail = await historyRead.api.getSession(candidate.sessionId, signal)
+          if (detail.session_id === candidate.sessionId && detail.mode === candidate.mode) matches.set(detail.session_id, detail)
+        } catch (failure) {
+          if (!(failure instanceof PlatformApiError && failure.status === 404)) throw failure
+        }
+      }
+      if (signal.aborted) return
+      const valid = [...matches.values()]
+      if (!valid.length) locationNotice.value = '此设备无法定位原会话，请从历史选择。'
+      else if (valid.length === 1) {
+        locationNotice.value = '正在定位会话…'
+        window.location.replace('#' + sessionPath(valid[0]!.session_id))
+      }
+      else choices.value = valid
+    } else {
+      const ids = params.getAll('session')
+      if (ids.length !== 1 || !ids[0]) throw new Error('会话地址无效。')
+      await openServerSession(ids[0], signal)
+    }
+  } catch (error) {
+    if (signal.aborted) return
+    if (!legacy && error instanceof PlatformApiError && error.status === 404) {
+      forgetServerSession(params.get('session')!)
+      void historyRead.load()
+    }
+    locationNotice.value = legacy ? '仍有会话未核实，请重试。'
+      : error instanceof Error ? error.message : '无法定位会话。'
+  } finally {
+    if (!signal.aborted) locating.value = false
+  }
 }, { immediate: true })
 watch(route, async value => {
   if (new URLSearchParams(value.split('?')[1] ?? '').get('focus') !== 'prompt') return
@@ -497,16 +651,17 @@ watch(route, async value => {
 
 onMounted(() => {
   if (!window.location.hash) window.location.hash = catalogEnabled ? catalogRoute : '/workspace'
-  if (!catalogMode.value) void restoreSession().then(() => applyLegacyMode(route.value))
+  applyLegacyMode(route.value)
 })
 
-watch(() => state.sessionId, id => {
-  workspaceSessionClient.touch(id)
-  if (!catalogMode.value) void restoreSession(id)
+watch(() => loginCheck.refreshing, (checking, previous) => {
+  if (!checking && previous && inWorkspace.value) {
+    void historyRead.load()
+    retryLocation.value++
+  }
 })
-watch(catalogMode, (value, previous) => {
+watch(catalogMode, value => {
   if (value) { source.value = undefined; contextOpen.value = false }
-  else if (previous) void restoreSession()
 })
 watch(() => state.sessionId, () => {
   const hadPanel = panelOpen.value
@@ -556,13 +711,21 @@ function showContext() {
       <p>本机选型记录和已有任务未被删除。请返回工作台读取已有任务。</p>
       <a class="button secondary" href="#/workspace">返回工作台</a>
     </section>
+    <section v-else-if="adminMode && !navigationAccess.allowed.value" class="page-view empty-state" role="status">
+      <h1 v-if="navigationAccess.checking.value">正在核对管理权限…</h1>
+      <template v-else>
+        <h1>{{ navigationAccess.failed.value ? '暂时无法确认管理权限' : '当前账号无权访问此入口或功能未开放' }}</h1>
+        <button class="button secondary" @click="navigationAccess.retry()">重新核对</button>
+        <a class="button secondary" href="#/workspace">返回工作台</a>
+      </template>
+    </section>
     <AsyncPage v-else-if="catalogPreview" key="catalog-preview" :loader="pages.catalogPreview" />
     <AsyncPage v-else-if="knowledgeAdminMode" key="knowledge-admin" :loader="pages.knowledgeAdmin" :hash-route="route" />
     <AsyncPage v-else-if="catalogMode" key="catalog" :loader="pages.catalog" :hash-route="route" />
     <AppShell v-else variant="workbench" :class="{ 'reference-docked': panelOpen && !overlayMode }" :content-inert="panelOpen && overlayMode">
       <template #header-actions>
         <button
-          v-if="active === '/workspace' && serviceCases[session.id]"
+          v-if="active === '/workspace' && !missingSession && serviceCases[session.id]"
           class="button secondary context-trigger"
           :aria-expanded="contextOpen"
           aria-controls="service-context-panel"
@@ -584,26 +747,34 @@ function showContext() {
           <!-- Left Resizable & Collapsible Session Rail -->
           <WorkspaceSessionRail
             :groups="sessionGroups"
-            :active-id="state.sessionId"
+            :active-id="selectedHistory"
             :open="leftRailOpen"
             :is-narrow="isNarrow"
             :width="leftWidth"
             :is-resizing="isResizing"
             :search="sessionSearch"
+            :loading="historyRead.loading.value"
+            :has-more="!!historyRead.cursor.value"
+            :error="historyRead.error.value"
+            :pinned-only="historyRead.pinned.value"
+            :change-error="changeError"
+            :modifying="modifying"
+            @more="historyRead.load(!!historyRead.cursor.value)"
+            @toggle-filter="historyRead.pinned.value = !historyRead.pinned.value"
             :open-action-menu-id="openActionMenuId"
             :renaming-id="renamingId"
             :rename-draft="renameDraft"
             @create="createSession(); if (isNarrow) setLeftOpen(false)"
-            @select="selectSession($event); if (isNarrow) setLeftOpen(false)"
+            @select="openHistory"
             @collapse="setLeftOpen(false)"
             @update:search="sessionSearch = $event"
-            @update:open-action-menu-id="openActionMenuId = $event"
+            @update:open-action-menu-id="openActions($event)"
             @update:rename-draft="renameDraft = $event"
             @toggle-pin="handleTogglePin"
             @start-rename="startRename"
             @commit-rename="commitRename"
             @cancel-rename="renamingId = ''"
-            @request-delete="pendingDelete = $event"
+            @request-delete="confirmDelete"
             @open-mcp-import="openMcpImport"
           />
 
@@ -640,7 +811,7 @@ function showContext() {
 
           <!-- Center Conversation Stage -->
           <section class="ws-chat-stage" aria-label="AI 统一工作台">
-            <div class="stage-subbar">
+            <div v-if="!missingSession" class="stage-subbar">
               <div class="stage-subbar-left">
                 <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" title="切换会话栏 [" @click="toggleLeft">
                   ☰
@@ -677,9 +848,11 @@ function showContext() {
 
             <div class="ws-stage-body">
               <section v-if="missingSession" class="page-view empty-state">
-                <h1>当前浏览器没有这段会话的恢复引用</h1>
-                <p>这里只恢复本浏览器保存的会话引用，不会自动加载全部服务端历史记录。</p>
-                <button class="button secondary" @click="navigate('/workspace')">返回工作台</button>
+                <h1>{{ locating ? '正在定位会话…' : choices.length ? '请选择原会话' : locationNotice }}</h1>
+                <button v-for="item in choices" :key="item.session_id" class="button secondary"
+                  @click="navigate(sessionPath(item.session_id))">{{ modeLabels[item.mode] }} · {{ item.title }} · {{ item.updated_at }}</button>
+                <button v-if="locationNotice && route !== '/workspace?history=1'" class="button secondary" @click="retryLocation++">重新核对</button>
+                <button v-if="!locating" class="button secondary" @click="setLeftOpen(true)">从历史选择</button>
               </section>
               <section v-else-if="sessionRecovery[state.sessionId]?.status === 'loading'" class="page-view empty-state" role="status">
                 <h1>正在读取服务端会话</h1>
@@ -744,7 +917,7 @@ function showContext() {
             :style="isNarrow ? undefined : { width: rightRailOpen ? `${rightWidth}px` : '0px' }"
           >
             <WorkbenchContextPanel
-              v-if="rightRailOpen"
+              v-if="rightRailOpen && !missingSession"
               id="workbench-context-panel"
               :selected-citation="inspectorCitation"
               :selected-citation-query="inspectorCitationQuery"
@@ -867,10 +1040,18 @@ function showContext() {
     <MotionModal :open="!!pendingDelete" labelled-by="delete-heading" @close="pendingDelete = ''">
       <section class="confirm-panel">
         <h2 id="delete-heading">删除会话？</h2>
-        <p>这条会话将从历史列表移除。</p>
+        <p>此会话及关联任务将从历史、任务记录和搜索中隐藏。</p>
+        <p v-if="changeError" role="alert">{{ changeError }}</p>
+        <div v-for="item in blockingRuns" :key="item.run_id">
+          <p>
+            {{ item.run_id }} · {{ item.status === 'waiting_input' ? '待补充' : item.status === 'cancelling' ? '取消中' : item.status === 'queued' ? '排队中' : '运行中' }}
+            · {{ item.actions.map(action => actionNames[action]).filter(Boolean).join('、') }}
+          </p>
+        </div>
         <div class="inline-actions">
-          <button type="button" class="button secondary" autofocus @click="pendingDelete = ''">取消</button>
-          <button type="button" class="button danger-action" @click="handleDeleteSession">删除会话</button>
+          <button type="button" class="button secondary" autofocus @click="pendingDelete = ''">保留会话</button>
+          <button v-if="blockingRuns.length" class="button secondary" @click="reviewBlockers">查看原会话</button>
+          <button v-if="!blockingRuns.length && editTarget" type="button" class="button danger-action" :disabled="modifying" @click="changeSession(editTarget)">删除会话</button>
         </div>
       </section>
     </MotionModal>

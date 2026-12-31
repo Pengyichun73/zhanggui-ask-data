@@ -638,6 +638,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-card);
 }
 
 .acct-btn {

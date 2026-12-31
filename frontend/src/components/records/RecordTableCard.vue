@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import WorkbenchEmptyState from '../workspace/WorkbenchEmptyState.vue'
+import { readRecordsDensity, saveRecordsDensity, type TableDensity } from '../../services/records-export'
 
 export interface RecordRow {
   reference: string
@@ -20,9 +21,11 @@ const emit = defineEmits<{
   prev: []
   next: []
   refresh: []
+  selectRow: [row: RecordRow]
 }>()
 
-const density = ref<'standard' | 'compact'>('standard')
+const density = ref<TableDensity>(readRecordsDensity())
+watch(density, value => saveRecordsDensity(value))
 </script>
 
 <template>
@@ -70,7 +73,7 @@ const density = ref<'standard' | 'compact'>('standard')
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in rows" :key="row.reference">
+          <tr v-for="row in rows" :key="row.reference" @click="emit('selectRow', row)">
             <td v-for="(val, idx) in row.values" :key="idx" :class="{ 'is-mono': idx === 0 }">
               <span class="cell-truncate" :title="val && val.length > 20 ? val : undefined">{{ val ?? '—' }}</span>
             </td>
@@ -95,7 +98,7 @@ const density = ref<'standard' | 'compact'>('standard')
 </template>
 
 <style scoped>
-.record-table-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; overflow: hidden; }
+.record-table-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; box-shadow: var(--shadow-card); overflow: hidden; }
 .table-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; background: var(--color-surface-subtle); border-bottom: 1px solid var(--color-border); }
 .table-meta { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--color-secondary); }
 .density-switch {

@@ -264,6 +264,7 @@ async function create() {
   border-radius: 14px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 12px;
 }

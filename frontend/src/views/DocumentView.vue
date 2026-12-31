@@ -6,10 +6,21 @@ import { useKnowledgeDocument } from '../composables/useKnowledge'
 import Icon from '../components/Icon.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
 import { auth } from '../services/auth'
+import { recordRecentEntity } from '../services/workspace-hub'
 
 const props = defineProps<{ documentId: string; page?: number; citation?: import('../types').Citation }>()
 const read = useKnowledgeDocument(() => props.documentId)
 const doc = computed(() => read.data.value)
+watch(doc, value => {
+  if (!value) return
+  recordRecentEntity({
+    kind: 'document',
+    id: value.id,
+    label: value.title,
+    path: `/knowledge/documents/${encodeURIComponent(value.id)}`,
+    subtitle: value.page_count ? `${value.page_count} 页 · ${knowledgeStatusLabel(value.status)}` : knowledgeStatusLabel(value.status),
+  })
+})
 const canManage = computed(() => Boolean(auth.user?.permissions.includes('knowledge.manage')))
 const libraryRoute = computed(() => canManage.value ? '/admin/knowledge' : '/catalog')
 
@@ -837,6 +848,7 @@ const progressPercent = computed(() => {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-card);
 }
 
 .doc-btn {

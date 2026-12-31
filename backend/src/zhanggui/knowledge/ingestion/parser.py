@@ -41,6 +41,8 @@ def _has_images(resources: Any, pdf: Any, visited: set[int] | None = None) -> bo
     objects = objects.get_object() if hasattr(objects, "get_object") else objects
     for reference in objects.values():
         value = reference.get_object()
+        if value is None:
+            continue
         identity = id(value)
         if identity in visited:
             continue
@@ -72,6 +74,12 @@ def parse_pdf(
             extraction_failed = False
             try:
                 text = (page.extract_text() or "").replace("\x00", "").strip()
+                # 部分 PDF 字体映射会返回孤立代理码，保留可读文本并请求本页 OCR。
+                try:
+                    text.encode("utf-8")
+                except UnicodeEncodeError:
+                    text = text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+                    extraction_failed = True
             except Exception:
                 extraction_failed = True
                 text = ""
@@ -81,9 +89,15 @@ def parse_pdf(
                 has_images = _has_images(page.get("/Resources"), reader)
                 if not has_images:
                     contents = page.get_contents()
-                    has_images = contents is not None and any(
-                        operator == b"INLINE IMAGE" for _, operator in contents.operations
-                    )
+                    if contents is not None:
+                        # 转曲文字仅含绘图指令，空白页无需送入 OCR。
+                        for _, operator in contents.operations:
+                            if operator == b"INLINE IMAGE" or (
+                                ocr_page is not None and not meaningful
+                                and operator in {b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"}
+                            ):
+                                ocr_candidate = True
+                                break
                 if has_images:
                     ocr_candidate = True
             record = {"page_number": page_number, "text": text,

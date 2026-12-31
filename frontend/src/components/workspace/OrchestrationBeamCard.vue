@@ -103,7 +103,7 @@ function setTargetRef(key: string, el: unknown) {
           ref="hubNodeRef"
           class="relative flex items-center gap-3 rounded-2xl border border-border-strong bg-surface px-4 py-3.5 shadow-md"
         >
-          <BorderBeam :duration="6.5" :border-width="1.5" color-from="#A4661B" color-to="#2A5C8F" />
+          <BorderBeam :duration="6.5" :border-width="1.5" color-from="#2E5A88" color-to="#5C6F82" />
           <img src="/zhanggui-icon.png" width="32" height="32" alt="" class="h-8 w-8 shrink-0 rounded-lg" />
           <div class="min-w-0">
             <strong class="block font-serif text-sm font-semibold text-text">掌柜智元中枢</strong>
@@ -143,8 +143,8 @@ function setTargetRef(key: string, el: unknown) {
         :from-ref="userNodeRef"
         :to-ref="hubNodeRef"
         :duration="3.2"
-        gradient-start-color="#1C1917"
-        gradient-stop-color="#A4661B"
+        gradient-start-color="#1F2429"
+        gradient-stop-color="#2E5A88"
       />
       <AnimatedBeam
         :container-ref="containerRef"
@@ -153,7 +153,7 @@ function setTargetRef(key: string, el: unknown) {
         :curvature="-28"
         :duration="3.6"
         :delay="0.2"
-        gradient-start-color="#A4661B"
+        gradient-start-color="#2E5A88"
         gradient-stop-color="#2A5C8F"
       />
       <AnimatedBeam
@@ -163,7 +163,7 @@ function setTargetRef(key: string, el: unknown) {
         :curvature="-10"
         :duration="3.8"
         :delay="0.55"
-        gradient-start-color="#A4661B"
+        gradient-start-color="#2E5A88"
         gradient-stop-color="#2D6A4F"
       />
       <AnimatedBeam

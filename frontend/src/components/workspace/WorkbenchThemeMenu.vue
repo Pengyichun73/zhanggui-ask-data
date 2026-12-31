@@ -8,8 +8,7 @@ const overlay = Symbol('theme')
 const opened = ref(false)
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
-const descriptions = ['清晰白蓝基线 · 默认', '纯黑阶梯 · 细边高光', '沉稳冷灰 · 靛蓝', '青黛深黑 · 翠绿', '米霜暖纸 · 深琥珀']
-const currentLabel = computed(() => themes.find(theme => theme.id === currentTheme.value)?.label ?? '清晰白蓝')
+const currentLabel = computed(() => themes.find(theme => theme.id === currentTheme.value)?.label ?? themes[0].label)
 
 function close() {
   opened.value = false
@@ -73,7 +72,7 @@ onBeforeUnmount(() => {
     <MotionPopover :open="opened" id="workbench-themes" class="v2-theme-popover" role="menu" aria-label="选择工作台配色">
       <div class="v2-theme-head"><span>工作台配色</span><span>点击切换</span></div>
       <button
-        v-for="(theme, index) in themes"
+        v-for="theme in themes"
         :key="theme.id"
         type="button"
         :class="['v2-theme-opt', 'tactile', { 'is-selected': currentTheme === theme.id }]"
@@ -83,7 +82,7 @@ onBeforeUnmount(() => {
       >
         <span class="theme-opt-text">
           <strong>{{ theme.label }}</strong>
-          <small>{{ descriptions[index] }}</small>
+          <small>{{ theme.description }}</small>
         </span>
         <span class="theme-chips" :data-palette="theme.id" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>

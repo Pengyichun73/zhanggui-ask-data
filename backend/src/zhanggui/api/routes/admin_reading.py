@@ -1,19 +1,19 @@
 from fastapi import APIRouter, Depends, Path, Query, Request
-from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from zhanggui.admin.authorization import require_transaction_permission
 from zhanggui.admin.reading import (
     CustomerRecord, ExpressRecord, OrderLineRecord, ProductRecord, ReadPage,
-    customers_page, express_page, personal_orders_page, products_page,
+    customers_page, express_page, personal_orders_page, products_page, real_orders_page,
 )
 from zhanggui.api.dependencies import get_owner_id, require_admin_permission
+from zhanggui.commerce.provenance import real_order_pairs
 from zhanggui.core.errors import PlatformError
 from zhanggui.unified.repository import ScopeRepository
 
 router = APIRouter(tags=["workbench-reading"])
 Exact = Query(None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
-Cursor = Query(None, max_length=1024)
+Cursor = Query(None)
 Limit = Query(15, ge=1, le=100)
 
 
@@ -22,12 +22,16 @@ async def management_page(request, owner, permission, reader, exact, cursor, lim
     if factory is None:
         raise PlatformError("ADMIN_READ_UNAVAILABLE", "管理数据连接尚未配置。", 503)
     try:
+        sessions = request.app.state.session_factory
+        extra = (await real_order_pairs(sessions, None, exact),) if reader is express_page else ()
         async with factory() as session:
-            result = await reader(session, owner, exact, cursor, limit)
+            result = await reader(session, owner, exact, cursor, limit, *extra)
+        if extra and extra[0] != await real_order_pairs(sessions, None, exact):
+            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "台账来源已变化，请重新读取。", 409)
         async with request.app.state.session_factory() as authorization, authorization.begin():
             await require_transaction_permission(authorization, request.app.state.settings, owner, permission)
         return result
-    except SQLAlchemyError:
+    except (SQLAlchemyError, TimeoutError, OSError):
         raise PlatformError("ADMIN_READ_UNAVAILABLE", "管理数据暂不可读，请检查连接与表结构。", 503) from None
 
 
@@ -49,50 +53,58 @@ async def products(request: Request, exact: str | None = Exact, cursor: str | No
     return await management_page(request, owner, "catalog.read", products_page, exact, cursor, limit, platform=True)
 
 
+OrderId = Path(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+async def _personal_read(request, owner, exact, cursor, limit, *, kind="orders", keyword=None):
+    platform, customer = request.app.state.session_factory, request.app.state.customer_session_factory
+    if platform is None or customer is None:
+        raise PlatformError("PERSONAL_ORDERS_UNAVAILABLE", "真实订单暂不可用。", 503)
+    scope = ScopeRepository(platform)
+    try:
+        grants = await scope.grants(owner)
+        if len(grants) > 100:
+            raise PlatformError("CUSTOMER_SCOPE_LIMIT", "客户授权范围过大，请维护者核对。", 503)
+        ids = [grant["customer_id"] for grant in grants]
+        pairs = await real_order_pairs(platform, ids, exact, keyword=keyword)
+        async with customer() as session, session.begin():
+            if kind == "lines":
+                result = await personal_orders_page(session, owner, ids, exact, cursor, limit, pairs)
+            elif kind == "logistics":
+                orders = await real_orders_page(session, owner, ids, exact, None, 1, pairs)
+                result = await express_page(session, owner, exact, cursor, limit, pairs, ids) if orders["items"] else None
+            else:
+                result = await real_orders_page(session, owner, ids, exact, cursor, limit, pairs, keyword=keyword)
+        if pairs != await real_order_pairs(platform, ids, exact, keyword=keyword) or grants != await scope.grants(owner):
+            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "客户授权或订单来源已变化，请重新读取首页。", 409)
+        if result is None or (kind == "detail" and not result["items"]):
+            raise PlatformError("ORDER_NOT_FOUND", "记录不存在或当前账号不可访问。", 404)
+        if kind == "detail":
+            return {**result["items"][0], "server_time": result["server_time"]}
+        return result
+    except (SQLAlchemyError, TimeoutError, OSError):
+        raise PlatformError("PERSONAL_ORDERS_UNAVAILABLE", "真实订单暂不可用，请稍后重试。", 503) from None
+
+
 @router.get("/me/order-lines", response_model=ReadPage[OrderLineRecord])
 async def personal_orders(request: Request, exact: str | None = Exact, cursor: str | None = Cursor, limit: int = Limit,
                           owner: str = Depends(get_owner_id)):
-    platform = request.app.state.session_factory
-    customer = request.app.state.customer_session_factory
-    if platform is None or customer is None:
-        raise PlatformError("PERSONAL_ORDERS_UNAVAILABLE", "本人订单数据连接尚未配置。", 503)
-    scope = ScopeRepository(platform)
-    try:
-        grants = await scope.grants(owner)
-        if len(grants) > 100:
-            raise PlatformError("CUSTOMER_SCOPE_LIMIT", "客户授权范围过大，请维护者核对。", 503)
-        ids = sorted(grant["customer_id"] for grant in grants)
-        async with customer() as session:
-            result = await personal_orders_page(session, owner, ids, exact, cursor, limit)
-        current = sorted(grant["customer_id"] for grant in await scope.grants(owner))
-        if ids != current:
-            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "客户授权已变化，请重新读取第一页。", 409)
-        return result
-    except SQLAlchemyError:
-        raise PlatformError("PERSONAL_ORDERS_UNAVAILABLE", "本人订单暂不可读，请稍后重试。", 503) from None
+    return await _personal_read(request, owner, exact, cursor, limit, kind="lines")
+
+
+@router.get("/me/orders")
+async def list_personal_orders(request: Request, exact: str | None = Query(None, min_length=1, max_length=50, pattern=r"^[A-Za-z0-9_-]+$"),
+                               cursor: str | None = Cursor, limit: int = Query(30, ge=1, le=100),
+                               owner: str = Depends(get_owner_id)):
+    return await _personal_read(request, owner, exact, cursor, limit)
+
+
+@router.get("/me/orders/{order_id}")
+async def personal_order_detail(request: Request, order_id: str = OrderId, owner: str = Depends(get_owner_id)):
+    return await _personal_read(request, owner, order_id, None, 1, kind="detail")
 
 
 @router.get("/me/orders/{order_id}/logistics", response_model=ReadPage[ExpressRecord])
-async def personal_logistics(request: Request, order_id: str = Path(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9_-]+$"), cursor: str | None = Cursor, limit: int = Limit,
+async def personal_logistics(request: Request, order_id: str = OrderId, cursor: str | None = Cursor, limit: int = Limit,
                              owner: str = Depends(get_owner_id)):
-    platform, customer = request.app.state.session_factory, request.app.state.customer_session_factory
-    if platform is None or customer is None:
-        raise PlatformError("PERSONAL_ORDERS_UNAVAILABLE", "本人订单数据连接尚未配置。", 503)
-    scope = ScopeRepository(platform)
-    try:
-        grants = await scope.grants(owner)
-        if len(grants) > 100:
-            raise PlatformError("CUSTOMER_SCOPE_LIMIT", "客户授权范围过大，请维护者核对。", 503)
-        ids = sorted(grant["customer_id"] for grant in grants)
-        async with customer() as session:
-            statement = text("SELECT user_id FROM order_info WHERE order_id = :order_id AND user_id IN :customers").bindparams(bindparam("customers", expanding=True))
-            customer_id = await session.scalar(statement, {"order_id": order_id, "customers": ids}) if ids else None
-            if customer_id is None:
-                raise PlatformError("ORDER_NOT_FOUND", "订单不存在或当前身份不可读取。", 404)
-            result = await express_page(session, owner, order_id, cursor, limit)
-        current = sorted(grant["customer_id"] for grant in await scope.grants(owner))
-        if current != ids:
-            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "客户授权已变化，请重新读取。", 409)
-        return result
-    except SQLAlchemyError:
-        raise PlatformError("PERSONAL_ORDERS_UNAVAILABLE", "订单物流暂不可读，请稍后重试。", 503) from None
+    return await _personal_read(request, owner, order_id, cursor, limit, kind="logistics")

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { cancelRun, cancelLabel, modeLabels, navigate, runStatusClass, runStatusLabel, send, state } from '../platform'
+import { cancelRun, cancelLabel, modeLabels, navigate, selectSession, sessionPath, runStatusClass, runStatusLabel, send, state } from '../platform'
 import { copilot, restoreCatalogThread, stopCatalogObservation } from '../features/catalog/copilot-store'
 import type { Citation, Run } from '../types'
 import Icon from '../components/Icon.vue'
@@ -248,7 +248,7 @@ onBeforeUnmount(stopCatalogObservation)
           v-if="run.sessionId || ['queued', 'running', 'cancelling'].includes(run.status) || (run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode))"
           class="inline-actions"
         >
-          <button v-if="run.sessionId" type="button" class="task-btn" @click="navigate(`/sessions/${run.sessionId}`)">
+          <button v-if="run.sessionId" type="button" class="task-btn" @click="copilot.runs[run.id] ? navigate(sessionPath(run.sessionId)) : selectSession(run.sessionId)">
             <span>查看关联会话</span>
             <Icon name="chevron-right" :size="14" />
           </button>
@@ -380,6 +380,7 @@ onBeforeUnmount(stopCatalogObservation)
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-card);
 }
 
 /* 按钮体系 */

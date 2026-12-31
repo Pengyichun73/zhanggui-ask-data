@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from datetime import datetime
 import logging
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 
+from zhanggui.admin.authorization import request_access
 from zhanggui.api.dependencies import get_owner_id
+from zhanggui.api.routes.admin_reading import _personal_read
+from zhanggui.commerce.service import CommerceSandboxService
+from zhanggui.catalog.models import Category, Product, Sku
 from zhanggui.core.errors import PlatformError
 from zhanggui.orchestration.autocomplete import AutocompleteService
 from zhanggui.storage.models import (
@@ -17,6 +24,7 @@ from zhanggui.storage.models import (
     PlatformRunSuggestion,
     PlatformWorkspaceTelemetry,
     utc_now_naive,
+    visible_run,
 )
 
 logger = logging.getLogger(__name__)
@@ -127,7 +135,7 @@ async def upsert_run_feedback(
 
     async with factory() as session, session.begin():
         run = await session.scalar(
-            select(PlatformRun).where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id)
+            select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id))
         )
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务记录。", 404)
@@ -181,6 +189,8 @@ async def delete_run_feedback(
 ) -> Response:
     factory = _session_factory(request)
     async with factory() as session, session.begin():
+        if not await session.scalar(select(PlatformRun.id).where(PlatformRun.id == run_id, visible_run(owner_id))):
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务记录。", 404)
         await session.execute(
             delete(PlatformRunFeedback).where(
                 PlatformRunFeedback.run_id == run_id,
@@ -199,7 +209,7 @@ async def get_run_suggestions(
     factory = _session_factory(request)
     async with factory() as session:
         run = await session.scalar(
-            select(PlatformRun.id).where(PlatformRun.id == run_id, PlatformRun.owner_id == owner_id)
+            select(PlatformRun.id).where(PlatformRun.id == run_id, visible_run(owner_id))
         )
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务记录。", 404)
@@ -264,86 +274,165 @@ async def workspace_autocomplete(
     )
 
 
+SearchGroup = Literal["products", "documents", "sessions", "runs", "orders", "actions"]
+_SEARCH_GROUPS = ("products", "documents", "sessions", "runs", "orders", "actions")
+_NAVIGATION = (
+    ("/workspace", "AI 工作台", None),
+    ("/catalog", "商品目录", None),
+    ("/catalog/compare", "规格对比", None),
+    ("/catalog/selection", "选型清单", None),
+    ("/tasks", "任务记录", None),
+    ("/mcp", "MCP 接入", None),
+    ("/orders", "我的订单", None),
+    ("/account", "个人资料", None),
+    ("/catalog/manage", "商品管理", "catalog.manage"),
+    ("/admin/knowledge", "已发布资料", "knowledge.manage"),
+    ("/admin/knowledge/uploads", "上传与处理记录", "knowledge.manage"),
+    ("/admin/express", "快递关联台账", "express.read"),
+    ("/admin/users", "业务客户", "customers.read"),
+    ("/admin/products", "商品主数据", "catalog.read"),
+    ("/admin", "权限与审计", "admin.access"),
+    ("/admin/accounts", "账号与角色", "accounts.manage"),
+    ("/admin/proposals", "AI 商品提案", "ai.propose"),
+)
+
+
+async def _search_actions(request: Request, owner: str, keyword: str, limit: int):
+    matches = [entry for entry in _NAVIGATION if keyword.casefold() in entry[1].casefold()]
+    permissions = set()
+    partial = False
+    if any(permission for _, _, permission in matches):
+        try:
+            permissions.update((await request_access(request, owner))["permissions"])
+        except PlatformError as error:
+            if error.status_code == 401:
+                raise
+            partial = True
+    settings = request.app.state.settings
+    if not settings.catalog_management_enabled:
+        permissions.discard("catalog.manage")
+    if not settings.knowledge_uploads_enabled:
+        permissions.discard("knowledge.manage")
+    if not settings.catalog_management_enabled or not settings.admin_ai_mutations_enabled:
+        permissions.discard("ai.propose")
+    items = [{"route": route, "title": title} for route, title, permission in matches
+             if permission is None or permission in permissions]
+    return items[:limit], "partial" if partial else "ok"
+
+
+async def _search_orders(request: Request, owner: str, keyword: str, limit: int):
+    labels = {"sandbox": "当前沙箱", "archive": "历史归档", "real": "真实订单"}
+
+    async def bounded(read, *, platform: bool):
+        try:
+            async with asyncio.timeout(8):
+                page = await read
+                candidates = []
+                for row in page["items"]:
+                    source, order_id = row["source"], row["order_id"]
+                    if (source not in (("sandbox", "archive") if platform else ("real",))
+                            or not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", order_id)):
+                        raise ValueError
+                    created = row["create_time"]
+                    stamp = datetime.fromisoformat(created).timestamp() if created is not None else float("-inf")
+                    target = {"source": source, "order_id": order_id, "title": order_id,
+                              "subtitle": labels[source] + " · " + (row["order_status"] or "状态未知")}
+                    if source == "sandbox":
+                        if row["round_id"] != page["round_id"] or not re.fullmatch(r"[A-Za-z0-9_-]{1,36}", row["round_id"]):
+                            raise ValueError
+                        target["round_id"] = row["round_id"]
+                    candidates.append((stamp, target))
+                return candidates
+        except PlatformError as exc:
+            if exc.status_code == 401:
+                raise
+        except Exception:
+            logger.warning("workspace.search.orders.unavailable")
+        return None
+
+    platform, real = await asyncio.gather(
+        bounded(CommerceSandboxService(getattr(request.app.state, "session_factory", None)).list_orders(
+            owner, False, None, limit, None, None, None, keyword=keyword), platform=True),
+        bounded(_personal_read(request, owner, None, None, limit, keyword=keyword), platform=False),
+    )
+    if platform is None and real is None:
+        return [], {"status": "unavailable", "code": "ORDERS_UNAVAILABLE"}
+    status = {"status": "ok"}
+    if platform is None or real is None:
+        status = {"status": "partial", "code": (
+            "COMMERCE_UNAVAILABLE" if platform is None else "PERSONAL_ORDERS_UNAVAILABLE")}
+    rows = [*(platform or []), *(real or [])]
+    rows.sort(key=lambda pair: pair[1]["order_id"], reverse=True)
+    rows.sort(key=lambda pair: pair[1]["source"])
+    rows.sort(key=lambda pair: (pair[1]["order_id"] == keyword, pair[0]), reverse=True)
+    return [target for _, target in rows[:limit]], status
+
+
+async def _search_group(request: Request, owner: str, group: str, keyword: str, limit: int):
+    if group == "actions":
+        return await _search_actions(request, owner, keyword, limit)
+    if group == "sessions":
+        page = await request.app.state.repository.list_sessions(owner, limit, None, q=keyword)
+        return [{"session_id": item["session_id"], "title": item["title"], "mode": item["mode"],
+                 "subtitle": item["updated_at"]} for item in page["items"]], "ok"
+    if group == "products":
+        statement = (
+            select(Sku.id, Product.name, Product.brand, Sku.model_code, Category.name.label("category"))
+            .join(Product, Product.id == Sku.product_id)
+            .join(Category, Category.id == Product.category_id)
+            .where(or_(*(field.icontains(keyword, autoescape=True)
+                         for field in (Product.name, Product.brand, Sku.model_code, Product.description))))
+            .order_by(Sku.catalog_version.desc(), Sku.id).limit(limit)
+        )
+        async with _session_factory(request)() as session:
+            rows = (await session.execute(statement)).all()
+        return [{"sku_id": row.id, "title": row.name,
+                 "subtitle": f"{row.brand} · {row.model_code} · {row.category}"} for row in rows], "ok"
+    if group == "orders":
+        return await _search_orders(request, owner, keyword, limit)
+    # C2、C6 分别提供指定任务和发布修订定位的授权读取。
+    return [], "unavailable"
+
+
 @router.get("/workspace/search")
 async def workspace_global_search(
     request: Request,
+    response: Response,
     q: str = "",
     limit: int = 5,
+    group: SearchGroup | None = None,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, Any]:
-    import hashlib
-    from sqlalchemy import text as sa_text
-
     keyword = q.strip()[:80]
     safe_limit = max(1, min(limit, 10))
-    if not keyword:
-        return {"query": "", "products": [], "documents": [], "sessions": []}
+    response.headers["Cache-Control"] = "private, no-store"
+    statuses: dict[str, dict[str, str]] = {}
+    result: dict[str, Any] = {"query": keyword, "group_status": statuses}
 
-    cache = getattr(request.app.state, "cache", None)
-    digest = hashlib.sha256(f"{owner_id}:{keyword}:{safe_limit}".encode()).hexdigest()[:24]
+    async def load(name: str):
+        items, status = [], "ok"
+        if keyword:
+            try:
+                if name == "orders":
+                    # 两个订单来源各有独立时限，保留已经返回的一侧。
+                    items, status = await _search_group(request, owner_id, name, keyword, safe_limit)
+                else:
+                    async with asyncio.timeout(8):
+                        items, status = await _search_group(request, owner_id, name, keyword, safe_limit)
+            except PlatformError as error:
+                if error.status_code == 401:
+                    raise
+                status = "unavailable"
+            except Exception:
+                logger.warning("workspace.search.unavailable", extra={"group": name})
+                status = "unavailable"
+        return name, items, status
 
-    async def compute() -> dict[str, Any]:
-        factory = _session_factory(request)
-        pattern = f"%{keyword}%"
-        async with factory() as session:
-            prod_rows = (await session.execute(sa_text("""
-                SELECT s.id AS sku_id, p.name, p.brand, s.model_code, c.name AS category_name
-                FROM catalog_skus s
-                JOIN catalog_products p ON p.id = s.product_id
-                JOIN catalog_categories c ON c.id = p.category_id
-                WHERE p.name LIKE :kw OR p.brand LIKE :kw OR s.model_code LIKE :kw OR p.description LIKE :kw
-                ORDER BY s.catalog_version DESC, s.id ASC
-                LIMIT :lim
-            """), {"kw": pattern, "lim": safe_limit})).mappings().all()
-
-            doc_rows = (await session.execute(sa_text("""
-                SELECT id, title, status
-                FROM knowledge_documents
-                WHERE published_revision_id IS NOT NULL
-                  AND (title LIKE :kw OR id LIKE :kw)
-                ORDER BY updated_at DESC
-                LIMIT :lim
-            """), {"kw": pattern, "lim": safe_limit})).mappings().all()
-
-            sess_rows = (await session.execute(sa_text("""
-                SELECT id, title, updated_at
-                FROM platform_sessions
-                WHERE owner_id = :owner AND deleted_at IS NULL AND title LIKE :kw
-                ORDER BY pinned DESC, updated_at DESC
-                LIMIT :lim
-            """), {"owner": owner_id, "kw": pattern, "lim": safe_limit})).mappings().all()
-
-        return {
-            "query": keyword,
-            "products": [
-                {
-                    "sku_id": r["sku_id"],
-                    "title": r["name"],
-                    "subtitle": f"{r['brand']} · {r['model_code']} · {r['category_name']}",
-                    "route": f"/catalog/products/{r['sku_id']}",
-                }
-                for r in prod_rows
-            ],
-            "documents": [
-                {
-                    "document_id": r["id"],
-                    "title": r["title"],
-                    "subtitle": "已发布知识文档",
-                    "route": f"/knowledge/documents/{r['id']}",
-                }
-                for r in doc_rows
-            ],
-            "sessions": [
-                {
-                    "session_id": r["id"],
-                    "title": r["title"],
-                    "subtitle": r["updated_at"].isoformat() if r["updated_at"] else "",
-                    "route": f"/workspace?session={r['id']}",
-                }
-                for r in sess_rows
-            ],
-        }
-
-    if cache is not None:
-        return await cache.get_or_set(f"workspace:search:{digest}", 30, compute)
-    return await compute()
+    names = (group,) if group else _SEARCH_GROUPS
+    for name, items, status in await asyncio.gather(*(load(name) for name in names)):
+        result[name] = items
+        statuses[name] = status if isinstance(status, dict) else {"status": status}
+    if all(entry["status"] == "unavailable" for entry in statuses.values()):
+        response.status_code = 503
+        result["error"] = {"code": "DEPENDENCY_UNAVAILABLE", "message": "搜索服务暂不可用。"}
+    return result

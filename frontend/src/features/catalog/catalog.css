@@ -1,4 +1,4 @@
-.catalog-reading-note { color: var(--color-muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.catalog-reading-note { color: var(--color-muted); font-size: var(--font-auxiliary); line-height: var(--line-auxiliary); overflow-wrap: anywhere; }
 .catalog-read-error { color: var(--color-danger); font-size: 13px; margin-top: 10px; }
 
 .catalog-product-gallery { aspect-ratio: 16 / 9; position: relative; width: 100%; overflow: hidden; border-radius: 8px; background: var(--color-surface-subtle); }
@@ -13,7 +13,7 @@
 .catalog-product-gallery img.ready { opacity: 1; }
 
 .catalog-read-state { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; margin-block: 12px; overflow-wrap: anywhere; }
-.catalog-read-state p { margin: 0; color: var(--color-secondary); font-size: 13px; }
+.catalog-read-state p { margin: 0; color: var(--color-secondary); font-size: var(--font-table); line-height: var(--line-table); }
 .catalog-read-skeleton { min-height: 240px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--skeleton-fill) 0 0 / 200% 100%; animation: var(--skeleton-motion); }
 .catalog-read-skeleton.detail { min-height: 440px; }
 
@@ -25,7 +25,7 @@
 .catalog-document-item h3 { margin: 0; font-size: 15px; line-height: 1.4; }
 .catalog-document-item p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--color-secondary); }
 .catalog-spec-scroll { max-width: 100%; overflow: auto; margin-top: 12px; scrollbar-gutter: stable; }
-.catalog-spec-scroll table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 13px; line-height: 1.5; background: var(--color-surface); }
+.catalog-spec-scroll table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: var(--font-table); line-height: var(--line-table); background: var(--color-surface); }
 .catalog-spec-scroll th, .catalog-spec-scroll td { padding: 12px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border); font-variant-numeric: tabular-nums; }
 .catalog-spec-scroll td:last-child { min-width: 240px; max-width: 400px; overflow-wrap: anywhere; }
 .catalog-spec-scroll details { padding: 4px; }

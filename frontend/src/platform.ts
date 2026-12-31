@@ -11,6 +11,8 @@ import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRu
 import { resolveBaseUrl } from './services/analytics'
 import { estimateSessionTokenBudget, MAX_CHAT_TOKENS } from './services/token-budget'
 import { listSessionReferences, removeSessionReference, saveSessionReference, type SessionReference } from './services/session-references'
+import { readDrafts, storeDraft } from './services/session-drafts'
+import { onAccessInvalidated } from './services/access-context'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
 const platformApi = new PlatformApi(resolveBaseUrl())
@@ -51,7 +53,7 @@ export const salesTable: Block = {
 }
 export const citation = { id: 'citation-demo-1', title: '设备操作手册 · 演示文档', section: '02 启动前检查', text: '这里展示来源原文的阅读位置。正式接入后，内容应来自所选已发布修订。原型不提供设备参数或真实操作规程。', documentId: 'doc-manual' }
 const now = () => new Date().toLocaleString('zh-CN', { hour12: false })
-const initialSession: Session = { id: 'session-welcome', title: '新的会话', messages: [], draft: '', mode: 'auto', attachments: [] }
+const initialSession: Session = { id: uid('session'), title: '新的会话', messages: [], draft: '', mode: 'auto', attachments: [] }
 export const state = reactive({
   sessions: [initialSession] as Session[],
   sessionId: initialSession.id,
@@ -71,16 +73,45 @@ export const state = reactive({
   notices: [] as { id: number; text: string }[],
 })
 export const sessionRecovery = reactive<Record<string, { status: 'loading' | 'ready' | 'error'; message?: string }>>({})
-for (const reference of listSessionReferences()) {
-  if (!state.sessions.some(item => item.id === reference.localId)) {
-    state.sessions.push({ id: reference.localId, title: `已保存的${modeLabels[reference.mode]}会话`,
-      mode: reference.mode, messages: [], draft: '', attachments: [] })
+const bindings = reactive(new Map<string, string>())
+export const messageCursors = reactive<Record<string, string | null>>({})
+export const sessionRevision = reactive({ value: 0 })
+export const serverSessionId = (localId: string) => bindings.get(localId)
+export const sessionPath = (id: string) => '/workspace?session=' + encodeURIComponent(id)
+const unconfirmed = new Set<string>()
+let draftsLoaded = false
+export function loadSessionDrafts() {
+  if (draftsLoaded) return
+  draftsLoaded = true
+  for (const draft of readDrafts()) {
+    if (state.sessions.some(item => item.id === draft.id)) continue
+    const refs = listSessionReferences(draft.id)
+    const saved = draft.sessionId ?? (refs.length === 1 ? refs[0]?.sessionId : undefined)
+    if (saved) bindings.set(draft.id, saved)
+    else if (draft.creating) {
+      unconfirmed.add(draft.id)
+      needsRecovery.add(draft.id)
+      sessionRecovery[draft.id] = { status: 'error', message: creationNotice }
+    }
+    state.sessions.push({ id: draft.id, title: '本机草稿', mode: draft.mode,
+      draft: draft.text, attachments: [], messages: [] })
   }
 }
+const creationNotice = '尚未确认会话是否创建。请先从历史核对，原问题不会自动重发。'
 const reportRun = state.runs.find(run => run.id === 'run-report')!
 reportRun.sessionId = 'session-report'
 state.sessions.push({ id: 'session-report', title: '产品销售与资料分析说明', draft: '', mode: 'auto', attachments: [], messages: [{ id: 'message-report-user', role: 'user', blocks: [{ type: 'text', text: '结合销售数据与产品资料，整理分析说明。' }] }, { id: 'message-report-answer', role: 'assistant', runId: reportRun.id, blocks: reportRun.blocks }] })
 export const session = computed(() => state.sessions.find(item => item.id === state.sessionId) ?? state.sessions[0]!)
+let draftWarning = false
+function persistDraft(id: string, mode: Mode, text: string) {
+  if (!storeDraft(id, mode, text, bindings.get(id), unconfirmed.has(id)) && !draftWarning) {
+    draftWarning = true
+    notify('此设备无法保存草稿，离开前请保留未发送的内容。')
+  }
+}
+watch(() => [session.value.id, session.value.mode, session.value.draft] as const, ([id, mode, text], prev) => {
+  if (prev?.[0] === id) persistDraft(id, mode, text)
+}, { flush: 'sync' })
 export const business = computed(() => state.businesses[state.sessionId])
 export const pendingInput = computed(() => state.inputs[state.sessionId])
 export const activeRun = computed(() => state.runs.find(item => item.sessionId === state.sessionId && ['queued', 'running', 'cancelling'].includes(item.status)))
@@ -145,7 +176,15 @@ export function navigate(path: string) {
   }
   window.location.hash = path
 }
-export function selectSession(id: string) { if (state.sessions.some(item => item.id === id)) state.sessionId = id; navigate(`/sessions/${state.sessionId}`) }
+export function selectSession(id: string) {
+  const saved = serverSessionId(id)
+  if (saved) { navigate(sessionPath(saved)); return }
+  if (listSessionReferences(id).length) { navigate('/sessions/' + encodeURIComponent(id)); return }
+  if (state.sessions.some(item => item.id === id)) {
+    state.sessionId = id
+    navigate('/workspace')
+  }
+}
 export function createSession() {
   const created: Session = { id: uid('session'), title: '新的会话', messages: [], draft: '', mode: 'auto', attachments: [] }
   state.sessions.unshift(created)
@@ -162,6 +201,7 @@ export function preparePurchasedSupport(skuId: string, model: string, brand?: st
 }
 export function prepareCatalogManual(skuId: string, model: string, brand?: string) {
   const target = session.value
+  if (serverSessionId(target.id) || target.draft || target.attachments.length || activeRun.value || pendingInput.value) return
   target.catalogSkuHint = skuId.trim() || undefined
   target.catalogBrandHint = brand?.trim() || undefined
   target.catalogModelHint = model.trim() || undefined
@@ -170,7 +210,10 @@ export function prepareCatalogManual(skuId: string, model: string, brand?: strin
 }
 export async function askKnowledge(question: string) {
   if (!requireRecovered(state.sessionId)) return
-  if (serviceCases[session.value.id]) { notify('当前会话已绑定服务问题，请新建会话使用独立知识问答。'); return }
+  if (serviceCases[session.value.id] || (serverSessionId(session.value.id) && session.value.mode !== 'knowledge')) {
+    notify('请新建会话后使用独立知识问答。')
+    return
+  }
   const text = question.trim()
   if (!text) return
   if (activeRun.value) { notify('当前会话已有任务在执行，请等待或请求取消。'); return }
@@ -181,6 +224,7 @@ export async function askKnowledge(question: string) {
     return
   }
   target.mode = 'knowledge'
+  if (!serverSessionId(target.id)) beginCreation(target, text)
   if (target.title === '新的会话') target.title = text.slice(0, 24)
   append(target, 'user', [{ type: 'text', text }])
   await sendKnowledge(target, text)
@@ -195,7 +239,11 @@ export async function askService(question: string) {
   session.value.draft = text
   navigate('/service')
 }
-export function prepare(mode: Mode, question: string) { session.value.mode = mode; session.value.draft = question }
+export function prepare(mode: Mode, question: string) {
+  if (!serverSessionId(session.value.id) && !activeRun.value && !pendingInput.value && !session.value.attachments.length)
+    session.value.mode = mode
+  session.value.draft = question
+}
 export function prepareOrderLookup(orderId: string, promptOverride?: string) {
   const id = orderId.trim()
   if (!id) return
@@ -284,7 +332,11 @@ function settleUnsentRequest(run: Run, error: unknown): boolean {
   const target = state.sessions.find(item => item.id === run.sessionId)
   const reply = target?.messages.find(item => item.runId === run.id)
   if (reply) reply.blocks = []
-  if (target && !target.draft) target.draft = run.title
+  unconfirmed.delete(run.sessionId)
+  if (target) {
+    if (!target.draft) target.draft = run.title
+    persistDraft(target.id, target.mode, target.draft)
+  }
   needsRecovery.delete(run.sessionId)
   sessionRecovery[run.sessionId] = { status: 'ready' }
   notify(error.message)
@@ -296,6 +348,12 @@ export function cancelLabel(run: Run): string {
   if (run.cancelControl === 'unconfirmed') return '重试停止'
   return run.status === 'cancelling' || run.cancelControl === 'accepted' ? '正在停止' : '停止生成'
 }
+function beginCreation(target: Session, question: string) {
+  // 在首次发送前保存待核对标记，刷新或断开连接都不会把它当成新草稿重发。
+  unconfirmed.add(target.id)
+  persistDraft(target.id, target.mode, target.draft || question)
+}
+
 export async function send(text?: string, forcedMode?: Mode) {
   if (!requireRecovered(state.sessionId)) return
   if (caseSessionReadOnly.value) { notify('当前服务问题已结束，请新建会话提出新问题。'); return }
@@ -311,10 +369,20 @@ export async function send(text?: string, forcedMode?: Mode) {
     notify('已购设备查询请使用统一服务模式；咨询手册可返回型号资料。'); return
   }
   if (state.inputs[target.id]) { await answerInput(question); return }
-  if ((forcedMode ?? target.mode) === 'service') { await askService(question); return }
+  if ((forcedMode ?? target.mode) === 'service') {
+    if (serverSessionId(target.id)) notify('此历史客服会话暂仅支持查看，请新建会话继续咨询。')
+    else await askService(question)
+    return
+  }
   const mode = forcedMode ?? target.mode
   if (serviceCases[target.id] && mode !== 'auto') { notify('当前服务问题只能在统一服务模式下继续。'); return }
-  target.draft = ''
+  const original = listSessionReferences(target.id).find(item => item.sessionId === serverSessionId(target.id))
+  if (original && original.mode !== mode) {
+    notify('请新建会话后切换模式，当前草稿已保留。')
+    return
+  }
+  if (serverSessionId(target.id)) target.draft = ''
+  else beginCreation(target, question)
   if (target.title === '新的会话') target.title = question.slice(0, 24)
   append(target, 'user', [{ type: 'text', text: question }])
   if (mode === 'analytics') {
@@ -340,21 +408,48 @@ const cancellationRequests = new Set<string>()
 const runRenderers = new Map<string, { run: Run; controller: AbortController; current: Run;
   renderer: ReturnType<typeof createProgressRenderer<Run>> }>()
 const readSettlements = new Map<string, { controller: AbortController; done: Promise<void>; finish: () => void }>()
-const needsRecovery = new Set(listSessionReferences().map(item => item.localId))
-const requestedSessionId = window.location.hash.match(/^#\/sessions\/([^/]+)$/)?.[1]
-const initialReference = listSessionReferences().at(-1)
-if (requestedSessionId && state.sessions.some(item => item.id === requestedSessionId)) state.sessionId = requestedSessionId
-else if (initialReference) state.sessionId = initialReference.localId
+const needsRecovery = new Set<string>()
+onAccessInvalidated(() => {
+  for (const key of sessionReads.keys()) stopSessionRead(key)
+  bindings.clear()
+  draftsLoaded = false
+  needsRecovery.clear()
+  unconfirmed.clear()
+  for (const clients of [knowledgeClients, analyticsClients, autoClients]) clients.clear()
+  for (const item of state.sessions) unifiedClient.unbind(item.id)
+  for (const map of [state.inputs, state.businesses, serviceCases, serviceContexts, caseCommandPending,
+    sessionRecovery, messageCursors, sessionReadBusy]) {
+    for (const id of Object.keys(map)) delete map[id]
+  }
+  state.runs = state.runs.filter(item => item.source === 'demo')
+  const blank: Session = { id: uid('session'), title: '新的会话', mode: 'auto', messages: [], draft: '', attachments: [] }
+  state.sessions = [blank]
+  state.sessionId = blank.id
+  state.notices = []
+  state.notice = ''
+})
 
 function rememberReference(localId: string, mode: Mode, sessionId: string, runId?: string, caseId?: string) {
+  const target = state.sessions.find(item => item.id === localId)
+  if (!target || (serverSessionId(localId) && serverSessionId(localId) !== sessionId)) return
   const prior = listSessionReferences(localId).find(item => item.mode === mode && item.sessionId === sessionId)
   saveSessionReference({ ...prior, localId, mode, sessionId,
     ...(runId ? { runId } : {}), ...(caseId ? { caseId } : {}) })
+  bindings.set(localId, sessionId)
+  if (unconfirmed.delete(localId)) persistDraft(localId, mode, target.draft)
+  sessionRevision.value++
+  if (localId === state.sessionId && /^#\/(workspace|analytics|knowledge|service)(?:\?|$)/.test(window.location.hash)) {
+    navigate(sessionPath(sessionId))
+  }
   if (runId) {
     const tracked = state.runs.find(item => item.sessionId === localId && item.mode === mode && item.source === 'backend'
       && !item.backendRunId && !isSettledRun(item.status))
     if (tracked) {
       tracked.backendRunId = runId
+      if (target.draft.trim() === tracked.title) {
+        target.draft = ''
+        persistDraft(localId, mode, '')
+      }
       if (tracked.displayFrozen) void cancelRun(tracked)
     }
   }
@@ -397,6 +492,7 @@ function finishRead(localId: string, controller: AbortController): void {
   }
   if (sessionReads.get(localId) === controller) {
     sessionReads.delete(localId)
+    sessionRevision.value++
     delete sessionReadBusy[localId]
   }
   const settlement = readSettlements.get(localId)
@@ -407,7 +503,7 @@ function finishRead(localId: string, controller: AbortController): void {
 }
 
 function requireRecovered(localId: string): boolean {
-  if (!needsRecovery.has(localId) && !sessionReads.has(localId) && sessionRecovery[localId]?.status !== 'error') return true
+  if (!unconfirmed.has(localId) && !needsRecovery.has(localId) && !sessionReads.has(localId) && sessionRecovery[localId]?.status !== 'error') return true
   notify('请先读取服务端会话状态，避免重复提交尚未确认的任务。')
   return false
 }
@@ -451,7 +547,7 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], tracked.id)
-  navigate(`/sessions/${target.id}`)
+  if (!serverSessionId(target.id)) navigate('/workspace')
   const onEvent = (event: import('./services/api').StreamEvent) => {
     if (ownsRead(target.id, controller)) recordReadEvent(tracked, event)
   }
@@ -472,6 +568,10 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = error instanceof Error ? error.message : '统一服务请求失败，请刷新核对。'
     notify(tracked.error)
+    if (!serverSessionId(target.id)) {
+      if (!target.draft) target.draft = question
+      tracked.error = creationNotice
+    }
     needsRecovery.add(target.id)
     sessionRecovery[target.id] = { status: 'error', message: tracked.error }
   } finally {
@@ -487,7 +587,7 @@ async function sendAuto(target: Session, question: string, input?: PendingInput)
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], localRunId)
-  navigate(`/sessions/${target.id}`)
+  if (!serverSessionId(target.id)) navigate('/workspace')
   try {
     const client = readClient(target.id, 'auto')
     const receive = (event: StreamEvent) => { if (ownsRead(target.id, controller)) recordReadEvent(tracked, event) }
@@ -513,6 +613,10 @@ async function sendAuto(target: Session, question: string, input?: PendingInput)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = error instanceof Error ? error.message : '无法读取统一工作台任务，请核对服务端状态。'
     notify(tracked.error)
+    if (!serverSessionId(target.id)) {
+      if (!target.draft) target.draft = question
+      tracked.error = creationNotice
+    }
     needsRecovery.add(target.id)
     sessionRecovery[target.id] = { status: 'error', message: tracked.error }
   } finally {
@@ -553,27 +657,78 @@ export async function updateCase(operation: 'confirm-resolution' | 'close', expe
   } finally { delete caseCommandPending[localId]; finishRead(localId, controller) }
 }
 
-export async function openSearchSession(id: string, signal: AbortSignal) {
-  const saved = listSessionReferences().find(item => item.sessionId === id)
-  if (saved && state.sessions.some(item => item.id === saved.localId)) {
-    selectSession(saved.localId)
-    return
+export function forgetServerSession(id: string) {
+  const locals = new Set([...bindings].filter(([, value]) => value === id).map(([key]) => key))
+  for (const ref of listSessionReferences().filter(item => item.sessionId === id)) {
+    removeSessionReference(ref.localId, ref.mode)
+    if (!listSessionReferences(ref.localId).length) locals.add(ref.localId)
   }
-  try {
-    const detail = await platformApi.getSession(id, signal)
-    if (signal.aborted) return
-    if (detail.session_id !== id || !['auto', 'analytics', 'service', 'knowledge'].includes(detail.mode)) {
-      throw new Error('会话信息不匹配。')
-    }
-    if (detail.catalog_thread) { notify('请在商品目录的伴随助手中查看商品咨询。'); return }
-    const localId = uid('session')
-    rememberReference(localId, detail.mode, id, detail.latest_run?.run_id, detail.case_id)
-    state.sessions.unshift({ id: localId, title: detail.title || '历史会话', mode: detail.mode, messages: [], draft: '', attachments: [] })
-    needsRecovery.add(localId)
-    selectSession(localId)
-  } catch (failure) {
-    if (!signal.aborted) notify(recoveryMessage(failure))
+  for (const localId of locals) {
+    stopSessionRead(localId)
+    bindings.delete(localId)
+    needsRecovery.delete(localId)
+    unconfirmed.delete(localId)
+    delete caseCommandPending[localId]
+    unifiedClient.unbind(localId)
+    for (const clients of [knowledgeClients, analyticsClients, autoClients]) clients.delete(localId)
+    delete serviceCases[localId]
+    delete serviceContexts[localId]
+    delete sessionRecovery[localId]
+    delete messageCursors[localId]
+    delete state.inputs[localId]
+    delete state.businesses[localId]
+    storeDraft(localId, 'auto', '')
   }
+  state.runs = state.runs.filter(run => !run.sessionId || !locals.has(run.sessionId))
+  if (locals.has(state.sessionId)) {
+    const empty = state.sessions.find(item => !locals.has(item.id) && !bindings.has(item.id)
+      && !item.draft && !item.attachments.length && !item.messages.length && !item.catalogSkuHint)
+    if (!empty) state.sessions.push({ id: uid('session'), title: '新的会话', messages: [], draft: '', mode: 'auto', attachments: [] })
+    state.sessionId = empty?.id ?? state.sessions.at(-1)!.id
+    navigate('/workspace?history=1')
+  }
+  state.sessions = state.sessions.filter(item => !locals.has(item.id))
+  sessionRevision.value++
+  window.dispatchEvent(new CustomEvent('zhanggui:session-hidden', { detail: id }))
+}
+
+export async function openServerSession(id: string, signal: AbortSignal) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('会话地址无效。')
+  if (bindings.get(state.sessionId) === id && sessionReads.has(state.sessionId)) return
+  const detail = await platformApi.getSession(id, signal)
+  signal.throwIfAborted()
+  if (detail.session_id !== id || !Object.hasOwn(modeLabels, detail.mode)) throw new Error('会话信息不匹配。')
+  if (detail.catalog_thread) throw new Error('这是商品咨询，请从商品伴随助手恢复。')
+  const saved = listSessionReferences().find(ref => ref.sessionId === id && ref.mode === detail.mode
+    && listSessionReferences(ref.localId).length === 1)
+  const localId = [...bindings].find(([, value]) => value === id)?.[0] ?? saved?.localId ?? uid('session')
+  if (!state.sessions.some(item => item.id === localId)) {
+    state.sessions.unshift({ id: localId, title: detail.title || '历史会话', mode: detail.mode,
+      messages: [], draft: '', attachments: [] })
+  }
+  bindings.set(localId, id)
+  saveSessionReference({ localId, mode: detail.mode, sessionId: id, caseId: detail.case_id, runId: detail.latest_run?.run_id })
+  state.sessionId = localId
+  needsRecovery.add(localId)
+  sessionRecovery[localId] = { status: 'loading' }
+  void restoreSession(localId, true, detail)
+}
+
+export async function earlierMessages(signal: AbortSignal) {
+  const current = session.value
+  const id = bindings.get(current.id)
+  const cursor = messageCursors[current.id]
+  if (!id || !cursor) return
+  const page = await platformApi.listSessionMessages(id, new URLSearchParams({ cursor }), signal)
+  if (signal.aborted || current !== session.value || cursor !== messageCursors[current.id]) return
+  const seen = new Set(current.messages.map(item => item.id))
+  current.messages.unshift(...page.items.filter(item => {
+    if (seen.has(item.id) || !['user', 'assistant'].includes(item.role)) return false
+    seen.add(item.id)
+    return true
+  })
+    .map(item => ({ id: item.id, role: item.role as MessageRole, blocks: normalizeResultBlocks(item.blocks), runId: item.run_id ?? undefined })))
+  messageCursors[current.id] = page.next_cursor
 }
 
 export async function restoreUnifiedCase() {
@@ -581,14 +736,13 @@ export async function restoreUnifiedCase() {
   if (!caseId) { notify('当前浏览器没有可恢复的服务问题。'); return }
   const saved = listSessionReferences().find(item => item.caseId === caseId)
   if (saved) {
-    selectSession(saved.localId)
-    await restoreSession(saved.localId, true)
+    navigate(sessionPath(saved.sessionId))
     return
   }
   const localId = 'case-' + caseId
   if (!state.sessions.some(item => item.id === localId)) state.sessions.unshift({ id: localId, title: '待恢复的服务问题', mode: 'auto', draft: '', attachments: [], messages: [] })
   state.sessionId = localId
-  navigate(`/sessions/${localId}`)
+  navigate('/workspace')
   const controller = beginRead(localId)
   sessionRecovery[localId] = { status: 'loading' }
   try {
@@ -614,7 +768,7 @@ function recoveryMessage(error: unknown): string {
   return error instanceof Error ? error.message : '无法读取服务端状态，请检查连接后重试恢复。'
 }
 
-export async function restoreSession(localId: string = state.sessionId, force = false): Promise<void> {
+export async function restoreSession(localId: string = state.sessionId, force = false, known?: SessionDetail): Promise<void> {
   if (state.sessionId !== localId || sessionReads.has(localId)) return
   if (!force && !needsRecovery.has(localId)) return
   const pendingRead = readSettlements.get(localId)
@@ -624,11 +778,17 @@ export async function restoreSession(localId: string = state.sessionId, force = 
     if (state.sessionId !== localId || sessionReads.has(localId)) return
   }
   const target = state.sessions.find(item => item.id === localId)
-  const references = listSessionReferences(localId)
+  const selected = bindings.get(localId)
+  const references = listSessionReferences(localId).filter(ref => !selected || ref.sessionId === selected)
+  if (references.length > 1) {
+    navigate('/sessions/' + encodeURIComponent(localId))
+    return
+  }
   if (!target) return
   if (!references.length) {
     if (force) {
-      sessionRecovery[localId] = { status: 'error', message: '当前没有可读取的服务端引用，无法确认旧请求结果；请新建独立会话。' }
+      sessionRecovery[localId] = { status: 'error', message: '尚未确认会话是否创建。请从历史记录核对，原问题不会自动重发。' }
+      sessionRevision.value++
     }
     return
   }
@@ -644,10 +804,14 @@ export async function restoreSession(localId: string = state.sessionId, force = 
   try {
     for (const reference of references) {
       reading = reference
-      const detail = await platformApi.getSession(reference.sessionId, controller.signal)
-      if (detail.session_id !== reference.sessionId) throw new Error('会话响应与恢复引用不匹配。')
+      const detail = known ?? await platformApi.getSession(reference.sessionId, controller.signal)
+      if (detail.session_id !== reference.sessionId || detail.mode !== reference.mode || detail.catalog_thread)
+        throw new Error('无法核实原会话类型，请从历史重新选择。')
+      if (!ownsRead(localId, controller)) return
+      bindings.set(localId, detail.session_id)
+      messageCursors[localId] = detail.next_cursor ?? null
       const runId = detail.latest_run?.run_id ?? detail.pending_input?.target_run_id
-      const caseId = reference.mode === 'auto' ? detail.case_id ?? reference.caseId : undefined
+      const caseId = reference.mode === 'auto' ? detail.case_id : undefined
       const [snapshot, caseValue] = await Promise.all([
         runId ? platformApi.getRun(runId, controller.signal) : Promise.resolve(null),
         caseId ? platformApi.getCase(caseId, controller.signal) : Promise.resolve(null),
@@ -666,7 +830,8 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       target.messages.sort((first, second) => (messageTimes.get(first.id) ?? '').localeCompare(messageTimes.get(second.id) ?? ''))
       target.mode = reference.mode
       target.title = detail.title === '新会话' ? `已恢复的${modeLabels[reference.mode]}会话` : detail.title ?? `已恢复的${modeLabels[reference.mode]}会话`
-      if (current) { serviceCases[localId] = current; unifiedClient.bind(localId, detail.session_id, current.case_id) }
+      if (current) serviceCases[localId] = current
+      if (reference.mode === 'auto') unifiedClient.bind(localId, detail.session_id, current?.case_id)
       if (reference.mode === 'analytics' || reference.mode === 'knowledge' || reference.mode === 'auto') {
         const clients = reference.mode === 'knowledge' ? knowledgeClients : reference.mode === 'analytics' ? analyticsClients : autoClients
         clients.delete(localId)
@@ -734,7 +899,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
     }
   } catch (error) {
     if (!ownsRead(localId, controller)) return
-    if (error instanceof PlatformApiError && error.status === 404 && reading) {
+    if (error instanceof PlatformApiError && error.status === 404 && reading && !known) {
       removeSessionReference(localId, reading.mode)
       if (reading.mode === 'knowledge') knowledgeClients.delete(localId)
       if (reading.mode === 'analytics') analyticsClients.delete(localId)
@@ -760,7 +925,7 @@ async function sendAnalytics(target: Session, question: string) {
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], localRunId)
-  navigate(window.location.hash.includes('/analytics') ? '/analytics' : `/sessions/${target.id}`)
+  if (!serverSessionId(target.id)) navigate('/workspace')
   try {
     const result = await readClient(target.id, 'analytics').run(question, event => {
       if (ownsRead(target.id, controller)) recordReadEvent(tracked, event)
@@ -781,6 +946,10 @@ async function sendAnalytics(target: Session, question: string) {
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取问数任务，请核对服务端状态。'
     notify(tracked.error)
+    if (!serverSessionId(target.id)) {
+      if (!target.draft) target.draft = question
+      tracked.error = creationNotice
+    }
     needsRecovery.add(target.id)
     sessionRecovery[target.id] = { status: 'error', message: tracked.error }
   } finally {
@@ -798,7 +967,7 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
   state.runs.unshift(run)
   const tracked = state.runs[0]!
   append(target, 'assistant', [], localRunId)
-  navigate(window.location.hash.includes('/knowledge') ? '/knowledge' : `/sessions/${target.id}`)
+  if (!serverSessionId(target.id)) navigate('/workspace')
   try {
     const client = readClient(target.id, 'knowledge')
     const receive = (event: StreamEvent) => { if (ownsRead(target.id, controller)) recordReadEvent(tracked, event) }
@@ -824,6 +993,10 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
     tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取知识任务，请核对服务端状态。'
     notify(tracked.error)
+    if (!serverSessionId(target.id)) {
+      if (!target.draft) target.draft = question
+      tracked.error = creationNotice
+    }
     needsRecovery.add(target.id)
     sessionRecovery[target.id] = { status: 'error', message: tracked.error }
   } finally {

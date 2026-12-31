@@ -80,13 +80,10 @@ async def write_operation(operation, *, invalidate_cache=None):
 @router.get("/access")
 async def access(request: Request, owner: str = Depends(get_owner_id)):
     settings = request.app.state.settings
-    cache = getattr(request.app.state, "cache", None)
-    async def load():
-        permitted = settings.catalog_management_enabled and await management_allowed(request, owner, "catalog.manage", can_manage(settings, owner))
-        return {"can_manage": bool(permitted), "media_enabled": settings.catalog_media_enabled}
-    if cache is not None:
-        return await cache.get_or_set(f"access:{owner}:catalog", 45, load)
-    return await load()
+    permitted = settings.catalog_management_enabled and await management_allowed(
+        request, owner, "catalog.manage", can_manage(settings, owner)
+    )
+    return {"can_manage": bool(permitted), "media_enabled": settings.catalog_media_enabled}
 
 
 @router.get("/admin/commands/{key}")

@@ -72,7 +72,7 @@ class UpdateSessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str | None = Field(default=None, min_length=1, max_length=120)
     is_pinned: bool | None = None
-    expected_version: int | None = Field(default=None, ge=1)
+    expected_version: int = Field(ge=1)
 
 
 @router.get("/sessions")
@@ -115,9 +115,10 @@ async def update_session(
 async def delete_session(
     session_id: str,
     request: Request,
+    expected_version: int = Query(..., ge=1),
     owner_id: str = Depends(get_owner_id),
 ) -> Response:
-    await _repository(request).soft_delete_session(owner_id, session_id)
+    await _repository(request).soft_delete_session(owner_id, session_id, expected_version)
     return Response(status_code=204)
 
 
@@ -262,10 +263,12 @@ async def stream_run_events(
     after_sequence = 0
     if last_event_id:
         try:
-            after_sequence = max(0, int(last_event_id))
+            after_sequence = int(last_event_id)
+            if after_sequence < 0:
+                raise ValueError
         except ValueError:
             raise PlatformError("INVALID_CURSOR", "事件游标格式无效。", 400) from None
-    await repository.get_run(owner_id, run_id)
+    await repository.get_run_and_events(owner_id, run_id, after_sequence)
 
     async def events() -> AsyncIterator[str]:
         nonlocal after_sequence
@@ -281,7 +284,12 @@ async def stream_run_events(
                 except PlatformError:
                     break
                 next_auth_check = time.monotonic() + 1
-            record, rows = await repository.get_run_and_events(owner_id, run_id, after_sequence)
+            try:
+                record, rows = await repository.get_run_and_events(owner_id, run_id, after_sequence)
+            except PlatformError as error:
+                if error.status_code not in (401, 403, 404, 409, 400):
+                    raise
+                return
             if rows:
                 for event in rows:
                     after_sequence = event.sequence

@@ -1210,6 +1210,7 @@ onScopeDispose(() => {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-card);
 }
 
 .mcp-btn {
@@ -1601,7 +1602,7 @@ onScopeDispose(() => {
   padding: 1px 6px;
   border-radius: 999px;
 }
-.tf-badge.is-req { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+.tf-badge.is-req { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
 .tf-badge.is-opt { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
 .tf-type { font-size: 11px; color: var(--color-secondary); }
 .tf-desc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--color-secondary); }

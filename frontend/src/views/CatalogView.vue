@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { parseOrderLocation } from '../services/order-targets'
+import OrderLocator from '../components/commerce/OrderLocator.vue'
 import AppShell from '../layouts/AppShell.vue'
 import { catalogClient } from '../services/catalog'
 import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../features/catalog/catalog-query'
@@ -7,7 +9,6 @@ import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import ProductFilters from '../features/catalog/components/ProductFilters.vue'
 import ProductCard from '../features/catalog/components/ProductCard.vue'
 import MotionModal from '../components/ui/MotionModal.vue'
-import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import ProductQuickPreview from '../features/catalog/components/ProductQuickPreview.vue'
 import ProductDetail from '../features/catalog/components/ProductDetail.vue'
 import CatalogCopilot from '../features/catalog/components/CatalogCopilot.vue'
@@ -15,7 +16,8 @@ import { catalogContext } from '../features/catalog/context-store'
 import { storefrontUi } from '../features/catalog/ui-actions'
 import { planId } from '../features/catalog/selection-plans'
 import CatalogPagination from '../features/catalog/components/CatalogPagination.vue'
-import { comparisonHref, loadSelection, parseComparisonIds, selection } from '../features/catalog/selection-store'
+import { comparisonHref, loadSelection, parseComparisonIds, rememberCompareLabels, selection } from '../features/catalog/selection-store'
+import { recordRecentEntity } from '../services/workspace-hub'
 import { prioritized, requirementsForQuery } from '../features/catalog/requirement-selection'
 import { prepareCatalogManual } from '../platform'
 import '../features/catalog/catalog.css'
@@ -36,27 +38,7 @@ const props = defineProps<{ hashRoute: string }>()
 const workspace = ref<InstanceType<typeof AppShell>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
 const previewId = ref<string | null>(null)
-const dockPulse = ref(false)
-let dockPulseTimer: ReturnType<typeof setTimeout> | undefined
-
-watch(
-  () => selection.compareIds.join(','),
-  (next, prev) => {
-    if (!next || next === prev) return
-    dockPulse.value = false
-    if (dockPulseTimer) clearTimeout(dockPulseTimer)
-    requestAnimationFrame(() => {
-      dockPulse.value = true
-      dockPulseTimer = setTimeout(() => {
-        dockPulse.value = false
-      }, 260)
-    })
-  },
-)
-onBeforeUnmount(() => {
-  if (dockPulseTimer) clearTimeout(dockPulseTimer)
-})
-const modelLabels = ref<Record<string, string>>({})
+const catalogHeader = ref<HTMLElement>()
 const gridDensity = ref<'comfortable' | 'compact'>('comfortable')
 
 let questionSku: string | undefined
@@ -79,6 +61,7 @@ function askProduct(skuId: string) {
 onMounted(() => loadSelection())
 watch(() => storefrontUi.navigationVersion, () => workspace.value?.revealMain())
 
+const orderLocation = computed(() => parseOrderLocation(props.hashRoute))
 const route = computed(() => {
   const separator = props.hashRoute.indexOf('?')
   const path = separator < 0 ? props.hashRoute : props.hashRoute.slice(0, separator)
@@ -89,10 +72,8 @@ const route = computed(() => {
       return { kind: 'proposals', query: null, id: null, ids: [], error: '' }
     }
     if (path === '/orders') {
-      const params = new URLSearchParams(search)
-      const order = params.get('order')
-      if ([...params.keys()].some(key => key !== 'order') || params.getAll('order').length > 1 || order !== null && !/^[A-Za-z0-9_-]{1,50}$/.test(order)) throw new Error('本人订单地址无效。')
-      return { kind: 'orders', query: null, id: order, ids: [], error: '' }
+      const location = orderLocation.value
+      return { kind: 'orders', query: null, id: location.kind === 'logistics' ? location.order : null, ids: [], error: '' }
     }
     if (path === '/admin/accounts') {
       if (search) throw new Error('账号管理地址不能携带查询参数。')
@@ -134,6 +115,13 @@ const route = computed(() => {
 })
 
 const listKey = computed(() => route.value.kind === 'catalog' && route.value.query ? catalogParams(route.value.query).toString() : null)
+watch(listKey, (next, previous) => {
+  if (previous === null || next === null) return
+  void nextTick(() => {
+    const main = catalogHeader.value?.closest('main')
+    if (main) main.scrollTop = 0
+  })
+})
 watch(route, value => {
   previewId.value = null
   if (value.kind === 'comparison') selection.compareIds = [...value.ids]
@@ -158,12 +146,28 @@ const summaryAttributes = computed(() => {
   const attributes = categories.data.value?.items.find(category => category.id === route.value.query?.category_id)?.attributes ?? []
   return summaryIds.value.flatMap(id => attributes.filter(attribute => attribute.id === id))
 })
-const page = useCatalogRead(signal => catalogClient.list(route.value.query!, signal, summaryIds.value), () => listKey.value === null ? null : JSON.stringify([listKey.value, summaryIds.value]))
+const page = useCatalogRead(
+  signal => catalogClient.list(route.value.query!, signal, summaryIds.value),
+  () => listKey.value === null ? null : JSON.stringify([listKey.value, summaryIds.value]),
+  { keepPreviousData: true },
+)
 watch(() => page.data.value, value => {
   const labels: Record<string, string> = {}
-  for (const id of selection.compareIds) if (modelLabels.value[id]) labels[id] = modelLabels.value[id]!
-  for (const item of value?.items ?? []) labels[item.sku_id] = item.model_code
-  modelLabels.value = labels
+  for (const item of value?.items ?? []) labels[item.sku_id] = item.model_code || item.name
+  rememberCompareLabels(labels)
+})
+watch(previewId, id => {
+  if (!id) return
+  const match = page.data.value?.items.find(item => item.sku_id === id)
+  if (match) {
+    recordRecentEntity({
+      kind: 'sku',
+      id: match.sku_id,
+      label: `${match.brand} ${match.model_code} · ${match.name}`,
+      path: `/catalog/sku/${encodeURIComponent(match.sku_id)}`,
+      subtitle: match.category_name,
+    })
+  }
 })
 const search = computed(() => route.value.query ? catalogParams(route.value.query).toString() : '')
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
@@ -180,14 +184,9 @@ function stepPreview(delta: -1 | 1) {
 </script>
 
 <template>
-  <AppShell ref="workspace" :variant="['management', 'administration', 'express', 'users', 'products', 'proposals'].includes(route.kind) || route.kind === 'accounts' && props.hashRoute.split('?')[0] === '/admin/accounts' ? 'admin' : 'catalog'" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
+  <AppShell ref="workspace" :assistant-available="['catalog', 'product', 'comparison', 'selection', 'plan'].includes(route.kind)" :variant="['management', 'administration', 'express', 'users', 'products', 'proposals'].includes(route.kind) || route.kind === 'accounts' && props.hashRoute.split('?')[0] === '/admin/accounts' ? 'admin' : 'catalog'" :content-width="['catalog', 'comparison', 'management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind) ? 'fluid' : 'standard'">
     <template #copilot="{ close }">
-      <section v-if="['administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-management-form">
-        <h2 id="catalog-copilot-heading">{{ route.kind === 'orders' ? '订单只读视图' : '受控商品提案' }}</h2>
-        <p>台账不送入模型。商品标签提案需要独立权限、功能开关和人工确认；订单、客户和物流写入尚未开放。</p>
-        <button class="button secondary" type="button" @click="close">收起助手</button>
-      </section>
-      <CatalogCopilot v-else ref="assistant" @close="close" />
+      <CatalogCopilot ref="assistant" @close="close" />
     </template>
 
     <p v-if="selection.notice" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
@@ -202,25 +201,29 @@ function stepPreview(delta: -1 | 1) {
     <AdminOverview v-else-if="route.kind === 'administration'" />
     <AdminProposals v-else-if="route.kind === 'proposals'" />
     <WorkbenchRecords v-else-if="route.kind === 'express' || route.kind === 'users' || route.kind === 'products'" :key="route.kind" :kind="route.kind" />
-    <WorkbenchRecords v-else-if="route.kind === 'orders'" :key="route.id ?? 'orders'" :kind="route.id ? 'logistics' : 'orders'" :order-id="route.id ?? undefined" />
+    <OrderLocator v-else-if="route.kind === 'orders' && !['list', 'logistics'].includes(orderLocation.kind)"
+      :key="props.hashRoute" :location="orderLocation" />
+    <WorkbenchRecords v-else-if="route.kind === 'orders'" :key="props.hashRoute"
+      :kind="orderLocation.kind === 'logistics' ? 'logistics' : 'orders'" :order-id="route.id ?? undefined" />
     <ProductComparison v-else-if="route.kind === 'comparison'" :ids="route.ids" />
     <SelectionList v-else-if="route.kind === 'selection'" @consult="askSelection" />
     <SelectionPlanDetail v-else-if="route.kind === 'plan' && route.id" :key="route.id" :id="route.id" />
     <ProductDetail v-else-if="route.id" :key="route.id" :sku-id="route.id" :back-href="`#/catalog${search ? '?' + search : ''}`" @manual="openModelManual" />
 
     <template v-else-if="route.query">
-      <div class="catalog-page-main" :class="{ 'has-compare-dock': selection.compareIds.length > 0 }">
-        <header class="catalog-hero-header">
-          <div class="hero-copy">
+      <div class="catalog-page-main">
+        <header ref="catalogHeader" class="catalog-hero-header">
+          <div class="result-summary">
             <h1>商品目录</h1>
-            <p>查找商品、核对规格，再咨询使用问题或比较差异。未登记的参数会明确标注。</p>
+            <span v-if="page.data.value" aria-live="polite">匹配 <strong>{{ page.data.value.total }}</strong> 款</span>
+            <span v-if="page.data.value && page.loading.value" class="result-updating" role="status">更新中…</span>
           </div>
-          <div class="hero-metrics">
-            <div class="hero-stat-pill">
-              <span class="stat-dot" aria-hidden="true"></span>
-              <span>确定性查询</span>
-              <strong v-if="categories.data.value"><CountUpNumber :value="categories.data.value.total" /> 款型号</strong>
+          <div class="result-bar-actions">
+            <div class="density-switch" role="group" aria-label="切换卡片排列密度">
+              <button type="button" :aria-pressed="gridDensity === 'comfortable'" @click="gridDensity = 'comfortable'">常规</button>
+              <button type="button" :aria-pressed="gridDensity === 'compact'" @click="gridDensity = 'compact'">紧凑</button>
             </div>
+            <button v-if="page.data.value" type="button" class="text-link" :disabled="page.loading.value" @click="page.refresh">刷新结果</button>
           </div>
         </header>
 
@@ -237,7 +240,7 @@ function stepPreview(delta: -1 | 1) {
         />
 
         <div
-          v-if="page.loading.value"
+          v-if="page.loading.value && !page.data.value"
           class="catalog-loading-grid"
           :class="{ 'is-compact': gridDensity === 'compact' }"
           role="status"
@@ -267,40 +270,15 @@ function stepPreview(delta: -1 | 1) {
         </section>
 
         <template v-else-if="page.data.value">
-          <div class="result-bar">
-            <div class="result-summary">
-              <span>共匹配</span>
-              <strong>{{ page.data.value.total }}</strong>
-              <span>个目录型号</span>
-            </div>
-            <div class="result-bar-actions">
-              <div class="density-switch" role="group" aria-label="切换卡片排列密度">
-                <button
-                  type="button"
-                  :class="{ active: gridDensity === 'comfortable' }"
-                  :aria-pressed="gridDensity === 'comfortable'"
-                  @click="gridDensity = 'comfortable'"
-                >
-                  舒适 3 列
-                </button>
-                <button
-                  type="button"
-                  :class="{ active: gridDensity === 'compact' }"
-                  :aria-pressed="gridDensity === 'compact'"
-                  @click="gridDensity = 'compact'"
-                >
-                  紧凑 4 列
-                </button>
-              </div>
-              <button type="button" class="text-link" @click="page.refresh">刷新结果</button>
-              <a class="text-link" href="#/catalog">重置全部筛选</a>
-            </div>
+          <div v-if="page.loading.value" class="catalog-refresh-bar" role="status" aria-label="正在更新筛选结果">
+            <span class="catalog-refresh-bar__fill"></span>
           </div>
-
           <section
             v-if="page.data.value.items.length"
             class="catalog-product-grid"
-            :class="{ 'is-compact': gridDensity === 'compact' }"
+            :class="{ 'is-compact': gridDensity === 'compact', 'is-refreshing': page.loading.value }"
+            :aria-busy="page.loading.value"
+            :inert="page.loading.value"
             aria-label="商品目录列表"
           >
             <ProductCard
@@ -326,31 +304,8 @@ function stepPreview(delta: -1 | 1) {
             </div>
           </section>
 
-          <CatalogPagination :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
+          <CatalogPagination v-if="!page.loading.value" :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
         </template>
-
-        <Transition name="compare-dock">
-          <aside v-if="selection.compareIds.length" class="compare-dock" :class="{ 'is-pulsing': dockPulse }" aria-label="已选对比型号">
-            <span class="dock-count">已选对比 {{ selection.compareIds.length }}/4</span>
-            <TransitionGroup name="dock-chip" tag="div" class="dock-chips">
-              <button
-                v-for="id in selection.compareIds"
-                :key="id"
-                type="button"
-                class="dock-chip"
-                :aria-label="`移出对比：${modelLabels[id] ?? id}`"
-                @click="selection.compareIds = selection.compareIds.filter(value => value !== id)"
-              >
-                <span>{{ modelLabels[id] ?? id }}</span>
-                <span class="dock-chip-x" aria-hidden="true">×</span>
-              </button>
-            </TransitionGroup>
-            <div class="dock-actions">
-              <button class="dock-clear" type="button" @click="selection.compareIds = []">清空</button>
-              <a class="dock-primary" :href="comparisonHref()">{{ selection.compareIds.length >= 2 ? '立即对比 →' : '查看单品对比 →' }}</a>
-            </div>
-          </aside>
-        </Transition>
 
         <MotionModal :open="!!previewId" size="preview" labelled-by="catalog-preview-heading" @close="previewId = null">
           <ProductQuickPreview
@@ -374,171 +329,78 @@ function stepPreview(delta: -1 | 1) {
 
 <style scoped>
 .catalog-page-main {
-  max-width: 1280px;
+  container: catalog-results / inline-size;
   width: 100%;
-  margin: 0 auto;
-  padding: 8px 4px 32px;
   display: grid;
-  gap: 18px;
-}
-.catalog-page-main.has-compare-dock {
-  padding-bottom: 104px;
-}
-
-.catalog-hero-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 16px;
-  flex-wrap: wrap;
-  padding: 18px 22px;
-  border-radius: 16px;
-  border: 1px solid var(--color-border);
-  background:
-    radial-gradient(circle at 94% 16%, color-mix(in srgb, var(--color-primary) 6%, transparent), transparent 44%),
-    var(--color-surface);
-  box-shadow: var(--shadow-card);
 }
-.hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.hero-eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--color-primary);
-  text-transform: uppercase;
-}
-.catalog-hero-header h1 {
-  margin: 0;
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text);
-}
-.catalog-hero-header p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-secondary);
-}
-.hero-stat-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: var(--color-surface-subtle);
-  border: 1px solid var(--color-border);
-  font-size: 12.5px;
-  color: var(--color-secondary);
-}
-.hero-stat-pill strong {
-  color: var(--color-primary);
-  font-variant-numeric: tabular-nums;
-}
-.stat-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-success);
-  box-shadow: 0 0 0 3px var(--color-success-bg);
-}
-
-.result-bar {
+.catalog-hero-header, .result-summary, .result-bar-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  font-size: 13px;
-  color: var(--color-secondary);
+  gap: 8px 12px;
+  min-width: 0;
 }
-.result-summary {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-}
-.result-summary strong {
-  font-size: 15px;
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-}
-.result-bar-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
+.catalog-hero-header { justify-content: space-between; }
+.result-summary { color: var(--color-secondary); font-size: var(--font-table); align-items: baseline; }
+.result-summary strong { color: var(--color-text); font-weight: 600; }
 .density-switch {
-  display: inline-flex;
-  padding: 2px;
+  display: flex;
+  padding: 3px;
+  gap: 4px;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
-  overflow: visible;
-  background: var(--color-surface-subtle);
-}
-.density-switch button {
-  border: 0;
-  background: transparent;
-  padding: 4px 11px;
-  border-radius: 7px;
-  font-size: 12px;
-  color: var(--color-secondary);
-  cursor: pointer;
-  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
-}
-.density-switch button:hover:not(.active):not(:disabled) {
-  background: var(--color-surface-hover);
-  color: var(--color-text);
-}
-.density-switch button.active {
+  border-radius: var(--radius-control);
   background: var(--color-surface);
-  color: var(--color-primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-btn-secondary);
 }
-.text-link {
-  border: 0;
-  background: none;
-  padding: 3px 6px;
+.density-switch button, .text-link {
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: var(--radius-small);
+  font-size: var(--font-table);
   color: var(--color-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
 }
-.text-link:hover {
-  color: var(--color-primary);
+.density-switch button:hover, .text-link:hover { background: var(--color-surface-subtle); }
+.density-switch button[aria-pressed="true"] { background: var(--color-selected); color: var(--color-primary); font-weight: 600; }
+.text-link { color: var(--color-primary); }
+@media (pointer: coarse) {
+  .density-switch button, .text-link { min-height: 44px; }
 }
 
-.catalog-product-grid,
-.catalog-loading-grid {
+.catalog-product-grid, .catalog-loading-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
   gap: 16px;
 }
-.catalog-product-grid.is-compact,
-.catalog-loading-grid.is-compact {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+.is-compact { gap: 12px; }
+@container catalog-results (min-width: 492px) {
+  .is-compact { --columns: 2; }
+}
+@container catalog-results (min-width: 568px) {
+  .catalog-page-main > :is(.catalog-product-grid, .catalog-loading-grid):not(.is-compact) { --columns: 2; }
+}
+@container catalog-results (min-width: 744px) {
+  .is-compact { --columns: 3; }
+}
+@container catalog-results (min-width: 872px) {
+  .catalog-page-main > :is(.catalog-product-grid, .catalog-loading-grid):not(.is-compact) { --columns: 3; }
+}
+@container catalog-results (min-width: 996px) {
+  .is-compact { --columns: 4; }
 }
 
 .skeleton-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 368px;
 }
-.sk-stage { height: 176px; }
+.sk-stage { width: 100%; aspect-ratio: 4 / 3; }
+.is-compact .sk-stage { aspect-ratio: 16 / 10; }
 .sk-body { padding: 15px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
 .sk-line { height: 12px; border-radius: 6px; }
 .sk-short { width: 42%; }
@@ -592,212 +454,51 @@ function stepPreview(delta: -1 | 1) {
 }
 .empty-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
   margin-top: 6px;
 }
 
-.compare-dock-enter-active, .compare-dock-leave-active {
-  transition: translate var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
+.catalog-refresh-bar {
+  position: relative;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+  margin-bottom: -4px;
 }
-.compare-dock-enter-from, .compare-dock-leave-to { translate: 0 12px; opacity: 0; }
-.compare-dock {
-  position: fixed;
-  left: 50%;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  z-index: 45;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  width: max-content;
-  max-width: calc(100vw - 24px);
-  padding: 10px 14px 10px 16px;
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--color-primary-border);
-  background: var(--color-surface-glass);
-  color: var(--color-text);
-  backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-floating), var(--rim-light);
-  transition: transform 0.24s var(--ease-panel), box-shadow 0.24s var(--ease-panel);
+.catalog-refresh-bar__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 36%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  animation: catalog-refresh-slide 1.1s var(--ease-panel) infinite;
 }
-.compare-dock.is-pulsing {
-  transform: translateX(-50%) scale(1.024);
-  box-shadow: var(--shadow-floating), 0 0 0 2px color-mix(in srgb, var(--color-primary) 24%, transparent);
+@keyframes catalog-refresh-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(340%); }
 }
-.dock-chip-enter-active,
-.dock-chip-leave-active {
-  transition: transform 0.22s var(--ease-panel), opacity 0.18s var(--ease-panel);
+.result-updating {
+  margin-left: 6px;
+  font-size: var(--font-auxiliary);
+  color: var(--color-primary);
+  font-weight: 500;
 }
-.dock-chip-move {
-  transition: transform 0.22s var(--ease-panel);
+.catalog-product-grid {
+  transition: opacity var(--duration-micro) var(--ease-micro);
 }
-.dock-chip-enter-from,
-.dock-chip-leave-to {
-  opacity: 0;
-  transform: scale(0.84);
+.catalog-product-grid.is-refreshing {
+  opacity: 0.8;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .compare-dock,
-  .compare-dock.is-pulsing,
-  .dock-chip-enter-active,
-  .dock-chip-leave-active,
-  .dock-chip-move {
-    transition: none;
-  }
-  .compare-dock.is-pulsing {
-    transform: translateX(-50%);
-  }
-}
-.dock-count {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-primary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dock-chips {
-  min-width: 0;
-  overflow-x: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
-  padding-right: 16px;
-}
-@media (max-width: 768px) {
-  .compare-dock,
-  .compare-dock.is-pulsing {
-    left: 10px;
-    right: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    transform: none;
-    width: auto;
-    max-width: none;
-    padding: 10px 12px;
-    gap: 8px;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .dock-chips {
+  .catalog-refresh-bar__fill {
+    animation: none;
     width: 100%;
+    opacity: 0.45;
   }
-  .dock-actions {
-    width: 100%;
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-  .dock-actions > * {
-    flex: 1 1 auto;
-    justify-content: center;
-  }
-}
-.dock-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
-  background: var(--color-selected);
-  color: var(--color-text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.dock-chip > span:first-child {
-  max-width: min(160px, 52vw);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dock-chip:hover {
-  background: var(--color-primary-halo);
-}
-.dock-chip-x {
-  opacity: 0.75;
-}
-.dock-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.dock-clear {
-  border: 0;
-  background: none;
-  padding: 4px 8px;
-  color: var(--color-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-.dock-clear:hover {
-  color: var(--color-text);
-}
-.dock-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.dock-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-}
-.dock-primary:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
-@media (max-width: 1180px) {
-  .catalog-product-grid.is-compact,
-  .catalog-loading-grid.is-compact {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (max-width: 1020px) {
-  .catalog-product-grid,
-  .catalog-loading-grid,
-  .catalog-product-grid.is-compact,
-  .catalog-loading-grid.is-compact {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .density-switch {
-    display: none;
-  }
-}
-@media (max-width: 680px) {
-  .catalog-product-grid,
-  .catalog-loading-grid,
-  .catalog-product-grid.is-compact,
-  .catalog-loading-grid.is-compact {
-    grid-template-columns: 1fr;
-  }
-  .compare-dock {
-    width: auto;
-    border-radius: 16px;
-    left: 12px;
-    right: 12px;
-    transform: none;
-    max-width: none;
-    max-height: 40dvh;
-    overflow: auto;
-    justify-content: space-between;
-  }
-  .dock-chips { order: 2; width: 100%; }
-  .dock-chip, .dock-actions > * { min-height: 44px; }
-}
 </style>

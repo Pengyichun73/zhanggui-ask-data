@@ -1,14 +1,29 @@
 import type { Mode } from '../types'
+import type { SearchGroup } from './search-targets'
 import { PAGE_SIZE } from './pagination'
 import { RunEventDecoder, RunEventError } from './run-events'
 import { markAcknowledged } from './performance'
+import { accessSignal } from './access-context'
 
 export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number; catalog_context?: import('../features/catalog/copilot-contract').CatalogContext }
 export interface RunReference { run_id: string; status: string; attempt?: number; last_event_sequence?: number; scheduling?: { channel?: unknown; queue_wait_ms?: unknown } }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
 export interface RunSnapshot extends RunReference { session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
 export interface CapabilityInfo { id: string; mode: Mode; label: string; available: boolean }
+export interface SessionSummary {
+  session_id: string
+  title: string
+  version: number
+  mode: Mode
+  is_pinned: boolean
+  updated_at: string
+}
+export interface SessionPage { items: SessionSummary[]; total: number; next_cursor: string | null }
+export interface MessagePage { items: SessionDetail['messages']; next_cursor: string | null }
 export interface SessionDetail {
+  updated_at?: string
+  is_pinned?: boolean
+  next_cursor?: string | null
   session_id: string
   title?: string
   version: number
@@ -22,7 +37,7 @@ export interface SessionDetail {
 }
 
 export class PlatformApiError extends Error {
-  constructor(message: string, public readonly code: string, public readonly status: number) {
+  constructor(message: string, public readonly code: string, public readonly status: number, public readonly details?: unknown) {
     super(message)
     this.name = 'PlatformApiError'
   }
@@ -35,15 +50,18 @@ export class RequestNotSentError extends PlatformApiError {
   }
 }
 
-function rejectLoginResponse(response: Response): void {
+export function rejectLoginResponse(response: Response): void {
+  if (response.status === 401) window.dispatchEvent(new Event('zhanggui:login-required'))
   if (response.type === 'opaqueredirect' || response.redirected || [301, 302, 303, 307, 308].includes(response.status)
     || (response.ok && /text\/html/i.test(response.headers.get('Content-Type') ?? ''))) {
     void response.body?.cancel().catch(() => {})
+    window.dispatchEvent(new Event('zhanggui:login-required'))
     throw new PlatformApiError('登录状态已失效，请刷新页面重新登录。', 'AUTHENTICATION_REQUIRED', 401)
   }
 }
 
-async function responseError(response: Response): Promise<PlatformApiError> {
+export async function responseError(response: Response): Promise<PlatformApiError> {
+  let details: unknown
   let code = 'HTTP_ERROR'
   const fallback = response.status === 401 ? '登录状态需要重新验证，请刷新页面重新进入。'
     : response.status === 403 ? '当前请求未获授权，请核对登录状态与访问权限。'
@@ -57,6 +75,7 @@ async function responseError(response: Response): Promise<PlatformApiError> {
       const error = body.error
       if (error && typeof error === 'object') {
         if ('code' in error && typeof error.code === 'string' && error.code.trim()) code = error.code
+        if ('details' in error && error.details && typeof error.details === 'object') details = error.details
         if ('message' in error && typeof error.message === 'string' && error.message.trim()) message = error.message
       }
     }
@@ -64,13 +83,20 @@ async function responseError(response: Response): Promise<PlatformApiError> {
   if (response.status === 403 && code === 'PUBLIC_GATEWAY_REJECTED' && message === 'Human verification required') {
     return new RequestNotSentError('安全验证未通过，本次请求未发送至业务服务，请重新验证。', response.status)
   }
-  return new PlatformApiError(message, code, response.status)
+  if (response.status === 404) message = '记录不存在或当前账号不可访问。'
+  if (code === 'HTTP_ERROR') message = fallback
+  return new PlatformApiError(message, code, response.status, details)
+}
+
+function accessSignalWithTimeout(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(30_000)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
 }
 
 export class PlatformApi {
   constructor(private readonly baseUrl: string) {}
 
-  private async request<Result>(path: string, init: RequestInit = {}): Promise<Result> {
+  private async request<Result>(path: string, init: RequestInit = {}, empty = false): Promise<Result> {
     const headers = new Headers(init.headers)
     if (!headers.has('Content-Type') && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
     const method = (init.method ?? 'GET').toUpperCase()
@@ -79,8 +105,9 @@ export class PlatformApi {
     } catch (error) {
       throw new RequestNotSentError(error instanceof Error ? error.message : '请求在发送前已停止。')
     }
+    const scope = accessSignal(init.signal)
     const signal = method === 'GET' || method === 'HEAD'
-      ? AbortSignal.any([...(init.signal ? [init.signal] : []), AbortSignal.timeout(30_000)]) : init.signal
+      ? AbortSignal.any([scope, AbortSignal.timeout(30_000)]) : scope
     const started = performance.now()
     const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1${path}`, {
       ...init,
@@ -90,10 +117,16 @@ export class PlatformApi {
       redirect: 'manual',
       signal,
     })
+    signal.throwIfAborted()
     rejectLoginResponse(response)
-    if (response.status === 401) window.dispatchEvent(new Event('zhanggui:login-required'))
     if (!response.ok) throw await responseError(response)
+    if (empty) {
+      if (response.status !== 204) throw new PlatformApiError('未收到操作回执，请重新核对状态。', 'INVALID_RESPONSE', response.status)
+      return undefined as Result
+    }
     const value = await response.json() as Result
+    if (value == null) throw new PlatformApiError('响应内容不完整，请重新核对状态。', 'INVALID_RESPONSE', response.status)
+    signal.throwIfAborted()
     if (method === 'POST' && /\/(runs|inputs|actions)$/.test(path) && value && typeof value === 'object' && 'run_id' in value && typeof value.run_id === 'string') {
       markAcknowledged(value.run_id, started)
     }
@@ -158,6 +191,13 @@ export class PlatformApi {
   getCatalogDocuments(id: string, signal?: AbortSignal) { return this.request<unknown>(`/catalog/skus/${encodeURIComponent(id)}/documents`, { signal }) }
   getCatalogAccess(signal?: AbortSignal) { return this.request<unknown>('/catalog/access', { signal }) }
   getCatalogEvidenceAudit(signal?: AbortSignal) { return this.request<unknown>('/catalog/admin/evidence-audit', { signal }) }
+  searchWorkspace(q: string, group?: SearchGroup, signal?: AbortSignal) {
+    const term = Array.from(q.trim()).slice(0, 80).join('')
+    if (!term) return Promise.resolve(null)
+    const query = new URLSearchParams({ q: term, limit: '5' })
+    if (group) query.set('group', group)
+    return this.request<unknown>('/workspace/search?' + query, { signal })
+  }
   getRunSuggestions(runId: string, signal?: AbortSignal) {
     return this.request<{ run_id: string; status: string; ghost_prompt: string | null; follow_ups: string[]; model_name?: string | null; latency_ms?: number | null }>(
       `/runs/${encodeURIComponent(runId)}/suggestions`,
@@ -275,8 +315,32 @@ export class PlatformApi {
       method: 'POST', body: '{}', signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]),
     })
   }
-  createSession(mode?: Mode, signal?: AbortSignal) { return this.request<{ session_id: string; version: number }>('/sessions', { method: 'POST', body: JSON.stringify(mode ? { mode } : {}), signal }) }
+  async createSession(mode?: Mode, signal?: AbortSignal) {
+    const value = await this.request<{ session_id: string; version: number }>('/sessions', {
+      method: 'POST', body: JSON.stringify(mode ? { mode } : {}), signal: accessSignalWithTimeout(signal),
+    })
+    if (typeof value.session_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.session_id)
+      || !Number.isSafeInteger(value.version) || value.version < 1) {
+      throw new PlatformApiError('未收到完整会话回执，请从历史核对。', 'INVALID_RESPONSE', 200)
+    }
+    return value
+  }
   getSession(sessionId: string, signal?: AbortSignal) { return this.request<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`, { signal }) }
+  listSessions(query: URLSearchParams, signal?: AbortSignal) {
+    return this.request<SessionPage>('/sessions?' + query, { signal })
+  }
+  listSessionMessages(id: string, query: URLSearchParams, signal?: AbortSignal) {
+    return this.request<MessagePage>('/sessions/' + encodeURIComponent(id) + '/messages?' + query, { signal })
+  }
+  updateSession(id: string, change: { title: string } | { is_pinned: boolean }, version: number, signal?: AbortSignal) {
+    return this.request<SessionSummary>('/sessions/' + encodeURIComponent(id), {
+      method: 'PATCH', body: JSON.stringify({ ...change, expected_version: version }), signal: accessSignalWithTimeout(signal),
+    })
+  }
+  deleteSession(id: string, version: number, signal?: AbortSignal) {
+    return this.request<void>('/sessions/' + encodeURIComponent(id) + '?expected_version=' + version,
+      { method: 'DELETE', signal: accessSignalWithTimeout(signal) }, true)
+  }
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }
   cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) }) }
   getRun(runId: string, signal?: AbortSignal) { return this.request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { signal }) }
@@ -289,11 +353,12 @@ export class PlatformApi {
   submitInput(sessionId: string, interactionId: string, version: number, text: string, idempotencyKey: string, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/inputs`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId, interaction_version: version, text, idempotency_key: idempotencyKey }), signal }) }
 
   async readEvents(runId: string, lastSequence: number, receive: (event: StreamEvent) => void, signal?: AbortSignal) {
+    signal = accessSignal(signal)
     const started = performance.now()
     const decoder = new RunEventDecoder(runId, lastSequence, receive)
     const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}/api/v1/runs/${encodeURIComponent(runId)}/events`, { headers: { Accept: 'text/event-stream', 'Last-Event-ID': String(lastSequence) }, credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal })
+    signal.throwIfAborted()
     rejectLoginResponse(response)
-    if (response.status === 401) window.dispatchEvent(new Event('zhanggui:login-required'))
     if (!response.ok) throw await responseError(response)
     if (!response.body) throw new PlatformApiError('事件响应没有可读取的内容。', 'EMPTY_EVENT_STREAM', response.status)
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {

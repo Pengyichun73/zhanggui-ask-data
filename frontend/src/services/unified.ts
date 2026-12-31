@@ -88,7 +88,11 @@ export class UnifiedClient {
   async restore(caseId: string, options: ReferenceOptions = {}, savedLocalId?: string) {
     const current = readServiceCase(await this.api.getCase(caseId, options.signal), caseId)
     const session = await this.api.getSession(current.session_id, options.signal)
+    options.signal?.throwIfAborted()
+    if (session.session_id !== current.session_id || session.mode !== 'auto' || session.catalog_thread
+      || session.case_id !== current.case_id) throw new Error('无法核对原客服会话。')
     const snapshot = session.latest_run ? await this.api.getRun(session.latest_run.run_id, options.signal) : null
+    options.signal?.throwIfAborted()
     const localId = savedLocalId ?? 'case-' + current.case_id
     this.sessions.set(localId, { sessionId: current.session_id, caseId: current.case_id, createKey: crypto.randomUUID() })
     options.onReference?.(session.session_id, snapshot?.run_id, current.case_id)
@@ -96,7 +100,9 @@ export class UnifiedClient {
   }
 
   bind(localId: string, sessionId: string, caseId?: string): void {
-    this.sessions.set(localId, { sessionId, caseId, createKey: crypto.randomUUID() })
+    const previous = this.sessions.get(localId)
+    const createKey = previous?.sessionId === sessionId ? previous.createKey : crypto.randomUUID()
+    this.sessions.set(localId, { sessionId, caseId, createKey })
   }
 
   unbind(localId: string): void { this.sessions.delete(localId) }
@@ -106,6 +112,7 @@ export class UnifiedClient {
     let binding = this.sessions.get(localId)
     if (!binding) {
       const session = await this.api.createSession('auto')
+      options.signal?.throwIfAborted()
       binding = { sessionId: session.session_id, createKey: crypto.randomUUID() }
       this.sessions.set(localId, binding)
       options.onReference?.(binding.sessionId)

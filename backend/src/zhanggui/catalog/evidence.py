@@ -22,7 +22,7 @@ from zhanggui.knowledge.figures import read_asset
 from zhanggui.knowledge.ingestion.models import KnowledgeFigureAsset
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 from zhanggui.knowledge.originals import ORIGINAL_HEADERS, open_original
-from zhanggui.storage.models import PlatformRun
+from zhanggui.storage.models import PlatformRun, visible_run
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ async def _owner_has_doc_citation(session: AsyncSession, owner_id: str, document
         await session.scalars(
             select(PlatformRun)
             .where(
-                PlatformRun.owner_id == owner_id,
+                visible_run(owner_id),
                 PlatformRun.status == "completed",
                 PlatformRun.capability_id.in_(("knowledge.query", "orchestration.auto")),
             )

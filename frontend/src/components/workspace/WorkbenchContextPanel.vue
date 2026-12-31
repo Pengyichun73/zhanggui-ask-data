@@ -9,6 +9,7 @@ import { externalMcpApi, useExternalMcp, type ExternalMcpServerItem } from '../.
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
 import { createSession, currentServiceContext, modeLabels, navigate, prepare, session, state } from '../../platform'
+import { loginCheck } from '../../services/auth'
 import OriginalAccess from '../OriginalAccess.vue'
 import VisualEvidenceViewer from './VisualEvidenceViewer.vue'
 import Icon from '../Icon.vue'
@@ -68,6 +69,18 @@ watch(
 )
 
 const activeCitation = computed(() => props.selectedCitation ?? props.sessionCitations[0] ?? null)
+const activeCitationIndex = computed(() => {
+  if (!activeCitation.value) return -1
+  const currentKey = citationKey(activeCitation.value)
+  return props.sessionCitations.findIndex(item => citationKey(item) === currentKey)
+})
+function stepSessionCitation(delta: -1 | 1) {
+  const total = props.sessionCitations.length
+  if (total <= 1) return
+  const base = activeCitationIndex.value >= 0 ? activeCitationIndex.value : 0
+  const target = props.sessionCitations[(base + delta + total) % total]
+  if (target) handleSelectCitation(target)
+}
 const recentRuns = computed(() => state.runs.slice(0, 6))
 
 const filteredDocs = computed(() => {
@@ -102,6 +115,8 @@ function carryToWorkspace(mode: 'knowledge' | 'service', question: string) {
 
 async function refreshDocs() {
   controller?.abort()
+  documents.value = []
+  canManageKnowledge.value = false
   const currentRequest = ++requestId
   controller = new AbortController()
   const signal = controller.signal
@@ -109,13 +124,16 @@ async function refreshDocs() {
   docsError.value = ''
   try {
     const api = new PlatformApi(resolveBaseUrl())
-    const [page, access] = await Promise.all([
-      knowledgeClient.listDocuments({ status: 'published', limit: 12, offset: 0 }, signal),
-      api.knowledgeAccess(signal),
-    ])
+    const access = await api.knowledgeAccess(signal)
+    if (signal.aborted || currentRequest !== requestId) return
+    if (!access.can_manage) {
+      docsError.value = '个人资料库暂未开放，请从有权访问的会话引用查看资料。'
+      return
+    }
+    const page = await knowledgeClient.listDocuments({ status: 'published', limit: 12, offset: 0 }, signal)
     if (signal.aborted || currentRequest !== requestId) return
     documents.value = page.items
-    canManageKnowledge.value = access.can_manage === true || access.can_recover === true
+    canManageKnowledge.value = access.can_manage === true
   } catch (reason) {
     if (!signal.aborted && currentRequest === requestId) {
       docsError.value = reason instanceof Error ? reason.message : '知识资料暂不可读。'
@@ -166,6 +184,13 @@ function insertToolCall(toolName: string, serverName: string) {
   fillCurrentDraft(`请调用外接工具 ${toolName}（服务：${serverName}）协助查询：`)
 }
 
+watch(() => loginCheck.refreshing, checking => {
+  if (checking) {
+    controller?.abort()
+    documents.value = []
+    canManageKnowledge.value = false
+  } else void refreshDocs()
+})
 onMounted(() => {
   void refreshDocs()
   void mcp.refreshAll()
@@ -298,6 +323,11 @@ onBeforeUnmount(() => {
         <div v-if="sessionCitations.length > 1" class="sub-list-section">
           <div class="sub-list-head">
             <span>本会话全部引用（{{ sessionCitations.length }}）</span>
+            <div class="citation-step-btns">
+              <button type="button" class="step-mini-btn" aria-label="上一条引用" @click="stepSessionCitation(-1)">‹</button>
+              <span class="mono step-mini-index">{{ activeCitationIndex >= 0 ? activeCitationIndex + 1 : 1 }}/{{ sessionCitations.length }}</span>
+              <button type="button" class="step-mini-btn" aria-label="下一条引用" @click="stepSessionCitation(1)">›</button>
+            </div>
           </div>
           <button
             v-for="(item, idx) in sessionCitations"
@@ -337,7 +367,10 @@ onBeforeUnmount(() => {
       <template v-else>
         <article v-for="document in filteredDocs" :key="document.id" class="inspector-card">
           <div class="inspector-card-top">
-            <a :href="`#/knowledge/documents/${encodeURIComponent(document.id)}`" class="doc-link">
+            <a
+              :href="`#/knowledge/documents/${encodeURIComponent(document.id)}`"
+              class="doc-link"
+            >
               <Icon name="file-text" :size="14" />
               <span>{{ document.title }}</span>
             </a>
@@ -1024,7 +1057,35 @@ onBeforeUnmount(() => {
 }
 .seg-user { background: var(--color-primary); display: block; height: 100%; }
 .seg-ai { background: var(--color-link); display: block; height: 100%; }
-.seg-draft { background: #f59e0b; display: block; height: 100%; }
+.seg-draft { background: var(--color-warning); display: block; height: 100%; }
+.citation-step-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.step-mini-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.step-mini-btn:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
+}
+.step-mini-index {
+  font-size: 10.5px;
+  color: var(--color-secondary);
+  padding: 0 2px;
+}
 .token-legend {
   display: flex;
   flex-wrap: wrap;

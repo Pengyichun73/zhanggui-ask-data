@@ -9,16 +9,19 @@ const props = defineProps<{
   side?: 'left' | 'right'
   busy?: boolean
   wide?: boolean
-  size?: 'default' | 'preview' | 'wide'
+  size?: 'default' | 'preview' | 'wide' | 'checkout'
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; closed: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const panel = computed(() => props.side ? drawerMotion(props.side) : modalPanelMotion)
 watchPostEffect(() => {
   if (props.open && !dialog.value?.open) dialog.value?.showModal()
 })
 function finishExit() {
-  if (!props.open) dialog.value?.close()
+  if (!props.open && dialog.value?.open) {
+    dialog.value.close()
+    emit('closed')
+  }
 }
 onBeforeUnmount(() => dialog.value?.close())
 function dismiss() {
@@ -27,11 +30,11 @@ function dismiss() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="motion-window" :class="{ wide: wide || size === 'wide', preview: size === 'preview' }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss">
+  <dialog ref="dialog" class="motion-window" :class="{ wide: wide || size === 'wide', preview: size === 'preview', checkout: size === 'checkout' }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss">
     <div class="motion-stage" :inert="!open">
       <AnimatePresence @exit-complete="finishExit">
         <m.div v-if="open" key="scrim" class="motion-scrim" :class="side" v-bind="modalBackdropMotion" @click.self="dismiss">
-          <m.div class="motion-content" v-bind="panel">
+          <m.div class="motion-content" :class="{ 'is-wide': wide || size === 'wide', 'is-preview': size === 'preview', 'is-checkout': size === 'checkout' }" v-bind="panel">
             <div class="motion-sheet-handle" aria-hidden="true"></div>
             <slot />
           </m.div>
@@ -56,8 +59,10 @@ function dismiss() {
 .motion-window:not([open]) { display: none; }
 .motion-window::backdrop { background: transparent; }
 .motion-stage { height: 100%; overflow: clip; }
-.wide .motion-content { width: min(96vw, 1360px); }
-.preview .motion-content {
+/* 尺寸只作用于本层，快览内的结算或确认弹窗按各自尺寸显示。 */
+.motion-content.is-wide { width: min(96vw, 1360px); }
+.motion-content.is-checkout { width: min(100%, 860px); }
+.motion-content.is-preview {
   width: min(92vw, 940px);
   height: min(86dvh, 680px);
   max-height: min(86dvh, 680px);
@@ -95,7 +100,7 @@ function dismiss() {
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-floating), var(--rim-light);
 }
-:is(.left, .right) .motion-content {
+:is(.left, .right) > .motion-content {
   width: min(100%, 560px);
   border-radius: 0;
   box-shadow: var(--shadow-drawer);
@@ -104,7 +109,7 @@ function dismiss() {
   display: none;
 }
 @media (max-width: 900px) {
-  .preview .motion-content {
+  .motion-content.is-preview {
     width: min(94vw, 680px);
     height: auto;
     max-height: 88dvh;
@@ -119,9 +124,10 @@ function dismiss() {
     overscroll-behavior: contain;
   }
   .motion-content,
-  .wide .motion-content,
-  .preview .motion-content,
-  :is(.left, .right) .motion-content {
+  .motion-content.is-wide,
+  .motion-content.is-checkout,
+  .motion-content.is-preview,
+  :is(.left, .right) > .motion-content {
     width: 100%;
     max-width: 100%;
     height: auto;

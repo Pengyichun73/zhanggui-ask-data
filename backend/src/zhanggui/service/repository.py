@@ -12,6 +12,9 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from zhanggui.commerce.provenance import real_order_pairs
+from zhanggui.core.errors import PlatformError
+
 
 @dataclass(frozen=True, slots=True)
 class OrderSummary:
@@ -48,8 +51,13 @@ class LogisticsInfo:
 
 
 class CustomerRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, platform_sessions: Any) -> None:
         self._session = session
+        self._platform = platform_sessions
+
+    async def _recheck(self, user_id, pairs, order_id=None):
+        if pairs != await real_order_pairs(self._platform, [user_id], order_id):
+            raise PlatformError("CUSTOMER_SCOPE_CHANGED", "订单来源已变化，请重新查询。", 409)
 
     async def list_orders(
         self,
@@ -62,11 +70,15 @@ class CustomerRepository:
         limit: int = 10,
         sku_ids: tuple[str, ...] | None = None,
     ) -> list[OrderSummary]:
-        status_clause = "AND COALESCE(s.status_code, 0) >= :min_status_code"
+        pairs = await real_order_pairs(self._platform, [user_id])
+        if not pairs:
+            return []
+        status_clause = "AND COALESCE(s.status_code, 0) >= :min_status_code AND BINARY o.order_id IN :verified"
         params: dict[str, Any] = {
             "user_id": user_id,
             "min_status_code": min_status_code,
             "limit": limit,
+            "verified": [order for _, order in pairs],
         }
         if max_status_code is not None:
             status_clause += " AND COALESCE(s.status_code, 0) <= :max_status_code"
@@ -95,7 +107,7 @@ class CustomerRepository:
                 FROM order_info o
                 LEFT JOIN order_status s ON s.order_status = o.order_status
                 LEFT JOIN order_detail d ON d.order_id = o.order_id
-                WHERE o.user_id = :user_id
+                WHERE BINARY o.user_id = :user_id
                   {status_clause}
                   AND o.order_status <> '已取消'
                 GROUP BY o.order_id, o.create_time, o.delivered_time, o.order_status, s.status_code
@@ -103,9 +115,11 @@ class CustomerRepository:
                 LIMIT :limit
                 """
             )
+        statement = statement.bindparams(bindparam("verified", expanding=True))
         if sku_ids is not None:
             statement = statement.bindparams(bindparam('sku_ids', expanding=True))
         rows = await self._session.execute(statement, params)
+        await self._recheck(user_id, pairs)
         return [
             OrderSummary(
                 order_id=row["order_id"],
@@ -120,6 +134,9 @@ class CustomerRepository:
         ]
 
     async def get_order(self, user_id: str, order_id: str) -> OrderDetail | None:
+        pairs = await real_order_pairs(self._platform, [user_id], order_id) if order_id else ()
+        if not pairs:
+            return None
         row = (
             await self._session.execute(
                 text(
@@ -130,7 +147,7 @@ class CustomerRepository:
                     FROM order_info o
                     LEFT JOIN order_status s ON s.order_status = o.order_status
                     LEFT JOIN receive_info r ON r.receive_id = o.receive_id
-                    WHERE o.order_id = :order_id AND o.user_id = :user_id
+                    WHERE BINARY o.order_id = :order_id AND BINARY o.user_id = :user_id
                     """
                 ),
                 {"order_id": order_id, "user_id": user_id},
@@ -148,6 +165,7 @@ class CustomerRepository:
             ),
             {"order_id": order_id},
         )
+        await self._recheck(user_id, pairs, order_id)
         return OrderDetail(
             order_id=row["order_id"],
             order_status=row["order_status"],
@@ -170,6 +188,9 @@ class CustomerRepository:
         )
 
     async def get_logistics(self, user_id: str, order_id: str) -> list[LogisticsInfo]:
+        pairs = await real_order_pairs(self._platform, [user_id], order_id) if order_id else ()
+        if not pairs:
+            return []
         rows = await self._session.execute(
             text(
                 """
@@ -178,12 +199,13 @@ class CustomerRepository:
                 FROM order_info o
                 JOIN order_logistics ol ON ol.order_id = o.order_id
                 JOIN logistics l ON l.logistics_id = ol.logistics_id
-                WHERE o.order_id = :order_id AND o.user_id = :user_id
+                WHERE BINARY o.order_id = :order_id AND BINARY o.user_id = :user_id
                 ORDER BY l.create_time
                 """
             ),
             {"order_id": order_id, "user_id": user_id},
         )
+        await self._recheck(user_id, pairs, order_id)
         return [
             LogisticsInfo(
                 order_id=row["order_id"],

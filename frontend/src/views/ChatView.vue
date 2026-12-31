@@ -5,8 +5,11 @@ import { motionSprings, prefersReducedMotion } from '../services/motion'
 import type { Citation, Message, Run } from '../types'
 import {
   activeRun,
+  earlierMessages,
+  messageCursors,
   askSideQuestion,
   business,
+  copy,
   modeLabels,
   navigate,
   pendingInput,
@@ -26,6 +29,15 @@ import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue
 import OrchestrationBeamCard from '../components/workspace/OrchestrationBeamCard.vue'
 import AnimatedGraphic from '../components/ui/AnimatedGraphic.vue'
 import { runActivityLabel } from '../services/run-events'
+import {
+  isPromptPinned,
+  loadWorkspaceHub,
+  removeRecentEntity,
+  togglePinPromptTemplate,
+  unpinPromptTemplate,
+  workspaceHub,
+} from '../services/workspace-hub'
+import { catalogEnabled } from '../features/catalog/features'
 
 const props = defineProps<{
   analytics?: boolean
@@ -54,6 +66,43 @@ function citationRunId(message: Message) {
 const currentOutputView = computed(() => props.outputView ?? 'structured')
 
 const scrollRegion = ref<HTMLElement>()
+const loadingEarlier = ref(false)
+const earlierError = ref('')
+let earlierRead: AbortController | undefined
+function stopEarlier() {
+  earlierRead?.abort()
+  earlierRead = undefined
+  loadingEarlier.value = false
+  earlierError.value = ''
+}
+watch(() => session.value.id, stopEarlier)
+onBeforeUnmount(stopEarlier)
+async function loadEarlier() {
+  const region = scrollRegion.value
+  if (!region || loadingEarlier.value) return
+  const request = earlierRead = new AbortController()
+  loadingEarlier.value = true
+  earlierError.value = ''
+  pauseFollow()
+  const top = region.getBoundingClientRect().top
+  const anchor = Array.from(region.querySelectorAll<HTMLElement>('.message-row'))
+    .find(row => row.getBoundingClientRect().bottom > top)
+  const anchorTop = anchor?.getBoundingClientRect().top
+  const offset = region.scrollHeight - region.scrollTop
+  try {
+    await earlierMessages(request.signal)
+    await nextTick()
+    if (!request.signal.aborted) {
+      region.scrollTop = anchor?.isConnected && anchorTop !== undefined
+        ? region.scrollTop + anchor.getBoundingClientRect().top - anchorTop : region.scrollHeight - offset
+      lastScrollTop = region.scrollTop
+    }
+  } catch {
+    if (!request.signal.aborted) earlierError.value = '暂时无法读取更早的消息，请重试。'
+  } finally {
+    if (request === earlierRead) loadingEarlier.value = false
+  }
+}
 const scrollContent = ref<HTMLElement>()
 const following = ref(true)
 let resizeObserver: ResizeObserver | undefined
@@ -107,6 +156,7 @@ function followContent() {
 }
 
 onMounted(() => {
+  loadWorkspaceHub(true)
   resizeObserver = new ResizeObserver(followContent)
   if (scrollContent.value) resizeObserver.observe(scrollContent.value)
   if (scrollRegion.value) resizeObserver.observe(scrollRegion.value)
@@ -115,6 +165,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   cancelAnimationFrame(scrollFrame)
+  if (copiedMessageTimer) window.clearTimeout(copiedMessageTimer)
 })
 
 const landing = computed(() => !session.value.messages.length)
@@ -204,6 +255,67 @@ const adminFeatures: typeof userFeatures = [
   },
 ]
 const features = computed(() => (isAdminUser.value ? adminFeatures : userFeatures))
+const recentHubItems = computed(() =>
+  workspaceHub.recent.filter(item => item.kind !== 'page' && (item.kind !== 'sku' || catalogEnabled)).slice(0, 6),
+)
+const hasHubContent = computed(() => workspaceHub.pinned.length > 0 || recentHubItems.value.length > 0)
+
+const copiedMessageId = ref('')
+let copiedMessageTimer: number | undefined
+
+function messageMarkdown(message: Message): string {
+  return message.blocks
+    .map(block => {
+      if (block.type === 'text') return block.text
+      if (block.type === 'sql') return `\`\`\`sql\n${block.sql}\n\`\`\``
+      return ''
+    })
+    .filter(Boolean)
+    .join('\n\n')
+    .trim()
+}
+
+function messageCitations(message: Message): Citation[] {
+  return message.blocks.flatMap(block => (block.type === 'citation' ? [block.citation] : []))
+}
+
+function precedingUserPrompt(messageId: string): string {
+  const list = session.value.messages
+  const index = list.findIndex(item => item.id === messageId)
+  for (let cursor = index - 1; cursor >= 0; cursor--) {
+    const item = list[cursor]
+    if (item?.role !== 'user') continue
+    const text = item.blocks
+      .map(block => (block.type === 'text' ? block.text : ''))
+      .join('\n')
+      .trim()
+    if (text) return text
+  }
+  return ''
+}
+
+async function copyMessageMarkdown(message: Message) {
+  const content = messageMarkdown(message)
+  if (!content) return
+  await copy(content)
+  copiedMessageId.value = message.id
+  if (copiedMessageTimer) window.clearTimeout(copiedMessageTimer)
+  copiedMessageTimer = window.setTimeout(() => {
+    if (copiedMessageId.value === message.id) copiedMessageId.value = ''
+  }, 1800)
+}
+
+function inspectMessageCitations(message: Message) {
+  const list = messageCitations(message)
+  const first = list[0]
+  if (!first) return
+  emit('citation', { ...first, originRunId: citationRunId(message) ?? undefined }, messageRun(message), message)
+}
+
+function reaskFromMessage(message: Message) {
+  const prompt = precedingUserPrompt(message.id)
+  if (prompt) choose(prompt)
+}
 
 function choose(question: string) {
   prepare('auto', question)
@@ -253,6 +365,17 @@ watch(
   },
 )
 watch(
+  () => session.value.messages.length,
+  (nextLength, prevLength) => {
+    if (!loadingEarlier.value && nextLength > prevLength) {
+      const latest = session.value.messages[nextLength - 1]
+      if (latest?.role === 'user') {
+        void nextTick(() => scrollToBottom(true))
+      }
+    }
+  },
+)
+watch(
   () => props.analytics,
   value => {
     if (value && !activeRun.value && !pendingInput.value) session.value.mode = 'analytics'
@@ -265,6 +388,10 @@ watch(
   <section :class="['chat-column', { 'is-landing': landing, 'is-compact': currentOutputView === 'compact' }]">
     <div ref="scrollRegion" class="chat-scroll" role="region" aria-label="会话消息" tabindex="0" @scroll.passive="trackScroll" @wheel.passive="onWheel">
       <div ref="scrollContent" class="chat-inner">
+        <button v-if="messageCursors[session.id]" class="button secondary" :disabled="loadingEarlier" @click="loadEarlier">
+          {{ loadingEarlier ? '正在读取…' : '加载更早的消息' }}
+        </button>
+        <p v-if="earlierError" role="alert">{{ earlierError }}</p>
         <a v-if="supportSku" class="detail-back" :href="`#/catalog/sku/${encodeURIComponent(supportSku)}`">
           <Icon name="arrow-left" :size="14" />
           <span>返回此型号的资料与支持</span>
@@ -287,6 +414,53 @@ watch(
 
           <OrchestrationBeamCard @choose="choose" />
 
+          <section v-if="hasHubContent" class="workspace-hub" aria-label="工作台快捷工作区">
+            <div v-if="workspaceHub.pinned.length" class="hub-group">
+              <div class="hub-group-head">
+                <span class="hub-label">置顶常用模板</span>
+                <span class="hub-count mono">{{ workspaceHub.pinned.length }}</span>
+              </div>
+              <div class="hub-chip-list">
+                <div v-for="pin in workspaceHub.pinned" :key="pin.id" class="hub-chip">
+                  <button type="button" class="hub-chip-main" @click="choose(pin.prompt)">
+                    <span class="hub-chip-tag">{{ pin.label }}</span>
+                    <span class="hub-chip-text">{{ pin.prompt }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="hub-chip-remove"
+                    :aria-label="`取消置顶：${pin.label}`"
+                    @click="unpinPromptTemplate(pin.id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-if="recentHubItems.length" class="hub-group">
+              <div class="hub-group-head">
+                <span class="hub-label">最近访问</span>
+                <span class="hub-count mono">{{ recentHubItems.length }}</span>
+              </div>
+              <div class="hub-chip-list">
+                <div v-for="item in recentHubItems" :key="`${item.kind}:${item.id}`" class="hub-chip">
+                  <a class="hub-chip-main" :href="`#${item.path}`">
+                    <span class="hub-chip-tag">{{ item.kind === 'sku' ? 'SKU' : '文档' }}</span>
+                    <span class="hub-chip-text">{{ item.label }}</span>
+                  </a>
+                  <button
+                    type="button"
+                    class="hub-chip-remove"
+                    :aria-label="`移除最近访问：${item.label}`"
+                    @click="removeRecentEntity(item.kind, item.id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <div class="feature-grid">
             <button
               v-for="feature in features"
@@ -299,6 +473,19 @@ watch(
               <div class="feature-top">
                 <span class="feature-icon"><Icon :name="feature.icon" :size="16" /></span>
                 <span :class="['badge', feature.badgeClass]">{{ feature.tag }}</span>
+                <span
+                  role="button"
+                  tabindex="0"
+                  class="feature-pin-btn"
+                  :class="{ 'is-pinned': isPromptPinned(feature.question) }"
+                  :aria-label="isPromptPinned(feature.question) ? '取消置顶此模板' : '置顶此模板到快捷工作区'"
+                  :title="isPromptPinned(feature.question) ? '已置顶' : '置顶到快捷工作区'"
+                  @click.stop="togglePinPromptTemplate(feature.title, feature.question)"
+                  @keydown.enter.prevent.stop="togglePinPromptTemplate(feature.title, feature.question)"
+                  @keydown.space.prevent.stop="togglePinPromptTemplate(feature.title, feature.question)"
+                >
+                  {{ isPromptPinned(feature.question) ? '★' : '☆' }}
+                </span>
               </div>
               <strong>{{ feature.title }}</strong>
               <p>{{ feature.description }}</p>
@@ -391,6 +578,38 @@ watch(
                       @citation="emit('citation', $event, messageRun(message), message)"
                       @preview="emit('preview', $event)"
                     />
+                  </div>
+                  <div
+                    v-if="message.blocks.length && messageRun(message)?.status !== 'running'"
+                    class="msg-action-bar"
+                    aria-label="回复快捷操作"
+                  >
+                    <button
+                      v-if="messageMarkdown(message)"
+                      type="button"
+                      class="msg-act-btn"
+                      :class="{ 'is-done': copiedMessageId === message.id }"
+                      @click="copyMessageMarkdown(message)"
+                    >
+                      <span>{{ copiedMessageId === message.id ? '已复制 ✓' : '复制 Markdown' }}</span>
+                    </button>
+                    <button
+                      v-if="messageCitations(message).length"
+                      type="button"
+                      class="msg-act-btn"
+                      @click="inspectMessageCitations(message)"
+                    >
+                      <Icon name="book-open" :size="12" />
+                      <span class="tabular">巡检引用 ({{ messageCitations(message).length }})</span>
+                    </button>
+                    <button
+                      v-if="precedingUserPrompt(message.id)"
+                      type="button"
+                      class="msg-act-btn"
+                      @click="reaskFromMessage(message)"
+                    >
+                      <span>再次提问</span>
+                    </button>
                   </div>
                   <p
                     v-if="
@@ -628,6 +847,117 @@ watch(
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+.workspace-hub {
+  padding: 14px 16px;
+  border-radius: var(--radius-panel, 12px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  display: grid;
+  gap: 12px;
+}
+.hub-group {
+  display: grid;
+  gap: 7px;
+}
+.hub-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hub-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.hub-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  color: var(--color-secondary);
+  font-size: 10.5px;
+}
+.hub-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hub-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+  overflow: hidden;
+  transition: border-color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro);
+}
+.hub-chip:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+}
+.hub-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 300px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hub-chip-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-primary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.hub-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hub-chip-remove {
+  width: 24px;
+  align-self: stretch;
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.hub-chip-remove:hover {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+.feature-pin-btn {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro);
+}
+.feature-pin-btn:hover,
+.feature-pin-btn.is-pinned {
+  color: var(--color-primary);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+}
 .feature-card {
   text-align: left;
   padding: 18px 20px;
@@ -660,8 +990,47 @@ watch(
 .message-row :deep(.copy-answer.is-copied) {
   opacity: 1;
 }
+.msg-action-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: -2px;
+  opacity: 0.28;
+  transition: opacity var(--duration-micro) var(--ease-micro);
+}
+.message-row:hover .msg-action-bar,
+.message-row:focus-within .msg-action-bar {
+  opacity: 1;
+}
+.msg-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro);
+}
+.msg-act-btn:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
+}
+.msg-act-btn.is-done {
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
 @media (hover: none) {
-  .message-row :deep(.copy-answer) {
+  .message-row :deep(.copy-answer),
+  .msg-action-bar {
     opacity: 1;
   }
 }

@@ -1,4 +1,5 @@
 import { scopedStorageKey } from './storage-scope'
+import { onAccessInvalidated } from './access-context'
 import type { Mode } from '../types'
 
 export interface SessionReference {
@@ -15,6 +16,7 @@ export interface ReferenceOptions {
 }
 
 const storageKey = 'zhanggui.session-references.v1'
+onAccessInvalidated(() => { references = undefined })
 const identifier = /^[A-Za-z0-9_-]{1,128}$/
 let references: SessionReference[] | undefined
 
@@ -51,19 +53,18 @@ export function listSessionReferences(localId?: string): SessionReference[] {
         }
       }
     } catch {}
-    try {
-      const legacyPrefix = 'zhanggui.service.session:'
-      for (let index = 0; index < sessionStorage.length; index++) {
-        const key = sessionStorage.key(index)
-        if (!key?.startsWith(legacyPrefix)) continue
-        const item = parseReference({ localId: key.slice(legacyPrefix.length), mode: 'service', sessionId: sessionStorage.getItem(key) })
-        if (item && !references.some(prior => prior.localId === item.localId && prior.mode === item.mode)) references.push(item)
-      }
-      references = references.slice(-100)
-    } catch {}
-    persist()
   }
   return references.filter(item => !localId || item.localId === localId).map(item => ({ ...item }))
+}
+
+// 旧 sessionStorage 没有账号信息，仅按用户打开的旧链接临时核对，不能混入已确认映射。
+export function legacyCandidates(localId: string) {
+  const result = listSessionReferences(localId)
+  try {
+    const item = parseReference({ localId, mode: 'service', sessionId: sessionStorage.getItem('zhanggui.service.session:' + localId) })
+    if (item && !result.some(value => value.sessionId === item.sessionId)) result.push(item)
+  } catch {}
+  return result
 }
 
 export function saveSessionReference(value: SessionReference): void {

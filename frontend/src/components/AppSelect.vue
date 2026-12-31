@@ -31,9 +31,12 @@ function positionMenu() {
   if (!anchor) return
   const gap = 6
   const width = Math.min(Math.max(anchor.width, 148), Math.max(0, window.innerWidth - 24))
-  const maxHeight = Math.min(280, window.innerHeight - 24)
-  const below = window.innerHeight - anchor.bottom - 12
-  const above = anchor.top - 12
+  const viewport = window.visualViewport
+  const top = viewport?.offsetTop ?? 0
+  const heightAvailable = viewport?.height ?? window.innerHeight
+  const maxHeight = Math.min(280, heightAvailable - 24)
+  const below = top + heightAvailable - anchor.bottom - 12
+  const above = anchor.top - top - 12
   const upward = below < Math.min(180, menu.value?.scrollHeight ?? 180) && above > below
   openingUpward.value = upward
   const height = Math.min(maxHeight, upward ? above : below)
@@ -54,6 +57,7 @@ function closeMenu(returnFocus = false) {
   releaseOverlay(overlay)
   document.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('resize', reposition)
+  window.visualViewport?.removeEventListener('resize', reposition)
   window.removeEventListener('scroll', reposition, true)
   if (returnFocus) button.value?.focus()
 }
@@ -69,6 +73,7 @@ function openMenu() {
     menu.value?.querySelector<HTMLElement>(`#${CSS.escape(`${menuId}-option-${active.value}`)}`)?.scrollIntoView({ block: 'nearest' })
     document.addEventListener('pointerdown', outside, true)
     window.addEventListener('resize', reposition)
+    window.visualViewport?.addEventListener('resize', reposition)
     window.addEventListener('scroll', reposition, true)
   })
 }
@@ -92,7 +97,7 @@ function keydown(event: KeyboardEvent) {
   else if (event.key === 'Home' && open.value) { event.preventDefault(); active.value = enabled.value[0] ?? -1 }
   else if (event.key === 'End' && open.value) { event.preventDefault(); active.value = enabled.value.at(-1) ?? -1 }
   else if ((event.key === 'Enter' || event.key === ' ') && open.value) { event.preventDefault(); const option = props.options[active.value]; if (option) choose(option) }
-  else if (event.key === 'Escape') { event.preventDefault(); closeMenu(true) }
+  else if (event.key === 'Escape' && open.value) { event.preventDefault(); event.stopPropagation(); closeMenu(true) }
 }
 watch(() => active.value, value => {
   if (!open.value || value < 0) return

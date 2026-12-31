@@ -424,8 +424,7 @@
 }
 
 /* Busy & disabled guardrails */
-:is(button, a)[aria-busy='true'],
-[aria-busy='true'] :is(button, a) {
+:is(button, a)[aria-busy='true'] {
   cursor: wait;
   transform: none;
 }
@@ -452,31 +451,7 @@
   .tool-btn,
   .btn-pager,
   .submit-btn
-):is(:disabled, [aria-disabled='true'], [aria-busy='true']),
-[aria-busy='true'] :is(
-  .button,
-  .btn-primary,
-  .btn-secondary,
-  .mcp-btn,
-  .cm-btn,
-  .acct-btn,
-  .kb-btn,
-  .task-btn,
-  .doc-btn,
-  .prop-btn,
-  .adm-btn,
-  .rec-btn,
-  .ext-btn,
-  .btn-approve,
-  .btn-danger-outline,
-  .skel-btn-outline,
-  .pg-btn,
-  .gov-btn,
-  .sel-btn,
-  .tool-btn,
-  .btn-pager,
-  .submit-btn
-) {
+):is(:disabled, [aria-disabled='true'], [aria-busy='true']) {
   transform: none;
   box-shadow: none;
   background-image: none;

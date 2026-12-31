@@ -1,11 +1,43 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Run, Step } from '../types'
 import { runStatusClass, runStatusLabel } from '../platform'
 import { queueWaitLabel, runActivityLabel } from '../services/run-events'
 
 const props = defineProps<{ run: Run; expanded?: boolean }>()
 const active = computed(() => ['running', 'queued', 'cancelling'].includes(props.run.status))
+const startedAt = ref<number | null>(active.value ? Date.now() : null)
+const liveElapsedMs = ref(0)
+let elapsedTimer: number | undefined
+
+function stopElapsedTimer() {
+  if (elapsedTimer !== undefined) {
+    window.clearInterval(elapsedTimer)
+    elapsedTimer = undefined
+  }
+}
+
+watch(
+  active,
+  isRunning => {
+    stopElapsedTimer()
+    if (isRunning) {
+      if (startedAt.value === null) startedAt.value = Date.now()
+      liveElapsedMs.value = Math.max(0, Date.now() - startedAt.value)
+      elapsedTimer = window.setInterval(() => {
+        if (startedAt.value !== null) {
+          liveElapsedMs.value = Math.max(0, Date.now() - startedAt.value)
+        }
+      }, 200)
+    } else {
+      startedAt.value = null
+    }
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(stopElapsedTimer)
+
 const completedCount = computed(() => props.run.steps.filter(step => step.status === 'completed').length)
 const totalDurationMs = computed(() => {
   let sum = 0
@@ -49,7 +81,8 @@ function stepClass(step: Step): string {
         <span v-if="queueWaitLabel(run.queueWaitMs)" class="trace-sub">{{ queueWaitLabel(run.queueWaitMs) }}</span>
       </span>
       <span class="trace-pills">
-        <span v-if="!active && durationLabel(totalDurationMs)" class="trace-duration">{{ durationLabel(totalDurationMs) }}</span>
+        <span v-if="active && liveElapsedMs > 0" class="trace-duration is-live" aria-label="当前已用时">{{ durationLabel(liveElapsedMs) }}</span>
+        <span v-else-if="!active && durationLabel(totalDurationMs)" class="trace-duration">{{ durationLabel(totalDurationMs) }}</span>
         <span v-if="run.steps.length" class="badge">{{ completedCount }}/{{ run.steps.length }} 步</span>
         <span v-else class="badge">无步骤记录</span>
       </span>
@@ -134,6 +167,10 @@ function stepClass(step: Step): string {
   color: var(--color-muted);
   font-variant-numeric: tabular-nums;
 }
+.trace-duration.is-live {
+  color: var(--color-primary);
+  font-weight: 600;
+}
 .status-dot.is-pulsing {
   animation: step-node-pulse 1.6s ease-in-out infinite;
 }
@@ -165,6 +202,7 @@ function stepClass(step: Step): string {
   padding: 5px 0;
   font-size: 12.5px;
   color: var(--color-secondary);
+  transition: color var(--duration-micro) var(--ease-micro);
 }
 .timeline-rail {
   position: relative;
@@ -198,6 +236,7 @@ function stepClass(step: Step): string {
   border: 1.5px solid var(--color-border-strong);
   background: var(--color-surface-subtle);
   color: var(--color-muted);
+  transition: border-color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro);
 }
 .timeline-row.is-done .timeline-node {
   border-color: var(--color-success-border);

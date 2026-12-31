@@ -18,7 +18,7 @@ const creating = computed(() => uploads.value && parameters.value.get('new') ===
 const skuId = computed(() => parameters.value.get('sku_id') ?? undefined)
 const jobId = computed(() => parameters.value.get('job_id') ?? undefined)
 const api = new PlatformApi(resolveBaseUrl())
-const access = useCatalogRead(signal => api.knowledgeAccess(signal), () => 'knowledge-admin-access')
+const access = useCatalogRead(signal => api.knowledgeAccess(signal), () => 'knowledge-admin-access', { cache: 'no-store' })
 const offset = ref(0)
 const keyword = ref('')
 const status = ref<KnowledgeStatus>('published')

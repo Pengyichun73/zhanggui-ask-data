@@ -7,13 +7,13 @@ import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation
 import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import Icon from '../components/Icon.vue'
 
-const access = useCatalogRead(readAdminAccess, () => 'admin-overview-access')
-const readiness = useCatalogRead(readServiceReadiness, () => access.data.value?.permissions.includes('audit.read') ? 'admin-service-readiness' : null)
-const catalog = useCatalogRead(readCatalogAccess, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-overview-catalog' : null)
-const evidenceAudit = useCatalogRead(readCatalogEvidenceAudit, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-evidence-audit' : null)
+const access = useCatalogRead(readAdminAccess, () => 'admin-overview-access', { cache: 'no-store' })
+const readiness = useCatalogRead(readServiceReadiness, () => access.data.value?.permissions.includes('audit.read') ? 'admin-service-readiness' : null, { cache: 'no-store' })
+const catalog = useCatalogRead(readCatalogAccess, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-overview-catalog' : null, { cache: 'no-store' })
+const evidenceAudit = useCatalogRead(readCatalogEvidenceAudit, () => access.data.value?.permissions.includes('catalog.manage') ? 'admin-evidence-audit' : null, { cache: 'no-store' })
 const cursor = ref<string | null>(null)
 const trail = ref<(string | null)[]>([])
-const audit = useCatalogRead(signal => readAdminAudit(cursor.value, signal), () => access.data.value?.permissions.includes('audit.read') ? cursor.value ?? 'latest' : null)
+const audit = useCatalogRead(signal => readAdminAudit(cursor.value, signal), () => access.data.value?.permissions.includes('audit.read') ? cursor.value ?? 'latest' : null, { cache: 'no-store' })
 
 const actions: Record<string, string> = {
   'admin.role.set': '维护管理角色',
@@ -392,10 +392,10 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .admin-page .page-heading {
   padding: 20px 24px;
   border: 1px solid var(--color-border);
-  border-left: 4px solid var(--color-link);
+  border-left: 4px solid var(--color-primary);
   border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
 }
 .admin-body {
   display: grid;
@@ -406,7 +406,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 14px;
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
 }
 
 .adm-btn {

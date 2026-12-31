@@ -5,6 +5,7 @@ import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -122,6 +123,18 @@ def create_app(
     app.state.admin_proposal_gate = asyncio.Semaphore(2)
     app.state.catalog_requirement_gate = asyncio.Semaphore(4)
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(_: Request, error: RequestValidationError) -> JSONResponse:
+        # 只传字段位置和错误类别。原始输入、上下文和异常文本可能含个人信息。
+        fields = []
+        for item in error.errors():
+            code = item["type"]
+            message = "请填写此项。" if code == "missing" else "请核对格式、范围或选项。"
+            fields.append({"path": list(item["loc"]), "code": code, "message": message})
+        return JSONResponse(status_code=422, headers={"Cache-Control": "private, no-store"},
+                            content={"error": {"code": "INVALID_INPUT", "message": "请核对请求字段。",
+                                               "details": {"fields": fields}}})
+
     @app.exception_handler(PlatformError)
     async def platform_error_handler(_: Request, error: PlatformError) -> JSONResponse:
         logger.log(
@@ -129,10 +142,12 @@ def create_app(
             "http.platform_error",
             extra={"error_code": error.code, "status_code": error.status_code},
         )
-        return JSONResponse(
-            status_code=error.status_code,
-            content={"error": {"code": error.code, "message": error.message}},
-        )
+        payload: dict[str, Any] = {"code": error.code, "message": error.message}
+        details = error.public_details()
+        if details:
+            payload["details"] = details
+        return JSONResponse(status_code=error.status_code, content={"error": payload},
+                            headers={"Cache-Control": "private, no-store"})
 
     async def _build_health_payload(*, include_worker: bool = False) -> dict[str, object]:
         payload: dict[str, object] = {

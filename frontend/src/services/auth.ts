@@ -1,5 +1,7 @@
 import { reactive } from 'vue'
 import { clearCatalogReadCache } from '../features/catalog/useCatalogRead'
+import { invalidateAccess } from './access-context'
+import { setStorageAccount } from './storage-scope'
 
 export interface AppUser { id: string; username: string; display_name: string; active: boolean; must_change_password: boolean; roles: string[]; permissions: string[]; avatar_preset: string; avatar_url: string | null }
 export const auth = reactive({ checked: false, enabled: true, user: null as AppUser | null, error: '' })
@@ -48,27 +50,69 @@ export async function authRequest<Result>(path: string, init: RequestInit = {}):
   throw new Error('请求未完成，请重新核对登录与服务状态。')
 }
 
-export async function readLogin() {
-  auth.error = ''; auth.checked = false
+let loginRead = 0
+export const loginCheck = reactive({ refreshing: false })
+
+function identity(enabled: boolean, user: AppUser | null) {
+  return JSON.stringify([enabled, user?.id, user?.active, user?.must_change_password,
+    [...(user?.roles ?? [])].sort(), [...(user?.permissions ?? [])].sort()])
+}
+
+export function dropAccess() {
+  loginRead++
+  loginCheck.refreshing = false
+  auth.user = null
+  auth.checked = false
+  invalidateAccess()
+  clearCatalogReadCache()
+}
+
+export async function readLogin(background: boolean | Event = false) {
+  const refreshing = background === true && auth.checked && !auth.error
+  const request = ++loginRead
+  const previous = identity(auth.enabled, auth.user)
+  loginCheck.refreshing = refreshing
+  auth.error = ''
+  if (!refreshing) auth.checked = false
   try {
     const status = await authRequest<{ enabled: boolean }>('/auth/status')
+    if (request !== loginRead) return
     if (typeof status.enabled !== 'boolean') throw new Error('登录配置响应不符合协议。')
-    auth.enabled = status.enabled
-    auth.user = null
+    let user: AppUser | null = null
     if (status.enabled) {
       const response = await fetch(`${base}/api/v1/auth/me`, { credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10000) })
       const body = await response.json().catch(() => null)
-      if (response.status === 401) auth.user = null
-      else if (!response.ok || !body?.user) throw new Error(body?.error?.message ?? fallbackAuthMessage(response.status, '当前用户状态暂不可读取。'))
-      else auth.user = body.user
+      if (request !== loginRead) return
+      if (response.status !== 401) {
+        if (!response.ok || !body?.user?.id || !Array.isArray(body.user.permissions) || !Array.isArray(body.user.roles))
+          throw new Error(fallbackAuthMessage(response.status, '当前用户状态暂不可读取。'))
+        user = body.user
+      }
     }
-  } catch (error) { auth.error = error instanceof Error ? error.message : '登录服务暂不可用。' }
-  finally { auth.checked = true }
+    if (refreshing && previous !== identity(status.enabled, user)) {
+      // 工作台还持有模块级状态，身份改变时不能复用旧实例。
+      dropAccess()
+      window.location.reload()
+      return
+    }
+    auth.enabled = status.enabled
+    auth.user = user
+    setStorageAccount(user?.id ?? '')
+  } catch (error) {
+    if (request !== loginRead) return
+    invalidateAccess()
+    clearCatalogReadCache()
+    auth.user = null
+    auth.error = error instanceof Error ? error.message : '登录服务暂不可用。'
+  } finally {
+    if (request === loginRead) { auth.checked = true; loginCheck.refreshing = false }
+  }
 }
 
 export function notifyAccountChange() { clearCatalogReadCache(); try { localStorage.setItem('zhanggui.auth.changed', crypto.randomUUID()) } catch {} }
 
 export async function logout() {
   await authRequest('/auth/logout', { method: 'POST' })
+  dropAccess()
   notifyAccountChange(); window.location.hash = '/login'; window.location.reload()
 }

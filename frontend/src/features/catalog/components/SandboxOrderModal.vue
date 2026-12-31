@@ -1,471 +1,312 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import OperationRecovery from '../../../components/commerce/OperationRecovery.vue'
 import MotionModal from '../../../components/ui/MotionModal.vue'
-import AppSelect from '../../../components/AppSelect.vue'
-import AnimatedGraphic from '../../../components/ui/AnimatedGraphic.vue'
-import {
-  commerceClient,
-  type CommerceQuoteItem,
-  type CommerceRegionProvince,
-  type SandboxOrderDetail,
-} from '../../../services/commerce'
-import { navigate, prepareOrderLookup } from '../../../platform'
+import { useCheckout, type SandboxOrderDraftItem } from '../../../composables/useCheckout'
+import type { PurchaseChoice } from '../../../services/commerce-operations'
+import type { SandboxOrderDetail } from '../../../services/commerce'
+import { orderHref } from '../../../services/order-targets'
 
-export interface SandboxOrderDraftItem {
-  skuId: string
-  name: string
-  modelCode: string
-  brand: string
-  quantity: number
-  evidenceFingerprint?: string | null
-}
+export type { SandboxOrderDraftItem } from '../../../composables/useCheckout'
+export type SelectionCheckoutSnapshot = { skuId: string; quantity: number; note: string; version: number; fingerprint: string }
 
 const props = defineProps<{
   open: boolean
+  purchaseChoice?: PurchaseChoice
   sourceType: 'sku_detail' | 'selection_list' | 'selection_plan'
   sourcePlanId?: string | null
   items: SandboxOrderDraftItem[]
+  selectionRevision?: number
+  selectionSnapshot?: SelectionCheckoutSnapshot[]
 }>()
-
 const emit = defineEmits<{
   close: []
-  created: [order: SandboxOrderDetail, options: { removeFromSelection: boolean }]
+  closed: []
+  created: [payload: { order: SandboxOrderDetail; removeRequested: boolean; selectionRevision?: number; selectionSnapshot?: SelectionCheckoutSnapshot[] }]
 }>()
+const {
+  lines, selected, firstProblem, problems, responseErrors, dictionary, quote, prices, dictionaryError, quoteError,
+  loadingRegions, loadingQuote, round, roundChanged, blocked, province, city, district, cities, districts, carrier,
+  deliveryNotice, carrierInvalid, payImmediately, removeFromSelection,
+  confirmedQuote, canConfirmQuote, canSubmit, submitting, submitError, createdOrder,
+  confirmQuote, submit, selectProvince, selectCity, reloadRegions, reloadQuote, restart,
+} = useCheckout(props, () => emit('close'))
 
-const loading = ref(false)
-const submitting = ref(false)
-const error = ref('')
-const regions = ref<CommerceRegionProvince[]>([])
-const carriers = ref<string[]>(['顺丰'])
-const quotes = ref<CommerceQuoteItem[]>([])
-const totalAmount = ref(0)
-const disclaimer = ref('沙箱演示参考价，非实时零售价')
-
-const receiverName = ref('演示客户')
-const receiverPhone = ref('13800138000')
-const province = ref('')
-const city = ref('')
-const district = ref('')
-const streetAddress = ref('科技园演示路 88 号')
-const carrierName = ref('顺丰')
-const payImmediately = ref(true)
-const removeAfterOrder = ref(false)
-const createdOrder = ref<SandboxOrderDetail | null>(null)
-const idempotencyKey = ref('')
-
-const provinceOptions = computed(() => regions.value.map(r => ({ value: r.province, label: r.province })))
-const cityOptions = computed(() => {
-  const p = regions.value.find(r => r.province === province.value)
-  return (p?.cities ?? []).map(c => ({ value: c.city, label: c.city }))
-})
-const districtOptions = computed(() => {
-  const p = regions.value.find(r => r.province === province.value)
-  const c = p?.cities.find(item => item.city === city.value)
-  return (c?.districts ?? []).map(d => ({ value: d, label: d }))
+let emittedOrderId = ''
+let original: { remove: boolean; revision?: number; snapshot?: SelectionCheckoutSnapshot[] } | undefined
+function create() {
+  if (!canSubmit.value || submitting.value) return
+  original = { remove: removeFromSelection.value, revision: props.selectionRevision,
+    snapshot: props.selectionSnapshot?.map(line => ({ ...line })) }
+  void submit()
+}
+watch(createdOrder, order => {
+  if (!order || order.order_id === emittedOrderId) return
+  emittedOrderId = order.order_id
+  emit('created', {
+    order,
+    removeRequested: !!original?.remove && removeFromSelection.value,
+    selectionRevision: original?.revision,
+    selectionSnapshot: original?.snapshot,
+  })
 })
 
-function syncCityAndDistrict() {
-  const p = regions.value.find(r => r.province === province.value) ?? regions.value[0]
-  if (!p) return
-  if (province.value !== p.province) province.value = p.province
-  const c = p.cities.find(item => item.city === city.value) ?? p.cities[0]
-  if (!c) return
-  if (city.value !== c.city) city.value = c.city
-  if (!c.districts.includes(district.value)) district.value = c.districts[0] ?? ''
-}
+const id = useId()
+const body = ref<HTMLElement>()
+const sourceLabel = computed(() => ({
+  sku_detail: '商品型号', selection_list: '选型清单', selection_plan: '已保存方案',
+})[props.sourceType])
+const rows = computed(() => lines.value.map(line => ({
+  line,
+  price: prices.value.get(line.skuId),
+  error: problems.value.get(line.index) || responseErrors.value.get(line.index),
+})))
+const problem = computed(() => {
+  if (!selected.value.length) return '请先选择要下单的商品。'
+  if (selected.value.length > 50) return '本次最多可选择 50 款不同的商品。'
+  if (problems.value.size) return '请先核对标记的商品和数量。'
+  if (quoteError.value) return quoteError.value
+  return quote.value && !quote.value.can_submit ? '库存不足，请调整后再下单。' : ''
+})
+const money = (value: number) => '¥' + value.toFixed(2)
+const orderLink = computed(() => createdOrder.value
+  ? '#' + orderHref({ source: 'sandbox', order_id: createdOrder.value.order_id, round_id: createdOrder.value.round_id })
+  : '')
 
-watch(province, syncCityAndDistrict)
-watch(city, syncCityAndDistrict)
-
-async function initModal() {
-  if (!props.open || !props.items.length) return
-  loading.value = true
-  error.value = ''
-  createdOrder.value = null
-  removeAfterOrder.value = false
-  idempotencyKey.value = `sim-order-${crypto.randomUUID()}`
-  try {
-    const [regRes, quoteRes] = await Promise.all([
-      commerceClient.regions(),
-      commerceClient.quote(
-        props.items.map(item => ({
-          sku_id: item.skuId,
-          quantity: item.quantity,
-          evidence_fingerprint: item.evidenceFingerprint ?? null,
-        })),
-      ),
-    ])
-    regions.value = regRes.regions
-    carriers.value = regRes.carriers.length ? regRes.carriers : ['顺丰']
-    carrierName.value = carriers.value[0] ?? '顺丰'
-    quotes.value = quoteRes.items
-    totalAmount.value = quoteRes.total_amount
-    disclaimer.value = quoteRes.pricing_disclaimer
-
-    if (regRes.last_receiver) {
-      receiverName.value = regRes.last_receiver.receiver_name
-      receiverPhone.value = regRes.last_receiver.receiver_phone
-      province.value = regRes.last_receiver.province
-      city.value = regRes.last_receiver.city
-      district.value = regRes.last_receiver.district
-      streetAddress.value = regRes.last_receiver.street_address
-    } else {
-      syncCityAndDistrict()
-    }
-  } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : '加载下单信息失败，请重试。'
-  } finally {
-    loading.value = false
+function locate() {
+  const row = firstProblem.value ?? lines.value[0]
+  if (!row) return
+  const control = document.getElementById(id + (row.selected ? '-qty-' : '-pick-') + row.index)
+  if (control && body.value?.contains(control)) {
+    control.focus({ preventScroll: true })
+    control.scrollIntoView({ block: 'center' })
   }
-}
-
-watch(
-  () => props.open,
-  isOpen => {
-    if (isOpen) void initModal()
-  },
-  { immediate: true },
-)
-
-async function submit() {
-  if (submitting.value || !quotes.value.length) return
-  if (!receiverName.value.trim() || !receiverPhone.value.trim() || !streetAddress.value.trim()) {
-    error.value = '请填写完整的收货人姓名、联系电话与详细地址。'
-    return
-  }
-  submitting.value = true
-  error.value = ''
-  try {
-    const order = await commerceClient.createOrder({
-      source_type: props.sourceType,
-      source_plan_id: props.sourcePlanId ?? null,
-      idempotency_key: idempotencyKey.value,
-      items: props.items.map(item => ({
-        sku_id: item.skuId,
-        quantity: item.quantity,
-        evidence_fingerprint: item.evidenceFingerprint ?? null,
-      })),
-      receiver: {
-        receiver_name: receiverName.value.trim(),
-        receiver_phone: receiverPhone.value.trim(),
-        province: province.value,
-        city: city.value,
-        district: district.value,
-        street_address: streetAddress.value.trim(),
-      },
-      pay_immediately: payImmediately.value,
-      carrier_name: carrierName.value,
-    })
-    createdOrder.value = order
-    emit('created', order, { removeFromSelection: props.sourceType === 'selection_list' && removeAfterOrder.value })
-  } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : '创建沙箱演示单失败。'
-  } finally {
-    submitting.value = false
-  }
-}
-
-function goToOrders(orderId: string) {
-  emit('close')
-  navigate(`/orders?order=${encodeURIComponent(orderId)}`)
-}
-
-function askWorkbench(orderId: string) {
-  emit('close')
-  prepareOrderLookup(orderId)
 }
 </script>
 
 <template>
-  <MotionModal :open="open" labelled-by="sandbox-order-modal-title" @close="emit('close')">
-    <div class="som-dialog">
-      <header class="som-head">
+  <MotionModal :open="open" size="checkout" :labelled-by="id" @close="emit('close')" @closed="emit('closed')">
+    <section class="checkout-sheet">
+      <header class="checkout-head">
         <div>
-          <span class="som-badge">SANDBOX CHECKOUT · 沙箱演示下单</span>
-          <h2 id="sandbox-order-modal-title">{{ createdOrder ? '沙箱演示订单已生成' : '确认模拟下单信息' }}</h2>
+          <span class="eyebrow">沙箱演示 · {{ sourceLabel }}</span>
+          <h2 :id="id" tabindex="-1" autofocus>核对订单</h2>
+          <p>仅模拟交易，不会实际扣款。报价不锁库存，提交时需重新核对。</p>
         </div>
-        <button type="button" class="som-close" aria-label="关闭弹窗" @click="emit('close')">×</button>
+        <button type="button" class="button secondary" @click="emit('close')">返回</button>
       </header>
 
-      <div class="som-notice">
-        本流程为毕业设计<strong>全链路沙箱演示</strong>：{{ disclaimer }}，不发生真实扣款；订单将真实写入交易库并自动绑定当前账号授权与原厂手册映射，可直接联动订单页、管理台与 AI 客服。
-      </div>
+      <div ref="body" class="checkout-body">
+        <div v-if="roundChanged" class="notice" role="alert">
+          <span>演示轮次已变化，原报价已失效。请重新核对本次选择。</span>
+          <button class="button secondary" type="button" @click="restart">{{ purchaseChoice ? '返回核对' : '重新报价' }}</button>
+        </div>
+         <div v-else-if="blocked" class="notice" role="alert">
+          <span>{{ purchaseChoice ? '上次下单的核对状态已变化，请返回后重新选择。' : '有下单操作待核对，已暂停本次报价。' }}</span>
+          <a class="button secondary" href="#/orders">核对上次下单</a>
+        </div>
+        <p v-else-if="purchaseChoice" class="notice">这是另一笔购买。上一笔仍可能成功，本次独立核价。</p>
+        <OperationRecovery v-if="open && !roundChanged" scope="mine" creation-only
+          :round="round || undefined" @expired="emit('close')" />
 
-      <div v-if="error" class="som-error" role="alert">{{ error }}</div>
+         <section v-if="createdOrder" class="success-panel" role="status">
+           <h3>订单已创建</h3>
+           <p>原操作已成功，当前状态为「{{ createdOrder.order_status }}」。请以订单详情显示的状态为准。</p>
+           <p>订单号 {{ createdOrder.order_id }} · 成交金额 {{ money(createdOrder.total_amount) }}</p>
+           <p v-if="createdOrder.order_status === '待支付' && createdOrder.expires_at">
+             请在 {{ new Date(createdOrder.expires_at).toLocaleString('zh-CN') }} 前完成支付。
+           </p>
+           <div class="success-actions">
+             <a class="button primary" :href="orderLink">查看订单</a>
+             <button type="button" class="button secondary" @click="emit('close')">返回原页面</button>
+           </div>
+         </section>
 
-      <div v-if="loading" class="som-loading flex items-center justify-center gap-2" role="status">
-        <AnimatedGraphic name="spinner" :size="30" />
-        <span>正在获取演示报价与省市区字典…</span>
-      </div>
-
-      <div v-else-if="createdOrder" class="som-success">
-        <div class="som-success-card">
-          <div class="flex items-center gap-2.5">
-            <AnimatedGraphic name="check-success" :size="44" />
-            <span class="som-ok-pill">已入库 · {{ createdOrder.order_status }}</span>
+         <template v-else-if="!blocked && !roundChanged">
+          <div v-if="problem" class="notice" role="alert" tabindex="-1">
+            <strong>{{ problem }}</strong>
+            <button v-if="firstProblem || !selected.length" type="button" class="button secondary" @click="locate">
+              {{ !selected.length ? '重新选择' : firstProblem && prices.get(firstProblem.skuId)?.shortage_quantity ? '调整缺货商品' : '定位问题行' }}
+            </button>
           </div>
-          <strong class="som-order-id">{{ createdOrder.order_id }}</strong>
-          <p class="som-meta">演示总金额：¥{{ createdOrder.total_amount.toFixed(2) }} · 承运商预设：{{ createdOrder.carrier_name }}</p>
-          <p class="som-meta">收货信息：{{ createdOrder.receiver_summary }}</p>
-        </div>
-        <div class="som-success-actions">
-          <button type="button" class="btn-primary" @click="goToOrders(createdOrder.order_id)">
-            前往订单与模拟物流 →
-          </button>
-          <button type="button" class="btn-outline" @click="askWorkbench(createdOrder.order_id)">
-            带入 AI 工作台查单
-          </button>
-          <button type="button" class="btn-outline" @click="emit('close')">留在当前页面</button>
-        </div>
-      </div>
 
-      <form v-else class="som-body" @submit.prevent="submit">
-        <section class="som-section">
-          <h3>商品明细（{{ quotes.length }} 款）</h3>
-          <div class="som-items">
-            <div v-for="item in quotes" :key="item.sku_id" class="som-item-row">
-              <div class="som-item-info">
-                <strong>{{ item.brand }} {{ item.model_code }}</strong>
-                <span>{{ item.name }}</span>
-                <small v-if="item.evidence_fingerprint" class="som-fp">依据指纹 {{ item.evidence_fingerprint.slice(0, 12) }}</small>
-              </div>
-              <div class="som-item-price">
-                <span>¥{{ item.unit_price.toFixed(2) }} × {{ item.quantity }}</span>
-                <strong>¥{{ item.subtotal.toFixed(2) }}</strong>
-              </div>
+          <div class="section-title">
+            <h3>本次购买 · {{ selected.length }} 款</h3>
+            <button type="button" class="button secondary" :disabled="loadingQuote || !selected.length || !!problems.size || selected.length > 50"
+              @click="reloadQuote()">{{ loadingQuote ? '正在核价…' : '重新报价' }}</button>
+          </div>
+          <ul class="checkout-lines" :aria-busy="loadingQuote">
+            <li v-for="{ line, price, error } in rows" :key="line.index" :class="{ excluded: !line.selected }">
+              <label class="pick">
+                <input :id="id + '-pick-' + line.index" v-model="line.selected" type="checkbox" />
+                <span>
+                  <strong>{{ price?.name || line.name }}</strong>
+                  <small>{{ price?.brand || line.brand }} · {{ price?.model_code || line.modelCode }}</small>
+                </span>
+              </label>
+              <template v-if="line.selected">
+                <label class="quantity">数量
+                  <input :id="id + '-qty-' + line.index" v-model="line.quantity" type="text" inputmode="numeric"
+                    :aria-label="line.modelCode + ' 购买数量'" :aria-describedby="id + '-info-' + line.index"
+                    :aria-invalid="!!error" />
+                </label>
+                <div :id="id + '-info-' + line.index" class="line-data">
+                  <strong v-if="error" class="problem">
+                    {{ error }}
+                  </strong>
+                  <template v-else-if="price">
+                    <span>单价 <b>{{ money(price.unit_price) }}</b></span>
+                    <span>可用 <b>{{ price.stock_count }} 件</b></span>
+                    <span :class="{ problem: price.shortage_quantity }">
+                      缺口 <b>{{ price.shortage_quantity }} 件</b>
+                    </span>
+                    <span>小计 <b>{{ money(price.subtotal) }}</b></span>
+                  </template>
+                  <span v-else>{{ loadingQuote ? '正在核对价格与库存…' : '待报价' }}</span>
+                </div>
+              </template>
+              <small v-else>本次不购买，可重新勾选</small>
+            </li>
+          </ul>
+
+          <section class="delivery" :aria-busy="loadingRegions">
+            <div class="section-title">
+              <h3>虚拟收货与承运商</h3>
+              <button type="button" class="button secondary" :disabled="loadingRegions" @click="reloadRegions">重读地区与承运商</button>
             </div>
-          </div>
-          <div class="som-total">
-            <span>演示参考合计（非实时零售价）</span>
-            <strong>¥{{ totalAmount.toFixed(2) }}</strong>
-          </div>
-        </section>
-
-        <section class="som-section">
-          <h3>收货地址与承运商（关联 zg_business.region）</h3>
-          <div class="som-grid-2">
-            <label>
-              <span>收货人</span>
-              <input v-model="receiverName" type="text" maxlength="40" required />
-            </label>
-            <label>
-              <span>联系电话</span>
-              <input v-model="receiverPhone" type="text" maxlength="32" required />
-            </label>
-          </div>
-          <div class="som-grid-3">
-            <label>
-              <span>省</span>
-              <AppSelect v-model="province" aria-label="选择省" :options="provinceOptions" />
-            </label>
-            <label>
-              <span>市</span>
-              <AppSelect v-model="city" aria-label="选择市" :options="cityOptions" />
-            </label>
-            <label>
-              <span>区</span>
-              <AppSelect v-model="district" aria-label="选择区" :options="districtOptions" />
-            </label>
-          </div>
-          <div class="som-grid-2">
-            <label>
-              <span>详细地址</span>
-              <input v-model="streetAddress" type="text" maxlength="48" required />
-            </label>
-            <label>
-              <span>模拟承运商</span>
-              <AppSelect
-                v-model="carrierName"
-                aria-label="选择承运商"
-                :options="carriers.map(c => ({ value: c, label: c }))"
-              />
-            </label>
-          </div>
-        </section>
-
-        <section class="som-section">
-          <h3>模拟支付方式</h3>
-          <div class="som-pay-modes">
-            <label :class="['som-pay-card', { active: payImmediately }]">
-              <input v-model="payImmediately" type="radio" :value="true" />
-              <div>
-                <strong>立即模拟支付</strong>
-                <span>直接进入「待发货」状态，可在订单页一键演示发货与物流流转</span>
-              </div>
-            </label>
-            <label :class="['som-pay-card', { active: !payImmediately }]">
-              <input v-model="payImmediately" type="radio" :value="false" />
-              <div>
-                <strong>先创建待支付订单</strong>
-                <span>生成「待支付」单，后续在订单页演示模拟支付或取消回补库存</span>
-              </div>
-            </label>
-          </div>
-
-          <label v-if="sourceType === 'selection_list'" class="som-remove-opt">
-            <input v-model="removeAfterOrder" type="checkbox" />
-            <span>下单成功后从本机选型清单中移除对应商品（默认保留清单并绑定订单跳转标签）</span>
+            <p>平台模拟收货人，仅需选择省、市和区县。</p>
+            <p v-if="loadingRegions" role="status">正在读取平台字典…</p>
+            <p v-else-if="dictionaryError" role="alert" class="problem">{{ dictionaryError }}</p>
+            <div v-else-if="dictionary" class="region-grid">
+              <label>省份
+                <select :value="province" @change="selectProvince(($event.target as HTMLSelectElement).value)">
+                  <option value="" disabled>选择省份</option>
+                  <option v-for="region in dictionary.regions" :key="region.province" :value="region.province">{{ region.province }}</option>
+                </select>
+              </label>
+              <label>城市
+                <select :value="city" :disabled="!province" @change="selectCity(($event.target as HTMLSelectElement).value)">
+                  <option value="" disabled>选择城市</option>
+                  <option v-for="place in cities" :key="place.city" :value="place.city">{{ place.city }}</option>
+                </select>
+              </label>
+              <label>区县
+                <select v-model="district" :disabled="!city" @change="deliveryNotice = ''">
+                  <option value="" disabled>选择区县</option>
+                  <option v-for="area in districts" :key="area" :value="area">{{ area }}</option>
+                </select>
+              </label>
+              <label>承运商
+                <select v-model="carrier" @change="carrierInvalid = false">
+                  <option value="" :disabled="carrierInvalid">{{ carrierInvalid ? '请重新选择' : '默认 · ' + dictionary.default_carrier_name }}</option>
+                  <option v-for="name in dictionary.carriers" :key="name" :value="name">{{ name }}</option>
+                </select>
+              </label>
+            </div>
+            <p v-if="deliveryNotice" class="problem" role="status">{{ deliveryNotice }}</p>
+            <p v-if="carrierInvalid" class="problem" role="alert">原承运商已失效，请重新选择。</p>
+          </section>
+          <fieldset class="payment">
+            <legend>模拟支付方式</legend>
+            <label><input v-model="payImmediately" type="radio" :name="id + '-pay'" :value="true" />立即模拟支付 · 成功后待发货</label>
+            <label><input v-model="payImmediately" type="radio" :name="id + '-pay'" :value="false" />先创建待支付订单 · 创建后 30 分钟内支付</label>
+          </fieldset>
+          <label v-if="sourceType === 'selection_list'" class="pick">
+            <input v-model="removeFromSelection" type="checkbox" />下单成功后从本机清单移除本次购买的商品
           </label>
-        </section>
+        </template>
+         <p v-if="submitError" class="notice problem" role="alert">{{ submitError }}</p>
+      </div>
 
-        <footer class="som-foot">
-          <button type="button" class="btn-outline" @click="emit('close')">取消</button>
-          <button type="submit" class="btn-primary" :disabled="submitting || !quotes.length">
-            {{ submitting ? '正在创建沙箱单…' : payImmediately ? '确认并模拟支付' : '创建待支付演示单' }}
-          </button>
-        </footer>
-      </form>
-    </div>
+      <footer class="checkout-total">
+        <div aria-live="polite">
+          <span>合计{{ quote && !quote.can_submit ? '（含缺货商品）' : '' }}</span>
+          <strong>{{ quote ? money(quote.total_amount) : '待报价' }}</strong>
+          <small v-if="quote">{{ quote.pricing_disclaimer }}</small>
+        </div>
+         <div v-if="!createdOrder" class="checkout-actions">
+           <button type="button" class="button secondary" :disabled="!canConfirmQuote || !quote?.can_submit || submitting"
+             @click="confirmQuote">{{ confirmedQuote ? '已确认最新单价' : '确认最新单价' }}</button>
+           <button type="button" class="button primary" :disabled="!canSubmit || submitting" @click="create">
+             {{ submitting ? '正在提交，请勿重复操作' : payImmediately ? `确认并模拟支付 ${money(quote?.total_amount ?? 0)}` : `创建待支付订单 ${money(quote?.total_amount ?? 0)}` }}
+           </button>
+         </div>
+         <span v-else class="status">已保留成功摘要，请从订单详情继续后续操作</span>
+      </footer>
+    </section>
   </MotionModal>
 </template>
 
 <style scoped>
-.som-dialog {
-  width: min(680px, 94vw);
-  max-height: 88vh;
-  overflow-y: auto;
-  padding: 20px 22px;
-  border-radius: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+.checkout-sheet {
   display: grid;
-  gap: 14px;
-}
-.som-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.som-badge {
-  display: inline-block;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--color-primary);
-  margin-bottom: 4px;
-}
-.som-head h2 { margin: 0; font-size: 19px; color: var(--color-text); }
-.som-close {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-subtle);
-  color: var(--color-secondary);
-  font-size: 18px;
-  cursor: pointer;
-}
-.som-notice {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--color-selected);
-  border: 1px solid var(--color-primary-border);
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--color-primary-hover);
-}
-.som-error {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--color-danger-bg);
-  border: 1px solid var(--color-danger-border);
-  color: var(--color-danger);
-  font-size: 13px;
-}
-.som-loading { padding: 24px; text-align: center; font-size: 13px; color: var(--color-secondary); }
-.som-body { display: grid; gap: 14px; }
-.som-section { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid var(--color-border); }
-.som-section h3 { margin: 0; font-size: 13.5px; color: var(--color-text); }
-.som-items { display: grid; gap: 8px; max-height: 180px; overflow-y: auto; }
-.som-item-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--color-surface-subtle);
-  border: 1px solid var(--color-border);
-}
-.som-item-info { display: grid; gap: 2px; min-width: 0; font-size: 12.5px; }
-.som-item-info strong { color: var(--color-text); }
-.som-item-info span { color: var(--color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.som-fp { font-family: var(--font-mono); font-size: 11px; color: var(--color-primary); }
-.som-item-price { text-align: right; font-variant-numeric: tabular-nums; display: grid; gap: 2px; flex: none; }
-.som-item-price span { font-size: 11.5px; color: var(--color-secondary); }
-.som-item-price strong { font-size: 13.5px; color: var(--color-text); }
-.som-total { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--color-secondary); }
-.som-total strong { font-size: 18px; color: var(--color-primary-hover); font-variant-numeric: tabular-nums; }
-.som-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.som-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
-.som-section label { display: grid; gap: 4px; font-size: 12px; color: var(--color-secondary); }
-.som-section input[type='text'] {
-  height: 36px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border-strong);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(88dvh, 900px);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 13px;
+  font: 14px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.som-pay-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.som-pay-card {
-  display: flex !important;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-surface);
-  cursor: pointer;
+.checkout-head, .checkout-total, .section-title, .notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
-.som-pay-card.active {
-  border-color: var(--color-primary);
-  background: var(--color-selected);
+.checkout-head, .checkout-total { padding: 16px 22px; }
+.checkout-head { border-bottom: 1px solid var(--color-border); }
+.checkout-head button { flex-shrink: 0; }
+.checkout-total { border-top: 1px solid var(--color-border); flex-wrap: wrap; }
+.checkout-total strong { margin-left: 8px; color: var(--color-primary); font-size: 21px; }
+.checkout-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.success-panel { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-subtle); }
+.success-panel h3, .success-panel p { margin: 0; }
+.success-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.checkout-body { min-height: 0; padding: 16px 22px; overflow: auto; overscroll-behavior: contain; }
+.checkout-body > * + * { margin-top: 14px; }
+h2, h3, p, fieldset, ul { margin: 0; padding: 0; }
+h2 { font-size: 21px; font-weight: 700; }
+h3, legend { font-size: 15px; font-weight: 650; }
+.eyebrow { font-weight: 650; font-size: 12px; color: var(--color-primary); }
+p, small, .status { color: var(--color-secondary); font-size: 13px; }
+small { display: block; }
+.section-title, .notice { flex-wrap: wrap; }
+.notice { padding: 10px 14px; color: var(--color-warning); background: var(--color-warning-bg); border-radius: 12px; }
+.problem, p.problem { color: var(--color-danger); }
+.checkout-lines { list-style: none; border: 1px solid var(--color-border); border-radius: 12px; }
+.checkout-lines li {
+  padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(260px, 40%);
+  gap: 14px; align-items: center;
 }
-.som-pay-card strong { display: block; font-size: 13px; color: var(--color-text); margin-bottom: 2px; }
-.som-pay-card span { font-size: 11.5px; color: var(--color-secondary); line-height: 1.45; }
-.som-remove-opt { display: flex !important; align-items: center; gap: 8px; font-size: 12px; color: var(--color-secondary); cursor: pointer; }
-.som-foot { display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; border-top: 1px solid var(--color-border); }
-.som-success { display: grid; gap: 14px; }
-.som-success-card {
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--color-success-bg);
-  border: 1px solid var(--color-success-border);
-  display: grid;
-  gap: 6px;
+.checkout-lines li + li { border-top: 1px solid var(--color-border); }
+.checkout-lines li.excluded { grid-template-columns: 1fr auto; background: var(--color-surface-subtle); }
+.pick, .quantity, .payment label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.pick, .payment label { cursor: pointer; }
+input:is([type=checkbox], [type=radio]) { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--color-primary); }
+.quantity input, select {
+  min-height: 44px; border: 1px solid var(--color-border-strong); border-radius: 9px;
+  background: var(--color-surface); color: inherit; padding: 0 8px; font: inherit;
 }
-.som-ok-pill {
-  justify-self: start;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--color-success);
-  color: var(--color-on-primary);
-  font-size: 11.5px;
-  font-weight: 700;
+.quantity input { width: 74px; text-align: right; }
+.quantity input[aria-invalid=true] { border-color: var(--color-danger); }
+.line-data { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; text-align: right; font-size: 13px; }
+.line-data > :only-child { grid-column: 1 / -1; }
+.line-data b { display: inline-block; font-weight: 650; }
+.region-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.region-grid label { display: grid; gap: 5px; min-width: 0; }
+.region-grid select { width: 100%; min-width: 0; }
+.payment { display: flex; flex-wrap: wrap; column-gap: 18px; border: 0; min-width: 0; }
+.checkout-sheet .button { min-height: 44px; }
+.checkout-sheet :is(button, input, select, a):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (max-width: 740px) {
+  .checkout-sheet { max-height: calc(92dvh - 24px - env(safe-area-inset-bottom)); }
+  .checkout-head, .checkout-body, .checkout-total { padding: 12px 14px; }
+  .checkout-lines li, .checkout-lines li.excluded { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .line-data, .excluded small:last-child { grid-column: 1 / -1; }
+  .region-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .checkout-total { gap: 4px; }
+  .checkout-total strong { font-size: 18px; }
 }
-.som-order-id { font-family: var(--font-mono); font-size: 20px; color: var(--color-text); }
-.som-meta { margin: 0; font-size: 12.5px; color: var(--color-secondary); }
-.som-success-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.btn-primary {
-  padding: 9px 16px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--color-primary-hover);
-  color: var(--color-on-primary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-outline {
-  padding: 8px 14px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 9px;
-  background: var(--color-surface);
-  color: var(--color-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-@media (max-width: 640px) {
-  .som-grid-2, .som-grid-3, .som-pay-modes { grid-template-columns: 1fr; }
+@media (max-width: 420px) {
+  .checkout-lines li, .checkout-lines li.excluded { grid-template-columns: minmax(0, 1fr); }
+  .quantity { justify-content: space-between; }
 }
 </style>

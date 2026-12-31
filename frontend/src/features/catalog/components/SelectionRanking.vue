@@ -319,7 +319,7 @@ function deltaLabel(delta: number): string {
       class="relative mb-3.5 overflow-hidden rounded-2xl border border-border-strong bg-surface p-4 shadow-sm"
       aria-label="当前 Top-1 推荐商品"
     >
-      <BorderBeam color-from="#2D6A4F" color-to="#A4661B" :duration="7" :border-width="1.5" />
+      <BorderBeam color-from="#2E5A88" color-to="#2D6A4F" :duration="7" :border-width="1.5" />
       <div class="relative z-10 flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">

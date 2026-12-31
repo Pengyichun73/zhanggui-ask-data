@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { auth } from '../../services/auth'
-import { administrationLinks } from '../../services/navigation'
-import { readCatalogAccess } from '../../services/catalog-management'
-import { useCatalogRead } from '../../features/catalog/useCatalogRead'
+import { useAdministrationLinks } from '../../composables/useNavigationAccess'
 import Icon from '../Icon.vue'
 
-const access = useCatalogRead(readCatalogAccess, () => 'workbench-navigation-access')
-const links = computed(() => administrationLinks(auth.user?.permissions ?? [], access.data.value?.can_manage))
+const links = useAdministrationLinks()
 const groups = computed(() => [...new Set(links.value.map(link => link.group))])
 const path = ref(window.location.hash.slice(1).split('?')[0])
 const opened = ref(false)

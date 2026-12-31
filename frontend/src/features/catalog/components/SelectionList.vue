@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { catalogCopilotEnabled } from '../copilot-store'
 import SelectionPlans, { type SelectionRankingAuditSnapshot } from './SelectionPlans.vue'
 import EvidencePreviewModal from './EvidencePreviewModal.vue'
-import SandboxOrderModal from './SandboxOrderModal.vue'
+import type { PurchaseChoice } from '../../../services/commerce-operations'
+import CheckoutAvailability from '../../../components/commerce/CheckoutAvailability.vue'
+import SandboxOrderModal, { type SelectionCheckoutSnapshot } from './SandboxOrderModal.vue'
 import type { SandboxOrderDetail } from '../../../services/commerce'
 import { useCatalogRead } from '../useCatalogRead'
 import { exportSelection, exportSelectionAuditReport, readSelectionDetails } from '../selection-export'
-import { acceptCurrentDetail, editSelection, loadSelection, removeSelection, selection } from '../selection-store'
+import { acceptCurrentDetail, checkSelectionStorage, editSelection, loadSelection, removeSelection, removeSelections, selection } from '../selection-store'
 import { decisionFacts, factsFingerprint, type DecisionFact } from '../decision-facts'
 import { specLabel, type CatalogDetail, type CatalogSpecification } from '../types'
 
@@ -24,11 +26,24 @@ const evidenceModal = ref<{ open: boolean; skuId: string; spec: CatalogSpecifica
   spec: null,
   allSpecs: [],
 })
+const checkoutEntry = ref<InstanceType<typeof CheckoutAvailability>>()
+const purchaseChoice = shallowRef<PurchaseChoice>()
 const orderModalOpen = ref(false)
-const generatedOrderBySku = ref<Record<string, string>>({})
+const allIds = computed(() => selection.items.map(item => item.skuId))
+// 用户首次调整前跟随整份清单。手动全选或清空也固定本次范围。
+const chosenIds = ref<string[] | null>(null)
+const purchaseIds = computed<string[]>({
+  get: () => chosenIds.value ?? allIds.value,
+  set: ids => { chosenIds.value = [...ids] },
+})
+const invalidQuantities = ref(new Map<string, string>())
+watch(allIds, ids => {
+  if (chosenIds.value) chosenIds.value = chosenIds.value.filter(id => ids.includes(id))
+  for (const id of invalidQuantities.value.keys()) if (!ids.includes(id)) invalidQuantities.value.delete(id)
+}, { flush: 'sync' })
 
 const orderDraftItems = computed(() =>
-  selection.items.map(item => {
+  selection.items.filter(item => purchaseIds.value.includes(item.skuId)).map(item => {
     const detail = details.value.get(item.skuId)
     return {
       skuId: item.skuId,
@@ -41,17 +56,11 @@ const orderDraftItems = computed(() =>
   }),
 )
 
-function onSandboxOrderCreated(order: SandboxOrderDetail, options: { removeFromSelection: boolean }) {
-  if (options.removeFromSelection) {
-    for (const item of order.items) removeSelection(item.catalog_sku_id)
-    reportNotice.value = `已生成沙箱演示单 ${order.order_id}，并已从本机选型清单移除对应商品。`
-  } else {
-    const next = { ...generatedOrderBySku.value }
-    for (const item of order.items) next[item.catalog_sku_id] = order.order_id
-    generatedOrderBySku.value = next
-    reportNotice.value = `已生成沙箱演示单 ${order.order_id}，清单记录已保留并绑定快捷跳转。`
-  }
-}
+const checkoutSnapshot = computed<SelectionCheckoutSnapshot[]>(() => selection.items
+  .filter(item => purchaseIds.value.includes(item.skuId))
+  .map(item => ({ skuId: item.skuId, quantity: item.quantity, note: item.note, version: item.version, fingerprint: item.fingerprint })))
+
+const purchaseQuantity = computed(() => orderDraftItems.value.reduce((sum, item) => sum + item.quantity, 0))
 let exportController: AbortController | undefined
 
 onMounted(() => loadSelection())
@@ -71,7 +80,7 @@ const read = useCatalogRead(async signal => {
   signal.throwIfAborted()
   return { details, facts: Object.fromEntries(values.map(row => [row.id, row.items])),
     fingerprints: Object.fromEntries(values.map(row => [row.id, row.fingerprint])) }
-}, () => key.value ? `selection:${key.value}` : null)
+}, () => key.value ? `selection:${key.value}` : null, { cache: 'no-store' })
 
 const facts = computed<Record<string, DecisionFact[]>>(() => read.data.value?.facts ?? {})
 const fingerprints = computed<Record<string, string>>(() => read.data.value?.fingerprints ?? {})
@@ -133,6 +142,48 @@ const reviewItems = computed(() =>
     })
   }),
 )
+
+const checkoutNotice = computed(() => {
+  if (selection.persistence === 'conflict') return '请先重新载入本机清单。'
+  if (!orderDraftItems.value.length) return '请先选择要下单的商品。'
+  if (purchaseIds.value.some(id => invalidQuantities.value.has(id))) return '请先修正所选商品数量。'
+  if (read.loading.value || accepting.value) return '正在核对选型依据。'
+  if (read.error.value || allIds.value.some(id => !details.value.has(id))) return '请先重新读取清单商品。'
+  if (reviewItems.value.length || allIds.value.some(changed)) return '请先核对清单中的全部变更并更新目录版本。'
+  return ''
+})
+function openCheckout(choice?: PurchaseChoice) {
+  if (checkoutNotice.value || !checkSelectionStorage()) return
+  purchaseChoice.value = choice
+  orderModalOpen.value = true
+}
+function closeCheckout() {
+  orderModalOpen.value = false
+  purchaseChoice.value = undefined
+}
+
+function handleOrderCreated(payload: { order: SandboxOrderDetail; removeRequested: boolean; selectionRevision?: number; selectionSnapshot?: SelectionCheckoutSnapshot[] }) {
+  if (!payload.removeRequested) return
+  if (selection.persistence !== 'saved' || payload.selectionRevision !== selection.revision || !checkSelectionStorage()) {
+    selection.notice = '订单已创建，但本机清单已变化或无法保存，请核对后手动整理。'
+    return
+  }
+  const purchased = new Map(payload.order.items.map(item => [item.catalog_sku_id, item.quantity]))
+  const removable = (payload.selectionSnapshot ?? []).filter(snapshot => {
+    const current = selection.items.find(item => item.skuId === snapshot.skuId)
+    return current && current.quantity === snapshot.quantity && current.note === snapshot.note
+      && current.version === snapshot.version && current.fingerprint === snapshot.fingerprint
+      && purchased.get(snapshot.skuId) === snapshot.quantity
+  })
+  const removed = removeSelections(removable.map(item => item.skuId))
+  selection.notice = removed && removable.length
+    ? `订单已创建，已从本机清单移除 ${removable.length} 个本次购买且未发生变化的商品。`
+    : '订单已创建，但清单内容已变化，请核对本机清单。'
+}
+watch(() => selection.revision, closeCheckout, { flush: 'sync' })
+watch(read.data, data => {
+  if (data && checkoutNotice.value) closeCheckout()
+})
 
 async function download() {
   if (exporting.value || exportingReport.value || accepting.value) return
@@ -203,18 +254,20 @@ function selectEvidenceSpec(attributeId: string) {
 function quantity(id: string, event: Event) {
   const item = selection.items.find(value => value.skuId === id)
   if (!item || !(event.target instanceof HTMLInputElement)) return
-  const value = Number(event.target.value)
-  if (!Number.isSafeInteger(value) || value < 1 || value > 999) {
-    event.target.value = String(item.quantity)
-    error.value = '数量需为 1 至 999 的整数；无效修改未保存，已恢复原数量。'
+  const raw = event.target.value
+  const value = Number(raw)
+  if (!/^[0-9]+$/.test(raw) || value < 1 || value > 999) {
+    invalidQuantities.value.set(id, raw)
     return
   }
+  invalidQuantities.value.delete(id)
   editSelection(id, value, item.note)
 }
 
 function stepQuantity(id: string, step: number) {
   const item = selection.items.find(value => value.skuId === id)
   if (item && item.quantity + step >= 1 && item.quantity + step <= 999) {
+    invalidQuantities.value.delete(id)
     editSelection(id, item.quantity + step, item.note)
   }
 }
@@ -241,19 +294,10 @@ onBeforeUnmount(() => exportController?.abort())
             {{ selection.persistence === 'saved' ? '已保存在本机浏览器' : '内存或待核对记录' }}
           </span>
         </div>
-        <p class="hero-sub">本清单用于选型整理与导出核对，不是正式订单，也不会自动上传至服务端。导出前会自动核验型号与规格依据。</p>
+        <p class="hero-sub">清单保存在本机。核对订单时仅发送所选商品编号、数量和选型依据指纹。</p>
       </div>
       <div class="hero-actions">
         <a class="btn-outline" href="#/catalog">继续挑选型号</a>
-        <button
-          type="button"
-          class="btn-outline"
-          :disabled="!selection.items.length || selection.persistence === 'conflict' || !!reviewItems.length"
-          :title="reviewItems.length ? '请先完成变更依据核对后再下单' : undefined"
-          @click="orderModalOpen = true"
-        >
-          一键模拟下单
-        </button>
         <button
           type="button"
           class="btn-outline"
@@ -283,7 +327,7 @@ onBeforeUnmount(() => exportController?.abort())
       role="status"
     >
       <p>{{ selection.notice }}</p>
-      <button type="button" class="btn-outline" @click="loadSelection(true)">重新载入本机记录</button>
+      <button type="button" class="btn-outline" @click="invalidQuantities.clear(); loadSelection(true)">重新载入本机记录</button>
     </section>
 
     <div v-if="error" class="state-banner is-error" role="alert">
@@ -349,6 +393,20 @@ onBeforeUnmount(() => exportController?.abort())
       </div>
     </details>
 
+    <section class="purchase-scope" aria-label="本次下单范围">
+      <div>
+        <strong>本次下单 · 已选 {{ orderDraftItems.length }} / {{ selection.items.length }} 款</strong>
+        <span v-if="!purchaseIds.some(id => invalidQuantities.has(id))"> · 共 {{ purchaseQuantity }} 件</span>
+        <p v-if="checkoutNotice" role="status">{{ checkoutNotice }}</p>
+      </div>
+      <div class="hero-actions">
+        <button class="btn-outline" type="button" :disabled="!allIds.length" @click="purchaseIds = allIds">全选</button>
+        <button class="btn-outline" type="button" :disabled="!purchaseIds.length" @click="purchaseIds = []">清空选择</button>
+        <CheckoutAvailability ref="checkoutEntry" :label="'核对订单（' + orderDraftItems.length + '）'"
+          :disabled="!!checkoutNotice" @open="openCheckout" />
+      </div>
+    </section>
+
     <section v-if="!selection.items.length" class="empty-card">
       <h2>选型清单暂无型号</h2>
       <p>从商品目录、详情页或横向对比区加入型号，即可在此统一管理数量、备注与方案快照。</p>
@@ -374,17 +432,14 @@ onBeforeUnmount(() => exportController?.abort())
         <div class="bom-main">
           <div class="bom-head">
             <div class="bom-titles">
+              <label class="purchase-pick">
+                <input v-model="purchaseIds" type="checkbox" :value="item.skuId" :aria-label="item.model + ' 本次下单'" />
+                本次下单
+              </label>
               <h2>{{ item.name }}</h2>
               <a class="bom-model-link" :href="`#/catalog/sku/${encodeURIComponent(item.skuId)}`">{{ item.model }}</a>
             </div>
             <div class="bom-badges">
-              <a
-                v-if="generatedOrderBySku[item.skuId]"
-                class="meta-badge is-order-link"
-                :href="`#/orders?order=${encodeURIComponent(generatedOrderBySku[item.skuId]!)}`"
-              >
-                已生成演示单 #{{ generatedOrderBySku[item.skuId] }} ↗
-              </a>
               <span class="ver-badge">
                 加入时 v{{ item.version }}
                 <template v-if="details.get(item.skuId)"> → 当前 v{{ details.get(item.skuId)!.catalog_version }}</template>
@@ -472,17 +527,19 @@ onBeforeUnmount(() => exportController?.abort())
             <legend class="sr-only">{{ item.model }} 数量</legend>
             <button type="button" :disabled="item.quantity <= 1" aria-label="减少数量" @click="stepQuantity(item.skuId, -1)">−</button>
             <input
-              type="number"
-              :value="item.quantity"
-              min="1"
-              max="999"
-              step="1"
-              aria-label="数量，1 至 999"
+              type="text"
+              inputmode="numeric"
+              :value="invalidQuantities.get(item.skuId) ?? item.quantity"
+              :aria-invalid="invalidQuantities.has(item.skuId)"
+              :aria-label="item.model + ' 数量，1 至 999'"
               @change="quantity(item.skuId, $event)"
             />
             <button type="button" :disabled="item.quantity >= 999" aria-label="增加数量" @click="stepQuantity(item.skuId, 1)">+</button>
           </fieldset>
 
+          <p v-if="invalidQuantities.has(item.skuId)" role="alert" class="quantity-error">
+            数量需为 1 至 999 的整数。无效修改未保存，如不购买请取消勾选。
+          </p>
           <label class="note-wrap">
             <span class="sr-only">{{ item.model }} 备注</span>
             <textarea
@@ -519,10 +576,14 @@ onBeforeUnmount(() => exportController?.abort())
 
     <SandboxOrderModal
       :open="orderModalOpen"
+      :purchase-choice="purchaseChoice"
       source-type="selection_list"
       :items="orderDraftItems"
-      @close="orderModalOpen = false"
-      @created="onSandboxOrderCreated"
+      @close="closeCheckout"
+      :selection-revision="selection.revision"
+      :selection-snapshot="checkoutSnapshot"
+      @created="handleOrderCreated"
+      @closed="checkoutEntry?.focus()"
     />
   </div>
 </template>
@@ -550,6 +611,12 @@ onBeforeUnmount(() => exportController?.abort())
 .persist-badge.is-warn { background: var(--color-warning-bg); color: var(--color-warning); }
 .hero-sub { margin: 6px 0 0; font-size: 13px; color: var(--color-secondary); }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.purchase-scope { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; font-variant-numeric: tabular-nums; }
+.purchase-scope p { color: var(--color-warning); font-size: 13px; margin: 4px 0 0; }
+.purchase-scope button, .purchase-pick { min-height: 44px; }
+.purchase-pick { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13px; cursor: pointer; }
+.purchase-pick input { accent-color: var(--color-primary); width: 18px; height: 18px; }
+.quantity-error { margin: 0; color: var(--color-danger); font-size: 13px; }
 
 .btn-primary { display: inline-flex; align-items: center; justify-content: center; padding: 9px 16px; border: 0; border-radius: 9px; background: var(--color-primary-hover); color: var(--color-on-primary); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); }
