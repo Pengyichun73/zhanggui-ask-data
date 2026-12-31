@@ -18,6 +18,7 @@ import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
 import AppSelect from '../components/AppSelect.vue'
 import CountUpNumber from '../components/ui/CountUpNumber.vue'
+import AnimatedGraphic from '../components/ui/AnimatedGraphic.vue'
 import { PAGE_SIZE } from '../services/pagination'
 
 defineProps<{ selectedCitationId?: string; selectedCitationKey?: string }>()
@@ -209,7 +210,10 @@ function usePrompt(prompt: string) {
         <span class="kpi-sub">发布覆盖率 {{ publishedRate }}%</span>
       </button>
       <div class="kpi-card is-static">
-        <span class="kpi-label">处理中 / 排队</span>
+        <span class="kpi-label flex items-center gap-1.5">
+          <AnimatedGraphic v-if="processingCount > 0 || ingestionRead.data.value.scan_running" name="doc-scan" :size="20" />
+          <span>处理中 / 排队</span>
+        </span>
         <strong class="kpi-value is-info tabular"><CountUpNumber :value="processingCount" /></strong>
         <span class="kpi-sub">{{ ingestionRead.data.value.scan_running ? '正在扫描来源目录' : '按周期巡检更新' }}</span>
       </div>

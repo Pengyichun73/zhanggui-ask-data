@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AnimatedGraphic from './ui/AnimatedGraphic.vue'
 defineOptions({ inheritAttrs: false })
 defineProps<{ failed?: boolean }>()
 defineEmits<{ retry: [] }>()
@@ -35,8 +36,7 @@ defineEmits<{ retry: [] }>()
 
       <template v-else>
         <div class="pls-emblem" aria-hidden="true">
-          <span class="pls-ring"></span>
-          <span class="pls-core">掌</span>
+          <AnimatedGraphic name="spinner" :size="68" />
         </div>
         <div class="pls-copy">
           <p class="pls-title" role="status">正在加载页面模块</p>

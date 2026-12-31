@@ -23,6 +23,8 @@ import RunSteps from '../components/RunSteps.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import ServiceCaseCard from '../components/ServiceCaseCard.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
+import OrchestrationBeamCard from '../components/workspace/OrchestrationBeamCard.vue'
+import AnimatedGraphic from '../components/ui/AnimatedGraphic.vue'
 import { runActivityLabel } from '../services/run-events'
 
 const props = defineProps<{
@@ -283,14 +285,17 @@ watch(
             <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
           </div>
 
+          <OrchestrationBeamCard @choose="choose" />
+
           <div class="feature-grid">
             <button
               v-for="feature in features"
               :key="feature.number"
               type="button"
-              class="feature-card atelier-card"
+              class="feature-card atelier-card relative overflow-hidden"
               @click="choose(feature.question)"
             >
+              <AnimatedGraphic name="card-glow" />
               <div class="feature-top">
                 <span class="feature-icon"><Icon :name="feature.icon" :size="16" /></span>
                 <span :class="['badge', feature.badgeClass]">{{ feature.tag }}</span>
@@ -395,7 +400,7 @@ watch(
                     "
                     class="typing-indicator"
                   >
-                    <i></i><i></i><i></i>
+                    <AnimatedGraphic name="spinner" :size="24" />
                     <span>{{ messageRun(message) ? runActivityLabel(messageRun(message)!) : '等待任务执行状态' }}</span>
                   </p>
                 </div>
@@ -885,6 +890,11 @@ watch(
 @keyframes chat-pulse {
   0%, 100% { opacity: 0.3; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.1); }
+}
+
+.feature-card:hover :deep(.ag-card-glow),
+.feature-card:focus-visible :deep(.ag-card-glow) {
+  opacity: 0.9;
 }
 
 .inline-side-question {

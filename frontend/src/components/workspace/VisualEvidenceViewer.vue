@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Citation } from '../../types'
 import { isArchivedDocumentId, knowledgeClient, type CitationVisualPreview } from '../../services/knowledge'
 import Icon from '../Icon.vue'
+import AnimatedGraphic from '../ui/AnimatedGraphic.vue'
 
 const props = defineProps<{ citation: Citation; query?: string }>()
 
@@ -278,7 +279,10 @@ function onDialogKeydown(event: KeyboardEvent) {
       </div>
     </div>
 
-    <div v-if="loading" class="visual-skeleton" role="status">正在渲染原件第 {{ currentPage }} 页…</div>
+    <div v-if="loading" class="visual-skeleton" role="status">
+      <AnimatedGraphic name="doc-scan" :size="48" />
+      <span>正在渲染原件第 {{ currentPage }} 页…</span>
+    </div>
 
     <button
       v-else-if="hasImage && preview?.signed_page_url"
@@ -307,7 +311,7 @@ function onDialogKeydown(event: KeyboardEvent) {
     </button>
 
     <div v-else class="visual-fallback">
-      <Icon name="file-text" :size="16" />
+      <AnimatedGraphic name="doc-empty" :size="44" />
       <span>
         {{
           preview?.fallback_reason === 'PDF_NOT_AVAILABLE'

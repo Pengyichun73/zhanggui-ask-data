@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Icon from '../Icon.vue'
+import AnimatedGraphic from '../ui/AnimatedGraphic.vue'
 
 const props = withDefaults(defineProps<{
   icon?: string
@@ -21,7 +22,10 @@ const resolvedIcon = computed(() => {
 
 <template>
   <div :class="['workbench-empty-state', `tone-${tone}`]" :role="tone === 'error' ? 'alert' : undefined">
-    <span class="workbench-empty-icon" aria-hidden="true"><Icon :name="resolvedIcon" :size="22" /></span>
+    <span class="workbench-empty-icon" aria-hidden="true">
+      <AnimatedGraphic v-if="tone === 'neutral'" name="doc-empty" :size="52" />
+      <Icon v-else :name="resolvedIcon" :size="22" />
+    </span>
     <div class="workbench-empty-copy">
       <h3>{{ title }}</h3>
       <p>{{ description }}</p>

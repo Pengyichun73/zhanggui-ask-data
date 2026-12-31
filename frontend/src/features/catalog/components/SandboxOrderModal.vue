@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import MotionModal from '../../../components/ui/MotionModal.vue'
 import AppSelect from '../../../components/AppSelect.vue'
+import AnimatedGraphic from '../../../components/ui/AnimatedGraphic.vue'
 import {
   commerceClient,
   type CommerceQuoteItem,
@@ -192,11 +193,17 @@ function askWorkbench(orderId: string) {
 
       <div v-if="error" class="som-error" role="alert">{{ error }}</div>
 
-      <div v-if="loading" class="som-loading" role="status">正在获取演示报价与省市区字典…</div>
+      <div v-if="loading" class="som-loading flex items-center justify-center gap-2" role="status">
+        <AnimatedGraphic name="spinner" :size="30" />
+        <span>正在获取演示报价与省市区字典…</span>
+      </div>
 
       <div v-else-if="createdOrder" class="som-success">
         <div class="som-success-card">
-          <span class="som-ok-pill">已入库 · {{ createdOrder.order_status }}</span>
+          <div class="flex items-center gap-2.5">
+            <AnimatedGraphic name="check-success" :size="44" />
+            <span class="som-ok-pill">已入库 · {{ createdOrder.order_status }}</span>
+          </div>
           <strong class="som-order-id">{{ createdOrder.order_id }}</strong>
           <p class="som-meta">演示总金额：¥{{ createdOrder.total_amount.toFixed(2) }} · 承运商预设：{{ createdOrder.carrier_name }}</p>
           <p class="som-meta">收货信息：{{ createdOrder.receiver_summary }}</p>

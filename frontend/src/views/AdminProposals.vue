@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import Icon from '../components/Icon.vue'
+import AnimatedGraphic from '../components/ui/AnimatedGraphic.vue'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import { readAdminAccess } from '../services/admin'
 import { readCatalogAccess } from '../services/catalog-management'
@@ -565,7 +566,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         </div>
 
         <div v-if="current.status === 'confirmed'" class="confirmed-receipt">
-          <Icon name="check" :size="15" />
+          <AnimatedGraphic name="check-success" :size="28" />
           <strong v-if="isDocBindProposal">
             已完成审批落库：新增正式资料绑定 {{ current.result?.bound_count ?? 0 }} 条，跳过 {{ current.result?.skipped_count ?? 0 }} 条；涉及 {{ current.result?.changed.length ?? 0 }} 个商品并已自动刷新目录与知识缓存。
           </strong>

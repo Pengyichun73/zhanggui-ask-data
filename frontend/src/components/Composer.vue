@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MotionPopover from './ui/MotionPopover.vue'
+import BorderBeam from './ui/BorderBeam.vue'
 import { estimateSessionTokenBudget, formatTokenCount } from '../services/token-budget'
 import { useExternalMcp } from '../services/external-mcp'
 import { createSession } from '../platform'
@@ -7,6 +8,7 @@ import { createSession } from '../platform'
 const emit = defineEmits<{ openMcpImport: [] }>()
 const mcp = useExternalMcp()
 const showMcpMenu = ref(false)
+const inputFocused = ref(false)
 const tokenBudget = computed(() => estimateSessionTokenBudget(session.value))
 const tokenOverLimit = computed(() => tokenBudget.value.level === 'exceeded')
 const tokenFillWidth = computed(() => `${Math.min(100, Math.max(2, tokenBudget.value.percent))}%`)
@@ -303,7 +305,8 @@ function onInputKeydown(event: KeyboardEvent) {
         </button>
       </MotionPopover>
 
-      <form class="composer-box" @submit.prevent="send()">
+      <form class="composer-box relative" @submit.prevent="send()">
+        <BorderBeam :active="!!activeRun || inputFocused" :duration="activeRun ? 4.5 : 9" :border-width="1.5" />
         <div v-if="session.attachments.length" class="attachments">
           <span v-for="file in session.attachments" :key="file.id" class="attachment">
             <Icon name="file-text" :size="14" />
@@ -341,6 +344,8 @@ function onInputKeydown(event: KeyboardEvent) {
                   ? '当前问题已结束，新问题请新建会话'
                   : pendingInput?.question ?? '输入问题，自动协同知识库、经营问数与只读订单服务…'
             "
+            @focus="inputFocused = true"
+            @blur="inputFocused = false"
             @compositionstart="isComposingText = true; typingCompletion = ''"
             @compositionend="isComposingText = false"
             @keydown="onInputKeydown"

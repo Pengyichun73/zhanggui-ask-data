@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import CountUpNumber from '../../../components/ui/CountUpNumber.vue'
+import BorderBeam from '../../../components/ui/BorderBeam.vue'
+import AnimatedGraphic from '../../../components/ui/AnimatedGraphic.vue'
 import { PlatformApiError } from '../../../services/api'
 import { rankCatalogSelection } from '../../../services/catalog'
 import { useSlidingIndicator } from '../../../services/sliding-indicator'
@@ -208,6 +210,8 @@ const compareRows = computed(() => {
 
 const eligibleCount = computed(() => compareRows.value.filter(r => r.eligible).length)
 
+const topCandidate = computed(() => compareRows.value.find(r => r.eligible) ?? null)
+
 const hardViolations = computed(() =>
   compareRows.value
     .filter(r => r.eligible)
@@ -239,9 +243,12 @@ function deltaLabel(delta: number): string {
 <template>
   <section v-if="conditions.length" class="selection-ranking-card" aria-label="RQ3 多属性受控选型排序">
     <header class="ranking-head">
-      <div>
-        <span class="ranking-eyebrow">RQ3 MULTI-ATTRIBUTE RANKING · EQUAL / WEIGHTED / TOPSIS</span>
-        <h3>受控多属性排序结果</h3>
+      <div class="flex items-center gap-3">
+        <AnimatedGraphic name="rank-bars" :size="48" class="shrink-0" />
+        <div>
+          <span class="ranking-eyebrow">RQ3 MULTI-ATTRIBUTE RANKING · EQUAL / WEIGHTED / TOPSIS</span>
+          <h3>受控多属性排序结果</h3>
+        </div>
       </div>
 
       <div class="ranking-head-controls">
@@ -289,7 +296,10 @@ function deltaLabel(delta: number): string {
         <span class="audit-pill is-warn">当前所选品类下暂无候选商品</span>
       </template>
       <template v-else-if="busy">
-        <span class="audit-pill is-info">正在并行计算 Equal / Weighted / TOPSIS（{{ candidates.length }} 款候选）…</span>
+        <span class="audit-pill is-info inline-flex items-center gap-2">
+          <AnimatedGraphic name="rank-bars" :size="24" />
+          <span>正在并行计算 Equal / Weighted / TOPSIS（{{ candidates.length }} 款候选）…</span>
+        </span>
       </template>
       <template v-else-if="error && !local">
         <span class="audit-pill is-danger">{{ error }}</span>
@@ -302,6 +312,38 @@ function deltaLabel(delta: number): string {
         <span class="audit-pill is-neutral">未知属性保守不计分（待核对 <CountUpNumber :value="unknownChecksCount" /> 项）</span>
         <span v-if="local" class="audit-pill is-warn">本机离线保守估算 · 与服务端同口径</span>
       </template>
+    </div>
+
+    <div
+      v-if="topCandidate && !busy"
+      class="relative mb-3.5 overflow-hidden rounded-2xl border border-border-strong bg-surface p-4 shadow-sm"
+      aria-label="当前 Top-1 推荐商品"
+    >
+      <BorderBeam color-from="#2D6A4F" color-to="#A4661B" :duration="7" :border-width="1.5" />
+      <div class="relative z-10 flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center rounded-full bg-success-bg px-2.5 py-0.5 text-[11px] font-semibold text-success">
+              Top-1 推荐优选
+            </span>
+            <strong class="font-serif text-base font-semibold text-text">
+              {{ topCandidate.brand }} {{ topCandidate.model_code }}
+            </strong>
+            <span v-if="topCandidate.detail" class="truncate text-xs text-secondary">{{ topCandidate.detail.name }}</span>
+          </div>
+          <p class="mt-1 text-xs text-secondary">
+            加权得分 <strong class="font-mono text-text">{{ (topCandidate.weightedScore * 100).toFixed(1) }}%</strong> ·
+            TOPSIS <strong class="font-mono text-text">{{ (topCandidate.topsisScore * 100).toFixed(1) }}%</strong> ·
+            证据覆盖率 <strong class="font-mono text-text">{{ (topCandidate.evidence_coverage * 100).toFixed(0) }}%</strong>
+          </p>
+        </div>
+        <a
+          :href="`#/catalog/sku/${encodeURIComponent(topCandidate.sku_id)}`"
+          class="inline-flex items-center gap-1 rounded-xl border border-border-strong bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+        >
+          查看商品与证据 →
+        </a>
+      </div>
     </div>
 
     <div v-if="viewMode === 'compare' && compareRows.length" class="compare-matrix-wrap" :aria-busy="busy">
