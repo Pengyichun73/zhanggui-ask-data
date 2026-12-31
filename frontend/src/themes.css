@@ -108,6 +108,8 @@
   --color-disabled: #767680;
   --color-disabled-bg: #18181d;
   --color-disabled-border: #2b2b32;
+  --color-media-ink: #f5f2ec;
+  --color-media-overlay: rgba(20, 18, 16, .84);
   --color-scrim: rgba(0, 0, 0, .58);
   --color-scrim-mobile: rgba(0, 0, 0, .68);
   --color-inverse-border: #3f3f46;

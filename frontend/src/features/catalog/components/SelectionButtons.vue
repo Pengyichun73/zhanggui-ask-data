@@ -55,8 +55,8 @@ async function add() {
   gap: 4px;
   height: 30px;
   padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-secondary);
   font-size: 12px;
@@ -69,6 +69,7 @@ async function add() {
   border-color: var(--color-primary-border);
   background: var(--color-selected);
   color: var(--color-primary);
+  box-shadow: var(--shadow-btn-secondary);
 }
 .sel-btn.btn-picked {
   background: var(--color-selected);

@@ -317,11 +317,15 @@ function submit() {
   display: flex;
   align-items: center;
   background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 0 12px;
   height: 42px;
   box-shadow: var(--shadow-card);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.cft-search-wrap:hover {
+  border-color: var(--color-border-strong);
 }
 .cft-search-wrap:focus-within {
   border-color: var(--color-primary);
@@ -347,22 +351,24 @@ function submit() {
   height: 42px;
   padding: 0 15px;
   border-radius: 12px;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-secondary);
   font-size: 13px;
   font-weight: 600;
+  box-shadow: var(--shadow-card);
   cursor: pointer;
   transition: all 160ms ease;
 }
 .cft-toggle-btn:hover {
-  border-color: var(--color-primary);
-  color: var(--color-text);
+  border-color: var(--color-primary-border);
+  background: var(--color-selected);
+  color: var(--color-primary);
 }
 .cft-toggle-btn.is-active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
+  background: var(--color-selected);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
 }
 .cft-ai-drawer {
   padding-top: 2px;
@@ -383,7 +389,7 @@ function submit() {
   padding: 14px 16px;
   display: grid;
   gap: 12px;
-  box-shadow: none;
+  box-shadow: var(--shadow-card);
 }
 .mobile-filter-bar,
 .mobile-filter-backdrop,
@@ -521,13 +527,13 @@ function submit() {
   align-items: center;
   gap: 8px;
   padding: 0 11px;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-surface);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .search-box:hover {
-  border-color: var(--color-secondary);
+  border-color: var(--color-border-strong);
 }
 .search-box:focus-within {
   border-color: var(--color-primary);

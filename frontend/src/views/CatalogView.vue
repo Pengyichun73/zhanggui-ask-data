@@ -6,7 +6,7 @@ import { catalogHref, catalogId, catalogParams, parseCatalogQuery } from '../fea
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
 import ProductFilters from '../features/catalog/components/ProductFilters.vue'
 import ProductCard from '../features/catalog/components/ProductCard.vue'
-import MotionDrawer from '../components/ui/MotionDrawer.vue'
+import MotionModal from '../components/ui/MotionModal.vue'
 import CountUpNumber from '../components/ui/CountUpNumber.vue'
 import ProductQuickPreview from '../features/catalog/components/ProductQuickPreview.vue'
 import ProductDetail from '../features/catalog/components/ProductDetail.vue'
@@ -167,6 +167,16 @@ watch(() => page.data.value, value => {
 })
 const search = computed(() => route.value.query ? catalogParams(route.value.query).toString() : '')
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
+
+const previewItems = computed(() => page.data.value?.items ?? [])
+const previewIndex = computed(() => previewId.value ? previewItems.value.findIndex(item => item.sku_id === previewId.value) : -1)
+const hasPrevPreview = computed(() => previewIndex.value > 0)
+const hasNextPreview = computed(() => previewIndex.value >= 0 && previewIndex.value < previewItems.value.length - 1)
+const previewPositionLabel = computed(() => previewIndex.value >= 0 && previewItems.value.length > 1 ? `${previewIndex.value + 1} / ${previewItems.value.length}` : '')
+function stepPreview(delta: -1 | 1) {
+  const target = previewItems.value[previewIndex.value + delta]
+  if (target) previewId.value = target.sku_id
+}
 </script>
 
 <template>
@@ -342,16 +352,20 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
           </aside>
         </Transition>
 
-        <MotionDrawer :open="!!previewId" labelled-by="catalog-preview-heading" @close="previewId = null">
+        <MotionModal :open="!!previewId" size="preview" labelled-by="catalog-preview-heading" @close="previewId = null">
           <ProductQuickPreview
             v-if="previewId"
             :key="previewId"
             :sku-id="previewId"
             :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`"
+            :has-prev="hasPrevPreview"
+            :has-next="hasNextPreview"
+            :position-label="previewPositionLabel"
             @close="previewId = null"
             @ask="askProduct"
+            @step="stepPreview"
           />
-        </MotionDrawer>
+        </MotionModal>
       </div>
     </template>
   </AppShell>
@@ -377,12 +391,13 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 20px 24px;
+  padding: 18px 22px;
   border-radius: 16px;
   border: 1px solid var(--color-border);
   background:
-    radial-gradient(circle at 92% 18%, color-mix(in srgb, var(--color-primary) 8%, transparent), transparent 42%),
-    linear-gradient(180deg, var(--color-surface) 0%, var(--color-surface-subtle) 100%);
+    radial-gradient(circle at 94% 16%, color-mix(in srgb, var(--color-primary) 6%, transparent), transparent 44%),
+    var(--color-surface);
+  box-shadow: var(--shadow-card);
 }
 .hero-copy {
   display: flex;
@@ -412,16 +427,15 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 14px;
+  padding: 6px 13px;
   border-radius: 999px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
   font-size: 12.5px;
   color: var(--color-secondary);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--color-shadow) 4%, transparent);
 }
 .hero-stat-pill strong {
-  color: var(--color-primary-hover);
+  color: var(--color-primary);
   font-variant-numeric: tabular-nums;
 }
 .stat-dot {
@@ -463,34 +477,31 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
 }
 .density-switch {
   display: inline-flex;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
   overflow: visible;
   background: var(--color-surface-subtle);
 }
 .density-switch button {
   border: 0;
   background: transparent;
-  padding: 4px 10px;
+  padding: 4px 11px;
+  border-radius: 7px;
   font-size: 12px;
   color: var(--color-secondary);
   cursor: pointer;
   transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
-}
-.density-switch button:first-child {
-  border-radius: 7px 0 0 7px;
-}
-.density-switch button:last-child {
-  border-radius: 0 7px 7px 0;
 }
 .density-switch button:hover:not(.active):not(:disabled) {
   background: var(--color-surface-hover);
   color: var(--color-text);
 }
 .density-switch button.active {
-  background: var(--color-primary-hover);
-  color: var(--color-on-primary);
+  background: var(--color-surface);
+  color: var(--color-primary);
   font-weight: 600;
+  box-shadow: var(--shadow-btn-secondary);
 }
 .text-link {
   border: 0;
@@ -744,7 +755,7 @@ function pageLink(offset: number) { return route.value.query ? catalogHref({ ...
   cursor: pointer;
 }
 .dock-primary:hover:not(:disabled) {
-  background: var(--color-primary);
+  background: var(--color-primary-hover);
 }
 .dock-primary:disabled {
   opacity: 0.45;

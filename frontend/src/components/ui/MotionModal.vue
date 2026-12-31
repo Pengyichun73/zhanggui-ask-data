@@ -9,6 +9,7 @@ const props = defineProps<{
   side?: 'left' | 'right'
   busy?: boolean
   wide?: boolean
+  size?: 'default' | 'preview' | 'wide'
 }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -26,7 +27,7 @@ function dismiss() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="motion-window" :class="{ wide }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss">
+  <dialog ref="dialog" class="motion-window" :class="{ wide: wide || size === 'wide', preview: size === 'preview' }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss">
     <div class="motion-stage" :inert="!open">
       <AnimatePresence @exit-complete="finishExit">
         <m.div v-if="open" key="scrim" class="motion-scrim" :class="side" v-bind="modalBackdropMotion" @click.self="dismiss">
@@ -56,6 +57,18 @@ function dismiss() {
 .motion-window::backdrop { background: transparent; }
 .motion-stage { height: 100%; overflow: clip; }
 .wide .motion-content { width: min(96vw, 1360px); }
+.preview .motion-content {
+  width: min(92vw, 940px);
+  height: min(86dvh, 680px);
+  max-height: min(86dvh, 680px);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-floating), var(--rim-light);
+}
 .motion-scrim {
   box-sizing: border-box;
   display: flex;
@@ -90,6 +103,13 @@ function dismiss() {
 .motion-sheet-handle {
   display: none;
 }
+@media (max-width: 900px) {
+  .preview .motion-content {
+    width: min(94vw, 680px);
+    height: auto;
+    max-height: 88dvh;
+  }
+}
 @media (max-width: 768px) {
   .motion-scrim,
   .motion-scrim:is(.left, .right) {
@@ -100,9 +120,11 @@ function dismiss() {
   }
   .motion-content,
   .wide .motion-content,
+  .preview .motion-content,
   :is(.left, .right) .motion-content {
     width: 100%;
     max-width: 100%;
+    height: auto;
     max-height: 92dvh;
     border-radius: 16px 16px 0 0;
     border-bottom: 0;

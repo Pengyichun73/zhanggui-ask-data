@@ -1,7 +1,7 @@
 import { readonly, ref } from 'vue'
 
 export const themes = [
-  { id: 'light', label: '浅色工业', themeColor: '#f6f7f9' },
+  { id: 'light', label: '浅色工业', themeColor: '#f6f4ef' },
   { id: 'dark', label: '深色工程', themeColor: '#09090b' },
   { id: 'nordic', label: '雪岩靛青', themeColor: '#e8edf4' },
   { id: 'emerald', label: '午夜青黛', themeColor: '#080d0c' },
@@ -14,7 +14,7 @@ export const currentTheme = readonly(current)
 export const themeNotice = ref('')
 function valid(value: unknown): value is Theme { return themes.some(theme => theme.id === value) }
 function syncThemeColor(value: Theme) {
-  const color = themes.find(theme => theme.id === value)?.themeColor ?? '#f6f7f9'
+  const color = themes.find(theme => theme.id === value)?.themeColor ?? '#f6f4ef'
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (meta) meta.content = color
 }
