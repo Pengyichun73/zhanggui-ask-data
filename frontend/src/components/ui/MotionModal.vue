@@ -63,10 +63,10 @@ function dismiss() {
 .motion-content.is-wide { width: min(96vw, 1360px); }
 .motion-content.is-checkout { width: min(100%, 860px); }
 .motion-content.is-preview {
-  width: min(92vw, 940px);
-  height: min(86dvh, 680px);
+  width: min(calc(100vw - 64px), 1040px);
+  height: min(88dvh, 720px);
   max-height: min(86dvh, 680px);
-  border-radius: 18px;
+  border-radius: 16px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -138,6 +138,15 @@ function dismiss() {
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
+  .motion-window.preview .motion-content.is-preview {
+    height: 100dvh;
+    max-height: 100dvh;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border: 0;
+    border-radius: 0;
+  }
+  .motion-content.is-preview > .motion-sheet-handle { display: none; }
   .motion-sheet-handle {
     display: block;
     width: 38px;

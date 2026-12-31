@@ -36,7 +36,7 @@ const completeness = computed(() => {
   }
 })
 
-defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
+defineEmits<{ ask: [skuId: string]; preview: [skuId: string, target: HTMLElement] }>()
 </script>
 
 <template>
@@ -54,7 +54,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
         type="button"
         class="card-preview-hit"
         :aria-label="`快速预览 ${sku.name}`"
-        @click="$emit('preview', sku.sku_id)"
+        @click="$emit('preview', sku.sku_id, $event.currentTarget as HTMLElement)"
       ></button>
     </div>
 
@@ -65,7 +65,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
       </div>
 
       <h2 class="card-title">
-        <button type="button" @click="$emit('preview', sku.sku_id)">{{ sku.name }}</button>
+        <button type="button" @click="$emit('preview', sku.sku_id, $event.currentTarget as HTMLElement)">{{ sku.name }}</button>
       </h2>
 
       <div class="card-semantic-tags">
@@ -103,7 +103,7 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string] }>()
     </div>
 
     <div class="card-footer">
-      <SelectionButtons :sku-id="sku.sku_id" :detail-href="detailHref" @ask="$emit('ask', sku.sku_id)" />
+      <SelectionButtons :sku-id="sku.sku_id" :detail-href="detailHref" />
       <a class="card-detail-link" :href="detailHref">
         <span>详情</span>
       </a>

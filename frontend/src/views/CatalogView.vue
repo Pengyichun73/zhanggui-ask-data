@@ -172,6 +172,18 @@ watch(previewId, id => {
 const search = computed(() => route.value.query ? catalogParams(route.value.query).toString() : '')
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 
+let previewTrigger: HTMLElement | undefined
+function showPreview(id: string, target: HTMLElement) {
+  previewTrigger = target
+  previewId.value = id
+}
+function restorePreviewFocus() {
+  if (previewId.value || route.value.kind !== 'catalog' || document.querySelector('dialog[open]')) return
+  const target = previewTrigger?.isConnected ? previewTrigger : catalogHeader.value
+  target?.focus({ preventScroll: true })
+  previewTrigger = undefined
+}
+
 const previewItems = computed(() => page.data.value?.items ?? [])
 const previewIndex = computed(() => previewId.value ? previewItems.value.findIndex(item => item.sku_id === previewId.value) : -1)
 const hasPrevPreview = computed(() => previewIndex.value > 0)
@@ -212,7 +224,7 @@ function stepPreview(delta: -1 | 1) {
 
     <template v-else-if="route.query">
       <div class="catalog-page-main">
-        <header ref="catalogHeader" class="catalog-hero-header">
+        <header ref="catalogHeader" class="catalog-hero-header" tabindex="-1">
           <div class="result-summary">
             <h1>商品目录</h1>
             <span v-if="page.data.value" aria-live="polite">匹配 <strong>{{ page.data.value.total }}</strong> 款</span>
@@ -288,7 +300,7 @@ function stepPreview(delta: -1 | 1) {
               :search="search"
               :priority="summaryAttributes"
               @ask="askProduct"
-              @preview="previewId = $event"
+              @preview="showPreview"
             />
           </section>
 
@@ -307,10 +319,9 @@ function stepPreview(delta: -1 | 1) {
           <CatalogPagination v-if="!page.loading.value" :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
         </template>
 
-        <MotionModal :open="!!previewId" size="preview" labelled-by="catalog-preview-heading" @close="previewId = null">
+        <MotionModal :open="!!previewId" size="preview" labelled-by="catalog-preview-heading" @close="previewId = null" @closed="restorePreviewFocus">
           <ProductQuickPreview
             v-if="previewId"
-            :key="previewId"
             :sku-id="previewId"
             :detail-href="`#/catalog/sku/${encodeURIComponent(previewId)}${search ? '?' + search : ''}`"
             :has-prev="hasPrevPreview"

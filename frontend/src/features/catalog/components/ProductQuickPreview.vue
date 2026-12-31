@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { catalogClient } from '../../../services/catalog'
 import { useCatalogRead } from '../useCatalogRead'
 import { specLabel } from '../types'
@@ -23,6 +23,10 @@ const isCompared = computed(() => selection.compareIds.includes(props.skuId))
 const isSelected = computed(() => selection.items.some(item => item.skuId === props.skuId))
 const addingSelection = ref(false)
 const selectionError = ref('')
+const head = ref<HTMLElement>()
+const closeButton = ref<HTMLButtonElement>()
+const body = ref<HTMLElement>()
+const direction = ref<-1 | 1>(1)
 const checkoutEntry = ref<InstanceType<typeof CheckoutAvailability>>()
 const purchaseChoice = shallowRef<PurchaseChoice>()
 function openCheckout(choice?: PurchaseChoice) {
@@ -45,6 +49,11 @@ const sandboxDraftItems = computed<SandboxOrderDraftItem[]>(() => {
 })
 
 watch(() => props.skuId, () => {
+  const previousFocus = document.activeElement
+  void nextTick(() => {
+    if (body.value) body.value.scrollTop = 0
+    if (!head.value?.contains(previousFocus) || previousFocus?.matches(':disabled')) closeButton.value?.focus({ preventScroll: true })
+  })
   selectionError.value = ''
   sandboxOrderOpen.value = false
   purchaseChoice.value = undefined
@@ -80,25 +89,21 @@ const previewSpecs = computed(() => {
   return known.length ? [...known, ...unknown].slice(0, 8) : specs.slice(0, 6)
 })
 
-function onWindowKeydown(event: KeyboardEvent) {
-  if (sandboxOrderOpen.value || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
-  if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
-  if (event.key === 'ArrowLeft' && props.hasPrev) {
-    event.preventDefault()
-    emit('step', -1)
-  } else if (event.key === 'ArrowRight' && props.hasNext) {
-    event.preventDefault()
-    emit('step', 1)
-  }
+function step(delta: -1 | 1) {
+  if (sandboxOrderOpen.value || selection.compareOverflow.open || addingSelection.value || !(delta < 0 ? props.hasPrev : props.hasNext)) return
+  direction.value = delta
+  emit('step', delta)
 }
 
-onMounted(() => {
-  loadSelection()
-  window.addEventListener('keydown', onWindowKeydown)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onWindowKeydown)
-})
+function switchModel(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
+  if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"], .detail-gallery')) return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  event.stopPropagation()
+  step(event.key === 'ArrowLeft' ? -1 : 1)
+}
+onMounted(() => loadSelection())
 
 async function handleAddSelection() {
   if (addingSelection.value || !detail.data.value || isSelected.value || selection.persistence === 'conflict') return
@@ -119,13 +124,13 @@ function handleAsk() {
 }
 </script>
 <template>
-  <section class="quick-preview-dialog" :inert="sandboxOrderOpen">
-    <header class="modal-head">
+  <section class="quick-preview-dialog" :inert="sandboxOrderOpen" @keydown="switchModel">
+    <header ref="head" class="modal-head">
       <div class="modal-head-copy">
         <span v-if="detail.data.value" class="modal-eyebrow">
           {{ detail.data.value.brand }} · {{ detail.data.value.category_name }}
         </span>
-        <strong id="catalog-preview-heading" class="modal-title">
+        <strong id="catalog-preview-heading" class="modal-title" aria-live="polite">
           <template v-if="detail.data.value">
             <span>{{ detail.data.value.name }}</span>
             <code class="modal-model-code">{{ detail.data.value.model_code }}</code>
@@ -138,10 +143,10 @@ function handleAsk() {
           <button
             type="button"
             class="stepper-btn"
-            :disabled="!hasPrev"
+            :disabled="!hasPrev || addingSelection"
             aria-label="上一款型号（左方向键）"
             title="上一款（←）"
-            @click="emit('step', -1)"
+            @click="step(-1)"
           >
             ‹ 上一款
           </button>
@@ -149,20 +154,20 @@ function handleAsk() {
           <button
             type="button"
             class="stepper-btn"
-            :disabled="!hasNext"
+            :disabled="!hasNext || addingSelection"
             aria-label="下一款型号（右方向键）"
             title="下一款（→）"
-            @click="emit('step', 1)"
+            @click="step(1)"
           >
             下一款 ›
           </button>
           <kbd class="stepper-kbd" aria-hidden="true">← / →</kbd>
         </div>
-        <button type="button" class="modal-close-btn" autofocus aria-label="关闭商品预览" @click="emit('close')">✕</button>
+        <button ref="closeButton" type="button" class="modal-close-btn" autofocus aria-label="关闭商品预览" @click="emit('close')">✕</button>
       </div>
     </header>
 
-    <div class="modal-body" :class="{ 'is-split': !!detail.data.value || detail.loading.value }">
+    <div ref="body" class="modal-body" :class="{ 'is-split': !!detail.data.value || detail.loading.value }">
       <div v-if="detail.loading.value" class="preview-skeleton" role="status" aria-label="正在读取商品详情">
         <div class="preview-sk-stage shimmer"></div>
         <div class="preview-sk-info">
@@ -177,7 +182,7 @@ function handleAsk() {
         <p>{{ detail.error.value.message }}</p>
         <button class="modal-btn-outline" type="button" @click="detail.refresh">重新读取</button>
       </section>
-      <div v-else-if="detail.data.value" class="preview-split">
+      <div v-else-if="detail.data.value" :key="skuId" class="preview-split" :class="{ 'step-back': direction < 0 }">
         <div class="preview-stage-col">
           <div class="modal-gallery">
             <ProductGallery
@@ -208,7 +213,7 @@ function handleAsk() {
 
           <p v-if="detail.data.value.description" class="modal-desc">{{ detail.data.value.description }}</p>
 
-          <div v-if="completeness" class="preview-completeness" :title="`已发布资料 ${completeness.known} / ${completeness.total} 项适用参数`">
+          <div v-if="completeness" class="preview-completeness" :title="`已核验 ${completeness.known} / ${completeness.total} 项适用参数`">
             <div class="preview-completeness-head">
               <span>参数核验完整度</span>
               <strong>{{ completeness.known }} / {{ completeness.total }}（{{ completeness.percent }}%）</strong>
@@ -227,22 +232,29 @@ function handleAsk() {
               <div v-for="item in previewSpecs" :key="item.id" class="preview-spec-cell">
                 <dt>{{ item.label }}</dt>
                 <dd :class="{ 'is-unknown': item.quality === 'unknown' }" :title="specLabel(item)">
-                  {{ specLabel(item) }}
+                  {{ item.evidence_conflict ? '来源冲突，需核对' : specLabel(item) }}
                 </dd>
               </div>
             </dl>
             <p v-else class="modal-desc">暂未登记规格，请查看完整详情和关联资料。</p>
           </section>
 
-          <p v-if="selectionError" class="preview-selection-error" role="alert">{{ selectionError }}</p>
+          <div class="preview-more">
+            <a class="modal-detail-link" :href="detailHref" @click="emit('close')">详情与文档</a>
+            <button type="button" class="modal-btn-outline" @click="handleAsk">问 AI 助手</button>
+            <CheckoutAvailability :key="skuId" ref="checkoutEntry" :disabled="!detail.data.value" @open="openCheckout" />
+          </div>
         </div>
       </div>
     </div>
 
     <footer class="modal-foot">
-      <a class="modal-detail-link" :href="detailHref" @click="emit('close')">查看完整详情与文档 →</a>
+      <a v-if="!detail.data.value" class="modal-detail-link" :href="detailHref" @click="emit('close')">详情与文档</a>
+      <p v-if="selectionError" class="preview-selection-error" role="alert">{{ selectionError }}</p>
+      <p v-else-if="selection.persistence === 'unavailable' || selection.persistence === 'conflict'" class="preview-selection-error" role="status">
+        {{ selection.persistence === 'unavailable' ? '本机存储不可用，清单仅在本页内存中保留。' : selection.notice }}
+      </p>
       <div class="modal-foot-actions">
-        <CheckoutAvailability ref="checkoutEntry" :disabled="!detail.data.value" @open="openCheckout" />
         <button
           type="button"
           :class="['modal-btn-outline', { 'is-picked': isSelected }]"
@@ -251,14 +263,14 @@ function handleAsk() {
         >
           {{ addingSelection ? '加入中…' : isSelected ? '✓ 已在选型' : '加入选型' }}
         </button>
-        <button type="button" class="modal-btn-outline" @click="handleAsk">问 AI 助手</button>
-        <button type="button" class="modal-btn-primary" @click="toggleComparison(skuId)">
+        <button type="button" class="modal-btn-primary" :aria-pressed="isCompared" @click="toggleComparison(skuId)">
           {{ isCompared ? '✓ 移出对比' : '+ 加入对比' }}
         </button>
       </div>
     </footer>
   </section>
   <SandboxOrderModal
+    :key="skuId"
     :open="sandboxOrderOpen"
     :purchase-choice="purchaseChoice"
     source-type="sku_detail"
@@ -271,6 +283,9 @@ function handleAsk() {
 .quick-preview-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  overflow-wrap: anywhere;
   height: 100%;
   min-height: 0;
   color: var(--color-text);
@@ -289,9 +304,11 @@ function handleAsk() {
   min-width: 0;
   display: grid;
   gap: 2px;
+  max-height: 15dvh;
+  overflow: auto;
 }
 .modal-eyebrow {
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   font-weight: 600;
   color: var(--color-text-muted);
   letter-spacing: 0.02em;
@@ -308,7 +325,7 @@ function handleAsk() {
 }
 .modal-model-code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-table);
   font-weight: 500;
   color: var(--color-secondary);
   background: var(--color-surface-subtle);
@@ -366,7 +383,7 @@ function handleAsk() {
 }
 .stepper-pos {
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   font-weight: 600;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
@@ -412,15 +429,11 @@ function handleAsk() {
 }
 .preview-stage-col {
   padding: 20px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-surface) 76%, var(--color-surface-subtle)) 0%,
-    var(--color-surface-subtle) 100%
-  );
+  background: var(--color-surface-subtle);
   border-right: 1px solid var(--color-border);
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center;
   min-width: 0;
   overflow-y: auto;
 }
@@ -472,7 +485,7 @@ function handleAsk() {
 }
 .preview-stage-col :deep(.catalog-reading-note) {
   margin: 4px 0 0;
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   color: var(--color-text-muted);
 }
 
@@ -497,7 +510,7 @@ function handleAsk() {
   align-items: center;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   font-weight: 600;
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
@@ -511,7 +524,7 @@ function handleAsk() {
 .modal-sem-pill {
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   font-weight: 600;
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
@@ -595,13 +608,13 @@ function handleAsk() {
   min-width: 0;
 }
 .preview-spec-cell dt {
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   color: var(--color-text-muted);
   line-height: 1.3;
 }
 .preview-spec-cell dd {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-table);
   font-weight: 600;
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
@@ -676,8 +689,10 @@ function handleAsk() {
 .modal-detail-link:hover {
   color: var(--color-primary-hover);
 }
+.preview-more, .modal-foot-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.preview-more { margin-top: auto; padding-top: 8px; }
 .modal-foot-actions {
-  display: flex;
+  margin-left: auto;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
@@ -687,7 +702,7 @@ function handleAsk() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 34px;
+  min-height: 40px;
   padding: 0 13px;
   border-radius: 8px;
   font-size: 13px;
@@ -728,6 +743,15 @@ function handleAsk() {
   border-color: var(--color-primary-hover);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .preview-split { animation: preview-swap 200ms var(--ease-panel); }
+  .preview-split.step-back { --step-offset: -16px; }
+  .preview-split:focus-within { animation: none; }
+}
+@keyframes preview-swap {
+  from { opacity: 0; transform: translateX(var(--step-offset, 16px)); }
+  to { opacity: 1; transform: translateX(0); }
+}
 @media (max-width: 900px) {
   .modal-body.is-split {
     overflow-y: auto;
@@ -748,28 +772,22 @@ function handleAsk() {
   }
 }
 
-@media (max-width: 640px) {
-  .modal-head {
-    padding: 10px 14px 12px;
-    align-items: flex-start;
-  }
-  .preview-stepper .stepper-btn {
-    padding: 0 7px;
-    font-size: 11.5px;
-  }
-  .preview-spec-grid,
-  .preview-sk-grid {
-    grid-template-columns: 1fr;
-  }
-  .modal-foot {
-    padding: 12px 14px;
-  }
-  .modal-foot-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-  .modal-foot-actions > * {
-    flex: 1 1 auto;
-  }
+@media (max-width: 768px) {
+  .modal-head { padding: 8px 12px; flex-wrap: wrap; gap: 4px; }
+  .modal-head-copy { width: 100%; }
+  .modal-head-controls { width: 100%; justify-content: space-between; gap: 4px; }
+  .modal-close-btn { margin-left: auto; min-width: 44px; min-height: 44px; }
+  .stepper-kbd { display: none; }
+  .preview-stepper .stepper-btn { min-height: 44px; padding: 0 6px; font-size: 13px; }
+  .preview-spec-grid, .preview-sk-grid { grid-template-columns: 1fr; }
+  .modal-foot { padding: 8px 12px; gap: 4px; }
+  .modal-foot-actions { width: 100%; flex-wrap: nowrap; }
+  .modal-foot-actions > button { flex: 1; min-height: 44px; }
+}
+@media (max-height: 480px) {
+  .modal-head { flex-wrap: nowrap; padding-block: 4px; }
+  .modal-head-controls { width: auto; }
+  .modal-head-copy { max-height: 48px; }
+  .modal-foot { padding-block: 4px; max-height: 30dvh; overflow: auto; }
 }
 </style>
