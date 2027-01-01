@@ -17,6 +17,7 @@ from zhanggui.api.routes.admin_reading import _personal_read
 from zhanggui.commerce.service import CommerceSandboxService
 from zhanggui.catalog.models import Category, Product, Sku
 from zhanggui.core.errors import PlatformError
+from zhanggui.storage.repository import PlatformRepository
 from zhanggui.orchestration.autocomplete import AutocompleteService
 from zhanggui.storage.models import (
     PlatformRun,
@@ -208,13 +209,15 @@ async def get_run_suggestions(
 ) -> dict[str, Any]:
     factory = _session_factory(request)
     async with factory() as session:
-        run = await session.scalar(
-            select(PlatformRun.id).where(PlatformRun.id == run_id, visible_run(owner_id))
-        )
+        run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id)))
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务记录。", 404)
+        await PlatformRepository._check_result(session, run)
+        if run.status != "completed" or not (run.result_json or {}).get("blocks"):
+            return {"run_id": run_id, "status": "empty", "ghost_prompt": None, "follow_ups": []}
         record = await session.scalar(
             select(PlatformRunSuggestion).where(
+                PlatformRunSuggestion.session_id == run.session_id,
                 PlatformRunSuggestion.run_id == run_id,
                 PlatformRunSuggestion.owner_id == owner_id,
             )

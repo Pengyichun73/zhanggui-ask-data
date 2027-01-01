@@ -13,7 +13,7 @@ const props = defineProps<{ runId?: string; selectedCitationId?: string; selecte
 defineEmits<{ citation: [citation: Citation, run?: Run]; preview: [citation: Citation] }>()
 
 const demo = ref(false)
-const { filters, page, detail, origin, loading, error, refresh, number, previous, next, cancel, cancelling } = useRunHistory(() => props.runId)
+const { filters, page, detail, origin, continuation, canContinue, loading, error, refresh, number, previous, next, cancel, cancelling } = useRunHistory(() => props.runId)
 const demos = computed(() => state.runs.filter(item => item.source === 'demo'))
 const runs = computed<Run[]>(() => demo.value ? demos.value : (page.value?.items ?? []).map(row => ({
   id: row.run_id, backendRunId: row.run_id, sessionId: row.session_id, title: row.title, source: 'backend' as const,
@@ -176,8 +176,9 @@ function statusBadgeTone(item: Run): string {
         </div>
 
         <div class="inline-actions">
+          <button v-if="continuation" type="button" class="task-btn" @click="navigate('/tasks/' + continuation)">查看后续任务</button>
           <button v-if="run.sessionId" type="button" class="task-btn" @click="related(run)">
-            {{ run.status === 'waiting_input' ? '前往补充' : '查看关联会话' }}
+            {{ canContinue ? '前往补充' : '查看关联会话' }}
           </button>
           <button v-if="['queued', 'running'].includes(run.status)" type="button" class="task-btn task-btn-danger"
             :disabled="cancelling || run.displayFrozen" @click="demo ? cancelRun(run) : cancel()">{{ cancelLabel(run) }}</button>

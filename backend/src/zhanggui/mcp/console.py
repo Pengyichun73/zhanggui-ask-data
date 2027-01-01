@@ -7,12 +7,12 @@ from zhanggui.mcp.tools import ReadToolService
 
 
 class ConsoleReader:
-    def __init__(self, sessions, repository, *, enabled, settings=None, customer_session_factory=None):
+    def __init__(self, sessions, repository, *, enabled, settings=None, customer_session_factory=None, capabilities=None):
         self.sessions = sessions
         self.enabled = enabled
         self.service = ReadToolService(
             sessions, repository, enabled=enabled,
-            settings=settings, customer_session_factory=customer_session_factory,
+            settings=settings, customer_session_factory=customer_session_factory, capabilities=capabilities,
         )
         self.active = 0
         self.windows = {}

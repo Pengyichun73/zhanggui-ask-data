@@ -113,6 +113,7 @@ async def console_call(payload: ConsoleCall, request: Request, owner: str = Depe
             request.app.state.repository,
             enabled=request.app.state.settings.mcp_enabled,
             settings=request.app.state.settings,
+            capabilities=request.app.state.capabilities,
             customer_session_factory=getattr(request.app.state, "customer_session_factory", None),
         )
         request.app.state.mcp_console_reader = reader

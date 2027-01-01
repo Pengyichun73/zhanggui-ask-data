@@ -642,6 +642,8 @@ class Repository:
             if document is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该文档。", 404)
             revision = await session.get(KnowledgeRevision, document.latest_revision_id)
+            if revision is None or revision.document_id != document.id:
+                raise PlatformError("RESOURCE_NOT_FOUND", "无法核实文档的最新修订。", 404)
             sources = list(await session.scalars(select(KnowledgeSource).where(
                 or_(KnowledgeSource.sha256 == document_id, KnowledgeSource.published_sha256 == document_id),
             ).order_by(KnowledgeSource.relative_path)))

@@ -18,6 +18,8 @@ literature/*.tmp*
 
 # Runtime state, local reports, and generated data
 .deploy/
+.cache/
+.tmp/
 .runid
 outputs/
 tmp/
@@ -28,6 +30,10 @@ data/catalog-flagship-manuals/
 *.bak
 *.swp
 *.pid
+
+# Local agent handoffs stay in the workspace
+/HANDOFF.md
+/HANDOFF_*.md
 
 # Python
 .venv/

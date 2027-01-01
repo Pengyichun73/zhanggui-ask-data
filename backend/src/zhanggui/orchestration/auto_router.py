@@ -23,6 +23,22 @@ _COMPOSITE_SPLIT = re.compile(
 )
 
 
+def validate_dispatch(pending: dict[str, Any]) -> None:
+    """受理与执行共用同一份续办条件，缺少原分支时不消费待办。"""
+    route = pending.get("route")
+    targets = route.get("targets") if isinstance(route, dict) else None
+    current = pending.get("current_goal")
+    if (not isinstance(targets, list) or current not in targets
+            or not isinstance(pending.get("pending_action"), dict)
+            or len(targets) > 3 or any(not isinstance(g, str) or g not in GOAL_LABELS for g in targets)
+            or len(set(targets)) != len(targets)):
+        raise PlatformError("STALE_INPUT", "待续办的路由目标已变化，请重新读取任务。", 409)
+    retained = pending.get("retained", {})
+    if (not isinstance(retained, dict) or set(retained) != set(targets) - {current}
+            or any(not isinstance(item, dict) or item.get("goal") != goal for goal, item in retained.items())):
+        raise PlatformError("STALE_INPUT", "多目标查询缺少原有结果，请重新发起查询。", 409)
+
+
 class RouteDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     goals: list[Goal] = Field(min_length=1, max_length=3)
@@ -233,8 +249,16 @@ class AutoRouter:
 
     @staticmethod
     def _item(goal: str, result: dict[str, Any]) -> dict[str, Any]:
+        scope = {}
+        if goal == "service":
+            user_id = ((result.get("service") or {}).get("slots") or {}).get("user_id")
+            if user_id:
+                scope["service"] = {"slots": {"user_id": user_id}}
+            for key in ("_service_context", "capability_results"):
+                if key in result:
+                    scope[key] = result[key]
         if result.get("status") == "awaiting_input":
-            return {"goal": goal, "status": "awaiting_input", "blocks": result.get("blocks") or [],
+            return {**scope, "goal": goal, "status": "awaiting_input", "blocks": result.get("blocks") or [],
                     "pending_action": result.get("pending_action") or {}, "interaction": result.get("interaction") or {}}
         processing_path = result.get("processing_path")
         if processing_path not in {"model", "deterministic", "extractive", "mixed"}:
@@ -247,25 +271,19 @@ class AutoRouter:
             or any(item.get("status") != "succeeded" for item in result.get("outcomes", []))
             or not blocks or result.get("answer_kind") == "extractive_fallback"
         ) else "succeeded"
-        return {"goal": goal, "status": status, "blocks": result.get("blocks") or [],
+        return {**scope, "goal": goal, "status": status, "blocks": result.get("blocks") or [],
                 "answer_kind": result.get("answer_kind"), "processing_path": processing_path,
                 "warnings": result.get("warnings", []),
                 "evidence_ids": [block.get("citation", {}).get("id") for block in (result.get("blocks") or [])
                                  if block.get("type") == "citation" and block.get("citation", {}).get("id")]}
 
     async def _resume(self, payload: dict[str, Any], context: Any, pending: dict[str, Any]) -> dict[str, Any]:
+        validate_dispatch(pending)
         query = str(pending.get("query") or payload.get("query") or "")
-        route = dict(pending.get("route") or {})
-        current_goal = pending.get("current_goal")
-        child_pending = pending.get("pending_action")
-        targets = route.get("targets") or []
-        if (current_goal not in targets or not isinstance(child_pending, dict)
-                or len(targets) > 3 or len(set(targets)) != len(targets) or any(g not in GOAL_LABELS for g in targets)):
-            raise PlatformError("STALE_INPUT", "待续办的路由目标已变化，请重新读取任务。", 409)
+        route = dict(pending["route"])
+        current_goal = pending["current_goal"]
+        child_pending = pending["pending_action"]
         retained = pending.get("retained", {})
-        if (not isinstance(retained, dict) or set(retained) != set(targets) - {current_goal}
-                or any(not isinstance(item, dict) or item.get("goal") != goal for goal, item in retained.items())):
-            raise PlatformError("STALE_INPUT", "多目标查询缺少原有结果，请重新发起查询。", 409)
         answer = str(payload.get("answer") or "")
         ensure_readonly_request(answer)
         resume_payload = {**payload, "query": query,
@@ -334,6 +352,10 @@ class AutoRouter:
         route_value = {"schema_version": "auto-routing.v1", **route,
                        "status": "needs_input" if waiting else "partial" if any(item["status"] in {"failed", "insufficient_evidence"} for item in items) else "succeeded"}
         result = {"blocks": blocks, "routing": route_value, "outcomes": outcomes}
+        service = next((item for item in items if item["goal"] == "service"), {})
+        for key in ("service", "_service_context", "capability_results"):
+            if key in service:
+                result[key] = service[key]
         processing_paths = {item.get("processing_path") for item in items if item.get("processing_path")}
         if len(processing_paths) == 1:
             result["processing_path"] = next(iter(processing_paths))

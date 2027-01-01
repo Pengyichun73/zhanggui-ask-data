@@ -11,11 +11,14 @@ from typing import Any
 from sqlalchemy import select
 
 from zhanggui.core.prompts import load_prompt
+from zhanggui.core.errors import PlatformError
+from zhanggui.storage.repository import PlatformRepository
 from zhanggui.storage.models import (
     PlatformRun,
     PlatformRunEvent,
     PlatformRunSuggestion,
     utc_now_naive,
+    visible_run,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,10 +32,6 @@ _BOILERPLATE_PATTERNS = (
     "如需进一步帮助",
     "有任何问题请随时",
 )
-
-_SUGGESTION_CACHE: dict[tuple[str, str, tuple[str, ...]], tuple[float, str | None, list[str]]] = {}
-_SUGGESTION_CACHE_TTL_SECONDS = 600.0
-_SUGGESTION_CACHE_MAX_SIZE = 512
 
 
 def _unwrap_secret(value: Any) -> str:
@@ -220,8 +219,14 @@ class SuggestionGenerator:
         )
         try:
             async with self.session_factory() as session:
-                run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id))
+                owner_id = await session.scalar(select(PlatformRun.owner_id).where(PlatformRun.id == run_id))
+                if not owner_id:
+                    return None
+                run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id)))
                 if run is None or run.status != "completed":
+                    return None
+                await PlatformRepository._check_result(session, run)
+                if not (run.result_json or {}).get("blocks"):
                     return None
                 session_id = run.session_id
                 owner_id = run.owner_id
@@ -230,34 +235,32 @@ class SuggestionGenerator:
 
             await self.ensure_pending(run_id, session_id, owner_id)
 
-            norm_q = re.sub(r"\s+", " ", user_query.strip()).lower()[:180]
-            cache_key = (str(mode or "auto"), norm_q, tuple(entities))
-            now_mono = time.monotonic()
-            cached = _SUGGESTION_CACHE.get(cache_key)
-            if cached and cached[0] > now_mono:
-                ghost, follow_ups = cached[1], list(cached[2])
-            else:
-                user_prompt = json.dumps(
-                    {
-                        "mode": mode,
-                        "user_query": user_query[:240],
-                        "answer_excerpt": excerpt,
-                        "hit_entities": entities,
-                    },
-                    ensure_ascii=False,
-                )
-                caller = self.llm_caller or (lambda s, u: _default_llm_caller(self.settings, s, u))
-                raw = await asyncio.wait_for(caller(_system_prompt(), user_prompt), timeout=timeout_seconds)
-                ghost, follow_ups = parse_suggestions_payload(raw, user_query)
-                if ghost or follow_ups:
-                    if len(_SUGGESTION_CACHE) >= _SUGGESTION_CACHE_MAX_SIZE:
-                        _SUGGESTION_CACHE.clear()
-                    _SUGGESTION_CACHE[cache_key] = (now_mono + _SUGGESTION_CACHE_TTL_SECONDS, ghost, list(follow_ups))
+            # 回答摘要受原任务授权约束，禁止按问题和标题跨任务复用。
+            user_prompt = json.dumps(
+                {
+                    "mode": mode,
+                    "user_query": user_query[:240],
+                    "answer_excerpt": excerpt,
+                    "hit_entities": entities,
+                },
+                ensure_ascii=False,
+            )
+            caller = self.llm_caller or (lambda s, u: _default_llm_caller(self.settings, s, u))
+            raw = await asyncio.wait_for(caller(_system_prompt(), user_prompt), timeout=timeout_seconds)
+            ghost, follow_ups = parse_suggestions_payload(raw, user_query)
             latency_ms = int((time.perf_counter() - started) * 1000)
             final_status = "ready" if (ghost or follow_ups) else "empty"
 
             now = utc_now_naive()
             async with self.session_factory() as session, session.begin():
+                run_row = await session.scalar(select(PlatformRun).where(
+                    PlatformRun.id == run_id, PlatformRun.session_id == session_id,
+                    visible_run(owner_id), PlatformRun.status == "completed").with_for_update())
+                if run_row is None:
+                    return None
+                await PlatformRepository._check_result(session, run_row)
+                if not (run_row.result_json or {}).get("blocks"):
+                    return None
                 record = await session.scalar(
                     select(PlatformRunSuggestion).where(PlatformRunSuggestion.run_id == run_id)
                 )
@@ -277,27 +280,25 @@ class SuggestionGenerator:
                 record.updated_at = now
 
                 if final_status == "ready":
-                    run_row = await session.scalar(
-                        select(PlatformRun).where(PlatformRun.id == run_id).with_for_update()
-                    )
-                    if run_row is not None:
-                        run_row.last_event_sequence += 1
-                        session.add(
-                            PlatformRunEvent(
-                                run_id=run_id,
-                                sequence=run_row.last_event_sequence,
-                                event_type="suggestions.ready",
-                                step_id=None,
-                                payload_json={"ghost_prompt": ghost, "follow_ups": follow_ups},
-                                created_at=now,
-                            )
+                    run_row.last_event_sequence += 1
+                    session.add(
+                        PlatformRunEvent(
+                            run_id=run_id,
+                            sequence=run_row.last_event_sequence,
+                            event_type="suggestions.ready",
+                            step_id=None,
+                            payload_json={"ghost_prompt": ghost, "follow_ups": follow_ups},
+                            created_at=now,
                         )
+                    )
 
             logger.info(
                 "workspace.suggestions.generated",
                 extra={"run_id": run_id, "status": final_status, "suggestion_latency_ms": latency_ms},
             )
             return record
+        except PlatformError:
+            return None
         except Exception:
             latency_ms = int((time.perf_counter() - started) * 1000)
             logger.warning(

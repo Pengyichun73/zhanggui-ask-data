@@ -117,13 +117,14 @@ TOOLS = (
 
 class ReadToolService:
     def __init__(self, sessions, repository, *, enabled: bool = False, case_repository=None,
-                 settings=None, customer_session_factory=None):
+                 settings=None, customer_session_factory=None, capabilities=None):
         self.sessions = sessions
         self.repository = repository
         self.case_repository = case_repository or (CaseRepository(sessions) if sessions is not None else None)
         self.enabled = enabled
         self.settings = settings
         self.customer_session_factory = customer_session_factory
+        self.capabilities = capabilities
 
     async def list_tools(self, authorization: str | None) -> list[dict[str, Any]]:
         principal = await authenticate(authorization, self.sessions, enabled=self.enabled)
@@ -369,7 +370,7 @@ class ReadToolService:
             return {"run_id": record.id, "session_id": record.session_id, "mode": record.mode, "status": record.status}
         if name == "ai_get_task":
             record = await self.repository.get_run(owner_id, str(payload.run_id))
-            principal.require(_scope_for_run(record))
+            _require_run_scopes(principal, record)
             ensure_non_monetary_result(record.result_json)
             ensure_non_monetary_result(record.error_json)
             return {
@@ -380,7 +381,7 @@ class ReadToolService:
             }
         if name == "ai_submit_input":
             latest = await self.repository.input_target(owner_id, payload.session_id, payload.idempotency_key)
-            principal.require(_scope_for_run(latest))
+            _require_run_scopes(principal, latest, payload.text)
             ensure_non_monetary_mcp_query(latest.input_json.get("query", ""))
             ensure_non_monetary_mcp_query(payload.text)
             record, _ = await self.repository.create_input_run(
@@ -389,11 +390,12 @@ class ReadToolService:
                 idempotency_key=payload.idempotency_key, case_id=payload.case_id,
                 expected_case_version=payload.expected_case_version,
                 expected_capability_id=latest.capability_id,
+                capabilities=self.capabilities,
             )
             return {"run_id": record.id, "session_id": record.session_id, "mode": record.mode, "status": record.status}
         if name == "ai_cancel_task":
             record = await self.repository.get_run(owner_id, str(payload.run_id))
-            principal.require(_scope_for_run(record))
+            _require_run_scopes(principal, record)
             record = await self.repository.cancel_run(owner_id, str(payload.run_id))
             return {"run_id": record.id, "status": record.status}
         raise PlatformError("MCP_TOOL_NOT_FOUND", "工具不存在或尚未开放。", 404)
@@ -401,6 +403,26 @@ class ReadToolService:
 
 def _ensure_non_monetary_analytics_query(query: str) -> None:
     ensure_non_monetary_analytics_query(query)
+
+
+def _require_run_scopes(principal, record, answer=None):
+    principal.require(_scope_for_run(record))
+    if record.capability_id != "orchestration.auto" or record.input_json.get("case_id"):
+        return
+    # 普通工作台的组合任务还须具备实际分支权限，包含待续办的兄弟分支。
+    result = record.result_json or {}
+    pending = record.input_json.get("pending_action") or {}
+    goals = {item.get("goal") for item in result.get("outcomes", [])}
+    if pending.get("kind") == "auto_dispatch":
+        from zhanggui.orchestration.auto_router import validate_dispatch
+        validate_dispatch(pending)
+        goals.update(pending["route"]["targets"])
+    if pending.get("kind") == "auto_route_choice":
+        goals.add(record.input_json.get("answer") or answer)
+    if "service" in goals or record.input_json.get("service"):
+        principal.require("ai.service.read")
+    if "analytics" in goals:
+        principal.require("ai.analytics.read")
 
 
 def _scope_for_run(record) -> str:

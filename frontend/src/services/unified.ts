@@ -1,8 +1,7 @@
 import { scopedStorageKey } from './storage-scope'
 import type { Block, RunStatus } from '../types'
 import { observeRun, readRunState, submitIntent } from './run-recovery'
-import { readResultBlocks } from './result-contract'
-import { PlatformApi, type RunReference, type StreamEvent } from './api'
+import { PlatformApi, PlatformApiError, type RunReference, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
 import { eventRecord } from './run-events'
 import { listSessionReferences, type ReferenceOptions } from './session-references'
@@ -189,13 +188,15 @@ export class UnifiedClient {
   private async follow(reference: RunReference, caseId: string, onEvent: (event: StreamEvent) => void, signal?: AbortSignal, parent?: string) {
     const { run, snapshot } = await observeRun(this.api, reference, 'auto', { signal, onEvent, parent })
     const serviceCase = readServiceCase(await this.api.getCase(caseId, signal), caseId, snapshot.session_id)
-    const result = (snapshot.result ?? {}) as Partial<UnifiedResult>
     const failure = snapshot.error as { message?: string } | null
     const interaction = run.status === 'waiting_input' ? readCaseInteraction(snapshot.result, serviceCase, reference.run_id) : undefined
-    if (serviceCase.status === 'waiting_input' && !interaction) {
-      throw new Error('澄清任务与当前服务问题不一致，请重新读取状态。')
+    if ((run.status === 'waiting_input' || serviceCase.status === 'waiting_input') && !interaction) {
+      throw new PlatformApiError('澄清任务与当前服务问题不一致，请重新读取状态。', 'STALE_INPUT', 409)
     }
-    return { blocks: Array.isArray(result.blocks) ? readResultBlocks(result) : (run.blocks.length ? run.blocks : [{ type: 'text' as const, text: failure?.message ?? '本次执行已结束。' }]),
+    const handedOff = run.status === 'completed' && !!eventRecord(snapshot.result)?.interaction
+    const blocks = handedOff || run.blocks.length ? run.blocks
+      : [{ type: 'text' as const, text: failure?.message ?? '本次执行已结束。' }]
+    return { blocks,
       interaction, service_case: serviceCase, decisionSummary: run.decisionSummary,
       evidenceAssessment: run.evidenceAssessment, evidenceAssessments: run.evidenceAssessments,
       service_context: run.status === 'completed' ? readServiceContext(snapshot.result, serviceCase, reference.run_id) : undefined,

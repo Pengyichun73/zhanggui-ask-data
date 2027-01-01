@@ -12,6 +12,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount
 
 from zhanggui.core.config import load_settings
+from zhanggui.capabilities.bootstrap import register_capabilities
+from zhanggui.capabilities.registry import CapabilityRegistry
 from zhanggui.core.database import create_database_engine, create_session_factory
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.logging import configure_logging
@@ -39,7 +41,10 @@ def create_app():
     if sessions is not None:
         sessions.configure(info={"app_auth_enabled": settings.app_auth_enabled})
     repository = PlatformRepository(sessions, settings.worker_lease_seconds, settings.worker_concurrency) if sessions else None
-    service = ReadToolService(sessions, repository, enabled=settings.mcp_enabled, settings=settings)
+    # 独立 MCP 只向平台队列投递，业务库由 Worker 持有。这里仅能核对注册的能力。
+    capabilities = register_capabilities(CapabilityRegistry(), settings, {}, platform_sessions=sessions, relay_only=True)
+    service = ReadToolService(sessions, repository, enabled=settings.mcp_enabled, settings=settings,
+                              capabilities=capabilities)
     resource_service = ResourceService(sessions, enabled=settings.mcp_enabled)
     prompt_service = PromptService(sessions, enabled=settings.mcp_enabled)
 

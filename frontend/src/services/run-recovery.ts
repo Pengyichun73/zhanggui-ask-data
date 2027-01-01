@@ -1,7 +1,7 @@
-import type { Mode, Run } from '../types'
+import type { Mode, PendingInput, Run } from '../types'
 import { accessSignal, onAccessInvalidated } from './access-context'
-import { PlatformApiError, type PlatformApi, type RunReference, type RunSnapshot, type StreamEvent } from './api'
-import { createEventRun, hasRunBaseline, isSettledRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot, RunEventError } from './run-events'
+import { PlatformApiError, type PlatformApi, type RunReference, type RunSnapshot, type SessionDetail, type StreamEvent } from './api'
+import { createEventRun, eventRecord, hasRunBaseline, isSettledRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot, RunEventError } from './run-events'
 import { reconnectDelay } from './reconnect'
 
 const pending = new Map<string, string>()
@@ -18,9 +18,34 @@ export async function submitIntent(identity: unknown[], submit: (key: string) =>
     return result
   } catch (error) {
     if (error instanceof PlatformApiError && error.status >= 400 && error.status < 500
-      && error.status !== 408 && pending.get(signature) === key) pending.delete(signature)
+      && error.status !== 408 && error.code !== 'REQUEST_CONFLICT' && error.code !== 'REQUEST_NOT_SENT'
+      && pending.get(signature) === key) pending.delete(signature)
     throw error
   }
+}
+
+// 任务页与工作台使用同一个待办判定。服务问题还须由调用方核实问题版本。
+export function readWorkspaceInput(session: SessionDetail, snapshot: RunSnapshot): PendingInput | undefined {
+  const pointer = session.pending_input
+  const interaction = eventRecord(eventRecord(snapshot.result)?.interaction)
+  if (snapshot.status !== 'waiting_input' || snapshot.origin !== 'workspace' || session.catalog_thread
+    || session.session_id !== snapshot.session_id || session.mode !== snapshot.mode
+    || !pointer || pointer.source !== snapshot.mode || pointer.target_run_id !== snapshot.run_id
+    || !interaction || !pointer.id || pointer.id !== interaction.interaction_id
+    || !Number.isSafeInteger(pointer.version) || pointer.version < 1 || pointer.version !== interaction.interaction_version
+    || typeof pointer.question !== 'string' || pointer.question !== interaction.question) return
+  const input: PendingInput = { id: pointer.id, version: pointer.version, question: pointer.question, source: session.mode, backend: true }
+  if (session.mode !== 'service') return input
+  if (session.case_id || !Number.isSafeInteger(session.version) || interaction.service_version !== session.version
+    || !Array.isArray(interaction.options)) return
+  const options = interaction.options.flatMap(raw => {
+    const option = eventRecord(raw)
+    return typeof option?.action_id === 'string' && option.action_id && typeof option.label === 'string'
+      ? [{ id: option.action_id, label: option.label }] : []
+  })
+  if (options.length !== interaction.options.length || new Set(options.map(option => option.id)).size !== options.length) return
+  input.service = { sessionId: session.session_id, runId: snapshot.run_id, version: session.version, options }
+  return input
 }
 
 export async function readRunState(api: PlatformApi, id: string, signal: AbortSignal, parent?: string) {
@@ -61,14 +86,15 @@ export async function observeRun(api: PlatformApi, reference: RunReference, mode
       parent ??= snapshot.session_id
       const settled = isSettledRun(snapshot.status)
       const changed = Number(snapshot.attempt) !== run.deliveryAttempt
-      const replay = !hasRunBaseline(snapshot) && ['completed', 'waiting_input'].includes(snapshot.status)
+      const handedOff = snapshot.status === 'completed' && !!eventRecord(snapshot.result)?.interaction
+      const replay = !(handedOff && expired) && !hasRunBaseline(snapshot) && ['completed', 'waiting_input'].includes(snapshot.status)
         && (reset || changed || (run.lastEventSequence ?? 0) < Number(snapshot.last_event_sequence))
       if (reset || changed || (replay && isSettledRun(run.status))) {
         run = createEventRun({ run_id: id, status: replay ? 'queued' : snapshot.status, attempt: snapshot.attempt }, mode)
       }
       reset = false
       if (!replay) run = reduceRunSnapshot(run, snapshot)
-      if (settled && !replay && !run.blocks.length && ['completed', 'waiting_input'].includes(snapshot.status))
+      if (settled && !replay && !run.note && !run.blocks.length && ['completed', 'waiting_input'].includes(snapshot.status))
         run = { ...run, note: '没有可恢复的结果内容，请查看关联会话。' }
       options.apply?.(run, snapshot)
       if (settled && !replay) return { run, snapshot }

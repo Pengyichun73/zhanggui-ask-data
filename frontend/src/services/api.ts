@@ -1,7 +1,7 @@
 import type { Mode } from '../types'
 import type { SearchGroup } from './search-targets'
 import { PAGE_SIZE } from './pagination'
-import { RunEventDecoder, RunEventError } from './run-events'
+import { parseRunStatus, RunEventDecoder, RunEventError } from './run-events'
 import { markAcknowledged } from './performance'
 import { accessSignal } from './access-context'
 
@@ -42,7 +42,7 @@ export interface SessionDetail {
   catalog_thread?: boolean
   latest_run?: RunReference | null
   service?: Record<string, unknown> | null
-  pending_input?: { id: string; version: number; question: string; target_run_id?: string } | null
+  pending_input?: { id: string; version: number; question: string; target_run_id?: string; source?: Mode } | null
   messages: { id: string; role: string; blocks: unknown[]; run_id?: string | null; created_at: string }[]
 }
 
@@ -137,7 +137,11 @@ export class PlatformApi {
     const value = await response.json() as Result
     if (value == null) throw new PlatformApiError('响应内容不完整，请重新核对状态。', 'INVALID_RESPONSE', response.status)
     signal.throwIfAborted()
-    if (method === 'POST' && /\/(runs|inputs|actions)$/.test(path) && value && typeof value === 'object' && 'run_id' in value && typeof value.run_id === 'string') {
+    if (method === 'POST' && /^\/sessions\/[^/]+\/(runs|inputs|actions)$/.test(path)) {
+      if (typeof value !== 'object' || !('run_id' in value) || typeof value.run_id !== 'string'
+        || !/^[A-Za-z0-9_-]{1,128}$/.test(value.run_id) || !('status' in value) || typeof value.status !== 'string')
+        throw new PlatformApiError('未收到完整任务回执，请先核对原会话。', 'INVALID_RESPONSE', response.status)
+      parseRunStatus(value.status)
       markAcknowledged(value.run_id, started)
     }
     return value

@@ -86,7 +86,10 @@ export function parseRunStatus(value: string): RunStatus {
 }
 
 export function hasRunBaseline(snapshot: RunSnapshot) {
-  const blocks = eventRecord(snapshot.result)?.blocks
+  const result = eventRecord(snapshot.result)
+  // 旧快照可能仍有选项，交接关系只能从原任务的消费事件核对。
+  if (snapshot.status === 'completed' && result?.interaction) return false
+  const blocks = result?.blocks
   return ['completed', 'waiting_input'].includes(snapshot.status)
     && Array.isArray(blocks) && blocks.length > 0
     && Number.isSafeInteger(snapshot.last_event_sequence) && Number(snapshot.last_event_sequence) >= 0
@@ -115,6 +118,11 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   }
   if ((snapshot.attempt ?? 0) < (current.deliveryAttempt ?? 0)
     || (snapshot.last_event_sequence !== undefined && snapshot.last_event_sequence < (current.lastEventSequence ?? 0))) return current
+  if (snapshot.status === 'completed' && eventRecord(snapshot.result)?.interaction) {
+    return mergeRunView(current, { ...current, status: 'completed', blocks: [], decisionSummary: undefined,
+      evidenceAssessment: undefined, evidenceAssessments: undefined, lastEventSequence: snapshot.last_event_sequence,
+      note: '补充已交接，原选项已失效。' })
+  }
   const baseline = hasRunBaseline(snapshot)
   const changed = (snapshot.attempt ?? 0) > (current.deliveryAttempt ?? 0)
   if (changed) current = { ...current, blocks: [], steps: [], deliveryVersions: {},
@@ -124,7 +132,13 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   const error = eventRecord(snapshot.error)
   const delivery = eventRecord(result?.delivery)
   const scheduling = eventRecord(snapshot.scheduling)
+  // 只有同一代的事件已读到快照末尾，空结果才可以沿用重放正文。
+  const replayed = !changed && !baseline && (current.lastEventSequence ?? 0) > 0
+    && current.lastEventSequence === snapshot.last_event_sequence
+    && (snapshot.status === 'completed' || snapshot.status === 'waiting_input')
+  const blocks = !replayed && Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks
   return mergeRunView(current, { ...current, status: parseRunStatus(snapshot.status),
+    ...(snapshot.status === 'cancelled' && error?.code === 'INPUT_ABANDONED' ? { note: '已放弃本次补充。' } : {}),
     createdAt: snapshot.created_at ?? current.createdAt,
     executionChannel: readExecutionChannel(scheduling?.channel) ?? current.executionChannel,
     queueWaitMs: typeof scheduling?.queue_wait_ms === 'number' && Number.isFinite(scheduling.queue_wait_ms)
@@ -135,7 +149,8 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
     lastEventSequence: baseline ? snapshot.last_event_sequence : current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
     deliveryVersions: baseline ? (eventRecord(delivery?.versions) ?? {}) as Record<string, number> : current.deliveryVersions,
-    blocks: ['failed', 'cancelled', 'interrupted'].includes(snapshot.status) ? [] : Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
+    blocks: ['failed', 'cancelled', 'interrupted'].includes(snapshot.status) ? []
+      : replayed && snapshot.status === 'completed' ? blocks.filter(block => block.type !== 'options') : blocks,
     steps: snapshot.status === 'failed'
       ? current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step) : current.steps,
     error: typeof error?.message === 'string' ? error.message
@@ -161,8 +176,10 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     return event.type === 'block.invalidated' ? { ...value, contentResetSequence: event.sequence } : value
   }
   if (event.type === 'input.consumed' || event.type === 'input.abandoned') {
-    if (current.status === 'waiting_input') next.status = event.type === 'input.abandoned' ? 'cancelled' : 'completed'
-    return mergeRunView(current, next)
+    const consumed = event.type === 'input.consumed'
+    return mergeRunView(current, { ...next, status: consumed ? 'completed' : 'cancelled',
+      blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined,
+      note: consumed ? '补充已交接，原选项已失效。' : '已放弃本次补充。' })
   }
   if (event.type === 'run.completed') {
     next.status = 'completed'
@@ -170,7 +187,12 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
     next.decisionSummary = readDecisionSummary(result?.decision_summary)
     next.evidenceAssessment = readEvidenceAssessment(result?.evidence_assessment, result)
     next.evidenceAssessments = readEvidenceAssessments(result?.evidence_assessments)
-    if (Array.isArray(result?.blocks)) next.blocks = readResultBlocks(result)
+    if (result?.interaction) {
+      return mergeRunView(current, { ...next, blocks: [], decisionSummary: undefined,
+        evidenceAssessment: undefined, evidenceAssessments: undefined, note: '补充已交接，原选项已失效。' })
+    }
+    next.blocks = Array.isArray(result?.blocks) && result.blocks.length
+      ? readResultBlocks(result) : next.blocks.filter(block => block.type !== 'options')
   } else if (event.type === 'run.failed') {
     next.status = 'failed'
     next.blocks = []

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { PlatformApi, PlatformApiError } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
 import { onAccessInvalidated } from '../services/access-context'
@@ -46,6 +46,7 @@ async function refresh() {
   error.value = ''
   try {
     const access = await api.knowledgeAccess(signal)
+    signal.throwIfAborted()
     if (!access.can_manage) { items.value = []; revisions.value = {}; throw new Error('没有上传记录的读取权限。') }
     if (props.jobId) {
       const receipt = await api.knowledgeReceipt(props.jobId, signal)
@@ -72,7 +73,9 @@ async function refresh() {
         try {
           const doc = await knowledgeClient.getDocument(item.result_doc_id, signal, 'admin')
           signal.throwIfAborted()
-          if (doc.id === item.result_doc_id && doc.latest_revision_id === doc.revision_id) revisions.value[item.job_id] = doc
+          if (doc.id === item.result_doc_id && doc.latest_revision_id === doc.revision_id
+            && doc.revisions.some(revision => revision.revision_id === doc.revision_id))
+            revisions.value[item.job_id] = doc
         }
         catch (reason) {
           if (signal.aborted || ((reason instanceof PlatformApiError || reason instanceof KnowledgeClientError) && [401, 403].includes(reason.status ?? 0))) throw reason
@@ -98,6 +101,14 @@ function visibility() {
   if (document.hidden) { request?.abort(); items.value = []; revisions.value = {}; loaded.value = false }
   else void refresh()
 }
+watch(() => props.jobId, () => {
+  request?.abort()
+  items.value = []
+  revisions.value = {}
+  loaded.value = false
+  error.value = ''
+  void refresh()
+}, { flush: 'sync' })
 onMounted(() => { document.addEventListener('visibilitychange', visibility); void refresh() })
 const unsubscribe = onAccessInvalidated(() => {
   disposed = true
@@ -121,7 +132,7 @@ onBeforeUnmount(() => { unsubscribe(); disposed = true; clearTimeout(timer); req
     <header class="ur-head">
       <div>
         <h2>{{ jobId ? '本次处理记录' : '我的最近上传' }}</h2>
-        <p>仅展示当前账号可读取的{{ jobId ? '本次记录' : '最近记录，并非全部管理员的处理队列' }}。上传回执与知识修订阶段分别展示。</p>
+        <p>仅展示当前账号可读取的{{ jobId ? '本次记录' : '最近记录，并非全部管理员的处理队列' }}。上传回执只标识处理结果，文档的最新修订可能来自后续发布。</p>
       </div>
       <button class="ur-btn" type="button" :disabled="busy" @click="refresh">{{ busy ? '正在读取…' : '刷新状态' }}</button>
     </header>
@@ -154,6 +165,15 @@ onBeforeUnmount(() => { unsubscribe(); disposed = true; clearTimeout(timer); req
         </div>
       </div>
 
+      <p v-if="item.result_doc_id" class="ur-note">
+        结果文档 <code class="mono ur-document-id">{{ item.result_doc_id }}</code>
+        <template v-if="revisions[item.job_id]?.revision_id">
+          · 最新修订 <code class="mono ur-document-id">{{ revisions[item.job_id]!.revision_id }}</code>
+        </template>
+      </p>
+      <p v-if="item.result_doc_id" class="ur-note">
+        {{ item.status === 'deduplicated' ? '已复用现有内容，回执无法证明新增修订。' : '本次上传对应的原修订无法从回执核实。' }}
+      </p>
       <p v-if="item.error_code" class="ur-alert" role="alert">处理未完成：{{ item.error_code }}。请保留记录并联系维护者核对。</p>
 
       <div class="ur-actions">
@@ -173,6 +193,7 @@ onBeforeUnmount(() => { unsubscribe(); disposed = true; clearTimeout(timer); req
 </template>
 
 <style scoped>
+.ur-document-id { overflow-wrap: anywhere; }
 .ur-root { container: receipts / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 16px; }
 .ur-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 12px; }
 .ur-stat-card {

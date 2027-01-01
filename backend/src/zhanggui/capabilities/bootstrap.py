@@ -12,11 +12,16 @@ def register_capabilities(
     analytics_sessions: dict[str, Any],
     customer_sessions: Any = None,
     platform_sessions: Any = None,
+    *,
+    relay_only: bool = False,
 ) -> CapabilityRegistry:
     if registry.executor_for("analytics.query") is None:
         from zhanggui.analytics.capability import AnalyticsExecutor
 
-        registry.register("analytics.query", AnalyticsExecutor(settings, analytics_sessions))
+        registry.register(
+            "analytics.query", AnalyticsExecutor(settings, analytics_sessions),
+            configured=relay_only or all(analytics_sessions.get(name) is not None for name in ("meta", "dw")),
+        )
 
     if registry.executor_for("knowledge.query") is None:
         from zhanggui.knowledge.capability import KnowledgeExecutor
@@ -27,7 +32,8 @@ def register_capabilities(
         from zhanggui.service.flow_executor import CustomerFlowExecutor
 
         registry.register(
-            "customer_service.turn", CustomerFlowExecutor(settings, customer_sessions, platform_sessions)
+            "customer_service.turn", CustomerFlowExecutor(settings, customer_sessions, platform_sessions),
+            configured=relay_only or (customer_sessions is not None and platform_sessions is not None),
         )
     if platform_sessions is not None and registry.executor_for("orchestration.auto") is None:
         from zhanggui.unified.capability import UnifiedServiceExecutor

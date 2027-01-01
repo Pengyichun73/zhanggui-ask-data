@@ -7,13 +7,13 @@ import { readCaseInteraction, readServiceCase, unifiedClient, type ServiceCase, 
 import { readServiceContext, type ServiceContext } from './services/service-context'
 import type { SessionDetail, StreamEvent } from './services/api'
 import { PlatformApi, PlatformApiError, RequestNotSentError } from './services/api'
-import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
+import { createProgressRenderer, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
 import { estimateSessionTokenBudget, MAX_CHAT_TOKENS } from './services/token-budget'
 import { legacySessionPath, listSessionReferences, removeSessionReference, saveSessionReference, sessionIdentifier, sessionPath, type SessionReference } from './services/session-references'
 import { readDrafts, storeDraft } from './services/session-drafts'
 import { onAccessInvalidated } from './services/access-context'
-import { readRunState } from './services/run-recovery'
+import { observeRun, readRunState, readWorkspaceInput, submitIntent } from './services/run-recovery'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
 const platformApi = new PlatformApi(resolveBaseUrl())
@@ -30,6 +30,7 @@ export const documentLabels = { uploaded: '等待加入', processing: '处理中
 
 export function runStatusLabel(run: Run): string {
   if (run.status !== 'completed') return statusLabels[run.status]
+  if (run.note === '补充已交接，原选项已失效。') return '已交接'
   const outcomes = run.decisionSummary?.outcomes ?? []
   const unfinished = outcomes.filter(outcome => outcome.status !== 'succeeded')
   if (unfinished.length) return outcomes.some(outcome => outcome.status === 'succeeded') ? '部分目标未完成' : '目标未成功'
@@ -283,7 +284,32 @@ function commitRunView(run: Run, next: Run): void {
   const target = state.sessions.find(item => item.id === run.sessionId)
   const reply = target?.messages.find(item => item.role === 'assistant' && item.runId === run.id)
   if (reply) reply.blocks = run.blocks
-  if (isFinalRun(run.status) && run.sessionId) delete state.inputs[run.sessionId]
+  if (isFinalRun(run.status) && target && state.runs.includes(run)
+    && !state.runs.some(item => item.sessionId === target.id && item.status === 'waiting_input')) delete state.inputs[target.id]
+}
+
+// 只在后端已确认交接或放弃后撤下原待办，避免等待新回答期间仍能看到旧选项。
+function retireInput(target: Session, status: 'completed' | 'cancelled') {
+  const pending = state.inputs[target.id]
+  if (!pending?.backend) return
+  const waiting = state.runs.find(item => item.sessionId === target.id && item.source === 'backend'
+    && item.mode === pending.source && item.status === 'waiting_input')
+  if (waiting) {
+    commitRunView(waiting, { ...waiting, status, blocks: [], decisionSummary: undefined,
+      evidenceAssessment: undefined, evidenceAssessments: undefined,
+      note: status === 'completed' ? '补充已交接，原选项已失效。' : '已放弃本次补充。' })
+  }
+  delete state.inputs[target.id]
+}
+
+function discardDeniedContent(localId: string, error: unknown) {
+  if (!(error instanceof PlatformApiError) || ![401, 403, 404].includes(error.status)) return
+  const target = state.sessions.find(item => item.id === localId)
+  if (target) target.messages = []
+  delete state.inputs[localId]
+  delete serviceCases[localId]
+  delete serviceContexts[localId]
+  state.runs = state.runs.filter(item => item.sessionId !== localId || item.source === 'demo')
 }
 
 function retainStopIntent(run: Run, error: unknown): boolean {
@@ -293,6 +319,7 @@ function retainStopIntent(run: Run, error: unknown): boolean {
     run.blocks = []
     run.readDenied = true
     commitRunView(run, { ...run, blocks: [] })
+    if (run.sessionId) discardDeniedContent(run.sessionId, error)
   }
   if (!run.displayFrozen || isFinalRun(run.status)) return false
   run.cancelControl = 'unconfirmed'
@@ -312,7 +339,7 @@ function settleUnsentRequest(run: Run, error: unknown): boolean {
   if (reply) reply.blocks = []
   unconfirmed.delete(run.sessionId)
   if (target) {
-    if (!target.draft) target.draft = run.title
+    if (!target.draft && !state.inputs[target.id]?.backend) target.draft = run.title
     persistDraft(target.id, target.mode, target.draft)
   }
   needsRecovery.delete(run.sessionId)
@@ -348,7 +375,7 @@ export async function send(text?: string, forcedMode?: Mode) {
   }
   if (state.inputs[target.id]) { await answerInput(question); return }
   if ((forcedMode ?? target.mode) === 'service') {
-    if (serverSessionId(target.id)) notify('此历史客服会话暂仅支持查看，请新建会话继续咨询。')
+    if (serverSessionId(target.id)) notify('当前没有可核实的客服待办。可查看历史，其他咨询请新建会话。')
     else await askService(question)
     return
   }
@@ -424,6 +451,12 @@ function rememberReference(localId: string, mode: Mode, sessionId: string, runId
     const tracked = state.runs.find(item => item.sessionId === localId && item.mode === mode && item.source === 'backend'
       && !item.backendRunId && !isSettledRun(item.status))
     if (tracked) {
+      if (state.inputs[localId]?.backend) {
+        const index = target.messages.findIndex(message => message.runId === tracked.id)
+        if (index >= 0) target.messages.splice(index, 0, { id: uid('message'), role: 'user',
+          blocks: [{ type: 'text', text: '已提交补充信息或选择。' }] })
+      }
+      retireInput(target, 'completed')
       tracked.backendRunId = runId
       if (target.draft.trim() === tracked.title) {
         target.draft = ''
@@ -541,11 +574,10 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
     applyUnified(target, tracked, result)
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
-    if (input && !target.draft && !tracked.backendRunId) target.draft = question
-    if (input && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
-      if (!target.draft) target.draft = question
+    if ((input || tracked.backendRunId) && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
       tracked.status = 'interrupted'
-      notify('原交互已处理，补充内容已保留，请核对更新后的会话。')
+      notify('原交互已变化，请核对更新后的会话。')
+      finishRead(target.id, controller)
       await restoreSession(target.id, true)
       return
     }
@@ -594,11 +626,10 @@ async function sendAuto(target: Session, question: string, input?: PendingInput)
     } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
-    if (input && !target.draft && !tracked.backendRunId) target.draft = question
-    if (input && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
-      if (!target.draft) target.draft = question
+    if ((input || tracked.backendRunId) && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
       tracked.status = 'interrupted'
-      notify('原交互已处理，补充内容已保留，请核对更新后的会话。')
+      notify('原交互已变化，请核对更新后的会话。')
+      finishRead(target.id, controller)
       await restoreSession(target.id, true)
       return
     }
@@ -638,8 +669,8 @@ export async function updateCase(operation: 'confirm-resolution' | 'close', expe
     const snapshot = waiting ? await platformApi.getRun(waiting.backendRunId ?? waiting.id, controller.signal) : null
     if (!ownsRead(localId, controller)) return
     if (waiting && snapshot) {
-      if (snapshot.session_id !== current.session_id) throw new Error('关闭后的任务响应与当前会话不匹配，请重新读取状态。')
-      Object.assign(waiting, reduceRunSnapshot(waiting, snapshot))
+      if (snapshot.session_id !== current.session_id || snapshot.status !== 'cancelled') throw new Error('关闭后的任务响应与当前会话不匹配，请重新读取状态。')
+      commitRunView(waiting, reduceRunSnapshot(waiting, snapshot))
     }
     serviceCases[localId] = result
     delete serviceContexts[localId]
@@ -648,6 +679,7 @@ export async function updateCase(operation: 'confirm-resolution' | 'close', expe
   } catch (error) {
     if (!ownsRead(localId, controller)) return
     needsRecovery.add(localId)
+    discardDeniedContent(localId, error)
     sessionRecovery[localId] = { status: 'error', message: error instanceof Error ? error.message : '服务状态更新结果待核对。' }
     notify(sessionRecovery[localId]!.message!)
   } finally { delete caseCommandPending[localId]; finishRead(localId, controller) }
@@ -734,7 +766,8 @@ export async function earlierMessages(signal: AbortSignal) {
     seen.add(item.id)
     return true
   })
-    .map(item => ({ id: item.id, role: item.role as MessageRole, blocks: normalizeResultBlocks(item.blocks), runId: item.run_id ?? undefined })))
+  .map(item => ({ id: item.id, role: item.role as MessageRole,
+    blocks: normalizeResultBlocks(item.blocks).filter(block => block.type !== 'options'), runId: item.run_id ?? undefined })))
   messageCursors[current.id] = page.next_cursor
 }
 
@@ -825,7 +858,8 @@ export async function restoreSession(localId: string = state.sessionId, force = 
         runId ? readRunState(platformApi, runId, controller.signal, detail.session_id) : Promise.resolve(null),
         caseId ? platformApi.getCase(caseId, controller.signal) : Promise.resolve(null),
       ])
-      if (snapshot && snapshot.mode !== reference.mode) throw new Error('任务模式与恢复引用不匹配。')
+      if (snapshot && (snapshot.mode !== reference.mode || snapshot.origin !== 'workspace')) throw new Error('任务模式与恢复引用不匹配。')
+      if (pending && snapshot?.status !== 'waiting_input') throw new Error('原交互已处理，请重读会话核对后续任务。')
       const current = caseId ? readServiceCase(caseValue, caseId, detail.session_id) : null
       if (current && current.session_id !== detail.session_id) throw new Error('服务问题与会话不匹配。')
       if (!ownsRead(localId, controller)) return
@@ -834,7 +868,10 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       const knownMessages = new Set(target.messages.map(item => item.id))
       for (const item of detail.messages) messageTimes.set(item.id, item.created_at)
       target.messages.push(...detail.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && !knownMessages.has(item.id))
-        .map(item => ({ id: item.id, role: item.role as MessageRole, blocks: normalizeResultBlocks(item.blocks), runId: item.run_id ?? undefined })))
+      .map(item => ({ id: item.id, role: item.role as MessageRole, runId: item.run_id ?? undefined,
+        blocks: normalizeResultBlocks(item.blocks).filter(block => block.type !== 'options'
+          || (snapshot?.status === 'waiting_input' && item.run_id === snapshot.run_id && block.target.kind === 'input'
+            && block.target.interactionId === pending?.id && block.target.interactionVersion === pending?.version)) })))
       target.messages.sort((first, second) => (messageTimes.get(first.id) ?? '').localeCompare(messageTimes.get(second.id) ?? ''))
       target.mode = reference.mode
       target.title = detail.title === '新会话' ? `已恢复的${modeLabels[reference.mode]}会话` : detail.title ?? `已恢复的${modeLabels[reference.mode]}会话`
@@ -853,28 +890,48 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       const tracked = reactive(reduceRunSnapshot({ ...createEventRun(snapshot, reference.mode), sessionId: localId,
         title: snapshot.title || titleForRun(detail.messages, snapshot.run_id, target.title), createdAt: snapshot.created_at ?? '已恢复记录' }, snapshot))
       state.runs.unshift(tracked)
-      const interaction = eventRecord(eventRecord(snapshot.result)?.interaction)
-      if (snapshot.status === 'waiting_input' && (!pending || pending.id !== interaction?.interaction_id
-        || pending.version !== interaction?.interaction_version || pending.target_run_id !== snapshot.run_id))
+      const verified = readWorkspaceInput(detail, snapshot)
+      if (snapshot.status === 'waiting_input' && reference.mode !== 'service' && !verified)
         throw new Error('待补充内容已变化，请重新读取原会话。')
       const caseInteraction = current && snapshot.status === 'waiting_input' ? readCaseInteraction(snapshot.result, current, snapshot.run_id) : undefined
       if (current?.status === 'waiting_input' && !caseInteraction) {
         throw new Error('当前服务问题与澄清记录不同步，请重新读取状态。')
       }
-      if (caseInteraction) state.inputs[localId] = { id: caseInteraction.interaction_id, version: caseInteraction.interaction_version,
-        question: caseInteraction.question, source: 'auto', backend: true }
-      if (snapshot.status === 'waiting_input' && interaction && typeof interaction.interaction_id === 'string'
-        && typeof interaction.interaction_version === 'number' && typeof interaction.question === 'string'
-        && reference.mode !== 'service') {
-        state.inputs[localId] = { id: interaction.interaction_id, version: interaction.interaction_version,
-          question: interaction.question, source: reference.mode, backend: true }
+      if (verified && current && !caseInteraction) throw new Error('原客服问题已变化，请重新读取。')
+      if (verified) state.inputs[localId] = verified
+      if (snapshot.status === 'waiting_input' && reference.mode === 'service') {
+        const reply = target.messages.find(item => item.runId === snapshot.run_id && item.role === 'assistant')
+        const blocks: Block[] = tracked.blocks.filter(block => block.type !== 'options')
+        if (verified?.service) {
+          const actions = verified.service.options
+          if (actions.length) blocks.push({ type: 'options', prompt: verified.question, options: actions,
+            target: { kind: 'input', interactionId: verified.id, interactionVersion: verified.version } })
+          else if (!blocks.length) blocks.push({ type: 'text', text: verified.question })
+        } else {
+          blocks.push({ type: 'text', text: '无法核实原客服选项或版本，当前仅供查看，请重新读取原会话。' })
+        }
+        tracked.blocks = blocks
+        if (reply) reply.blocks = blocks
+        else append(target, 'assistant', blocks, tracked.id)
       }
-      if (!isSettledRun(tracked.status) && reference.mode !== 'service') {
+      if (!isSettledRun(tracked.status)) {
         const assistant = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
         if (!assistant) append(target, 'assistant', tracked.blocks, tracked.id)
         const receive = (event: StreamEvent) => { if (ownsRead(localId, controller)) recordReadEvent(tracked, event) }
         sessionRecovery[localId] = { status: 'ready' }
-        if (reference.mode === 'auto' && caseId) {
+        if (reference.mode === 'service') {
+          await observeRun(platformApi, snapshot, 'service', { parent: detail.session_id, signal: controller.signal,
+            apply(run) {
+              if (!ownsRead(localId, controller)) return
+              commitRunView(tracked, { ...run, sessionId: localId, title: tracked.title, createdAt: tracked.createdAt })
+              const reply = target.messages.find(item => item.runId === tracked.id && item.role === 'assistant')
+              if (reply) reply.blocks = tracked.blocks
+            },
+          })
+          if (!ownsRead(localId, controller)) return
+          finishRead(localId, controller)
+          return restoreSession(localId, true)
+        } else if (reference.mode === 'auto' && caseId) {
           const result = await unifiedClient.resume(snapshot, caseId, receive, controller.signal)
           if (!ownsRead(localId, controller)) return
           applyUnified(target, tracked, result)
@@ -910,7 +967,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
     }
   } catch (error) {
     if (!ownsRead(localId, controller)) return
-    if (error instanceof PlatformApiError && error.status === 404 && reading && !known) {
+    if (error instanceof PlatformApiError && error.status === 404 && reading && !known && !bindings.has(localId)) {
       removeSessionReference(localId, reading.mode)
       if (reading.mode === 'knowledge') knowledgeClients.delete(localId)
       if (reading.mode === 'analytics') analyticsClients.delete(localId)
@@ -998,11 +1055,10 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     target.attachments = []
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
-    if (input && !target.draft && !tracked.backendRunId) target.draft = question
-    if (input && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
-      if (!target.draft) target.draft = question
+    if ((input || tracked.backendRunId) && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
       tracked.status = 'interrupted'
-      notify('原交互已处理，补充内容已保留，请核对更新后的会话。')
+      notify('原交互已变化，请核对更新后的会话。')
+      finishRead(target.id, controller)
       await restoreSession(target.id, true)
       return
     }
@@ -1046,15 +1102,19 @@ export async function cancelRun(run: Run) {
     const receipt = await platformApi.cancelRun(backendRunId, signal)
     if (import.meta.env.VITE_PERFORMANCE_LOGS === 'true') console.info('latency.cancel.ack', {
       run_id: backendRunId, ack_ms: performance.now() - started })
+    if (!state.runs.includes(run)) return
     if (receipt.run_id !== backendRunId) throw new Error('取消回执与当前任务不一致。')
     if (!isFinalRun(run.status)) run.cancelControl = 'accepted'
-    let snapshot = await platformApi.getRun(backendRunId, signal)
+    const parent = run.sessionId ? serverSessionId(run.sessionId) : undefined
+    let snapshot = await readRunState(platformApi, backendRunId, signal, parent)
+    if (!state.runs.includes(run)) return
     // SSE 可能先于 Worker 落库结束；有界补读，避免界面停在“取消处理中”。
     for (let attempt = 0; attempt < 8 && ['queued', 'running', 'cancelling'].includes(snapshot.status); attempt += 1) {
       commitRunView(run, reduceRunSnapshot(run, snapshot))
       await pause(700)
       signal.throwIfAborted()
-      snapshot = await platformApi.getRun(backendRunId, signal)
+      snapshot = await readRunState(platformApi, backendRunId, signal, parent)
+      if (!state.runs.includes(run)) return
     }
     if (['queued', 'running', 'cancelling', 'cancelled', 'completed', 'failed', 'interrupted'].includes(snapshot.status)) {
       commitRunView(run, reduceRunSnapshot(run, snapshot))
@@ -1064,6 +1124,7 @@ export async function cancelRun(run: Run) {
       } else run.note = run.status === 'completed' ? '任务在取消生效前已完成。' : '任务已停止或结束。'
     }
   } catch (error) {
+    if (!state.runs.includes(run)) return
     if (error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) {
       run.blocks = []
       run.readDenied = true
@@ -1128,6 +1189,59 @@ export function askSideQuestion() {
   append(session.value, 'user', [{ type: 'text', text: '临时查询一下售后说明。' }])
   append(session.value, 'assistant', [{ type: 'options', prompt: '请选择查询类型；原办理保持挂起。', options: [{ id: 'return', label: '退货说明' }, { id: 'exchange', label: '换货说明' }], target: { kind: 'input', interactionId: interaction.id, interactionVersion: 1 } }])
 }
+async function continueService(target: Session, pending: PendingInput, answer?: string) {
+  const original = pending.service
+  if (!original || serverSessionId(target.id) !== original.sessionId || sessionReadBusy[target.id]) return
+  const action = original.options.find(option => option.id === answer)
+  if (answer !== undefined && original.options.length && !action) {
+    notify('请从原客服问题的有效选项中选择。')
+    return
+  }
+  const controller = beginRead(target.id)
+  const { sessionId, version, runId } = original
+  let reload = false
+  try {
+    const detail = await platformApi.getSession(sessionId, controller.signal)
+    if (!ownsRead(target.id, controller)) return
+    const pointer = detail.pending_input
+    if (detail.session_id !== sessionId || detail.mode !== 'service' || detail.version !== version
+      || detail.case_id || detail.catalog_thread || pointer?.source !== 'service' || pointer.target_run_id !== runId
+      || pointer.id !== pending.id || pointer.version !== pending.version) {
+      notify('原待办已变化，未提交本次操作。')
+      reload = true
+      return
+    }
+    if (answer === undefined) {
+      await platformApi.abandonCaseInput(sessionId, pending.id, pending.version, controller.signal)
+    } else {
+      const reference = action
+        ? await submitIntent(['action', sessionId, action.id, version],
+          key => platformApi.submitAction(sessionId, action.id, version, key, controller.signal))
+        : await submitIntent(['input', sessionId, pending.id, pending.version, answer],
+          key => platformApi.submitInput(sessionId, pending.id, pending.version, answer, key, controller.signal))
+      if (!ownsRead(target.id, controller)) return
+      rememberReference(target.id, 'service', sessionId, reference.run_id)
+      if (!action && target.draft.trim() === answer) target.draft = ''
+    }
+    reload = true
+  } catch (error) {
+    if (!ownsRead(target.id, controller)) return
+    if (error instanceof PlatformApiError && ['STALE_ACTION', 'STALE_INPUT'].includes(error.code)) {
+      notify('原客服交互已过期，未提交的文字已保留。')
+      reload = true
+    } else {
+      needsRecovery.add(target.id)
+      sessionRecovery[target.id] = { status: 'error', message: '请重新读取原会话核对办理状态，系统不会自动重发。' }
+      discardDeniedContent(target.id, error)
+      notify(error instanceof Error ? error.message : '客服提交结果待核对。')
+    }
+  } finally {
+    const current = ownsRead(target.id, controller)
+    finishRead(target.id, controller)
+    if (current && reload) await restoreSession(target.id, true)
+  }
+}
+
 export async function answerInput(answer: string, interactionId?: string, version?: number) {
   if (!requireRecovered(state.sessionId)) return
   if (caseSessionReadOnly.value) { notify('该问题已结束，不能继续旧选择。'); return }
@@ -1135,16 +1249,18 @@ export async function answerInput(answer: string, interactionId?: string, versio
   if (!pending || (interactionId && pending.id !== interactionId) || (version !== undefined && pending.version !== version)) { notify('查询选项已过期，请查看当前问题。'); return }
   if (activeRun.value) return
   const target = session.value
+  // 点击选项时保留其他草稿。文本只在原请求取得回执后清空，避免过期选项 ID 回填为文字。
+  if (pending.backend && interactionId === undefined && !target.draft) target.draft = answer
+  if (pending.source === 'service') {
+    await continueService(target, pending, answer)
+    return
+  }
   if (pending.source === 'auto') {
-    target.draft = ''
-    append(target, 'user', [{ type: 'text', text: '已提交补充信息或选择。' }])
     if (serviceCases[target.id]) await sendUnified(target, answer, pending)
     else await sendAuto(target, answer, pending)
     return
   }
   if ((pending.source === 'knowledge' || pending.source === 'analytics') && pending.backend) {
-    target.draft = ''
-    append(target, 'user', [{ type: 'text', text: '已提交补充信息或选择。' }])
     await sendKnowledge(target, answer, pending, pending.source)
     return
   }
@@ -1169,6 +1285,10 @@ export async function abandonInput() {
   const pending = state.inputs[target.id]
   const current = serviceCases[target.id]
   if (!pending) return
+  if (pending.source === 'service') {
+    await continueService(target, pending)
+    return
+  }
   if (pending.source === 'auto' && current) {
     if (current.pending_input?.id !== pending.id || current.pending_input.version !== pending.version) {
       notify('当前交互已变化，请重新读取原问题。')
@@ -1187,6 +1307,7 @@ export async function abandonInput() {
       await readClient(target.id, 'auto').abandon(pending.id, pending.version, controller.signal)
     }
     if (!ownsRead(target.id, controller)) return
+    retireInput(target, 'cancelled')
     delete state.inputs[target.id]
     if (state.businesses[target.id]) state.businesses[target.id]!.suspended = false
     sessionRevision.value++
@@ -1194,6 +1315,7 @@ export async function abandonInput() {
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
     needsRecovery.add(target.id)
+    discardDeniedContent(target.id, error)
     sessionRecovery[target.id] = { status: 'error', message: error instanceof Error ? error.message : '放弃选择结果待核对，请重新读取状态。' }
     notify(sessionRecovery[target.id]!.message!)
   } finally { finishRead(target.id, controller) }

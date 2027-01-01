@@ -38,6 +38,7 @@ function closeMcpMenu(restoreFocus = true) {
 }
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  abandonInput,
   activeRun,
   attach,
   cancelLabel,
@@ -107,6 +108,7 @@ const locked = computed(
 )
 
 const canSubmit = computed(() => !locked.value && !activeRun.value && !tokenOverLimit.value
+  && !pendingInput.value?.service?.options.length && !(pendingInput.value && caseActionsLocked.value)
   && !(serviceCases[session.value.id] && caseActionsLocked.value) && !!session.value.draft.trim())
 function submitDraft() {
   if (canSubmit.value && !isComposingText.value) void send()
@@ -165,7 +167,10 @@ async function fetchTurnSuggestions(runId: string, attempt = 0) {
       pollTimer = window.setTimeout(() => void fetchTurnSuggestions(runId, attempt + 1), delays[attempt] ?? 3500)
     }
   } catch {
-    // Silent fallback: prefill is strictly best-effort and never disrupts main chat.
+    if (!controller.signal.aborted && currentCompletedRunId.value === runId) {
+      ghostPrompt.value = ''
+      dynamicFollowUps.value = []
+    }
   }
 }
 
@@ -237,7 +242,20 @@ onMounted(() => {
   window.addEventListener('workspace:fill-prompt', onFillPrompt)
 })
 
+function refreshSuggestions() {
+  stopSuggestionPoll()
+  stopAutocomplete()
+  ghostPrompt.value = typingCompletion.value = ''
+  dynamicFollowUps.value = []
+  const id = currentCompletedRunId.value
+  if (id && !document.hidden) void fetchTurnSuggestions(id)
+}
+document.addEventListener('visibilitychange', refreshSuggestions)
+window.addEventListener('zhanggui:knowledge-changed', refreshSuggestions)
+
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshSuggestions)
+  window.removeEventListener('zhanggui:knowledge-changed', refreshSuggestions)
   window.removeEventListener('workspace:fill-prompt', onFillPrompt)
   stopSuggestionPoll()
   stopAutocomplete()
@@ -400,6 +418,9 @@ function onInputKeydown(event: KeyboardEvent) {
         </div>
       </MotionPopover>
 
+      <div v-if="pendingInput?.backend && !serviceCases[session.id]" class="quick-pills">
+        <button type="button" class="quick-pill" :disabled="caseActionsLocked" @click="abandonInput">放弃本次补充</button>
+      </div>
       <form class="composer-box relative" @submit.prevent="submitDraft">
         <BorderBeam :active="!!activeRun || inputFocused" :duration="activeRun ? 4.5 : 9" :border-width="1.5" />
         <div v-if="session.attachments.length" class="attachments">

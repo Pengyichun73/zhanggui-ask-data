@@ -11,7 +11,9 @@ from typing import Any
 
 from sqlalchemy import select
 
+from zhanggui.core.errors import PlatformError
 from zhanggui.storage.models import PlatformRun, PlatformRunSuggestion, utc_now_naive, visible_run
+from zhanggui.storage.repository import PlatformRepository
 
 logger = logging.getLogger(__name__)
 
@@ -94,19 +96,28 @@ class AutocompleteService:
             return {"completion": "", "source": "none", "latency_ms": 0}
 
         # L1: Turn-boundary cache (<5ms)
-        if last_run_id and self.session_factory is not None:
+        if last_run_id and session_id and self.session_factory is not None:
             try:
                 async with self.session_factory() as session:
-                    row = await session.scalar(
-                        select(PlatformRunSuggestion)
+                    match = (await session.execute(
+                        select(PlatformRunSuggestion, PlatformRun)
                         .join(PlatformRun, PlatformRun.id == PlatformRunSuggestion.run_id)
                         .where(
                             visible_run(owner_id),
-                            PlatformRun.session_id == session_id if session_id else True,
+                            PlatformRun.session_id == session_id,
+                            PlatformRun.mode == mode,
+                            PlatformRun.status == "completed",
+                            PlatformRunSuggestion.session_id == session_id,
                             PlatformRunSuggestion.run_id == last_run_id,
                             PlatformRunSuggestion.owner_id == owner_id,
                         )
-                    )
+                    )).one_or_none()
+                    row = None
+                    if match is not None:
+                        suggestion, run = match
+                        await PlatformRepository._check_result(session, run)
+                        if (run.result_json or {}).get("blocks"):
+                            row = suggestion
                 if row is not None and row.status == "ready":
                     candidates: list[str] = []
                     if row.ghost_prompt:
@@ -136,6 +147,7 @@ class AutocompleteService:
                                 select(PlatformRun)
                                 .where(
                                     visible_run(owner_id),
+                                    PlatformRun.status == "completed",
                                     PlatformRun.created_at >= cutoff,
                                 )
                                 .order_by(PlatformRun.created_at.desc())
@@ -143,11 +155,18 @@ class AutocompleteService:
                             )
                         ).all()
                     )
-                for run in runs:
-                    q = (run.input_json or {}).get("query")
-                    if isinstance(q, str):
+                    for run in runs:
+                        q = (run.input_json or {}).get("query")
+                        if not isinstance(q, str):
+                            continue
                         suffix = _slice_suffix(q, prefix)
                         if suffix:
+                            try:
+                                await PlatformRepository._check_result(session, run)
+                            except PlatformError:
+                                continue
+                            if not (run.result_json or {}).get("blocks"):
+                                continue
                             latency_ms = int((time.perf_counter() - started) * 1000)
                             logger.info(
                                 "workspace.autocomplete",

@@ -68,6 +68,8 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
                 citations = []
         if not citations:
             raise PlatformError("RESOURCE_NOT_FOUND", "当前任务没有可读取的原件引用。", 404)
+        from zhanggui.storage.repository import PlatformRepository
+        await PlatformRepository._check_result(session, run)
         from zhanggui.knowledge.governance import validate_relations
         await validate_relations(session, citations, owner_id=owner_id)
         applicable = {(item.get('targetDocumentId', document_id), item.get('targetRevisionId', revision_id)) for item in citations}

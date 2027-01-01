@@ -1,8 +1,8 @@
 import type { Block, Mode, RunStatus, Step } from '../types'
-import { PlatformApi, type RunReference, type StreamEvent } from './api'
+import { PlatformApi, PlatformApiError, type RunReference, type StreamEvent } from './api'
 import { eventRecord } from './run-events'
 import type { ReferenceOptions } from './session-references'
-import { observeRun, submitIntent } from './run-recovery'
+import { observeRun, readWorkspaceInput, submitIntent } from './run-recovery'
 
 export interface AnalyticsRunResult {
   decisionSummary?: import('./decision-summary').DecisionSummary
@@ -84,14 +84,18 @@ export class AnalyticsClient {
     const { run: current, snapshot } = await observeRun(this.api, reference, mode,
       { signal, onEvent, parent: this.sessionId ?? undefined })
     const result = eventRecord(snapshot.result)
-    const value = eventRecord(result?.interaction)
-    const interaction = value && typeof value.interaction_id === 'string' && typeof value.interaction_version === 'number'
-      && typeof value.question === 'string' ? value as AnalyticsRunResult['interaction'] : undefined
+    let interaction: AnalyticsRunResult['interaction']
+    if (current.status === 'waiting_input') {
+      const detail = await this.api.getSession(snapshot.session_id!, signal)
+      const pending = readWorkspaceInput(detail, snapshot)
+      if (!pending || detail.case_id) throw new PlatformApiError('待办已变化，请重新读取原会话。', 'STALE_INPUT', 409)
+      interaction = { interaction_id: pending.id, interaction_version: pending.version, question: pending.question }
+    }
     return { runId: reference.run_id, status: current.status, blocks: current.blocks,
       decisionSummary: current.decisionSummary, evidenceAssessment: current.evidenceAssessment,
       evidenceAssessments: current.evidenceAssessments,
       schemaVersion: typeof result?.schema_version === 'string' ? result.schema_version : undefined,
-      steps: current.steps, error: current.error, interaction: current.status === 'waiting_input' ? interaction : undefined }
+      steps: current.steps, error: current.error, interaction }
   }
 
   async cancel(runId: string): Promise<void> {

@@ -336,10 +336,8 @@ async def submit_service_action(
     request: Request,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, str]:
-    capability = "customer_service.turn"
-    if request.app.state.capabilities.executor_for(capability) is None:
-        raise PlatformError("CAPABILITY_UNAVAILABLE", "客服办理状态机尚未迁入统一后端。", 503)
     run, _ = await _repository(request).create_action_run(
+        capabilities=request.app.state.capabilities,
         owner_id=owner_id,
         session_id=session_id,
         action_id=payload.action_id,
@@ -358,6 +356,7 @@ async def submit_interaction_input(
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, str]:
     run, _ = await _repository(request).create_input_run(
+        capabilities=request.app.state.capabilities,
         owner_id=owner_id,
         session_id=session_id,
         interaction_id=payload.interaction_id,
@@ -367,8 +366,6 @@ async def submit_interaction_input(
         case_id=payload.case_id,
         expected_case_version=payload.expected_case_version,
     )
-    if request.app.state.capabilities.executor_for(run.capability_id) is None:
-        raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
     request.state.run_id = run.id
     return {"run_id": run.id, "status": run.status}
 

@@ -42,16 +42,43 @@ def transition(session: Any, record: ServiceCase, status: str, reason: str, run_
     ))
 
 
-async def validate_customer_access(session, owner_id, result):
-    customer = ((result.get("service_case") or {}).get("customer_ref") or {}).get("source_id")
-    context = result.get("service_context") or {}
-    customer = customer or context.get("customer_id")
-    if customer and not await session.scalar(select(CustomerGrant.customer_id).where(
-            CustomerGrant.owner_id.collate("utf8mb4_bin") == owner_id,
-            CustomerGrant.customer_id == customer, CustomerGrant.source_system == "ecs",
-            CustomerGrant.active.is_(True), reviewed("grant", CustomerGrant.owner_id, CustomerGrant.customer_id))):
-        raise PlatformError("RESOURCE_NOT_FOUND", "当前业务范围不可访问。", 404)
+def _pending_customers(pending, *, include_candidates=True):
+    if not pending:
+        return set()
+    customers = {pending.get("customer_id"), (pending.get("context") or {}).get("customer_id")}
+    if include_candidates and (pending.get("field") == "customer_id" or pending.get("kind") == "select_customer"):
+        # 统一客服的 value 是操作标识，只有 entity_value 是客户。独立流程直接保存客户值。
+        field = "entity_value" if pending.get("field") == "customer_id" else "value"
+        candidates = [option.get(field) for option in pending.get("options", [])]
+        if not candidates or not all(candidates):
+            raise PlatformError("RESOURCE_NOT_FOUND", "无法核实原客服选项的客户范围。", 404)
+        customers.update(candidates)
+    if pending.get("kind") == "auto_dispatch":
+        customers.update(_pending_customers(pending.get("pending_action"), include_candidates=include_candidates))
+        retained = (pending.get("retained") or {}).get("service") or {}
+        customers.update(_pending_customers(retained.get("pending_action"), include_candidates=include_candidates))
+        customers.add(((retained.get("service") or {}).get("slots") or {}).get("user_id"))
+    return {value for value in customers if value}
 
+
+async def validate_customer_access(session, owner_id, result, *, pending=None, require_customer=False):
+    context = result.get("service_context") or {}
+    customers = {value for value in (
+        ((result.get("service_case") or {}).get("customer_ref") or {}).get("source_id"),
+        context.get("customer_id"),
+        ((result.get("service") or {}).get("slots") or {}).get("user_id"),
+    ) if value}
+    # 选择前逐个核验候选。选择后，候选集合不能证明答复属于其中哪一位客户。
+    customers.update(_pending_customers(pending, include_candidates=not require_customer))
+    if require_customer and not customers:
+        raise PlatformError("RESOURCE_NOT_FOUND", "无法核实原客服任务的客户范围。", 404)
+    if customers:
+        allowed = await session.scalars(select(CustomerGrant.customer_id).where(
+            CustomerGrant.owner_id.collate("utf8mb4_bin") == owner_id,
+            CustomerGrant.customer_id.in_(customers), CustomerGrant.source_system == "ecs",
+            CustomerGrant.active.is_(True), reviewed("grant", CustomerGrant.owner_id, CustomerGrant.customer_id)))
+        if not customers.issubset(set(allowed)):
+            raise PlatformError("RESOURCE_NOT_FOUND", "当前业务范围不可访问。", 404)
 
     # 旧回答中的型号与手册仍须属于原商品，不能仅凭文档公开继续展示。
     for entry in result.get("capability_results") or []:
@@ -104,6 +131,7 @@ async def prepare_case_run(session: Any, session_record: PlatformSession, payloa
         raise PlatformError("CASE_REQUIRED", "请先为此会话创建服务问题。", 409)
     if record.version != payload.get("expected_case_version"):
         raise PlatformError("STALE_CASE", "服务问题已更新，请刷新后继续。", 409)
+    await validate_customer_access(session, record.owner_id, {"service_case": public_case(record)})
     if record.status in {"closed", "resolved"}:
         raise PlatformError("CASE_CLOSED", "该问题已结束，请新建服务问题。", 409)
     if session_record.state_json.get("pending_input"):
@@ -164,6 +192,7 @@ class CaseRepository:
                 prior = await session.get(CaseCommand, (owner_id, idempotency_key))
                 if prior:
                     check_idempotency(prior.request_hash, digest)
+                    await self._check_created_case(session, owner_id, session_id, prior.result_json)
                     return prior.result_json
                 if session_record.mode != "auto":
                     raise PlatformError("CASE_MODE_CONFLICT", "服务问题只能使用独立的统一服务会话。", 409)
@@ -194,25 +223,52 @@ class CaseRepository:
                 prior = await session.get(CaseCommand, (owner_id, idempotency_key))
                 if prior:
                     check_idempotency(prior.request_hash, digest)
+                    await self._check_created_case(session, owner_id, session_id, prior.result_json)
                     return prior.result_json
             raise PlatformError("CASE_CONFLICT", "服务问题创建冲突，请刷新会话。", 409) from None
 
+    @staticmethod
+    async def _check_created_case(session, owner_id, session_id, receipt):
+        case = await session.scalar(select(ServiceCase).join(
+            PlatformSession, PlatformSession.id == ServiceCase.session_id
+        ).where(ServiceCase.id == receipt["case_id"], ServiceCase.session_id == session_id,
+                ServiceCase.owner_id == owner_id, PlatformSession.owner_id == owner_id,
+                PlatformSession.deleted_at.is_(None)))
+        if case is None:
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
+        await validate_customer_access(session, owner_id, {"service_case": public_case(case)})
+        await validate_customer_access(session, owner_id, {"service_case": receipt})
+
+    @staticmethod
+    async def _locked_case(session, owner_id: str, case_id: str) -> tuple[PlatformSession, ServiceCase]:
+        # 先锁父会话，避免等锁前的普通查询固定旧快照，导致读不到刚提交的待办或关闭原因。
+        parent_id = select(ServiceCase.session_id).where(
+            ServiceCase.id == case_id, ServiceCase.owner_id == owner_id,
+        ).scalar_subquery()
+        parent = await session.scalar(select(PlatformSession).where(
+            PlatformSession.id == parent_id, PlatformSession.owner_id == owner_id,
+            PlatformSession.deleted_at.is_(None),
+        ).with_for_update())
+        if parent is None:
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
+        record = await case_for_session(session, parent)
+        if record is None or record.id != case_id:
+            raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
+        await validate_customer_access(session, owner_id, {"service_case": public_case(record)})
+        return parent, record
+
     async def get(self, owner_id: str, case_id: str) -> dict[str, Any]:
         async with self.sessions() as session, session.begin():
-            record = await session.scalar(select(ServiceCase).where(ServiceCase.id == case_id, ServiceCase.owner_id == owner_id))
-            if record is None:
-                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
-            session_record = await session.scalar(select(PlatformSession).where(
-                PlatformSession.id == record.session_id, PlatformSession.owner_id == owner_id,
-                PlatformSession.deleted_at.is_(None),
-            ).with_for_update())
-            if session_record is None:
-                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
-            record = await case_for_session(session, session_record)
-            if record is None or record.id != case_id:
-                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
-            await validate_customer_access(session, owner_id, {"service_case": public_case(record)})
+            session_record, record = await self._locked_case(session, owner_id, case_id)
             pending = session_record.state_json.get("pending_input")
+            if pending or record.status == "waiting_input":
+                from zhanggui.storage.repository import PlatformRepository, _waiting_run
+
+                waiting = await _waiting_run(session, session_record)
+                if (record.status != "waiting_input" or waiting is None or waiting.mode != "auto"
+                        or waiting.input_json.get("case_id") != case_id):
+                    raise PlatformError("STALE_INPUT", "原客服交互已变化，请重新读取。", 409)
+                await PlatformRepository._check_result(session, waiting)
             close_reason = None
             if record.status == "closed":
                 close_reason = await session.scalar(select(CaseEvent.reason).where(
@@ -235,6 +291,7 @@ class CaseRepository:
                 prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]))
                 if prior:
                     check_idempotency(prior.request_hash, digest)
+                    await validate_customer_access(session, owner_id, {"service_case": prior.result_json})
                     return prior.result_json
             raise PlatformError("CASE_CONFLICT", "服务问题更新冲突，请刷新当前状态。", 409) from None
 
@@ -243,19 +300,12 @@ class CaseRepository:
     ) -> dict[str, Any]:
         digest = request_hash(operation, {"case_id": case_id, **payload})
         async with self.sessions() as session, session.begin():
-            record = await session.scalar(select(ServiceCase).where(ServiceCase.id == case_id, ServiceCase.owner_id == owner_id))
-            if record is None:
-                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
-            session_record = await session.scalar(select(PlatformSession).where(
-                PlatformSession.id == record.session_id, PlatformSession.owner_id == owner_id,
-                PlatformSession.deleted_at.is_(None),
-            ).with_for_update())
-            if session_record is None:
-                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该服务问题。", 404)
-            record = await case_for_session(session, session_record)
-            prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]))
+            session_record, record = await self._locked_case(session, owner_id, case_id)
+            # 等待父会话锁期间原命令可能已经提交，必须读取锁后的回执。
+            prior = await session.get(CaseCommand, (owner_id, payload["idempotency_key"]), with_for_update=True)
             if prior:
                 check_idempotency(prior.request_hash, digest)
+                await validate_customer_access(session, owner_id, {"service_case": prior.result_json})
                 return prior.result_json
             if record.version != payload["expected_case_version"]:
                 raise PlatformError("STALE_CASE", "服务问题已更新，请刷新后继续。", 409)
@@ -275,7 +325,8 @@ class CaseRepository:
                 if answer is None or session_record.state_json.get("pending_input"):
                     raise PlatformError("STALE_ANSWER", "当前答复尚不可确认，请重新读取服务状态。", 409)
                 from zhanggui.knowledge.governance import evidence_references, validate_relations
-                await validate_customer_access(session, owner_id, answer.result_json or {})
+                from zhanggui.storage.repository import PlatformRepository
+                await PlatformRepository._check_result(session, answer)
                 await validate_relations(session, list(evidence_references(answer.result_json)), owner_id=owner_id, lock=True)
                 transition(session, record, "resolved", "user_confirmed", record.answer_run_id)
             else:
@@ -283,19 +334,16 @@ class CaseRepository:
                 if record.status == "closed" or (reason == "archived_resolved") != (record.status == "resolved"):
                     raise PlatformError("INVALID_CASE_TRANSITION", "关闭原因与当前服务状态不匹配。", 409)
                 pending = session_record.state_json.get("pending_input") or {}
-                waiting = await session.scalar(select(PlatformRun).where(
-                    PlatformRun.id == pending.get("target_run_id"), PlatformRun.session_id == record.session_id,
-                    PlatformRun.status == "waiting_input",
-                ).with_for_update())
+                from zhanggui.storage.repository import _append_event, _waiting_run
+                waiting = await _waiting_run(session, session_record)
                 if (pending or record.status == "waiting_input") and (
-                    record.status != "waiting_input" or pending.get("source") != "auto"
-                    or waiting is None or waiting.owner_id != owner_id or waiting.input_json.get("case_id") != record.id
-                    or waiting.input_json.get("interaction_id") != pending.get("id")
-                    or waiting.input_json.get("interaction_version") != pending.get("version")
+                    record.status != "waiting_input" or waiting is None or waiting.mode != "auto"
+                    or waiting.input_json.get("case_id") != record.id
                 ):
                     raise PlatformError("STALE_INPUT", "原客服交互已变化，请刷新后重试。", 409)
                 if waiting:
-                    from zhanggui.storage.repository import _append_event
+                    await validate_customer_access(session, owner_id, waiting.result_json or {},
+                                                   pending=waiting.input_json.get("pending_action"))
 
                     waiting.status = "cancelled"
                     waiting.result_json = None

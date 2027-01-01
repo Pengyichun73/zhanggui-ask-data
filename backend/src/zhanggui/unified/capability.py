@@ -17,7 +17,7 @@ from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.service.repository import CustomerRepository
 from zhanggui.unified.contracts import CapabilityResult, demo_mapping, evaluate_eligibility, explicit_order_id, query_goals, technical_question
 from zhanggui.unified.repository import CaseRepository, ScopeRepository
-from zhanggui.orchestration.delivery import publish_blocks, stable_blocks
+from zhanggui.orchestration.delivery import stable_blocks
 from zhanggui.service.routing import ensure_readonly_request
 
 
@@ -114,8 +114,18 @@ class UnifiedServiceExecutor:
             raise PlatformError("STALE_ACTION", "客服挂起会话不匹配。", 409)
         state = await self.resolve_order(payload, context, {})
         result = state.get("result") or await self.read_and_respond(state, context)
-        result.pop("_case_context", None)
-        result.pop("_service_context", None)
+        plan = result.pop("_case_context", None) or {}
+        if plan.get("customer_id"):
+            result["service"] = {"slots": {"user_id": plan["customer_id"]}}
+        # 仅在服务端保留核对原订单型号所需的明细，不向直接查询返回内部上下文。
+        snapshot = result.pop("_service_context", None)
+        if snapshot and any(item.get("capability_id") == "knowledge.retrieve"
+                            for item in result.get("capability_results", [])):
+            result["_service_context"] = {
+                "customer_id": snapshot["customer_id"], "selected_line_id": snapshot["selected_line_id"],
+                "items": [{"line_id": item["line_id"], "sku_id": item["sku_id"]} for item in snapshot["items"]
+                          if item["line_id"] == snapshot["selected_line_id"]],
+            }
         result.pop("case_status", None)
         if result.get("pending_action"):
             action = result["pending_action"]
@@ -330,7 +340,8 @@ class UnifiedServiceExecutor:
                         async with self.platform_sessions() as session:
                             await validate_relations(session, citations, owner_id=context.owner_id)
 
-                await publish_blocks(goal_blocks, validate_branch)
+                # 客户依据与答复同事务落库后才可通过 SSE 回放，进度仍实时发送。
+                await validate_branch()
             await publish_progress({"step_id": goal, "step": goal, "status": "success" if result.status == "succeeded" else "error"})
             return result, goal_blocks
 

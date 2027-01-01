@@ -32,14 +32,21 @@ CAPABILITIES = (
 class CapabilityRegistry:
     def __init__(self) -> None:
         self._executors: dict[str, CapabilityExecutor] = {}
+        self._unconfigured: set[str] = set()
         self._by_mode = {capability.mode: capability for capability in CAPABILITIES}
 
-    def register(self, capability_id: str, executor: CapabilityExecutor) -> None:
+    def register(self, capability_id: str, executor: CapabilityExecutor, *, configured: bool = True) -> None:
         if capability_id not in {capability.id for capability in CAPABILITIES}:
             raise ValueError(f"Unknown capability: {capability_id}")
         if capability_id in self._executors:
             raise ValueError(f"Capability already registered: {capability_id}")
         self._executors[capability_id] = executor
+        if not configured:
+            self._unconfigured.add(capability_id)
+
+    def can_continue(self, capability_id: str) -> bool:
+        """消费待办前排除已知缺少必需依赖的执行器，不改变既有任务的执行和错误回执。"""
+        return self.executor_for(capability_id) is not None and capability_id not in self._unconfigured
 
     def capability_for_mode(self, mode: RunMode) -> CapabilityInfo:
         return self._by_mode[mode]
