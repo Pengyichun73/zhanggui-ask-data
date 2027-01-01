@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from zhanggui.capabilities.registry import CapabilityRegistry, RunMode
 from zhanggui.core.errors import PlatformError
 from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEvent, PlatformSession, utc_now_naive, visible_run
-from zhanggui.unified.contracts import check_idempotency, request_hash
+from zhanggui.unified.contracts import check_idempotency, request_hash, service_case_status
 from zhanggui.unified.repository import case_for_session, finish_case, prepare_case_run, transition, validate_customer_access
 from zhanggui.orchestration.delivery import apply_delivery, stable_blocks
 from zhanggui.knowledge.governance import evidence_references, validate_relations
@@ -1065,6 +1065,7 @@ class PlatformRepository:
                 return
             _append_event(session, run, "progress", {
                 "step": event["step"], "status": event["status"],
+                **({"duration_ms": event["duration_ms"]} if event.get("duration_ms") is not None else {}),
             }, step_id=event["step_id"])
 
     async def append_delivery_batch(
@@ -1116,9 +1117,7 @@ class PlatformRepository:
                 outcomes = result_value.get("outcomes")
                 if not isinstance(outcomes, list) or not outcomes or not result_value.get("blocks"):
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "统一服务必须返回目标处理结果和答复内容。", 500)
-                extractive_fallback = any(isinstance(warning, dict) and warning.get('code') == 'KNOWLEDGE_EXTRACTIVE_FALLBACK'
-                    for warning in result_value.get('warnings', []))
-                expected_status = "answered" if not extractive_fallback and all(isinstance(item, dict) and item.get("status") == "succeeded" for item in outcomes) else "needs_review"
+                expected_status = service_case_status(outcomes, result_value.get("warnings", []))
                 if requested_status != expected_status:
                     raise PlatformError("INVALID_CAPABILITY_RESULT", "服务状态与目标处理结果不一致。", 500)
             if run.input_json.get("case_id") or run.capability_id != "orchestration.auto":

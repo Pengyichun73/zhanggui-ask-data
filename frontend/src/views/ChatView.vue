@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { citationKey, markerKey, messageOrigin, type AnswerCitation } from '../services/citations'
+import { figureReferences } from '../services/figures'
 import { prefersReducedMotion } from '../services/motion'
 import type { Citation, Message, Run } from '../types'
 import {
@@ -40,10 +42,9 @@ import { catalogEnabled } from '../features/catalog/features'
 
 const props = defineProps<{
   analytics?: boolean
-  selectedCitationId?: string
-  selectedCitationKey?: string
+  selectedSource?: AnswerCitation
   outputView?: 'structured' | 'compact' | 'deep'
-  locateCitationTarget?: { key: string; seq: number }
+  locateCitationTarget?: { item: AnswerCitation; seq: number }
 }>()
 const supportSku = computed(() => serviceCases[session.value.id]?.catalog_sku_hint ?? session.value.catalogSkuHint)
 const supportScopeLabel = computed(() => {
@@ -51,15 +52,14 @@ const supportScopeLabel = computed(() => {
   const model = session.value.catalogModelHint?.trim()
   return [brand, model].filter(Boolean).join(' ')
 })
-const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation]; openMcpImport: [] }>()
+const emit = defineEmits<{ citation: [citation: Citation, run?: Run, message?: Message]; preview: [citation: Citation, run?: Run, message?: Message]; openMcpImport: [] }>()
 const runsById = computed(() => new Map(state.runs.map(run => [run.id, run])))
 
 function messageRun(message: Message) {
   return message.runId ? runsById.value.get(message.runId) : undefined
 }
 function citationRunId(message: Message) {
-  const run = messageRun(message)
-  return run?.source === 'backend' ? run.backendRunId : undefined
+  return messageOrigin(message, messageRun(message))
 }
 
 const currentOutputView = computed(() => props.outputView ?? 'structured')
@@ -179,9 +179,10 @@ const copiedMessageId = ref('')
 let copiedMessageTimer: number | undefined
 
 function messageMarkdown(message: Message): string {
+  const figures = message.blocks.flatMap(block => block.type === 'figure_gallery' ? block.figures : [])
   return message.blocks
     .map(block => {
-      if (block.type === 'text') return block.text
+      if (block.type === 'text') return figureReferences(block.text, figures)
       if (block.type === 'sql') return `\`\`\`sql\n${block.sql}\n\`\`\``
       return ''
     })
@@ -251,15 +252,37 @@ function messageSource(message: Message): string {
 watch(
   () => props.locateCitationTarget?.seq,
   async () => {
-    const key = props.locateCitationTarget?.key
-    if (!key) return
-    await nextTick()
-    const region = scrollRegion.value
-    if (!region) return
+    const request = props.locateCitationTarget
+    if (!request || request.item.sessionId !== session.value.id) return
+    const { item } = request
     pauseFollow()
-    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(key) : key
-    const match = region.querySelector<HTMLElement>(`[data-citation-key="${escaped}"]`)
-    if (!match) return
+    const cursors = new Set<string>()
+    while (!session.value.messages.some(message => message.id === item.messageId)) {
+      const cursor = messageCursors[session.value.id]
+      if (!cursor || cursors.has(cursor) || loadingEarlier.value) break
+      cursors.add(cursor)
+      await loadEarlier()
+      if (earlierError.value || request !== props.locateCitationTarget) break
+    }
+    await nextTick()
+    if (request !== props.locateCitationTarget || session.value.id !== item.sessionId) return
+    const message = session.value.messages.find(entry => entry.id === item.messageId)
+    const run = message && messageRun(message)
+    if (!message || run?.readDenied || run?.displayFrozen || run?.status === 'cancelling'
+      || citationRunId(message) !== item.originRunId || item.ambiguous) {
+      notify('无法唯一核对原答复或原任务。')
+      return
+    }
+    const row = Array.from(scrollRegion.value?.querySelectorAll<HTMLElement>('[data-message-id]') ?? [])
+      .find(el => el.dataset.messageId === item.messageId)
+    const buttons = Array.from(row?.querySelectorAll<HTMLElement>('[data-citation-key]') ?? [])
+      .filter(el => el.dataset.citationKey === citationKey(item))
+    const match = buttons.find(el => item.position ? el.dataset.marker === markerKey(item) : !el.dataset.marker)
+    if (!match) {
+      notify('该处引用尚未显示或已更新，请重新选择。')
+      return
+    }
+    match.focus({ preventScroll: true })
     match.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' })
     const host = match.closest<HTMLElement>('.answer-card') ?? match
     host.classList.remove('is-citation-located')
@@ -410,6 +433,7 @@ watch(
             <article
               v-for="message in session.messages"
               :key="message.id"
+              :data-message-id="message.id"
               :class="['message-row', { 'is-user': message.role === 'user' }]"
             >
               <template v-if="message.role === 'user'">
@@ -428,14 +452,16 @@ watch(
                   </div>
                   <div v-if="messageRun(message)" class="ai-trace-stack">
                     <RunSteps :run="messageRun(message)!" :expanded="currentOutputView === 'deep'" />
-                    <RunDecisionSummary :run="messageRun(message)" @citation="emit('citation', $event, messageRun(message), message)" />
+                    <RunDecisionSummary :run="messageRun(message)" :output-view="currentOutputView" @citation="emit('citation', $event, messageRun(message), message)" />
                   </div>
-                  <div v-if="message.blocks.length" class="answer-card">
+                  <p v-if="messageRun(message)?.note && !messageRun(message)?.readDenied" class="muted small">{{ messageRun(message)?.note }}</p>
+                  <div v-if="message.blocks.length && !messageRun(message)?.readDenied" class="answer-card">
                     <ResultBlocks
                       :blocks="message.blocks"
                       :origin-run-id="citationRunId(message)"
-                      :selected-citation-id="selectedCitationId"
-                      :selected-citation-key="selectedCitationKey"
+                      :deep="currentOutputView === 'deep'"
+                      :selected-marker="selectedSource?.messageId === message.id ? markerKey(selectedSource) : undefined"
+                      :selected-citation-key="selectedSource?.messageId === message.id ? citationKey(selectedSource) : undefined"
                       :streaming="messageRun(message)?.status === 'running'"
                       :display-frozen="
                         !!messageRun(message)?.displayFrozen ||
@@ -443,7 +469,7 @@ watch(
                         messageRun(message)?.status === 'cancelling'
                       "
                       @citation="emit('citation', $event, messageRun(message), message)"
-                      @preview="emit('preview', $event)"
+                      @preview="emit('preview', $event, messageRun(message), message)"
                     />
                   </div>
                   <div

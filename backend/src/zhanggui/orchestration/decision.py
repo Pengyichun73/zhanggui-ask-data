@@ -7,11 +7,19 @@ GOALS = {
     'knowledge': '知识问答', 'analytics': '智能问数', 'service': '只读客服',
 }
 FALLBACK_REASONS = {
+    'AI_TOKEN_LIMIT': '剩余 Token 预算不足，改用已授权资料摘录。',
+    'AI_MODEL_CALL_LIMIT': '模型调用次数已达上限，改用已授权资料摘录。',
+    'KNOWLEDGE_NLI_CONFLICT': '生成内容与资料存在冲突，已改用原文摘录。',
+    'KNOWLEDGE_NLI_UNAVAILABLE': '未完成内容核对，已改用原文摘录。',
     'KNOWLEDGE_GENERATION_FAILED': '回答生成服务异常，改用已授权资料摘录。',
     'KNOWLEDGE_GENERATION_EMPTY': '模型未返回可用正文，改用已授权资料摘录。',
 }
 OUTCOME_STATUSES = {'succeeded', 'awaiting_input', 'not_found', 'insufficient_evidence', 'unavailable', 'failed'}
 LIMITATIONS = {
+    'RULE_INPUT_INCOMPLETE': '订单状态或签收时间无法确认，暂不能判断售后资格。',
+    'ORDER_SCOPE_CHANGED': '订单状态或签收时间已变化，需要重新查询。',
+    'KNOWLEDGE_EVIDENCE_CONFLICT': '适用资料之间存在冲突，未给出确定性结论。',
+    'KNOWLEDGE_PARTIAL_SUPPORT': '适用资料只能支持部分内容，请核对未覆盖项。',
     'DEMO_MODEL_MAPPING': '订单与型号使用演示映射，尚无实物型号核验依据。',
     'PRODUCT_SCOPE_REQUIRED': '尚未确认商品型号或适用资料。',
     'KNOWLEDGE_NO_EVIDENCE': '适用资料中缺少足够依据。',
@@ -31,6 +39,24 @@ def _mapping(value: Any) -> dict[str, Any]:
 
 def _sequence(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
+
+
+def needs_review(result: dict[str, Any]) -> bool:
+    """路由汇总和用户摘要对同一结果使用一致的核对条件。"""
+    status = result.get('evidence_status') or _mapping(result.get('evidence_assessment')).get('status')
+    nli = _mapping(result.get('nli_verification'))
+    return (
+        result.get('case_status') == 'needs_review'
+        or result.get('answer_kind') in {'extractive_fallback', 'mixed', 'partial'}
+        or _mapping(result.get('knowledge_scope')).get('status') in {'missing', 'ambiguous'}
+        or status in {'withheld', 'ambiguous', 'insufficient', 'conflict', 'partially_supported', 'partial_with_gap'}
+        or any(_mapping(item).get('status') != 'supported' for item in _mapping(result.get('evidence_assessments')).values())
+        or any(_mapping(item).get('status') != 'succeeded' for item in _sequence(result.get('outcomes')))
+        or any(_mapping(w).get('code') in {*LIMITATIONS, 'KNOWLEDGE_EXTRACTIVE_FALLBACK'}
+               for w in _sequence(result.get('warnings')))
+        or nli.get('status') == 'not_executed'
+        or nli.get('binding_scope') == 'candidate_pool'
+    )
 
 
 def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, fallback_codes=()) -> dict[str, Any]:
@@ -57,7 +83,7 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
         goals = {'catalog': ['目录型号咨询'], 'knowledge': ['知识资料问答'], 'analytics': ['经营问数']}.get(route, [])
     codes = {warning.get('code') for warning in _sequence(result.get('warnings'))
              if isinstance(warning, dict) and isinstance(warning.get('code'), str)}
-    fallback = result.get('answer_kind') == 'extractive_fallback' or 'KNOWLEDGE_EXTRACTIVE_FALLBACK' in codes
+    fallback = result.get('answer_kind') in {'extractive_fallback', 'mixed'} or 'KNOWLEDGE_EXTRACTIVE_FALLBACK' in codes
     answer_kind = result.get('answer_kind')
     if answer_kind not in {'model', 'extractive_fallback', 'mixed'}:
         answer_kind = 'unrecorded'
@@ -92,12 +118,17 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
         scope = '本次明确限定的已发布资料与实际引用'
     elif scope_status == 'ambiguous':
         scope = '资料范围存在歧义，等待用户选择后再生成答复'
-    elif route in {'knowledge', 'auto'}:
+    elif route == 'knowledge' or (route == 'auto' and '知识问答' in goals):
         scope = '本次已发布资料检索范围，未保存明确型号限定'
     if scope_status == 'missing':
         scope = '未找到问题指定型号的适用资料，未扩大检索范围'
     observation = _mapping(result.get('selection_observation'))
     limitations = [label for code, label in LIMITATIONS.items() if code in codes]
+    nli = _mapping(result.get('nli_verification'))
+    if nli.get('status') == 'not_executed':
+        limitations.append('原文核对未执行，当前答复未标记为已核验。')
+    elif nli.get('binding_scope') == 'candidate_pool':
+        limitations.append('部分正文未绑定到具体引用，当前答复需人工核对。')
     routing = _mapping(result.get('routing'))
     if route == 'auto' and routing.get('status') == 'partial':
         limitations.append('本次只有部分目标完成，未完成目标需要单独核对。')
@@ -115,12 +146,12 @@ def decision_summary(mode: str | None, result: dict[str, Any], *, metrics=None, 
         'auto': ['分别处理已识别目标，订单事实与手册证据分别取用。', '授权、型号或资料不明确时不猜测业务结果。'],
     }.get(route, [])
     waiting = result.get('status') == 'awaiting_input' or bool(result.get('interaction'))
-    review = fallback or result.get('case_status') == 'needs_review' or bool(limitations)
+    review = needs_review(result) or bool(limitations)
     return {'schema_version': 'decision-summary.v1', 'route': route, 'goals': goals, 'rules': rules,
         'outcomes': outcome_summary,
         'answer_kind': answer_kind,
         'processing_path': processing_path,
         'state': 'needs_input' if waiting else 'needs_review' if review else 'returned',
         'evidence_scope': scope, 'evidence_count': len(sources), 'sources': sources[:8],
-        'fallback': {'used': fallback, 'reasons': reasons}, 'limitations': limitations,
+        'fallback': {'used': fallback, 'reasons': reasons[:3]}, 'limitations': limitations[:16],
         'metrics': metrics}

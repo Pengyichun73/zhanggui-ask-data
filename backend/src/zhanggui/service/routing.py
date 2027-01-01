@@ -21,10 +21,17 @@ def service_clauses(query: str) -> list[str]:
     return [clause.strip() for clause in _CLAUSES.split(query) if clause.strip()]
 
 
+_TERM_PATTERN = re.compile("|".join(re.escape(item) for item in sorted(
+    {item for terms in _TERMS.values() for item in terms}, key=len, reverse=True,
+)))
+
+
+def active_position(clause: str, start: int) -> bool:
+    return not _NEGATED.search(_TERM_PATTERN.sub("", clause[:start]))
+
+
 def active_term(clause: str, term: str) -> bool:
-    alternatives = "|".join(re.escape(item) for item in sorted({item for terms in _TERMS.values() for item in terms}, key=len, reverse=True))
-    return any(not _NEGATED.search(re.sub(alternatives, "", clause[:match.start()]))
-               for match in re.finditer(re.escape(term), clause))
+    return any(active_position(clause, match.start()) for match in re.finditer(re.escape(term), clause))
 
 
 def clause_goals(clause: str) -> set[str]:
@@ -52,6 +59,9 @@ def ensure_readonly_request(query: str) -> None:
         raise PlatformError("UNSAFE_SERVICE_REQUEST", "当前服务仅接受本人授权范围的只读查询，请重新描述业务问题。", 400)
     for clause in service_clauses(query):
         if any(not _NEGATED.search(clause[:match.start()]) for match in _WRITES.finditer(clause)):
+            if re.search(r"(?:能否|能不能|可否|可以|能)申请(?:售后|退款|退货|换货)", clause):
+                raise PlatformError("ACTION_NOT_IMPLEMENTED",
+                    "本次未提交申请。如果只想核对条件，请重新提问“查询售后资格”。", 501)
             raise PlatformError("ACTION_NOT_IMPLEMENTED", "当前服务仅支持查询，不执行订单或售后写入。", 501)
 
 

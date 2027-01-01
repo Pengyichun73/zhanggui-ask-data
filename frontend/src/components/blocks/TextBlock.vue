@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Block, Citation } from '../../types'
-import { citationKey, citationSegments, type CitationSegment } from '../../services/citations'
+import { citationKey, markerKey, textMarkers, type PositionedCitation, type CitationSegment } from '../../services/citations'
 import { parseProseBlocks } from '../../services/prose'
 import InlineCitation from './InlineCitation.vue'
 import CodeBlock from './CodeBlock.vue'
 import { createTextReveal } from '../../services/text-reveal'
 
-const props = defineProps<{ block: Extract<Block, { type: 'text' }>; citations?: Citation[]; selectedCitationId?: string; selectedCitationKey?: string; streaming?: boolean; displayFrozen?: boolean }>()
+const props = defineProps<{ block: Extract<Block, { type: 'text' }>; citations?: Citation[]; textIndex?: number; selectedMarker?: string; selectedCitationId?: string; selectedCitationKey?: string; streaming?: boolean; displayFrozen?: boolean }>()
 defineEmits<{ citation: [citation: Citation] }>()
 const visibleText = ref('')
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -30,7 +30,7 @@ onBeforeUnmount(() => {
   reducedMotionQuery.removeEventListener('change', motionChanged)
   document.removeEventListener('visibilitychange', visibilityChanged)
 })
-const fullSegments = computed(() => citationSegments(props.block.text, props.block.citations, props.citations ?? []))
+const fullSegments = computed(() => textMarkers(props.block, props.citations ?? [], props.textIndex ?? 0))
 const segments = computed(() => {
   if (visibleText.value === props.block.text) return fullSegments.value
   const visible: CitationSegment[] = []
@@ -42,7 +42,8 @@ const segments = computed(() => {
   return visible
 })
 const proseBlocks = computed(() => parseProseBlocks(segments.value))
-function selected(citation: Citation) {
+function selected(citation: PositionedCitation) {
+  if (props.selectedMarker) return markerKey(citation) === props.selectedMarker
   return props.selectedCitationKey ? props.selectedCitationKey === citationKey(citation) : props.selectedCitationId === citation.id
 }
 </script>

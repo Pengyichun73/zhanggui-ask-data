@@ -2,12 +2,18 @@ import hashlib
 import json
 import re
 from datetime import datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from zhanggui.core.errors import PlatformError
+from zhanggui.service.intents import order_candidates
 from zhanggui.service.routing import clause_goals, readonly_goals, selected_service_clauses
+
+if TYPE_CHECKING:
+    from zhanggui.core.config import Settings
+    from zhanggui.service.repository import OrderDetail
 
 
 class StrictModel(BaseModel):
@@ -136,8 +142,17 @@ def technical_question(query: str, model_code: str = "") -> str:
 
 
 def explicit_order_id(query: str) -> str | None:
-    match = re.search(r"订单号\s*(?:为|是|[:：])?\s*([A-Za-z0-9_-]{1,50})(?![A-Za-z0-9_-])", query)
-    return match.group(1) if match else None
+    candidates = order_candidates(query, explicit=True)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def service_case_status(outcomes: list[dict[str, Any]], warnings: list[dict[str, Any]]) -> str:
+    """执行层和落库层共同判定本轮实际请求的目标。"""
+    if not outcomes or any(not isinstance(item, dict) or item.get("status") != "succeeded" for item in outcomes):
+        return "needs_review"
+    if any(isinstance(item, dict) and item.get("code") == "KNOWLEDGE_EXTRACTIVE_FALLBACK" for item in warnings):
+        return "needs_review"
+    return "answered"
 
 
 def evaluate_eligibility(
@@ -162,3 +177,24 @@ def evaluate_eligibility(
     else:
         result.update(eligibility="eligible", reasons=[f"满足当前签收状态及 {window_days} 天窗口规则；未提交售后。"])
     return result
+
+
+def service_eligibility(detail: "OrderDetail", settings: "Settings") -> tuple[dict[str, Any], str]:
+    """各客服入口只做订单级初筛，不推断明细剩余额度。"""
+    zone = ZoneInfo(settings.service_business_timezone)
+    delivered = detail.delivered_time
+    if delivered is not None and delivered.tzinfo is not None:
+        delivered = delivered.astimezone(zone).replace(tzinfo=None)
+    result = evaluate_eligibility(
+        detail.status_code, delivered, settings.customer_postsale_window_days,
+        now=datetime.now(zone).replace(tzinfo=None),
+    )
+    result["time_zone"] = settings.service_business_timezone
+    if result["eligibility"] == "eligible":
+        text = f"满足当前签收状态及 {settings.customer_postsale_window_days} 天窗口规则，商品明细是否可申请仍需核对。"
+    elif result["eligibility"] == "ineligible":
+        text = "不满足当前配置规则。" + " ".join(result["reasons"])
+    else:
+        missing = {"status_code": "订单状态缺失。", "delivered_time": "签收时间缺失。"}
+        text = "暂无法确定。" + "".join(missing[key] for key in result["missing_inputs"]) + " ".join(result["reasons"])
+    return result, f"订单 {detail.order_id} 的售后资格初筛\n{text}仅为规则检查，未提交售后申请。"

@@ -226,7 +226,7 @@ export function reduceRunEvent(current: Run, event: StreamEvent): Run {
       const status: Step['status'] = payload.status === 'success' ? 'completed' : payload.status === 'error' ? 'failed' : 'running'
       const index = current.steps.findIndex(step => event.step_id ? step.id === event.step_id : step.title === title)
       const previousStep = index < 0 ? undefined : current.steps[index]
-      const durationMs = readDurationMs(payload.duration_ms) ?? previousStep?.durationMs
+      const durationMs = readDurationMs(payload.duration_ms) ?? (status === 'running' ? undefined : previousStep?.durationMs)
       const step: Step = { title, status, ...(event.step_id ? { id: event.step_id } : {}), ...(durationMs !== undefined ? { durationMs } : {}) }
       next.steps = index < 0 ? [...current.steps, step] : current.steps.map((value, position) => position === index ? step : value)
     }

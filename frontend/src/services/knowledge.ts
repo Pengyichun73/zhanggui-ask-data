@@ -278,13 +278,21 @@ export class KnowledgeClient {
     },
     signal?: AbortSignal,
   ): Promise<CitationVisualPreview> {
+    // 与 CitationPreviewRequest 一致，按 Unicode 码点控制可选文本，保留原始标识符。
+    const query = payload.query?.trim()
+    const request = {
+      ...payload,
+      query: query && Array.from(query).length <= 500 ? query : undefined,
+      document_title: Array.from(payload.document_title ?? '').slice(0, 256).join('') || undefined,
+      excerpt: Array.from(payload.excerpt ?? '').slice(0, 2000).join('') || undefined,
+    }
     const resp = await fetch(
       `${this.baseUrl}/api/v1/knowledge/documents/${encodeURIComponent(documentId)}/citation-preview`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(request),
         signal,
       },
     )
@@ -292,7 +300,25 @@ export class KnowledgeClient {
       throw new KnowledgeClientError(`原件预览请求失败（HTTP ${resp.status}）`, 'CITATION_PREVIEW_ERROR', resp.status)
     }
     const data = (await resp.json()) as CitationVisualPreview
-    if (data.signed_page_url && data.signed_page_url.startsWith('/api/')) {
+    const page = payload.page ?? 1
+    const last = payload.auto_locate === false ? page : Math.max(page, payload.page_end ?? page)
+    if (data.document_id !== documentId || (payload.revision_id && data.revision_id !== payload.revision_id)
+      || !Number.isSafeInteger(data.page) || data.page < page || data.page > last
+      || (data.page_count != null && (!Number.isSafeInteger(data.page_count) || data.page_count < data.page))) {
+      throw new KnowledgeClientError('无法核对引用修订或物理页。', 'PREVIEW_MISMATCH', 409)
+    }
+    if (data.page_source !== 'pdf_render') {
+      data.highlights = []
+      data.page_count = null
+    }
+    if (data.signed_page_url) {
+      const path = `/api/v1/knowledge/evidence-pages/${documentId}/${data.page}/content?`
+      const params = new URLSearchParams(data.signed_page_url.slice(path.length))
+      if (!data.signed_page_url.startsWith(path) || !data.revision_id || params.get('rev') !== data.revision_id
+        || (params.get('run_id') ?? '') !== (payload.run_id ?? '')
+        || (data.page_source !== 'pdf_render' && data.page_source !== 'minio_figure')) {
+        throw new KnowledgeClientError('无法核对预览画布。', 'PREVIEW_MISMATCH', 409)
+      }
       data.signed_page_url = `${this.baseUrl}${data.signed_page_url}`
     }
     return data

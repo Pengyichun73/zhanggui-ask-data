@@ -10,12 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from zhanggui.analytics.deterministic import parse_query
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.prompts import render_prompt
+from zhanggui.orchestration.citations import citation_key, remap_references
+from zhanggui.orchestration.decision import needs_review
+from zhanggui.orchestration.delivery import bind_delivery, reset_delivery
 from zhanggui.orchestration.harness import invocation_config, publish_progress
 from zhanggui.orchestration.models import build_llm
 from zhanggui.service.routing import ensure_readonly_request, selected_goals
 
 Goal = Literal["knowledge", "analytics", "service"]
 GOAL_LABELS = {"knowledge": "知识问答", "analytics": "智能问数", "service": "只读客服"}
+RESULT_LABELS = {"succeeded": "已返回", "awaiting_input": "待补充", "insufficient_evidence": "待核对", "failed": "执行失败"}
 GOAL_CAPABILITIES = {"knowledge": "knowledge.query", "analytics": "analytics.query", "service": "customer_service.turn"}
 COMPOSITE_MARKERS = ("同时", "分别", "并且", "另外", "还要", "以及", "再查", "再看", "并")
 _COMPOSITE_SPLIT = re.compile(
@@ -114,9 +118,17 @@ class AutoRouter:
     async def _external(self, request: dict[str, Any], context: Any) -> dict[str, Any]:
         if self.external is None:
             raise PlatformError("MCP_EXTERNAL_DISABLED", "外部 MCP 接入尚未开放。", 404)
-        result = await self.external.call(owner=context.owner_id, namespaced_name=str(request.get("name") or ""), arguments=request.get("arguments") if isinstance(request.get("arguments"), dict) else {}, run_id=getattr(context, "run_id", None))
-        duration = result.get("duration_ms")
-        await publish_progress({"step_id": "external_mcp", "step": f"外接 MCP · {request.get('name')} · {duration or 0}ms", "status": "success"})
+        await publish_progress({"step_id": "external_mcp", "step": "调用外接 MCP", "status": "running"})
+        try:
+            result = await self.external.call(
+                owner=context.owner_id, namespaced_name=str(request.get("name") or ""),
+                arguments=request.get("arguments") if isinstance(request.get("arguments"), dict) else {},
+                run_id=getattr(context, "run_id", None),
+            )
+        except Exception:
+            await publish_progress({"step_id": "external_mcp", "step": "调用外接 MCP", "status": "error"})
+            raise
+        await publish_progress({"step_id": "external_mcp", "step": "调用外接 MCP", "status": "success"})
         text = result.get("output") or (result.get("blocks") or [{"text": "外部 MCP 请求已处理。"}])[0].get("text")
         return {"status": result.get("status"), "blocks": [{"type": "text", "text": "本次结果含外部 MCP 服务实时返回数据。\n" + str(text)}], "processing_path": "external_mcp", "external_mcp": {"tool": request.get("name"), "status": result.get("status"), "proposal_id": result.get("proposal_id")}}
 
@@ -212,10 +224,13 @@ class AutoRouter:
         if pending_action is not None:
             child["pending_action"] = pending_action
             child["answer"] = answer or ""
-        await publish_progress({"step_id": "route_" + goal, "step": f"进入{GOAL_LABELS[goal]}线路", "status": "running"})
-        result = await executor.execute(child, context)
-        await publish_progress({"step_id": "route_" + goal, "step": f"完成{GOAL_LABELS[goal]}线路", "status": "success"})
-        return result
+        await publish_progress({"step_id": "route_" + goal, "step": f"处理{GOAL_LABELS[goal]}问题", "status": "running"})
+        # 子分支的块 ID 和引用序号尚未合并，进度独立发送，正文等待父任务定稿。
+        token = bind_delivery(None)
+        try:
+            return await executor.execute(child, context)
+        finally:
+            reset_delivery(token)
 
     async def _dispatch(self, query: str, route: dict[str, Any], payload: dict[str, Any], context: Any,
                         *, retained: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -243,6 +258,14 @@ class AutoRouter:
                 items.append({"goal": goal, "status": "failed", "blocks": [{"type": "text", "text": "该线路执行失败，可保留其他线路结果并单独核对。"}], "error_code": "CAPABILITY_FAILED"})
             else:
                 items.append(self._item(goal, result))
+            status = items[-1]["status"]
+            progress_status = (
+                "running" if status == "awaiting_input"
+                else "error" if status in {"failed", "insufficient_evidence"}
+                else "success"
+            )
+            await publish_progress({"step_id": "route_" + goal, "step": f"{GOAL_LABELS[goal]} · {RESULT_LABELS[status]}",
+                                    "status": progress_status, "awaiting_input": status == "awaiting_input"})
         return self._combine(query, route, items, context,
                              retained=retained,
                              mcp_request=payload.get("mcp_request") if isinstance(payload.get("mcp_request"), dict) else None)
@@ -265,11 +288,7 @@ class AutoRouter:
             processing_path = {"model": "model", "extractive_fallback": "extractive", "mixed": "mixed"}.get(result.get("answer_kind"))
         blocks = result.get("blocks") or []
         status = "insufficient_evidence" if (
-            result.get("knowledge_scope", {}).get("status") in {"missing", "ambiguous"}
-            or result.get("evidence_status") in {"withheld", "ambiguous", "insufficient", "partially_supported"}
-            or any(item.get("status") != "supported" for item in result.get("evidence_assessments", {}).values())
-            or any(item.get("status") != "succeeded" for item in result.get("outcomes", []))
-            or not blocks or result.get("answer_kind") == "extractive_fallback"
+            not blocks or needs_review(result)
         ) else "succeeded"
         return {**scope, "goal": goal, "status": status, "blocks": result.get("blocks") or [],
                 "answer_kind": result.get("answer_kind"), "processing_path": processing_path,
@@ -301,40 +320,38 @@ class AutoRouter:
         next_source_number = 1
         for item in items:
             goal = item["goal"]
-            blocks.append({"type": "text", "text": GOAL_LABELS[goal] + " · " + str(item["status"])})
+            blocks.append({"type": "text", "text": GOAL_LABELS[goal] + " · " + RESULT_LABELS[item["status"]]})
             if retained and goal in retained and item["status"] == "succeeded":
                 blocks.append({"type": "text", "text": "沿用上轮查询结果。如需最新状态，请重新查询。"})
             child_blocks = item.get("blocks") or []
             source_map: dict[int, int] = {}
+            sources: dict[int, dict[str, Any]] = {}
+            ambiguous: set[int] = set()
             for child_block in child_blocks:
                 citation = child_block.get("citation") if isinstance(child_block, dict) else None
                 source_number = citation.get("sourceNumber") if isinstance(citation, dict) else None
-                if isinstance(source_number, int) and source_number not in source_map:
+                if type(source_number) is not int or source_number <= 0:
+                    continue
+                if source_number in sources and citation_key(sources[source_number]) != citation_key(citation):
+                    ambiguous.add(source_number)
+                elif source_number not in source_map:
+                    sources[source_number] = citation
                     source_map[source_number] = next_source_number
                     next_source_number += 1
+            for number in ambiguous:
+                sources.pop(number, None)
+                source_map.pop(number, None)
             for child_block in child_blocks:
+                child_citation = child_block.get("citation") if isinstance(child_block, dict) else None
+                if isinstance(child_citation, dict):
+                    child_number = child_citation.get("sourceNumber")
+                    if (type(child_number) is not int or child_number <= 0
+                            or child_number in ambiguous or child_number not in source_map):
+                        continue
                 block = dict(child_block)
                 if isinstance(block.get("id"), str):
                     block["id"] = f"auto:{goal}:{block['id']}"
-                references = block.get("citations")
-                if isinstance(references, list):
-                    reference_numbers = {
-                        reference.get("number"): source_map.get(reference.get("number"), reference.get("number"))
-                        for reference in references
-                        if isinstance(reference, dict) and isinstance(reference.get("number"), int)
-                    }
-                    block["citations"] = [
-                        {**reference,
-                         "number": source_map.get(reference.get("number"), reference.get("number")),
-                         "id": f"auto:{goal}:{reference.get('id')}"}
-                        for reference in references if isinstance(reference, dict)
-                    ]
-                    if reference_numbers and isinstance(block.get("text"), str):
-                        block["text"] = re.sub(
-                            r"\[([1-9]\d*)\]",
-                            lambda match: f"[{reference_numbers.get(int(match.group(1)), int(match.group(1)))}]",
-                            block["text"],
-                        )
+                remap_references(block, sources, source_map)
                 citation = block.get("citation")
                 if isinstance(citation, dict):
                     citation = dict(citation)
@@ -352,6 +369,13 @@ class AutoRouter:
         route_value = {"schema_version": "auto-routing.v1", **route,
                        "status": "needs_input" if waiting else "partial" if any(item["status"] in {"failed", "insufficient_evidence"} for item in items) else "succeeded"}
         result = {"blocks": blocks, "routing": route_value, "outcomes": outcomes}
+        warnings = []
+        for item in items:
+            for warning in item.get("warnings") or []:
+                if isinstance(warning, dict) and warning not in warnings:
+                    warnings.append(warning)
+        if warnings:
+            result["warnings"] = warnings
         service = next((item for item in items if item["goal"] == "service"), {})
         for key in ("service", "_service_context", "capability_results"):
             if key in service:

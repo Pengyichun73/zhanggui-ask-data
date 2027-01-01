@@ -16,6 +16,7 @@ from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.async_io import blocking_io
 from zhanggui.core.performance import measurement, timed
+from zhanggui.orchestration.citations import citation_key, rewrite_citations
 from zhanggui.orchestration.delivery import Guard, TextDelivery, publish, stable_blocks
 from zhanggui.knowledge import prompts
 from zhanggui.knowledge.nli_verifier import verify_answer_nli
@@ -28,7 +29,7 @@ from zhanggui.knowledge.media_resolver import media_patch
 from zhanggui.knowledge.ingestion.repository import IngestionRepository
 from zhanggui.orchestration.harness import invocation_config, observation_span, publish_progress, record_knowledge_first_text, record_knowledge_fallback
 from zhanggui.orchestration.models import build_llm as _build_llm, prompt_version
-from zhanggui.knowledge.sufficiency import assess, citation_numbers
+from zhanggui.knowledge.sufficiency import assess
 
 logger = logging.getLogger(__name__)
 
@@ -169,15 +170,17 @@ def to_blocks(
     channel_map: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
-    text = (answer or "").strip()
+    text, cited_order = rewrite_citations(
+        (answer or "").strip(),
+        {n: n for n in range(1, len(chunks) + 1)},
+        drop_unmapped=True,
+    )
     if text:
         blocks.append({"type": "text", "text": text})
     if figures:
         blocks.append({'type': 'figure_gallery', 'figures': list(figures)})
     references: list[dict[str, Any]] = []
-    cited_numbers = set(citation_numbers(text))
-    if cited_numbers:
-        cited_order = list(dict.fromkeys(n for n in citation_numbers(text) if 1 <= n <= len(chunks)))
+    if cited_order:
         visible_chunks = [(n, chunks[n - 1]) for n in cited_order]
     elif re.search(r"现有资料未覆盖|没有(?:记载|对应(?:数值)?|足够依据)|未检索到可回答", text):
         visible_chunks = []
@@ -221,7 +224,7 @@ def to_blocks(
             key: citation[key] for key in ("id", "documentId", "revisionId", "pageStart", "pageEnd")
             if key in citation
         }})
-    if text and references and cited_numbers:
+    if text and references and cited_order:
         blocks[0]["citations"] = references
     if not blocks:
         blocks.append({"type": "text", "text": "未检索到可回答该问题的资料。"})
@@ -356,9 +359,9 @@ class KnowledgeExecutor:
         if assessment:
             if assessment.status in {"insufficient", "withheld", "conflict"}:
                 step = "资料存在冲突，暂停确定性回答" if assessment.status == "conflict" else "适用资料依据不足"
-                await publish_progress({"step_id": "knowledge_answer", "step": step, "status": "success"})
+                await publish_progress({"step_id": "knowledge_answer", "step": step, "status": "error"})
                 summary = assessment.summary()
-                return {"blocks": to_blocks("", []), "evidence_status": assessment.status,
+                return {"blocks": [{"type": "text", "text": step + "。"}], "evidence_status": assessment.status,
                         "evidence_assessment": summary,
                         "coverage_matrix": summary["coverage_matrix"],
                         "missing_facts": summary["missing_facts"],
@@ -368,6 +371,7 @@ class KnowledgeExecutor:
             [document["title"] for document in scope.documents]
             + [document.get("model_code", "") for document in scope.documents]
         ) if scope.status == "specific" else set()
+        verification: dict[str, Any] = {}
         answer_blocks, fallback = await self.answer_blocks(
             answer_query,
             selected,
@@ -376,6 +380,7 @@ class KnowledgeExecutor:
             task_guidance=task_guidance,
             assessment=assessment,
             entity_tokens=scope_entities,
+            verification=verification,
         )
         await validate_publication()
         blocks = stable_blocks("knowledge", answer_blocks)
@@ -387,43 +392,9 @@ class KnowledgeExecutor:
                     "block_id": block["id"], "version": 1_000_000, "order": index, "block": block}, validate_publication)
         await publish_progress({"step_id": "knowledge_fallback" if fallback else "knowledge_answer", "step": "核对资料摘录" if fallback else "依据资料生成答复", "status": "success"})
         evidence_fields: dict[str, Any] = {}
-        nli_payload: dict[str, Any] | None = None
-        if getattr(self._settings, "knowledge_nli_enabled", True) and selected:
-            answer_text = "\n".join(
-                str(b.get("text") or "")
-                for b in blocks
-                if isinstance(b, dict) and b.get("type") == "text"
-            ).strip()
-            if answer_text:
-                try:
-                    nli_report = await verify_answer_nli(
-                        answer_text,
-                        [str(chunk.content or "") for chunk in selected],
-                        endpoint=getattr(self._settings, "knowledge_nli_endpoint", None),
-                        timeout_seconds=float(getattr(self._settings, "knowledge_nli_timeout_seconds", 4.0) or 4.0),
-                    )
-                    nli_payload = nli_report.to_dict()
-                    high_conf_contradictions = [
-                        v for v in nli_report.verdicts
-                        if v.label == "contradiction" and v.score >= 0.85
-                    ]
-                    nli_payload["gate_triggered"] = bool(high_conf_contradictions)
-                    if high_conf_contradictions and not fallback:
-                        nli_payload["gate_action"] = "extractive_fallback"
-                        fallback_answer = "\n".join(
-                            f"- {str(chunk.content or '').strip()[:260]} [{idx}]"
-                            for idx, chunk in enumerate(selected[:4], start=1)
-                            if str(chunk.content or "").strip()
-                        )
-                        if fallback_answer:
-                            blocks = stable_blocks("knowledge", [{
-                                "type": "text",
-                                "text": f"【仅原文摘录】检测到生成内容可能与资料原文存在高置信冲突（已自动切换为受控原文摘录）：\n{fallback_answer}",
-                            }])
-                            fallback = True
-                    evidence_fields["nli_verification"] = nli_payload
-                except Exception:
-                    logger.debug("knowledge.nli.skipped", exc_info=True)
+        nli_payload = verification.get("nli_verification")
+        if nli_payload is not None:
+            evidence_fields["nli_verification"] = nli_payload
         if assessment:
             summary = assessment.summary()
             if nli_payload is not None:
@@ -466,8 +437,10 @@ class KnowledgeExecutor:
         return await gallery(self._settings, IngestionRepository(self._platform_sessions), chunks, context, query=query, entity_tokens=entity_tokens)
 
     async def answer_blocks(self, query, chunks, context, *, guard, order=0, allow_token_delivery=True, progressive_figures=True,
-                            task_guidance="", assessment=None, entity_tokens: set[str] | None = None):
+                            task_guidance="", assessment=None, entity_tokens: set[str] | None = None, verification=None):
         kwargs = dict(guard=guard, order=order, allow_token_delivery=allow_token_delivery)
+        if verification is not None:
+            kwargs["verification"] = verification
         if assessment:
             kwargs["assessment"] = assessment
         kwargs["task_guidance"] = task_guidance
@@ -487,8 +460,8 @@ class KnowledgeExecutor:
             return {**loading, 'figures': figures, 'status': 'ready' if figures else 'empty'}
 
         enabled = self._settings.knowledge_async_media_patch_enabled
-        async with media_patch(loading, resolve, {**loading, 'status': 'fallback'}, guard,
-                              progressive=enabled and progressive_figures and self._settings.progressive_delivery_enabled) as media:
+        # 候选图可能不属于最终答复。并行预取，但只发布定稿后仍被引用的图。
+        async with media_patch(loading, resolve, {**loading, 'status': 'fallback'}, guard, progressive=False) as media:
             if not enabled:
                 await media
             answer, fallback = await self.answer_with_fallback(query, chunks, **kwargs)
@@ -499,21 +472,15 @@ class KnowledgeExecutor:
             citation_meta=await self._citation_catalog_meta(chunks),
             channel_map=self._last_channel_map,
         )
-        if block['status'] != 'empty':
-            cited = set(citation_numbers(answer))
-            if cited and isinstance(block.get('figures'), list):
-                cited_chunk_ids = {
-                    chunks[idx - 1].chunk_id
-                    for idx in cited
-                    if 1 <= idx <= len(chunks) and chunks[idx - 1].chunk_id
-                }
-                kept_figs = [
-                    fig for fig in block['figures']
-                    if not (fig.get('citation') or {}).get('id') or (fig.get('citation') or {}).get('id') in cited_chunk_ids
-                ]
-                block = {**block, 'figures': kept_figs, 'status': 'ready' if kept_figs else 'empty'}
-            if block['status'] != 'empty':
+        if not fallback and block["status"] != "empty":
+            cited = {citation_key(ref) for ref in blocks[0].get("citations", [])}
+            figures = [fig for fig in block.get("figures", []) if citation_key(fig.get("citation") or {}) in cited]
+            if figures:
+                block = {**block, "figures": figures, "status": "ready"}
                 blocks.insert(1, block)
+                if enabled and progressive_figures and self._settings.progressive_delivery_enabled:
+                    await publish("block.upsert", {"block_id": block["id"], "order": block["order"],
+                                                   "version": 2, "block": block}, guard)
         return blocks, fallback
 
     async def answer(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None, order: int = 0,
@@ -586,10 +553,54 @@ class KnowledgeExecutor:
             raise PlatformError("KNOWLEDGE_GENERATION_EMPTY", "模型未返回可用正文。", 502)
         return _strip_gateway_meta_preamble(text)
 
+    async def _verify_answer(self, answer: str, chunks: list[KnowledgeChunk], guard: Guard | None,
+                             verification: dict[str, Any] | None) -> tuple[str, bool]:
+        if not chunks or not self._settings.knowledge_nli_enabled:
+            return answer, False
+        try:
+            report = await verify_answer_nli(
+                answer, [str(chunk.content or "") for chunk in chunks],
+                endpoint=self._settings.knowledge_nli_endpoint,
+                timeout_seconds=self._settings.knowledge_nli_timeout_seconds,
+            )
+        except PlatformError as error:
+            if verification is not None:
+                verification["nli_verification"] = {
+                    "engine": "unavailable", "status": "not_executed", "binding_scope": "none",
+                    "gate_triggered": False, "reason_code": error.code,
+                }
+            raise
+        except Exception as error:
+            logger.warning("knowledge.nli.unavailable", extra={"exception_type": type(error).__name__})
+            if verification is not None:
+                verification["nli_verification"] = {
+                    "engine": "unavailable", "status": "not_executed", "binding_scope": "none",
+                    "gate_triggered": False, "reason_code": "KNOWLEDGE_NLI_UNAVAILABLE",
+                }
+            raise PlatformError("KNOWLEDGE_NLI_UNAVAILABLE", "无法完成原文核对，已停止发布生成答复。", 502) from error
+        conflict = any(v.label == "contradiction" and v.score >= 0.85 for v in report.verdicts)
+        if verification is not None:
+            binding_scope = (
+                "not_applicable" if not report.verdicts
+                else "explicit" if all(verdict.cited_indices for verdict in report.verdicts)
+                else "candidate_pool"
+            )
+            payload = {**report.to_dict(), "status": "conflict" if conflict else "checked",
+                       "binding_scope": binding_scope, "gate_triggered": conflict}
+            if conflict:
+                # 不在核验详情中再次展示已被否决的生成正文。
+                payload.update(gate_action="extractive_fallback", verdicts=[])
+            verification["nli_verification"] = payload
+        if conflict:
+            raise PlatformError("KNOWLEDGE_NLI_CONFLICT", "生成内容与原文存在冲突，未发布该结论。", 502)
+        if guard:
+            await guard()
+        return answer, False
+
     async def answer_with_fallback(self, query: str, selected: list[KnowledgeChunk], *, guard: Guard | None = None,
-                                   order: int = 0, allow_token_delivery: bool = True,
-                                   task_guidance: str = "", assessment=None, repair_citations: bool = True) -> tuple[str, bool]:
-        if assessment:
+                                   order: int = 0, allow_token_delivery: bool = True, task_guidance: str = "",
+                                   assessment=None, repair_citations: bool = True, verification=None) -> tuple[str, bool]:
+        if assessment or self._settings.knowledge_nli_enabled:
             allow_token_delivery = False
         try:
             deadline = time.monotonic() + self._settings.inference_timeout_seconds
@@ -616,7 +627,7 @@ class KnowledgeExecutor:
                 if reason is None:
                     if assessment and guard:
                         await guard()
-                    return answer, False
+                    return await self._verify_answer(answer, selected, guard, verification)
                 if attempt >= int(bool(assessment) and repair_citations):
                     repaired = repair_answer_citations(answer, selected, assessment=assessment)
                     repaired_reason, repaired_detail = assessment.citation_diagnostic(repaired, len(selected))
@@ -624,7 +635,7 @@ class KnowledgeExecutor:
                         logger.info("knowledge.answer.citefix_repaired", extra={"citation_detail": repaired_detail})
                         if guard:
                             await guard()
-                        return repaired, False
+                        return await self._verify_answer(repaired, selected, guard, verification)
             if time.monotonic() >= deadline:
                 raise PlatformError("KNOWLEDGE_GENERATION_INTERRUPTED", "知识回答已超过执行时限。", 504)
             if guard:
@@ -636,22 +647,30 @@ class KnowledgeExecutor:
                 details={"answer": locals().get("answer") or "", "citation_reason": reason},
             )
         except PlatformError as error:
+            budget_exhausted = error.status_code == 422 and error.code in {"AI_TOKEN_LIMIT", "AI_MODEL_CALL_LIMIT"}
             if (error.code in {"KNOWLEDGE_FIRST_TEXT_TIMEOUT", "KNOWLEDGE_GENERATION_INTERRUPTED"}
-                or error.status_code != 502 or not self._settings.knowledge_extractive_fallback_enabled or guard is None
+                or (error.status_code != 502 and not budget_exhausted)
+                or not self._settings.knowledge_extractive_fallback_enabled or guard is None
                 or not selected or any(not chunk.document_id or not chunk.revision_id or not chunk.content.strip() for chunk in selected)):
                 raise
             await guard()
             record_knowledge_fallback(error.code)
             logger.warning("knowledge.answer.extractive_fallback", extra={"error_code": error.code})
-            await publish_progress({"step_id": "knowledge_answer", "step": "回答服务暂不可用，改为资料摘录", "status": "error"})
+            conflict = error.code == "KNOWLEDGE_NLI_CONFLICT"
+            reason = ("模型预算不足" if budget_exhausted else "生成内容与原文存在冲突" if conflict else "内容核对未完成"
+                      if error.code == "KNOWLEDGE_NLI_UNAVAILABLE" else "回答生成暂不可用")
+            await publish_progress({"step_id": "knowledge_answer", "step": reason + "，改为资料摘录", "status": "error"})
             await publish_progress({"step_id": "knowledge_fallback", "step": "核对资料摘录", "status": "running"})
             excerpts = []
             for index, chunk in enumerate(selected[:3], 1):
                 original = chunk.evidence_excerpt if chunk.evidence_excerpt and chunk.evidence_excerpt in chunk.content else chunk.content
                 suffix = "（摘录已截断，请查看原文）" if len(original) > 800 else ""
                 scope_label = f"（{'勘误' if chunk.relation_type == 'errata' else '补充'}，适用范围：{chunk.effective_scope or '资料未限定'}）" if chunk.relation_type else ''
-                excerpts.append(f"{index}. {chunk.title or '资料'}{scope_label}\n{original[:800]}{suffix} [{index}]")
-            return "回答生成暂不可用。以下仅为已发布资料的原文摘录，不是完整排查结论；请核对底部来源，不据此推断未给出的参数或业务资格。\n\n" + "\n\n".join(excerpts), True
+                # 编号独立成行。原件自带的编号按字面量展示，不能充当本次系统引用。
+                literal = f"{chunk.title or '资料'}{scope_label}\n{original[:800]}{suffix}"
+                literal = re.sub(r"(?<!\\)(?=[\[【［]\d{1,6}[\]】］])", r"\\", literal)
+                excerpts.append(f"[{index}] {literal}")
+            return f"【仅原文摘录】{reason}。以下摘录不代表完整排查结论或业务资格。\n\n" + "\n\n".join(excerpts), True
 
     async def retrieve(self, query: str, *, owner_id: str, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None, _split_goals: bool = True, _goal_anchor_query: str | None = None) -> list[KnowledgeChunk]:
         if not query:

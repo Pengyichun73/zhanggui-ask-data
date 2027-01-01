@@ -90,6 +90,8 @@ class EventBuffer:
         self.repository, self.run, self.worker_id = repository, run, worker_id
         self.window = window
         self.closed = False
+        self.started = time.monotonic()
+        self.first_text = False
         self.queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=64)
         self.task = asyncio.create_task(self._pump())
 
@@ -104,7 +106,7 @@ class EventBuffer:
                 return
             raise PlatformError("DELIVERY_TOO_LARGE", "增量事件超过单次传输预算。", 422)
         receipt = asyncio.get_running_loop().create_future() if wait else None
-        await asyncio.wait_for(self.queue.put((event_type, payload, guard, receipt)), timeout=10)
+        await asyncio.wait_for(self.queue.put((event_type, payload, guard, receipt, time.monotonic())), timeout=10)
         if self.closed:
             self._discard_queued()
             raise asyncio.CancelledError
@@ -124,7 +126,8 @@ class EventBuffer:
                     batch.append(self.queue.get_nowait())
                 checked: set[int] = set()
                 events = []
-                for event_type, payload, guard, _ in batch:
+                dequeued = time.monotonic()
+                for event_type, payload, guard, _, _ in batch:
                     if guard is not None and id(guard) not in checked:
                         await guard()
                         checked.add(id(guard))
@@ -132,11 +135,26 @@ class EventBuffer:
                 if self.closed:
                     raise asyncio.CancelledError
                 await self.repository.append_delivery_batch(self.run.id, self.worker_id, self.run.attempt, events)
-                for _, _, _, receipt in batch:
+                # 以持久化为界，不能由此推断客户端已显示。
+                logger = logging.getLogger(__name__)
+                logger.info("run.delivery.batch", extra={
+                    "batch_size": len(batch), "queue_wait_ms": round((dequeued - first[4]) * 1000, 2),
+                })
+                if not self.first_text and any(
+                    (kind == "content.delta" and payload.get("text"))
+                    or (kind in {"block.upsert", "content.completed"} and (payload.get("block") or {}).get("type") == "text"
+                        and payload["block"].get("text"))
+                    for kind, payload in events
+                ):
+                    self.first_text = True
+                    logger.info("run.delivery.first_text_persisted", extra={
+                        "duration_ms": round((time.monotonic() - self.started) * 1000, 2),
+                    })
+                for _, _, _, receipt, _ in batch:
                     if receipt is not None and not receipt.done():
                         receipt.set_result(None)
             finally:
-                for _, _, _, receipt in batch:
+                for _, _, _, receipt, _ in batch:
                     if receipt is not None and not receipt.done():
                         receipt.cancel()
                     self.queue.task_done()
@@ -176,7 +194,7 @@ class EventBuffer:
 
     def _discard_queued(self) -> None:
         while not self.queue.empty():
-            _, _, _, receipt = self.queue.get_nowait()
+            _, _, _, receipt, _ = self.queue.get_nowait()
             if receipt is not None and not receipt.done():
                 receipt.cancel()
             self.queue.task_done()

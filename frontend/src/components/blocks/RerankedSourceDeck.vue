@@ -6,6 +6,7 @@ import Icon from '../Icon.vue'
 
 const props = defineProps<{
   citations: Citation[]
+  deep?: boolean
   originRunId?: string | null
   selectedCitationId?: string
   selectedCitationKey?: string
@@ -42,11 +43,6 @@ function isSelected(c: Citation) {
   return props.selectedCitationId === c.id
 }
 
-function scorePct(score?: number) {
-  if (typeof score !== 'number' || !Number.isFinite(score)) return null
-  const clamped = Math.max(0, Math.min(1, score))
-  return Math.round(clamped * 100)
-}
 </script>
 
 <template>
@@ -54,10 +50,10 @@ function scorePct(score?: number) {
     <header class="deck-header">
       <div class="deck-title-group">
         <Icon name="book-open" :size="15" />
-        <strong>重排原始知识来源</strong>
+        <strong>资料详情</strong>
         <span class="deck-count tabular">{{ citations.length }} 条</span>
       </div>
-      <span class="deck-hint">按交叉编码器相关性排序，支持直达原件页图与框选高亮</span>
+      <span class="deck-hint">按来源核对摘录和原文</span>
     </header>
 
     <div class="deck-list">
@@ -69,16 +65,13 @@ function scorePct(score?: number) {
         <div class="deck-card-head">
           <span :class="['rank-badge tabular', { 'is-top': rankOf(item, idx) === 1 }]">#{{ rankOf(item, idx) }}</span>
           <strong class="deck-doc-title" :title="item.title">{{ item.title }}</strong>
-          <span v-if="item.retrievalChannel" class="channel-chip">{{ channelLabels[item.retrievalChannel] ?? item.retrievalChannel }}</span>
+          <span v-if="deep && item.retrievalChannel" class="channel-chip">{{ channelLabels[item.retrievalChannel] ?? item.retrievalChannel }}</span>
           <span v-if="pageLabel(item)" class="page-chip tabular">{{ pageLabel(item) }}</span>
         </div>
 
-        <div v-if="scorePct(item.rerankScore) !== null" class="score-row">
-          <span class="score-label">精排相关度</span>
-          <div class="score-track" aria-hidden="true">
-            <div class="score-fill" :style="{ width: `${scorePct(item.rerankScore)}%` }"></div>
-          </div>
-          <span class="score-val tabular">{{ scorePct(item.rerankScore) }}%</span>
+        <div v-if="deep && Number.isFinite(item.rerankScore)" class="score-row">
+          <span class="score-label">检索排序分</span>
+          <span class="score-val tabular">{{ item.rerankScore }}</span>
         </div>
 
         <p class="deck-excerpt">{{ item.text }}</p>
@@ -93,10 +86,10 @@ function scorePct(score?: number) {
           </button>
           <button
             type="button"
-            :class="['deck-btn', item.hasBbox || item.skuId ? 'primary' : 'secondary']"
+            v-if="originRunId && item.revisionId" class="deck-btn primary"
             @click="emit('preview', { ...item, originRunId: originRunId ?? undefined })"
           >
-            {{ item.hasBbox ? '原件页面与框选预览 ↗' : '原件页面预览 ↗' }}
+            查看原文 ↗
           </button>
         </div>
       </article>

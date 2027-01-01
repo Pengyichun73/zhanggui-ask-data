@@ -1,4 +1,6 @@
-import type { Citation, CitationReference } from '../types'
+import type { Block, Citation, CitationReference, Message, Run, Session } from '../types'
+import { figureReferences } from './figures'
+import { normalizeResultBlocks } from './result-contract'
 
 export function citationKey(citation: Pick<Citation, 'id' | 'documentId' | 'revisionId' | 'pageStart' | 'pageEnd'>): string {
   return JSON.stringify([citation.id, citation.documentId, citation.revisionId ?? null, citation.pageStart ?? null, citation.pageEnd ?? null])
@@ -113,4 +115,86 @@ export function citationSegments(text: string, references: CitationReference[] |
   }
   if (start < text.length || !segments.length) segments.push({ text: text.slice(start), offset: start })
   return segments
+}
+
+// 出现位置仅在视图层使用，不写回消息或更改原片段键。
+export type PositionedCitation = Citation & { position?: { block: number; offset: number } }
+export interface AnswerCitation extends PositionedCitation {
+  sessionId: string
+  messageId: string
+  question: string
+  occurrence: number
+  occurrences: number
+  latest: boolean
+  ambiguous: boolean
+}
+export function markerKey(item: PositionedCitation): string {
+  return JSON.stringify([citationKey(item), item.position?.block, item.position?.offset])
+}
+export function occurrenceKey(item: AnswerCitation): string {
+  return JSON.stringify([item.sessionId, item.originRunId, item.messageId, markerKey(item)])
+}
+
+export function textMarkers(block: Extract<Block, { type: 'text' }>, citations: Citation[], index: number): CitationSegment[] {
+  return citationSegments(block.text, block.citations, citations).map(segment => {
+    if (!segment.citation) return segment
+    const citation: PositionedCitation = {
+      ...segment.citation, sourceNumber: segment.number, position: { block: index, offset: segment.offset },
+    }
+    return { ...segment, citation }
+  })
+}
+
+export function messageOrigin(message: Message, run?: Run): string | undefined {
+  if (run) return run.source === 'backend' ? run.backendRunId : undefined
+  const id = message.runId
+  return id && message.blocks.some(block => block.type === 'citation' && block.citation.originRunId === id) ? id : undefined
+}
+
+export function answerCitations(session: Session, runs: Run[]): AnswerCitation[] {
+  const byId = new Map(runs.map(run => [run.id, run]))
+  let question = ''
+  const latest = session.messages.at(-1)
+  const groups: AnswerCitation[][] = []
+  for (const message of session.messages) {
+    if (message.role === 'user') {
+      question = message.blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join(' ').trim()
+      continue
+    }
+    const run = message.runId ? byId.get(message.runId) : undefined
+    if (run?.readDenied || run?.displayFrozen || run?.status === 'cancelling' || (run?.sessionId && run.sessionId !== session.id)) continue
+    if (!message.blocks.some(block => block.type === 'citation')) continue
+    const origin = messageOrigin(message, run)
+    const blocks = normalizeResultBlocks(message.blocks)
+    const sources = blocks.flatMap(block => block.type === 'citation' ? [block.citation] : [])
+    const figures = blocks.flatMap(block => block.type === 'figure_gallery' ? block.figures : [])
+    const links = new Map<string, PositionedCitation[]>()
+    let index = 0
+    for (const block of blocks) {
+      if (block.type !== 'text') continue
+      const text = figureReferences(block.text, figures)
+      for (const { citation } of textMarkers({ ...block, text }, sources, index++)) {
+        if (!citation) continue
+        const key = citationKey(citation)
+        const positions = links.get(key) ?? []
+        positions.push(citation)
+        links.set(key, positions)
+      }
+    }
+    const group: AnswerCitation[] = []
+    for (const [key, source] of new Map(sources.map(source => [citationKey(source), source]))) {
+      const ambiguous = sources.some(other => citationKey(other) === key
+        && (source.text !== other.text || source.title !== other.title || source.section !== other.section))
+      const positions = links.get(key) ?? [source]
+      positions.forEach((item, idx) => group.push({
+        ...item, sessionId: session.id, messageId: message.id, question, latest: message === latest, ambiguous,
+        occurrence: idx + 1, occurrences: positions.length,
+        originRunId: ambiguous ? undefined : origin,
+      }))
+    }
+    group.sort((a, b) => (a.position?.block ?? Infinity) - (b.position?.block ?? Infinity)
+      || (a.position?.offset ?? Infinity) - (b.position?.offset ?? Infinity))
+    groups.push(group)
+  }
+  return groups.reverse().flat()
 }

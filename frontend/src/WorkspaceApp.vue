@@ -7,7 +7,8 @@ import VisualEvidenceViewer from './components/workspace/VisualEvidenceViewer.vu
 import { loadSessionDrafts, dismissNotice, openServerSession, serverSessionId, sessionPath, forgetServerSession, sessionRevision, notify, activeRun, copy, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
 import { motionSprings, prefersReducedMotion } from './services/motion'
 import { isArchivedDocumentId } from './services/knowledge'
-import { citationDocumentHref, citationKey, citationPages } from './services/citations'
+import { answerCitations, citationDocumentHref, citationKey, citationPages, markerKey, occurrenceKey, type AnswerCitation, type PositionedCitation } from './services/citations'
+import { figureReferences } from './services/figures'
 import { runViewTransition, skipActiveTransition } from './services/view-transition'
 import { provideNavigationAccess } from './composables/useNavigationAccess'
 import { useSessionHistory } from './composables/useSessionHistory'
@@ -153,90 +154,40 @@ const exportCopied = ref(false)
 let exportTimer: number | undefined
 
 const workspaceTokenBudget = computed(() => estimateSessionTokenBudget(session.value))
-const sessionCitations = computed(() => {
-  const seen = new Set<string>()
-  const list: Citation[] = []
-  for (let i = session.value.messages.length - 1; i >= 0; i--) {
-    const msg = session.value.messages[i]
-    if (!msg || msg.role !== 'assistant') continue
-    const counts = new Map<number, number>()
-    const firstPos = new Map<number, number>()
-    let cursor = 0
-    for (const block of msg.blocks) {
-      if (block.type !== 'text') continue
-      for (const match of block.text.matchAll(/\[(\d+)\]/g)) {
-        const num = Number(match[1])
-        counts.set(num, (counts.get(num) ?? 0) + 1)
-        if (!firstPos.has(num)) firstPos.set(num, cursor + (match.index ?? 0))
-      }
-      cursor += block.text.length + 1
-    }
-    const citedBlocks = msg.blocks
-      .map((block, idx) => (block.type === 'citation' ? { citation: block.citation, idx } : null))
-      .filter((entry): entry is { citation: Citation; idx: number } => entry !== null)
-      .sort((a, b) => {
-        const numA = a.citation.sourceNumber ?? -1
-        const numB = b.citation.sourceNumber ?? -1
-        const countDiff = (counts.get(numB) ?? 0) - (counts.get(numA) ?? 0)
-        if (countDiff !== 0) return countDiff
-        const posDiff = (firstPos.get(numA) ?? Number.MAX_SAFE_INTEGER) - (firstPos.get(numB) ?? Number.MAX_SAFE_INTEGER)
-        if (posDiff !== 0) return posDiff
-        return a.idx - b.idx
-      })
-    for (const { citation } of citedBlocks) {
-      const k = citationKey(citation)
-      if (!seen.has(k)) {
-        seen.add(k)
-        list.push(citation)
-      }
-    }
-  }
-  return list
+const sessionCitations = computed(() => answerCitations(session.value, state.runs))
+const inspectorCitation = ref<AnswerCitation>()
+const activeInspectorCitation = computed(() => {
+  const selected = inspectorCitation.value
+  if (selected) return sessionCitations.value.find(item => occurrenceKey(item) === occurrenceKey(selected))
+  return sessionCitations.value.find(item => item.latest)
 })
-const inspectorCitation = ref<Citation>()
-const activeInspectorCitation = computed(() => inspectorCitation.value ?? sessionCitations.value[0])
-const inspectorCitationQuery = computed(() => {
-  const target = activeInspectorCitation.value
-  const msgs = session.value.messages
-  if (target) {
-    const tk = citationKey(target)
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      const m = msgs[i]
-      if (!m || m.role !== 'assistant') continue
-      if (m.blocks.some(b => b.type === 'citation' && citationKey(b.citation) === tk)) {
-        for (let j = i - 1; j >= 0; j--) {
-          const u = msgs[j]
-          if (u && u.role === 'user') {
-            return u.blocks.filter(b => b.type === 'text').map(b => b.text).join(' ').trim()
-          }
-        }
-      }
-    }
-  }
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const u = msgs[i]
-    if (u && u.role === 'user') {
-      return u.blocks.filter(b => b.type === 'text').map(b => b.text).join(' ').trim()
-    }
-  }
-  return ''
-})
-const locateCitationTarget = ref<{ key: string; seq: number }>({ key: '', seq: 0 })
-function handleInspectorSelectCitation(item: Citation) {
+const locateCitationTarget = ref<{ item: AnswerCitation; seq: number }>()
+function returnToCitation(item: AnswerCitation) {
+  if (item.sessionId !== session.value.id) return
   inspectorCitation.value = item
-  locateCitationTarget.value = { key: citationKey(item), seq: locateCitationTarget.value.seq + 1 }
+  if (rightFloating.value) setRightOpen(false)
+  void nextTick(() => {
+    if (item.sessionId === session.value.id) locateCitationTarget.value = { item, seq: (locateCitationTarget.value?.seq ?? 0) + 1 }
+  })
 }
 watch(() => state.sessionId, () => {
   inspectorCitation.value = undefined
-  locateCitationTarget.value = { key: '', seq: 0 }
+  locateCitationTarget.value = undefined
+})
+watch(() => session.value.messages.at(-1)?.id, (id, previous) => {
+  if (id !== previous) inspectorCitation.value = undefined
+})
+watch(activeInspectorCitation, item => {
+  if (!item && inspectorCitation.value) inspectorCitation.value = undefined
 })
 
 async function exportSessionMarkdown() {
   const lines = [`# ${currentSessionDisplayTitle.value}`, '']
   for (const msg of session.value.messages) {
     lines.push(msg.role === 'user' ? '## 提问' : '## 掌柜智元回复')
+    const figures = msg.blocks.flatMap(block => block.type === 'figure_gallery' ? block.figures : [])
     for (const block of msg.blocks) {
-      if (block.type === 'text') lines.push(block.text)
+      if (block.type === 'text') lines.push(figureReferences(block.text, figures))
       else if (block.type === 'citation') lines.push(`- [来源] ${block.citation.title} / ${block.citation.section}`)
       else if (block.type === 'table') {
         lines.push(block.columns.map(c => c.label).join(' | '))
@@ -340,12 +291,12 @@ const sourceMessage = ref<Message>()
 const previewCitation = ref<Citation>()
 function clearPreview() { previewCitation.value = undefined }
 watch([route, () => state.sessionId], clearPreview, { flush: 'sync' })
-function openEvidencePreview(citation: Citation) {
+function openEvidencePreview(citation: Citation, run?: Run, message?: Message) {
   if (!citation.originRunId || !citation.revisionId) {
     notify('缺少原任务或修订，无法定位此次引用。')
     return
   }
-  showSource(citation)
+  showSource(citation, run, message)
   previewCitation.value = citation
 }
 const sourceBlocks = computed(() => {
@@ -722,6 +673,7 @@ function knowledgeChanged() {
   clearPreview()
   closeSource(false)
   inspectorCitation.value = documentCitation.value = undefined
+  if (rightRailOpen.value) setRightOpen(false)
   if (serverSessionId(session.value.id) && !legacyId.value && !missingSession.value) {
     stopSessionRead(session.value.id)
     void restoreSession(session.value.id, true)
@@ -730,14 +682,22 @@ function knowledgeChanged() {
 onMounted(() => window.addEventListener('zhanggui:knowledge-changed', knowledgeChanged))
 onBeforeUnmount(() => window.removeEventListener('zhanggui:knowledge-changed', knowledgeChanged))
 
-function showSource(citation: Citation, run?: Run, message?: Message) {
+function showSource(citation: PositionedCitation, run?: Run, message?: Message) {
   if (run?.readDenied || run?.displayFrozen) return
   if (contextOpen.value) closeSource(false)
   if (!citation.originRunId && run?.backendRunId) citation = { ...citation, originRunId: run.backendRunId }
   sourceRun.value = run
   sourceMessage.value = message
   if (active.value === '/workspace') {
-    inspectorCitation.value = citation
+    const matches = sessionCitations.value.filter(item => (message ? item.messageId === message.id
+      : !!citation.originRunId && item.originRunId === citation.originRunId)
+      && citationKey(item) === citationKey(citation) && (!citation.position || markerKey(item) === markerKey(citation)))
+    const target = matches[0]
+    if (!target || matches.some(item => item.messageId !== target.messageId)) {
+      notify('无法唯一确认原答复，请从对应消息重新打开。')
+      return
+    }
+    inspectorCitation.value = { ...target }
     setRightOpen(true)
     return
   }
@@ -952,8 +912,7 @@ function showContext() {
                 :loader="pages.chat"
                 :output-view="outputView"
                 :locate-citation-target="locateCitationTarget"
-                :selected-citation-id="inspectorCitation?.id ?? source?.id"
-                :selected-citation-key="inspectorCitation ? citationKey(inspectorCitation) : (source ? citationKey(source) : undefined)"
+                :selected-source="inspectorCitation ? activeInspectorCitation : undefined"
                 @citation="showSource"
                 @preview="openEvidencePreview"
                 @open-mcp-import="openMcpImport"
@@ -1003,11 +962,11 @@ function showContext() {
               @focus-composer="focusComposer"
               id="workbench-context-panel"
               :selected-citation="inspectorCitation"
-              :selected-citation-query="inspectorCitationQuery"
+              :output-view="outputView"
+              @locate="returnToCitation"
               :session-citations="sessionCitations"
               :token-budget="workspaceTokenBudget"
-              @select-citation="handleInspectorSelectCitation"
-              @preview="openEvidencePreview"
+              @select-citation="inspectorCitation = $event"
               @open-mcp-import="openMcpImport"
               @collapse="setRightOpen(false)"
             />
@@ -1066,11 +1025,6 @@ function showContext() {
                   <h2 id="source-title">{{ source.title }}</h2>
                   <p class="source-section">{{ source.section }}</p>
                   <mark class="source-pages">{{ citationPages(source) }}</mark>
-                  <p v-if="source.rerankRank || source.rerankScore !== undefined || source.retrievalChannel" class="source-rerank-meta">
-                    <span v-if="source.rerankRank" class="badge subtle">#{{ source.rerankRank }}</span>
-                    <span v-if="source.rerankScore !== undefined" class="badge info">相关度 {{ Math.round(Math.max(0, Math.min(1, source.rerankScore)) * 100) }}%</span>
-                    <span v-if="source.retrievalChannel" class="badge subtle">{{ source.retrievalChannel }}</span>
-                  </p>
                   <p class="source-revision">{{ source.revisionId ? '已关联处理版本' : '未提供处理版本' }}</p>
                   <blockquote>{{ source.text }}</blockquote>
                   <button
@@ -1079,7 +1033,7 @@ function showContext() {
                     class="button primary"
                     @click="openEvidencePreview(source)"
                   >
-                    {{ source.hasBbox ? '打开原件页图与框选高亮 ↗' : '打开原件页图预览 ↗' }}
+                    查看原文 ↗
                   </button>
                   <VisualEvidenceViewer v-if="previewCitation && citationKey(previewCitation) === citationKey(source)"
                     :citation="source" />
@@ -1433,7 +1387,7 @@ function showContext() {
     position: fixed;
     inset: auto 0 0 0;
     width: 100%;
-    height: min(82dvh, 620px);
+    height: 100dvh;
     border-radius: 16px 16px 0 0;
     border-top: 1px solid var(--color-border);
     background: var(--color-surface);

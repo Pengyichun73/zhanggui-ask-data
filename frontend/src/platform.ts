@@ -753,6 +753,13 @@ export async function openServerSession(id: string, signal: AbortSignal, runId?:
   void restoreSession(localId, true, detail)
 }
 
+// 历史消息可能没有常驻 Run。只从这条服务端消息绑定原任务，不采用块中携带的其他任务。
+function restoredBlocks(item: { blocks: unknown; run_id?: string | null }): Block[] {
+  return normalizeResultBlocks(item.blocks).map(block => block.type === 'citation'
+    ? { ...block, citation: { ...block.citation, originRunId: item.run_id ?? undefined } }
+    : block)
+}
+
 export async function earlierMessages(signal: AbortSignal) {
   const current = session.value
   const id = bindings.get(current.id)
@@ -767,7 +774,7 @@ export async function earlierMessages(signal: AbortSignal) {
     return true
   })
   .map(item => ({ id: item.id, role: item.role as MessageRole,
-    blocks: normalizeResultBlocks(item.blocks).filter(block => block.type !== 'options'), runId: item.run_id ?? undefined })))
+    blocks: restoredBlocks(item).filter(block => block.type !== 'options'), runId: item.run_id ?? undefined })))
   messageCursors[current.id] = page.next_cursor
 }
 
@@ -869,7 +876,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       for (const item of detail.messages) messageTimes.set(item.id, item.created_at)
       target.messages.push(...detail.messages.filter(item => (item.role === 'user' || item.role === 'assistant') && !knownMessages.has(item.id))
       .map(item => ({ id: item.id, role: item.role as MessageRole, runId: item.run_id ?? undefined,
-        blocks: normalizeResultBlocks(item.blocks).filter(block => block.type !== 'options'
+        blocks: restoredBlocks(item).filter(block => block.type !== 'options'
           || (snapshot?.status === 'waiting_input' && item.run_id === snapshot.run_id && block.target.kind === 'input'
             && block.target.interactionId === pending?.id && block.target.interactionVersion === pending?.version)) })))
       target.messages.sort((first, second) => (messageTimes.get(first.id) ?? '').localeCompare(messageTimes.get(second.id) ?? ''))

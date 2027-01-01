@@ -47,6 +47,8 @@ export interface NliSentenceVerdict {
 
 export interface NliVerificationReport {
   engine: string
+  status?: 'not_executed' | 'checked' | 'conflict'
+  binding_scope?: 'none' | 'not_applicable' | 'explicit' | 'candidate_pool'
   total_sentences: number
   entailment_count: number
   contradiction_count: number
@@ -141,9 +143,11 @@ export function readDecisionSummary(value: unknown): DecisionSummary | undefined
 
 export function readNliVerification(value: unknown): NliVerificationReport | undefined {
   const item = record(value)
-  if (!item || typeof item.engine !== 'string' || !count(item.total_sentences)) return
+  if (!item || typeof item.engine !== 'string') return
+  const skipped = item.status === 'not_executed'
+  if (!skipped && !count(item.total_sentences)) return
   const verdicts: NliSentenceVerdict[] = []
-  if (Array.isArray(item.verdicts)) {
+  if (!skipped && item.status !== 'conflict' && Array.isArray(item.verdicts)) {
     for (const v of item.verdicts) {
       const r = record(v)
       if (!r || typeof r.sentence !== 'string' || !['entailment', 'contradiction', 'neutral'].includes(String(r.label))) continue
@@ -158,7 +162,10 @@ export function readNliVerification(value: unknown): NliVerificationReport | und
   }
   return {
     engine: item.engine,
-    total_sentences: item.total_sentences,
+    status: skipped ? 'not_executed' : item.status === 'checked' || item.status === 'conflict' ? item.status : undefined,
+    binding_scope: item.binding_scope === 'explicit' || item.binding_scope === 'candidate_pool'
+      || item.binding_scope === 'none' || item.binding_scope === 'not_applicable' ? item.binding_scope : undefined,
+    total_sentences: skipped ? 0 : Number(item.total_sentences),
     entailment_count: count(item.entailment_count) ? item.entailment_count : 0,
     contradiction_count: count(item.contradiction_count) ? item.contradiction_count : 0,
     neutral_count: count(item.neutral_count) ? item.neutral_count : 0,

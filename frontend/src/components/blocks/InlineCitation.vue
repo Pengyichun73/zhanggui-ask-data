@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { AnimatePresence, m } from 'motion-v'
 import type { Citation } from '../../types'
-import { citationPages } from '../../services/citations'
+import { citationPages, citationKey, markerKey } from '../../services/citations'
 import { popoverMotion } from '../../services/motion'
 
 const props = defineProps<{ citation: Citation; number: number; selected: boolean }>()
@@ -91,7 +91,8 @@ onBeforeUnmount(clearTimer)
 
 <template>
   <span class="inline-citation-wrap">
-    <button ref="trigger" type="button" :class="['inline-citation', { selected }]" :aria-pressed="selected" :aria-label="`查看来源 [${number}]：${citation.title}`" :aria-describedby="visible ? tooltipId : undefined" @pointerenter="enter" @pointerleave="hovering = false; leave()" @focus="focused = true; show()" @blur="focused = false; leave()" @click="openSource">[{{ number }}]</button>
+    <button ref="trigger" type="button" :data-citation-key="citationKey(citation)" :data-marker="markerKey(citation)"
+      :class="['inline-citation', { selected }]" :aria-pressed="selected" :aria-label="`查看来源 [${number}]：${citation.title}`" :aria-describedby="visible ? tooltipId : undefined" @pointerenter="enter" @pointerleave="hovering = false; leave()" @focus="focused = true; show()" @blur="focused = false; leave()" @click="openSource">[{{ number }}]</button>
     <Teleport to="body">
       <AnimatePresence>
         <m.div

@@ -1,4 +1,4 @@
-import type { FigureAsset } from '../types'
+import type { Citation, FigureAsset } from '../types'
 
 export type FigureLoadStatus = 'loading' | 'ready' | 'resigning' | 'failed'
 
@@ -17,6 +17,24 @@ export function figureUrl(value: unknown): value is string {
   } catch { return false }
 }
 
+function readFigureCitation(item: Record<string, unknown>): FigureAsset['citation'] {
+  if (!item.citation || typeof item.citation !== 'object') return
+  const { id, documentId, revisionId, pageStart, pageEnd } = item.citation as Record<string, unknown>
+  if (typeof id !== 'string' || !id || typeof documentId !== 'string' || documentId !== item.documentId
+    || typeof revisionId !== 'string' || revisionId !== item.revisionId || !Number.isSafeInteger(pageStart)
+    || Number(pageStart) < 1 || (pageEnd != null && !Number.isSafeInteger(pageEnd))
+    || Number(item.page) < Number(pageStart) || Number(item.page) > Number(pageEnd ?? pageStart)) return
+  return { id, documentId, revisionId, pageStart: Number(pageStart), pageEnd: pageEnd == null ? undefined : Number(pageEnd) }
+}
+
+export function figureSources(figure: FigureAsset, citations: Citation[]) {
+  if (!figure.revisionId) return []
+  const candidates = citations.filter(item => item.documentId === figure.documentId && item.revisionId === figure.revisionId
+    && item.pageStart && figure.page >= item.pageStart && figure.page <= (item.pageEnd ?? item.pageStart))
+  // 文档页按片段 ID 和页段重新判定唯一性。重复 ID 不提供会落空的链接。
+  return candidates.filter(item => candidates.filter(other => other.id === item.id).length === 1)
+}
+
 export function readFigure(value: unknown): FigureAsset | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return
   const item = value as Record<string, unknown>
@@ -24,7 +42,7 @@ export function readFigure(value: unknown): FigureAsset | undefined {
     || !Number.isSafeInteger(item.page) || Number(item.page) < 1 || typeof item.caption !== 'string' || !item.caption.trim()
     || !(figureUrl(item.url) || ((item.url == null || item.url === '') && ['loading','fallback'].includes(String(item.mediaStatus))))) return
   if (item.expiresAt !== undefined && (typeof item.expiresAt !== 'string' || !Number.isFinite(Date.parse(item.expiresAt)))) return
-  return { figureId: item.figureId as string, documentId: item.documentId as string, page: Number(item.page), caption: item.caption,
+  return { citation: readFigureCitation(item), figureId: item.figureId as string, documentId: item.documentId as string, page: Number(item.page), caption: item.caption,
     url: typeof item.url === 'string' ? displayUrl(item.url) : '', mediaStatus: item.mediaStatus === 'loading' || item.mediaStatus === 'fallback' ? item.mediaStatus : 'ready', ...(typeof item.expiresAt === 'string' ? { expiresAt: item.expiresAt } : {}),
     ...(typeof item.documentTitle === 'string' ? { documentName: item.documentTitle } : typeof item.documentName === 'string' ? {documentName: item.documentName} : {}),
     ...(typeof item.revisionId === 'string' ? { revisionId: item.revisionId } : {}) }

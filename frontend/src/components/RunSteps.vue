@@ -34,18 +34,10 @@ watch(
 onBeforeUnmount(stopElapsedTimer)
 
 const completedCount = computed(() => props.run.steps.filter(step => step.status === 'completed').length)
-const totalDurationMs = computed(() => {
-  let sum = 0
-  let hasDuration = false
-  for (const step of props.run.steps) {
-    if (typeof step.durationMs === 'number' && Number.isFinite(step.durationMs) && step.durationMs >= 0) {
-      sum += step.durationMs
-      hasDuration = true
-    }
-  }
-  return hasDuration ? sum : undefined
-})
+// 并行步骤可能重叠，执行总时长仅使用服务端实测值。
+const totalDurationMs = computed(() => props.run.decisionSummary?.metrics?.execution_ms)
 const lastCompletedTitle = computed(() => {
+  if (props.run.status === 'waiting_input') return ''
   for (let i = props.run.steps.length - 1; i >= 0; i--) {
     if (props.run.steps[i]?.status === 'completed') return props.run.steps[i]!.title
   }
@@ -77,18 +69,21 @@ function stepClass(step: Step): string {
       </span>
       <span class="trace-pills">
         <span v-if="active && liveElapsedMs > 0" class="trace-duration is-live" role="timer" aria-live="off">本页已等待 {{ Math.floor(liveElapsedMs / 1000) }} 秒</span>
-        <span v-else-if="!active && durationLabel(totalDurationMs)" class="trace-duration">{{ durationLabel(totalDurationMs) }}</span>
+        <span v-else-if="!active && durationLabel(totalDurationMs)" class="trace-duration">执行 {{ durationLabel(totalDurationMs) }}</span>
+        <span v-else-if="!active && run.source === 'backend'" class="trace-duration">执行耗时未记录</span>
         <span v-if="run.steps.length" class="badge">{{ completedCount }}/{{ run.steps.length }} 步</span>
         <span v-else class="badge">无步骤记录</span>
       </span>
     </summary>
 
     <div class="trace-detail">
+      <p v-if="run.source === 'backend' && run.status !== 'queued' && !queueWaitLabel(run.queueWaitMs)" class="trace-empty">排队时长未记录</p>
       <ol v-if="run.steps.length" class="trace-timeline">
         <li
           v-for="(step, index) in run.steps"
           :key="step.id ? `step:${step.id}` : `title:${step.title}:${index}`"
-          :class="['timeline-row', stepClass(step)]"
+          :class="['timeline-row', { 'is-waiting': run.status === 'waiting_input' && step.status === 'running' },
+            step.status !== 'running' || active ? stepClass(step) : '']"
         >
           <span class="timeline-rail" aria-hidden="true">
             <span class="timeline-node">{{ step.status === 'completed' ? '✓' : step.status === 'failed' ? '✕' : '' }}</span>

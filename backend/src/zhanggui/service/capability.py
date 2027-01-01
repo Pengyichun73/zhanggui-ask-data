@@ -4,13 +4,13 @@
 售后提交属于真实业务写入，需要明确的字段映射与授权，未在此处实现。
 """
 
-from datetime import datetime
 from typing import Any
 
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.service.intents import ServiceIntent, detect_intent, extract_order_id
 from zhanggui.service.repository import CustomerRepository, OrderDetail, OrderSummary
+from zhanggui.unified.contracts import service_eligibility
 from zhanggui.unified.repository import ScopeRepository
 
 
@@ -149,40 +149,13 @@ class CustomerServiceExecutor:
         self, repository: CustomerRepository, user_id: str, order_id: str
     ) -> dict[str, Any]:
         if not order_id:
-            return {"blocks": [{"type": "text", "text": "请提供要申请售后的订单号。"}]}
+            return {"blocks": [{"type": "text", "text": "请提供要核对售后资格的订单号。"}]}
         detail = await repository.get_order(user_id, order_id)
         if detail is None:
             return {"blocks": [{"type": "text", "text": f"未找到订单 {order_id}。"}]}
 
-        if detail.status_code is None or detail.status_code < 330:
-            return {
-                "blocks": [
-                    {
-                        "type": "text",
-                        "text": f"订单 {order_id} 当前状态为“{detail.order_status}”，需签收后才能申请售后。",
-                    }
-                ]
-            }
-
-        anchor = detail.delivered_time or detail.create_time
-        if anchor is not None:
-            days = (datetime.now() - anchor).days
-            if days > self._settings.customer_postsale_window_days:
-                return {
-                    "blocks": [
-                        {
-                            "type": "text",
-                            "text": f"订单 {order_id} 已超过 {self._settings.customer_postsale_window_days} 天售后期限。",
-                        }
-                    ]
-                }
-        return {
-            "blocks": [
-                {
-                    "type": "text",
-                    "text": f"订单 {order_id} 符合售后申请条件。\n"
-                    "可选类型：退款 / 退货 / 换货。\n"
-                    "提交售后会写入业务库，当前版本仅完成资格校验，未执行写入。",
-                }
-            ]
-        }
+        evaluation, text = service_eligibility(detail, self._settings)
+        result = {"blocks": [{"type": "text", "text": text}]}
+        if evaluation["eligibility"] == "undetermined":
+            result["warnings"] = [{"code": "RULE_INPUT_INCOMPLETE", "message": "售后资格暂无法确定，需核查状态或签收日期。"}]
+        return result

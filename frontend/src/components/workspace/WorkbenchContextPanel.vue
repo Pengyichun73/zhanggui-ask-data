@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Citation } from '../../types'
 import { isArchivedDocumentId, knowledgeClient, type PublishedDocument } from '../../services/knowledge'
-import { citationDocumentHref, citationKey, citationPages } from '../../services/citations'
+import { citationDocumentHref, occurrenceKey, citationPages, type AnswerCitation } from '../../services/citations'
 import { prefersReducedMotion } from '../../services/motion'
 import { formatTokenCount, type SessionTokenBudget } from '../../services/token-budget'
 import { externalMcpApi, useExternalMcp, type ExternalMcpServerItem } from '../../services/external-mcp'
@@ -24,15 +23,15 @@ const tabs = [
 ] as const
 
 const props = defineProps<{
-  selectedCitation?: Citation
-  selectedCitationQuery?: string
-  sessionCitations: Citation[]
+  selectedCitation?: AnswerCitation
+  outputView?: 'structured' | 'compact' | 'deep'
+  sessionCitations: AnswerCitation[]
   tokenBudget: SessionTokenBudget
 }>()
 
 const emit = defineEmits<{
-  selectCitation: [citation: Citation]
-  preview: [citation: Citation]
+  selectCitation: [citation: AnswerCitation]
+  locate: [citation: AnswerCitation]
   openMcpImport: []
   focusComposer: []
   collapse: []
@@ -69,7 +68,7 @@ const mcpError = ref('')
 let controller: AbortController | undefined
 let requestId = 0
 
-function handleSelectCitation(item: Citation) {
+function handleSelectCitation(item: AnswerCitation) {
   emit('selectCitation', item)
   evidenceScrollRef.value?.scrollTo({
     top: 0,
@@ -88,22 +87,29 @@ function handleSelectCitation(item: Citation) {
 watch(
   () => props.selectedCitation,
   citation => {
-    if (citation) tab.value = 'evidence'
+    if (citation) {
+      tab.value = 'evidence'
+      evidenceScrollRef.value?.scrollTo({ top: 0 })
+    }
   },
 )
 
-const activeCitation = computed(() => props.selectedCitation ?? props.sessionCitations[0] ?? null)
-const activeCitationIndex = computed(() => {
-  if (!activeCitation.value) return -1
-  const currentKey = citationKey(activeCitation.value)
-  return props.sessionCitations.findIndex(item => citationKey(item) === currentKey)
+const activeCitation = computed(() => {
+  const selected = props.selectedCitation
+  return selected ? props.sessionCitations.find(item => occurrenceKey(item) === occurrenceKey(selected))
+    : props.sessionCitations.find(item => item.latest)
 })
-function stepSessionCitation(delta: -1 | 1) {
-  const total = props.sessionCitations.length
-  if (total <= 1) return
-  const base = activeCitationIndex.value >= 0 ? activeCitationIndex.value : 0
-  const target = props.sessionCitations[(base + delta + total) % total]
-  if (target) handleSelectCitation(target)
+const citationGroups = computed(() => {
+  const current = activeCitation.value?.messageId
+  return [
+    { label: '当前答复', items: props.sessionCitations.filter(item => item.messageId === current), open: true },
+    { label: '本会话其他答复', items: props.sessionCitations.filter(item => item.messageId !== current), open: false },
+  ].filter(group => group.items.length)
+})
+function occurrenceLabel(item: AnswerCitation) {
+  if (item.ambiguous) return '同一引用的记录不一致'
+  if (!item.position) return '相关资料'
+  return `[${item.sourceNumber}]` + (item.occurrences > 1 ? ` · 第 ${item.occurrence}/${item.occurrences} 处` : '')
 }
 const recentRuns = computed(() => state.runs.filter(run => run.sessionId === session.value.id
   && run.source === 'backend' && !!run.backendRunId && !run.readDenied).slice(0, 6))
@@ -260,7 +266,7 @@ onBeforeUnmount(() => {
     <header class="inspector-head">
       <div class="inspector-head-title">
         <strong>工作台检查器</strong>
-        <span class="inspector-pill mono">{{ tab === 'evidence' ? `${sessionCitations.length} 引用` : tab === 'mcp' ? `${mcp.approvedToolCount.value} 工具` : `${formatTokenCount(tokenBudget.totalTokens)}/36K` }}</span>
+        <span class="inspector-pill mono">{{ tab === 'evidence' ? `${sessionCitations.length} 处资料` : tab === 'mcp' ? `${mcp.approvedToolCount.value} 工具` : `${formatTokenCount(tokenBudget.totalTokens)}/36K` }}</span>
       </div>
       <div class="inspector-head-actions">
         <button
@@ -305,82 +311,58 @@ onBeforeUnmount(() => {
     <!-- Tab 1: Evidence & Reranked Citations -->
     <div v-if="tab === 'evidence'" ref="evidenceScrollRef" class="inspector-scroll">
       <template v-if="activeCitation">
+        <div class="return-row">
+          <button type="button" class="inspector-btn" :disabled="activeCitation.ambiguous" @click="emit('locate', activeCitation)">
+            {{ activeCitation.position ? '返回原句' : '返回来源条' }}
+          </button>
+          <span>{{ activeCitation.latest ? '最新答复' : '历史答复' }} · {{ occurrenceLabel(activeCitation) }}</span>
+        </div>
         <article :class="['focus-evidence-card', { 'is-focus-pulsing': focusPulsing }]">
+          <p class="focus-evidence-section">{{ activeCitation.question.slice(0, 96) || '原问题未载入' }}</p>
           <div class="focus-evidence-badges">
-            <span class="badge info">{{ isArchivedDocumentId(activeCitation.documentId) ? '已归档' : '引用证据' }}</span>
-            <span v-if="activeCitation.rerankRank" class="badge subtle mono">#{{ activeCitation.rerankRank }}</span>
-            <span v-if="activeCitation.retrievalChannel" class="badge subtle">{{ activeCitation.retrievalChannel }}</span>
+            <span class="badge info">{{ activeCitation.revisionId ? '修订 ' + activeCitation.revisionId.slice(0, 10) : '缺少修订' }}</span>
             <mark class="focus-page-pill mono">{{ citationPages(activeCitation) }}</mark>
           </div>
-
           <h3 class="focus-evidence-title">{{ activeCitation.title }}</h3>
           <p v-if="activeCitation.section" class="focus-evidence-section">{{ activeCitation.section }}</p>
-
-          <VisualEvidenceViewer :key="citationKey(activeCitation)" :citation="activeCitation" :query="selectedCitationQuery" />
-
-          <div v-if="activeCitation.rerankScore !== undefined" class="score-bar-wrap">
-            <div class="score-bar-label">
-              <span>重排相关度</span>
-              <strong class="mono">{{ Math.round(Math.max(0, Math.min(1, activeCitation.rerankScore)) * 100) }}%</strong>
-            </div>
-            <div class="score-bar-track">
-              <div
-                class="score-bar-fill"
-                :style="{ width: `${Math.round(Math.max(0, Math.min(1, activeCitation.rerankScore)) * 100)}%` }"
-              ></div>
-            </div>
-          </div>
-
-          <blockquote class="focus-excerpt">{{ activeCitation.text }}</blockquote>
-
-          <div class="focus-actions">
-            <button
-              v-if="activeCitation.skuId"
-              type="button"
-              class="inspector-btn is-primary"
-              @click="emit('preview', activeCitation)"
-            >
-              {{ activeCitation.hasBbox ? '打开原件与 BBox 框选 ↗' : '打开原件页图预览 ↗' }}
-            </button>
-            <a class="inspector-btn" :href="citationDocumentHref(activeCitation)">
-              查看文档登记 →
-            </a>
-          </div>
-          <OriginalAccess :key="`${citationKey(activeCitation)}:${activeCitation.originRunId ?? ''}`" :citation="activeCitation" />
+          <p v-if="outputView === 'deep'" class="focus-evidence-section">
+            <span v-if="activeCitation.retrievalChannel">{{ activeCitation.retrievalChannel }} · </span>
+            <span v-if="activeCitation.rerankRank">排名 {{ activeCitation.rerankRank }} · </span>
+            检索排序分 {{ activeCitation.rerankScore ?? '未记录' }}
+          </p>
+          <template v-if="!activeCitation.ambiguous">
+            <VisualEvidenceViewer :key="occurrenceKey(activeCitation)" :citation="activeCitation" :query="activeCitation.question" />
+            <details :key="occurrenceKey(activeCitation)" :open="outputView !== 'compact' || !activeCitation.originRunId || !activeCitation.revisionId">
+              <summary>查看引用摘录</summary>
+              <blockquote class="focus-excerpt">{{ activeCitation.text }}</blockquote>
+            </details>
+            <template v-if="activeCitation.originRunId && activeCitation.revisionId && isArchivedDocumentId(activeCitation.documentId)">
+              <div class="focus-actions">
+                <a class="inspector-btn" :href="citationDocumentHref(activeCitation)">查看文档登记 →</a>
+              </div>
+              <OriginalAccess :key="occurrenceKey(activeCitation)" :citation="activeCitation" />
+            </template>
+            <p v-else class="context-note">原任务或修订信息不完整，仅展示本次答复中的摘录。</p>
+          </template>
+          <p v-else class="context-note">无法唯一确定原片段，请核对答复中的资料。</p>
         </article>
-
-        <div v-if="sessionCitations.length > 1" class="sub-list-section">
-          <div class="sub-list-head">
-            <span>本会话全部引用（{{ sessionCitations.length }}）</span>
-            <div class="citation-step-btns">
-              <button type="button" class="step-mini-btn" aria-label="上一条引用" @click="stepSessionCitation(-1)">‹</button>
-              <span class="mono step-mini-index">{{ activeCitationIndex >= 0 ? activeCitationIndex + 1 : 1 }}/{{ sessionCitations.length }}</span>
-              <button type="button" class="step-mini-btn" aria-label="下一条引用" @click="stepSessionCitation(1)">›</button>
-            </div>
-          </div>
-          <button
-            v-for="(item, idx) in sessionCitations"
-            :key="citationKey(item)"
-            type="button"
-            :class="['citation-list-item', { 'is-active': citationKey(item) === citationKey(activeCitation) }]"
-            @click="handleSelectCitation(item)"
-          >
-            <span class="citation-idx mono">{{ idx + 1 }}</span>
-            <span class="citation-item-body">
-              <strong>{{ item.title }}</strong>
-              <span class="citation-item-meta mono">
-                {{ citationPages(item) }}
-                <template v-if="item.hasBbox"> · BBox</template>
-              </span>
-            </span>
-          </button>
-        </div>
       </template>
       <div v-else class="inspector-empty">
         <Icon name="book-open" :size="22" />
-        <strong>暂无会话引用证据</strong>
-        <p>提问后，系统会自动汇总重排后的手册摘录、页码与 BBox 框选入口至此。</p>
+        <strong>当前答复暂无引用</strong>
       </div>
+      <details v-for="group in citationGroups" :key="group.label" :open="group.open" class="sub-list-section">
+        <summary>{{ group.label }}（{{ group.items.length }}）</summary>
+        <button v-for="item in group.items" :key="occurrenceKey(item)" type="button"
+          :class="['citation-list-item', { 'is-active': item === activeCitation }]"
+          :aria-pressed="item === activeCitation" @click="handleSelectCitation(item)">
+          <span class="citation-item-body">
+            <span v-if="!group.open" class="citation-item-meta">{{ item.question.slice(0, 60) || '原问题未载入' }}</span>
+            <strong>{{ item.title }}</strong>
+            <span class="citation-item-meta">{{ citationPages(item) }} · {{ occurrenceLabel(item) }}</span>
+          </span>
+        </button>
+      </details>
     </div>
 
     <!-- Tab 2: Published Documents -->
@@ -569,6 +551,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.return-row { position: sticky; top: 0; z-index: 2; background: var(--color-surface); padding-block: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.return-row button { min-height: 40px; }
+.inspector-scroll summary { cursor: pointer; padding: 8px 0; color: var(--color-secondary); font-size: 13px; }
+
 .inspector-panel {
   width: 100%;
   min-width: 0;
@@ -764,27 +750,6 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 12px;
   color: var(--color-muted);
-}
-.score-bar-wrap {
-  display: grid;
-  gap: 4px;
-}
-.score-bar-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--color-secondary);
-}
-.score-bar-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--color-border);
-  overflow: hidden;
-}
-.score-bar-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--color-primary) 0%, var(--color-link) 100%);
 }
 .focus-excerpt {
   margin: 0;

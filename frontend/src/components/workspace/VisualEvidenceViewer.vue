@@ -2,6 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Citation } from '../../types'
 import { isArchivedDocumentId, knowledgeClient, KnowledgeClientError, type CitationVisualPreview } from '../../services/knowledge'
+import { pageMarks } from '../../services/evidence'
+import EvidenceControls from './EvidenceControls.vue'
+import EvidenceCanvas from './EvidenceCanvas.vue'
 import Icon from '../Icon.vue'
 import AnimatedGraphic from '../ui/AnimatedGraphic.vue'
 
@@ -12,6 +15,11 @@ const preview = ref<CitationVisualPreview | null>(null)
 const loading = ref(false)
 const imgFailed = ref(false)
 const showBoxes = ref(true)
+const denied = ref(false)
+const hit = ref(0)
+const canvas = ref<InstanceType<typeof EvidenceCanvas>>()
+let renewed = false
+let touched = false
 
 const evidenceRoot = ref<HTMLElement>()
 const enlargeButton = ref<HTMLButtonElement>()
@@ -38,13 +46,31 @@ function clearPreview(keepDialog = false) {
   zoom.value = 1
   panX.value = panY.value = 0
 }
-const unsubscribe = onAccessInvalidated(() => clearPreview())
+function invalidate() {
+  denied.value = true
+  clearPreview()
+}
+const unsubscribe = onAccessInvalidated(invalidate)
+function rejectAccess() {
+  invalidate()
+  window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
+}
 
-async function fetchPreview(page: number, autoLocate = true) {
-  clearPreview(!autoLocate)
+async function fetchPreview(page: number, autoLocate = true, renewing = false) {
+  if (denied.value) return
+  if (!renewing) {
+    hit.value = 0
+    touched = false
+    renewed = false
+  }
+  clearPreview(renewing || !autoLocate)
   const docId = props.citation.documentId
   imgFailed.value = false
-  if (!isArchivedDocumentId(docId) || !props.citation.originRunId || !props.citation.revisionId) {
+  if (!isArchivedDocumentId(docId) || !props.citation.originRunId || !props.citation.revisionId
+    || !isArchivedDocumentId(props.citation.revisionId) || !props.citation.pageStart
+    || !Number.isSafeInteger(props.citation.pageStart) || props.citation.pageStart < 1
+    || (props.citation.pageEnd != null && (!Number.isSafeInteger(props.citation.pageEnd) || props.citation.pageEnd < props.citation.pageStart))
+    || !props.citation.id || props.citation.id.length > 128 || props.citation.originRunId.length > 128) {
     preview.value = {
       document_id: docId,
       revision_id: props.citation.revisionId ?? null,
@@ -80,20 +106,21 @@ async function fetchPreview(page: number, autoLocate = true) {
       controller.signal,
     )
     if (controller.signal.aborted || activeAbort !== controller) return
-    if (res.document_id !== docId || (props.citation.revisionId && res.revision_id !== props.citation.revisionId))
-      throw new Error('原修订无法核实。')
     if (res.fallback_reason === 'PRIVATE_DOCUMENT_RESTRICTED') {
-      clearPreview()
-      window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
+      rejectAccess()
       return
     }
     preview.value = res
     currentPage.value = res.page
+    if (hit.value >= highlights.value.length) hit.value = 0
   } catch (err) {
     if (controller.signal.aborted || activeAbort !== controller) return
-    if (err instanceof KnowledgeClientError && [401, 404, 409].includes(err.status ?? 0)) {
-      clearPreview()
-      window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
+    if (err instanceof KnowledgeClientError && err.code === 'PREVIEW_MISMATCH') {
+      invalidate()
+      return
+    }
+    if (err instanceof KnowledgeClientError && [401, 403, 404, 409].includes(err.status ?? 0)) {
+      rejectAccess()
       return
     }
     preview.value = {
@@ -117,8 +144,9 @@ async function fetchPreview(page: number, autoLocate = true) {
 }
 
 watch(
-  () => [props.citation.originRunId, props.citation.documentId, props.citation.revisionId, props.citation.pageStart, props.citation.pageEnd, props.citation.id] as const,
+  () => [props.citation.originRunId, props.citation.documentId, props.citation.revisionId, props.citation.pageStart, props.citation.pageEnd, props.citation.id, props.citation.text, props.query] as const,
   () => {
+    denied.value = false
     currentPage.value = props.citation.pageStart || 1
     void fetchPreview(currentPage.value, true)
   },
@@ -133,30 +161,59 @@ onBeforeUnmount(() => {
 const hasImage = computed(() =>
   Boolean(preview.value && preview.value.preview_mode !== 'excerpt_only' && preview.value.signed_page_url && !imgFailed.value),
 )
-const activeHighlights = computed(() => {
-  if (!showBoxes.value) return []
-  if (!hasImage.value) return []
-  const remote = preview.value?.highlights ?? []
-  if (remote.length) return remote
-  return (props.citation.bboxes ?? []).filter(b => b.page === currentPage.value)
+const isFigure = computed(() => preview.value?.page_source === 'minio_figure')
+const highlights = computed(() => {
+  const result = preview.value
+  if (!hasImage.value || result?.page_source !== 'pdf_render' || result.preview_mode !== 'bbox') return []
+  const start = props.citation.pageStart
+  if (!start || currentPage.value < start || currentPage.value > (props.citation.pageEnd ?? start)) return []
+  const dims = result.page_dimensions
+  if (!dims || !Number.isFinite(dims.width) || !Number.isFinite(dims.height) || !(dims.width > 0 && dims.height > 0)) return []
+  return pageMarks(result.highlights, currentPage.value)
+})
+const precise = computed(() => {
+  const text = props.citation.text.trim()
+  return preview.value?.match_strategy === 'full_excerpt' && currentPage.value === props.citation.pageStart
+    && (props.citation.pageEnd ?? currentPage.value) === currentPage.value && !!text
+    && !!highlights.value.length && highlights.value.every(mark => mark.text === text)
 })
 const modeLabel = computed(() => {
+  if (denied.value) return '无法访问'
   if (loading.value) return '正在读取'
-  if (!hasImage.value) return '页图不可用'
-  return activeHighlights.value.length ? '原件框选' : '原件页图'
+  if (!hasImage.value) return '仅有摘录'
+  if (isFigure.value) return `第 ${currentPage.value} 页图示`
+  if (!highlights.value.length) return `仅定位到第 ${currentPage.value} 页`
+  return precise.value ? '原文定位' : '相关位置，需核对上下文'
 })
-const modeTone = computed(() => {
-  if (!hasImage.value) return 'neutral'
-  return activeHighlights.value.length ? 'success' : 'info'
-})
+const modeTone = computed(() => !hasImage.value ? 'neutral' : precise.value ? 'success' : 'info')
 
-function boxStyle(bbox: [number, number, number, number]) {
-  const [x1, y1, x2, y2] = bbox
-  return {
-    left: `${Math.max(0, Math.min(100, x1 * 100))}%`,
-    top: `${Math.max(0, Math.min(100, y1 * 100))}%`,
-    width: `${Math.max(1, Math.min(100, (x2 - x1) * 100))}%`,
-    height: `${Math.max(1, Math.min(100, (y2 - y1) * 100))}%`,
+function imageError(event: Event) {
+  const result = preview.value
+  if (!result || (event.target as HTMLImageElement).getAttribute('src') !== result.signed_page_url) return
+  if (!renewed && result.expires_at && Date.parse(result.expires_at) <= Date.now()) {
+    renewed = true
+    void fetchPreview(currentPage.value, currentPage.value === props.citation.pageStart, true)
+    return
+  }
+  imgFailed.value = true
+  closeLightbox()
+}
+function focusHit(index: number) {
+  const mark = highlights.value[index]
+  if (!mark) return
+  hit.value = index
+  const image = canvas.value?.image
+  if (!dialogRef.value?.open || !image?.naturalWidth) return
+  const [x1, y1, x2, y2] = mark.bbox
+  setZoom(Math.max(zoom.value, 1.5))
+  panX.value = (1 - x1 - x2) * image.clientWidth * zoom.value / 2
+  panY.value = (1 - y1 - y2) * image.clientHeight * zoom.value / 2
+}
+function fitWidth() {
+  const width = canvas.value?.image?.clientWidth
+  if (width && dialogRef.value) {
+    resetView()
+    setZoom(dialogRef.value.clientWidth / width)
   }
 }
 
@@ -171,12 +228,14 @@ function goPage(next: number) {
 }
 
 function resetView() {
+  touched = true
   zoom.value = 1
   panX.value = 0
   panY.value = 0
 }
 
 function setZoom(next: number) {
+  touched = true
   zoom.value = Math.max(0.5, Math.min(3, Math.round(next * 100) / 100))
   if (zoom.value <= 1) {
     panX.value = 0
@@ -189,7 +248,9 @@ function openLightbox() {
   resetView()
   if (!dialogRef.value.open) {
     openedFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    touched = false
     dialogRef.value.showModal()
+    focusHit(hit.value)
   }
 }
 
@@ -213,6 +274,7 @@ function onWheel(event: WheelEvent) {
 
 function onPointerDown(event: PointerEvent) {
   if (event.button !== 0 || zoom.value <= 1) return
+  touched = true
   dragging.value = true
   dragStartX = event.clientX
   dragStartY = event.clientY
@@ -270,7 +332,7 @@ function onDialogKeydown(event: KeyboardEvent) {
           <button type="button" class="ve-mini-btn" :disabled="loading || currentPage >= preview.page_count" aria-label="下一页" @click="goPage(currentPage + 1)">›</button>
         </template>
         <button
-          v-if="hasImage"
+          v-if="highlights.length"
           type="button"
           :class="['ve-mini-btn', { 'is-active': showBoxes }]"
           :aria-pressed="showBoxes"
@@ -292,6 +354,8 @@ function onDialogKeydown(event: KeyboardEvent) {
       </div>
     </div>
 
+    <button v-if="currentPage !== citation.pageStart && citation.pageStart && !denied" type="button" class="ve-mini-btn"
+      :disabled="loading" @click="currentPage = citation.pageStart; fetchPreview(currentPage, false)">返回引用起始页</button>
     <div v-if="loading" class="visual-skeleton" role="status">
       <AnimatedGraphic name="doc-scan" :size="48" />
       <span>正在渲染原件第 {{ currentPage }} 页…</span>
@@ -304,26 +368,14 @@ function onDialogKeydown(event: KeyboardEvent) {
       aria-label="点击全屏放大原件截图并缩放"
       @click="openLightbox"
     >
-      <div class="visual-stage">
-        <img
-          :src="preview.signed_page_url"
-          :alt="`${citation.title} 第 ${currentPage} 页原件截图`"
-          class="visual-img"
-          @error="imgFailed = true; closeLightbox()"
-        />
-        <span
-          v-for="(item, idx) in activeHighlights"
-          :key="idx"
-          class="bbox-overlay"
-          :style="boxStyle(item.bbox)"
-        >
-          <em class="bbox-tag mono">#{{ idx + 1 }}</em>
-        </span>
-      </div>
+      <EvidenceCanvas :src="preview.signed_page_url" :alt="citation.title + ' · ' + modeLabel" :page="currentPage"
+        :marks="highlights" :active="hit" :related="!precise" :hidden-marks="!showBoxes" @failed="imageError" />
       <span class="visual-zoom-hint">点击放大查看 · 支持滚轮缩放与拖拽</span>
     </button>
 
-    <div v-else class="visual-fallback">
+    <div v-else-if="!denied" class="visual-fallback">
+      <button v-if="imgFailed || preview?.fallback_reason === 'REQUEST_FAILED'" type="button" class="ve-mini-btn"
+        @click="fetchPreview(currentPage, currentPage === citation.pageStart)">重新读取</button>
       <AnimatedGraphic name="doc-empty" :size="44" />
       <span>
         {{
@@ -334,6 +386,8 @@ function onDialogKeydown(event: KeyboardEvent) {
       </span>
     </div>
 
+    <EvidenceControls v-if="highlights.length" :marks="highlights" :hit="hit" @select="focusHit" />
+
     <dialog ref="dialogRef" class="ve-lightbox" :aria-label="citation.title + ' · 原件页图'" @close="restoreViewerFocus" @keydown="onDialogKeydown" @click.self="closeLightbox">
       <div class="ve-lightbox-shell">
         <header class="ve-lightbox-head">
@@ -342,17 +396,18 @@ function onDialogKeydown(event: KeyboardEvent) {
             <span class="badge" :class="modeTone">{{ modeLabel }}</span>
           </div>
           <div class="ve-lightbox-tools">
+            <button v-if="citation.pageStart && currentPage !== citation.pageStart" type="button" class="ve-mini-btn"
+              :disabled="loading" @click="goPage(citation.pageStart)">返回引用页</button>
             <span v-if="loading" role="status">正在读取第 {{ currentPage }} 页…</span>
             <template v-if="preview?.page_count">
               <button type="button" class="ve-mini-btn" :disabled="currentPage <= 1" @click="goPage(currentPage - 1)">上一页</button>
               <span class="ve-page-text mono">第 {{ currentPage }} / {{ preview.page_count }} 页</span>
               <button type="button" class="ve-mini-btn" :disabled="currentPage >= preview.page_count" @click="goPage(currentPage + 1)">下一页</button>
             </template>
-            <button type="button" class="ve-mini-btn" aria-label="缩小" :disabled="loading || zoom <= 0.5" @click="setZoom(zoom - 0.25)">−</button>
-            <span class="ve-page-text mono">{{ Math.round(zoom * 100) }}%</span>
-            <button type="button" class="ve-mini-btn" aria-label="放大" :disabled="loading || zoom >= 3" @click="setZoom(zoom + 0.25)">+</button>
+            <EvidenceControls :zoom="Math.round(zoom * 100)" :min="50" @zoom="setZoom($event / 100)" />
             <button type="button" class="ve-mini-btn" @click="resetView">复位</button>
-            <button type="button" :aria-pressed="showBoxes" :class="['ve-mini-btn', { 'is-active': showBoxes }]" @click="showBoxes = !showBoxes">
+            <button type="button" class="ve-mini-btn" @click="fitWidth">适宽</button>
+            <button v-if="highlights.length" type="button" :aria-pressed="showBoxes" :class="['ve-mini-btn', { 'is-active': showBoxes }]" @click="showBoxes = !showBoxes">
               {{ showBoxes ? '隐藏框选' : '显示框选' }}
             </button>
             <button type="button" class="ve-close-btn" aria-label="关闭大图预览" @click="closeLightbox">
@@ -375,19 +430,12 @@ function onDialogKeydown(event: KeyboardEvent) {
             class="ve-transform-layer"
             :style="{ transform: `translate(${panX}px, ${panY}px) scale(${zoom})` }"
           >
-            <div class="visual-stage">
-              <img :src="preview.signed_page_url" :alt="`${citation.title} 第 ${currentPage} 页高清原件`" class="visual-img is-lightbox" draggable="false" @error="imgFailed = true; closeLightbox()" />
-              <span
-                v-for="(item, idx) in activeHighlights"
-                :key="idx"
-                class="bbox-overlay"
-                :style="boxStyle(item.bbox)"
-              >
-                <em class="bbox-tag mono">重点 #{{ idx + 1 }}</em>
-              </span>
-            </div>
+            <EvidenceCanvas ref="canvas" fit :src="preview.signed_page_url" :alt="citation.title + ' · ' + modeLabel"
+              :page="currentPage" :marks="highlights" :active="hit" :hidden-marks="!showBoxes"
+              :related="!precise" @loaded="!touched && focusHit(hit)" @failed="imageError" />
           </div>
         </div>
+        <EvidenceControls v-if="highlights.length" :marks="highlights" :hit="hit" @select="focusHit" />
       </div>
     </dialog>
   </div>
@@ -480,53 +528,6 @@ function onDialogKeydown(event: KeyboardEvent) {
 .visual-thumb-btn:hover {
   border-color: var(--color-primary);
 }
-.visual-stage {
-  position: relative;
-  width: 100%;
-  display: block;
-}
-.visual-img {
-  display: block;
-  width: 100%;
-  height: auto;
-  user-select: none;
-}
-.visual-img.is-lightbox {
-  max-height: 78dvh;
-  width: auto;
-  max-width: 90vw;
-  border-radius: 4px;
-  box-shadow: 0 18px 48px color-mix(in srgb, var(--color-shadow) 35%, transparent);
-}
-
-.bbox-overlay {
-  position: absolute;
-  border: 2px solid var(--color-warning);
-  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
-  border-radius: 3px;
-  pointer-events: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-warning) 18%, transparent);
-  animation: bbox-pulse 2.2s ease-in-out infinite;
-}
-@keyframes bbox-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-warning) 18%, transparent); }
-  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-warning) 8%, transparent); }
-}
-.bbox-tag {
-  position: absolute;
-  top: -18px;
-  left: -2px;
-  padding: 0 5px;
-  border-radius: 3px 3px 3px 0;
-  background: var(--color-warning);
-  color: var(--color-warning-bg);
-  font-style: normal;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
 .visual-zoom-hint {
   position: absolute;
   left: 50%;
@@ -661,6 +662,6 @@ function onDialogKeydown(event: KeyboardEvent) {
   .ve-close-btn { position: absolute; top: 8px; right: 8px; z-index: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bbox-overlay { animation: none; }
+  .ve-transform-layer { transition: none; }
 }
 </style>

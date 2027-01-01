@@ -1,0 +1,520 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<div id="zg-evidence-study" lang="zh-CN" aria-label="掌柜智元工作台交互提案" data-view="standard" data-quality="exact" data-ref="1">
+  <div class="zg-demo">
+    <span><b>交互提案</b> · 合成手册与模拟问答</span>
+    <label>客服场景
+      <select data-part="phase" aria-label="切换演示客服场景">
+        <option value="answer">部分待核对</option>
+        <option value="waiting">待选商品</option>
+        <option value="missing">缺少适用手册</option>
+      </select>
+    </label>
+    <label data-part="qualityWrap">资料状态
+      <select data-part="quality" aria-label="切换演示资料状态">
+        <option value="exact">原文定位</option>
+        <option value="related">仅有相关位置</option>
+        <option value="page">仅能定位到页</option>
+        <option value="figure">仅有局部图示</option>
+        <option value="excerpt">仅有摘录</option>
+      </select>
+    </label>
+  </div>
+  <div class="zg-app">
+    <header class="zg-nav">
+      <div class="zg-brand">
+        <svg width="25" height="25" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="0" y="0" width="28" height="28" rx="8" fill="currentColor"/>
+          <path d="M7 8h14l-3 5H7l3 3h11l-3 4H7" fill="none" stroke="var(--zg-paper)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <strong>掌柜智元</strong><span>AI 工作台</span>
+      </div>
+      <div class="zg-switch" role="group" aria-label="答复显示方式">
+        <button type="button" data-layout="standard" aria-pressed="true">标准</button>
+        <button type="button" data-layout="compact" aria-pressed="false">紧凑</button>
+        <button type="button" data-layout="deep" aria-pressed="false">深度</button>
+      </div>
+    </header>
+    <div class="zg-sections">
+      <section class="zg-chat" aria-label="当前问答">
+        <div class="zg-question">显示器接上信号线后没有画面，先查哪里？也帮我核对一下售后资格。</div>
+        <div class="zg-author">
+          <span class="zg-star" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24"><path d="M10 2Q10 12 1 12Q10 12 10 22Q10 12 19 12Q10 12 10 2Z" fill="currentColor"/><path d="M19 1v7m-3.5-3.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </span>
+          <strong>统一服务</strong>
+          <span class="zg-bullet"></span>
+          <span data-part="phaseLabel" aria-live="polite">部分待核对</span>
+        </div>
+        <div class="zg-pending" data-part="pending" hidden>
+          <h3>请先选择出现问题的商品</h3>
+          <p>本次订单有两件显示设备，需要先确认使用中的型号。</p>
+          <button type="button" data-product="answer"><span>显示器 · 示例款 A</span><span aria-hidden="true">→</span></button>
+          <button type="button" data-product="missing"><span>显示器 · 示例款 B</span><span aria-hidden="true">→</span></button>
+          <p class="zg-kind">选择仅用于本次查询，不会提交售后申请。</p>
+        </div>
+        <div class="zg-answer">
+          <h3 data-part="headline">先核对接口和输入源</h3>
+          <p class="zg-guidance" data-part="lead">适用范围 · 显示器示例款 A</p>
+          <p class="zg-gap" data-part="gap" hidden>还没有可确认适用于示例款 B 的手册。请核对机身型号和版本，暂不采用其他型号的排查步骤。</p>
+          <ol class="zg-claims" data-part="claims">
+            <li data-sentence="1"><span class="zg-index">1</span><div>查看信号线接在显示器背面的哪个输入口。<button class="zg-cite" type="button" data-cite="1" aria-pressed="true" aria-controls="zg-study-source" aria-label="核对第一句，示例手册第 12 页">[1]</button></div></li>
+            <li data-sentence="2"><span class="zg-index">2</span><div>打开输入源菜单，选择与接口标记相同的选项。<button class="zg-cite" type="button" data-cite="2" aria-pressed="false" aria-controls="zg-study-source" aria-label="核对第二句，示例手册第 13 页">[2]</button></div></li>
+          </ol>
+          <div class="zg-order">
+            <div class="zg-business"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 5v6m0 2v2"/></svg><strong>售后期限暂时无法判断</strong></div>
+            <p>订单缺少可核实的签收时间。请先核对签收记录。本次未提交售后申请。</p>
+            <div class="zg-kind">依据来自订单记录和售后规则</div>
+          </div>
+          <div data-part="detail" class="zg-deep" hidden>
+            <h4>本轮处理依据</h4>
+            <dl><dt>设备排查</dt><dd data-part="basis">两条建议分别关联到手册原文。</dd><dt>售后初筛</dt><dd>缺少签收时间，不能用下单时间代算。</dd><dt>资料边界</dt><dd>手册不用于证明订单状态或售后资格。</dd></dl>
+          </div>
+        </div>
+        <div class="zg-sources">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 2h8l4 4v12H4zM12 2v5h4M7 11h6M7 14h4"/></svg>
+          <span>示例手册 · 2 处引用</span>
+          <button type="button" data-action="other" class="zg-link">查看引用 [2] →</button>
+        </div>
+      </section>
+      <aside class="zg-source zg-empty" data-part="empty" hidden>
+        <h3>原文核对</h3>
+        <div class="zg-empty-message">
+          <svg width="50" height="50" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M29 39H8V5h21l8 8v9M28 5v10h9M15 20h13M15 26h6M15 32h6"/>
+            <circle cx="33" cy="32" r="7"/><path d="m38 37 6 6"/>
+          </svg>
+          <strong data-part="emptyTitle">等待确认商品</strong>
+          <p data-part="emptyNote">确认后再核对该商品的适用手册。</p>
+        </div>
+        <div class="zg-deep" data-part="emptyDetail" hidden>
+          <h4>本轮处理依据</h4>
+          <p>当前仅收到查询请求。还未确定具体商品，不发布型号建议或业务结论。</p>
+        </div>
+      </aside>
+      <section id="zg-study-source" class="zg-source" aria-label="本轮答复的原文核对">
+        <header class="zg-panel-head">
+          <h3>原文核对</h3>
+          <div class="zg-pager" role="group" aria-label="逐条查看引用">
+            <button type="button" data-action="prev" aria-label="上一条引用" disabled>‹</button>
+            <span data-part="count">1 / 2</span>
+            <button type="button" data-action="next" aria-label="下一条引用">›</button>
+          </div>
+        </header>
+        <div class="zg-meta">
+          <strong>显示设备使用手册</strong>
+          <span data-part="page">示例版 · 物理页 12</span>
+        </div>
+        <div class="zg-readbar">
+          <span class="zg-locate"><i aria-hidden="true"></i><span data-part="label">原文定位</span></span>
+          <div class="zg-tools">
+            <button type="button" class="zg-link" data-action="boxes" aria-pressed="true">隐藏框选</button>
+            <button type="button" class="zg-link" data-action="zoom" aria-pressed="false">放大局部</button>
+          </div>
+        </div>
+        <div class="zg-mat" data-part="mat">
+          <div class="zg-paper">
+            <div class="zg-dochead"><b>DISPLAY</b><span>使用手册  /  示意资料</span></div>
+            <h4 data-part="chapter">02　连接信号线</h4>
+            <div class="zg-illustration">
+              <svg data-part="art" viewBox="0 0 320 139" role="img" aria-label="合成接线示意图，信号线插在背面的输入 A">
+                <g data-part="ports">
+                  <rect x="26" y="12" width="266" height="88" rx="7" fill="var(--zg-device)" stroke="var(--zg-lineart)" stroke-width="1.6"/>
+                  <path d="M26 30H292M26 87H292M138 100L135 116H183L180 100M111 120H207" fill="none" stroke="var(--zg-lineart)" stroke-width="1.5"/>
+                  <path d="M164 21h8m5 0h8m5 0h8m5 0h8m5 0h8m5 0h8m5 0h8m5 0h8" stroke="var(--zg-lineart)" stroke-width="2.4" stroke-linecap="round"/>
+                  <rect x="46" y="34" width="150" height="48" rx="3" fill="var(--zg-paper)" stroke="var(--zg-lineart)"/>
+                  <g fill="var(--zg-ink)" font-size="11.5" font-weight="600" text-anchor="middle">
+                    <text x="86" y="51">输入 A</text><text x="157" y="51">输入 B</text>
+                  </g>
+                  <g stroke="var(--zg-lineart)" stroke-width="1.6" fill="var(--zg-device)">
+                    <path d="M64 58h44v8l-4 4H68l-4-4zM135 58h44v8l-4 4h-36l-4-4z"/>
+                    <path d="M142 63h30M212 67h29"/>
+                    <circle cx="259" cy="62" r="6"/>
+                  </g>
+                  <path d="M86 73V108Q86 125 68 125H26" stroke="var(--zg-brand)" stroke-width="6" fill="none" stroke-linecap="round"/>
+                  <path d="M68 61h36v22l-7 6H75l-7-6z" fill="var(--zg-brand)"/>
+                  <path d="M73 69h26M73 74h26" stroke="var(--zg-paper)" stroke-width="1.6"/>
+                  <rect x="78" y="87" width="16" height="8" rx="2" fill="var(--zg-brand)"/>
+                  <g class="zg-mark">
+                    <rect class="zg-box" x="54" y="32" width="65" height="65" rx="4"/>
+                    <circle cx="54" cy="32" r="10" fill="var(--zg-mark)"/>
+                    <text x="54" y="36" text-anchor="middle" font-size="12" fill="var(--zg-paper)" font-weight="700">1</text>
+                  </g>
+                </g>
+                <g data-part="menu" style="display:none">
+                  <rect x="30" y="6" width="260" height="106" rx="6" fill="var(--zg-device)" stroke="var(--zg-lineart)" stroke-width="1.7"/>
+                  <path d="M30 101H290M141 112L137 124H183L179 112M114 128H206" stroke="var(--zg-lineart)" fill="none" stroke-width="1.5"/>
+                  <rect x="114" y="15" width="149" height="78" rx="5" fill="var(--zg-paper)" stroke="var(--zg-lineart)"/>
+                  <path d="M114 38H263M116 66H261" stroke="var(--zg-edge)"/>
+                  <g font-size="12" fill="var(--zg-ink)">
+                    <text x="129" y="31" font-weight="600">输入源</text>
+                    <text x="138" y="57">输入 A</text><text x="138" y="83">输入 B</text>
+                  </g>
+                  <path d="M229 51l5 5 9-10" stroke="var(--zg-brand)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+                  <g class="zg-mark">
+                    <rect class="zg-box" x="119" y="40" width="140" height="24" rx="3"/>
+                    <circle cx="119" cy="41" r="10" fill="var(--zg-mark)"/>
+                    <text x="119" y="45" text-anchor="middle" font-size="12" fill="var(--zg-paper)" font-weight="700">2</text>
+                  </g>
+                </g>
+              </svg>
+            </div>
+            <div class="zg-caption" data-part="caption">图 2　设备背面的信号接口</div>
+            <div class="zg-paragraph">
+              <div data-part="original">请查看机身背面信号线所接的输入口标记。</div>
+              <div class="zg-fine" data-part="context">图中信号线连接至输入 A，实际连接以设备为准。</div>
+            </div>
+            <div class="zg-footer"><span>显示设备使用手册</span><span data-part="folio">12</span></div>
+          </div>
+        </div>
+        <div class="zg-hint" data-part="hint" aria-live="polite"></div>
+        <blockquote data-part="quote">请查看机身背面信号线所接的输入口标记。</blockquote>
+        <div class="zg-return"><span data-part="origin">对应排查建议 [1]</span><button type="button" class="zg-link" data-action="back">回到原句 ↑</button></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<style>
+#zg-evidence-study {
+  color-scheme:light dark;
+  --zg-paper:light-dark(#fff,#151d20);
+  --zg-soft:light-dark(#f3f7f7,#1c282c);
+  --zg-edge:light-dark(#dce6e6,#34474c);
+  --zg-device:light-dark(#e6edee,#26373d);
+  --zg-lineart:light-dark(#718388,#9aafb6);
+  --zg-ink:light-dark(#162f32,#e6eff0);
+  --zg-sub:light-dark(#536b6f,#adbec1);
+  --zg-brand:light-dark(#006f70,#81dbd2);
+  --zg-pale:light-dark(#e3f4f1,#193d3c);
+  --zg-warn:light-dark(#8a510e,#ffcb80);
+  --zg-warm:light-dark(#fcf6eb,#342b20);
+  --zg-mark:var(--zg-brand);
+  --zg-gap:20px;
+  max-width:1180px;margin:auto;container:zg / inline-size;color:var(--zg-ink);
+  font:14px/1.65 "Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  overflow-wrap:anywhere;text-align:left;
+}
+#zg-evidence-study *{box-sizing:border-box}
+#zg-evidence-study [hidden]{display:none!important}
+#zg-evidence-study :is(h3,h4,ol,li,p,blockquote,dl,dd,dt){margin:0;padding:0}
+#zg-evidence-study :is(button,select){font:inherit;line-height:1.35;color:inherit;background:transparent;border:0;padding:0;cursor:default}
+#zg-evidence-study :is(button,select):focus-visible{outline:2px solid var(--zg-brand);outline-offset:3px}
+#zg-evidence-study button:disabled{opacity:.32}
+#zg-evidence-study :is(h3,h4,strong,b){font-weight:600}
+#zg-evidence-study svg{display:block;flex:none}
+#zg-evidence-study :is(.zg-demo,.zg-demo label,.zg-nav,.zg-brand,.zg-switch,.zg-author,.zg-business,.zg-sources,.zg-panel-head,.zg-pager,.zg-meta,.zg-readbar,.zg-tools,.zg-footer,.zg-dochead,.zg-return,.zg-locate){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#zg-evidence-study :is(.zg-nav,.zg-panel-head,.zg-meta,.zg-readbar,.zg-footer,.zg-dochead,.zg-return){justify-content:space-between}
+#zg-evidence-study .zg-demo{padding:8px 12px;margin-bottom:8px;background:var(--zg-paper);border-radius:10px;color:var(--zg-sub);font-size:12px;column-gap:20px}
+#zg-evidence-study .zg-demo b{color:var(--zg-brand)}
+#zg-evidence-study .zg-demo select{border:1px solid var(--zg-edge);background:var(--zg-paper);color:var(--zg-ink);border-radius:7px;padding:6px 8px}
+#zg-evidence-study .zg-app{background:var(--zg-paper);border:1px solid var(--zg-edge);border-radius:15px;overflow:hidden}
+#zg-evidence-study .zg-nav{padding:12px var(--zg-gap);border-bottom:1px solid var(--zg-edge)}
+#zg-evidence-study .zg-brand{font-size:15px;color:var(--zg-brand)}
+#zg-evidence-study .zg-brand span{border-left:1px solid var(--zg-edge);margin-left:5px;padding-left:13px;font-size:13px;color:var(--zg-sub)}
+#zg-evidence-study .zg-switch{padding:3px;gap:2px;background:var(--zg-soft);border-radius:9px}
+#zg-evidence-study .zg-switch button{padding:6px 12px;border-radius:7px;color:var(--zg-sub);font-size:12px}
+#zg-evidence-study .zg-switch button[aria-pressed=true]{color:var(--zg-brand);font-weight:600;background:var(--zg-paper);box-shadow:0 1px 4px #25373b1b}
+#zg-evidence-study .zg-sections{display:grid;grid-template-columns:minmax(0,1.11fr) minmax(0,1fr)}
+#zg-evidence-study .zg-chat{padding:calc(var(--zg-gap) + 5px);min-width:0}
+#zg-evidence-study .zg-question{padding:12px 16px;background:var(--zg-soft);border-radius:16px 16px 3px 16px;width:fit-content;max-width:89%;margin-left:auto;line-height:1.7}
+#zg-evidence-study .zg-author{margin:25px 0 13px;font-size:12px;color:var(--zg-sub)}
+#zg-evidence-study .zg-author strong{font-size:14px;color:var(--zg-ink)}
+#zg-evidence-study .zg-star{color:var(--zg-brand);background:var(--zg-pale);padding:5px;border-radius:9px}
+#zg-evidence-study .zg-bullet{width:4px;height:4px;background:var(--zg-lineart);border-radius:50%}
+#zg-evidence-study :is(.zg-answer,.zg-pending) h3{font-size:18px;line-height:1.5}
+#zg-evidence-study .zg-pending p{margin:10px 0;color:var(--zg-sub)}
+#zg-evidence-study .zg-pending button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 12px;border:1px solid var(--zg-edge);border-radius:8px;margin:9px 0;text-align:left}
+#zg-evidence-study .zg-pending button:is(:hover,:focus-visible){background:var(--zg-pale);color:var(--zg-brand)}
+#zg-evidence-study .zg-gap{margin:10px 0 22px}
+#zg-evidence-study .zg-empty h3{font-size:15px}
+#zg-evidence-study .zg-empty-message{display:grid;justify-items:center;gap:8px;margin:16px auto;padding:45px 16px;color:var(--zg-sub);text-align:center;max-width:300px}
+#zg-evidence-study .zg-empty-message strong{color:var(--zg-ink);font-size:15px}
+#zg-evidence-study .zg-empty-message p{font-size:13px}
+#zg-evidence-study .zg-empty-message svg{margin-bottom:8px;color:var(--zg-lineart)}
+#zg-evidence-study .zg-guidance{margin:6px 0 8px;color:var(--zg-sub);font-size:13px}
+#zg-evidence-study .zg-claims{display:grid;gap:4px;list-style:none;margin:10px -6px 19px}
+#zg-evidence-study .zg-claims li{padding:8px;display:flex;align-items:baseline;gap:9px;line-height:1.85;border-radius:8px}
+#zg-evidence-study .zg-index{font-size:12px;color:var(--zg-sub);font-variant-numeric:tabular-nums}
+#zg-evidence-study .zg-claims li[data-active]{background:color-mix(in srgb,var(--zg-pale) 65%,var(--zg-paper))}
+#zg-evidence-study .zg-cite{border-radius:5px;background:var(--zg-pale);color:var(--zg-brand);padding:3px 6px;font-weight:600;font-size:12px;white-space:nowrap;vertical-align:1px}
+#zg-evidence-study .zg-cite[aria-pressed=true]{background:var(--zg-brand);color:var(--zg-paper)}
+#zg-evidence-study .zg-order{padding:13px 15px;border-left:3px solid var(--zg-warn);border-radius:0 8px 8px 0;background:var(--zg-warm)}
+#zg-evidence-study .zg-business{color:var(--zg-warn);gap:6px}
+#zg-evidence-study .zg-order p{margin-top:6px;font-size:13px}
+#zg-evidence-study .zg-kind{font-size:12px;color:var(--zg-sub);margin-top:6px}
+#zg-evidence-study .zg-deep{margin-top:18px}
+#zg-evidence-study .zg-deep h4{font-size:13px}
+#zg-evidence-study .zg-deep dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;margin-top:6px}
+#zg-evidence-study .zg-deep dt{color:var(--zg-sub)}
+#zg-evidence-study .zg-sources{margin-top:20px;padding-top:12px;border-top:1px solid var(--zg-edge);font-size:12px;color:var(--zg-sub)}
+#zg-evidence-study .zg-link{color:var(--zg-brand);font-size:12px;font-weight:600;padding:5px 0}
+#zg-evidence-study .zg-sources button{margin-left:auto}
+#zg-evidence-study .zg-source{padding:14px var(--zg-gap) 17px;border-left:1px solid var(--zg-edge);background:var(--zg-soft);min-width:0}
+#zg-evidence-study .zg-panel-head h3{font-size:15px}
+#zg-evidence-study .zg-pager{font-size:12px;font-variant-numeric:tabular-nums;color:var(--zg-sub);gap:10px}
+#zg-evidence-study .zg-pager button{font-size:20px;width:28px;height:28px;border-radius:7px;background:var(--zg-paper);border:1px solid var(--zg-edge);line-height:1}
+#zg-evidence-study .zg-meta{font-size:12px;margin:12px 0 3px;color:var(--zg-sub);gap:3px 6px}
+#zg-evidence-study .zg-meta strong{color:var(--zg-ink);font-size:13px}
+#zg-evidence-study .zg-readbar{font-size:12px;gap:3px;margin:2px 0 8px;min-height:27px}
+#zg-evidence-study .zg-locate{gap:6px;color:var(--zg-mark)}
+#zg-evidence-study .zg-locate i{height:11px;width:14px;border:1.6px solid currentColor;border-radius:2px}
+#zg-evidence-study .zg-tools{gap:14px}
+#zg-evidence-study .zg-mat{padding:12px;background:var(--zg-device);border-radius:10px}
+#zg-evidence-study .zg-paper{background:var(--zg-paper);padding:13px 17px 10px;box-shadow:0 3px 8px #10232512;border-radius:3px;max-width:460px;margin:auto}
+#zg-evidence-study .zg-dochead{font-size:11px;letter-spacing:.04em;color:var(--zg-sub);border-bottom:1px solid var(--zg-lineart);padding-bottom:5px}
+#zg-evidence-study .zg-paper h4{font-size:14px;margin:9px 0 3px}
+#zg-evidence-study .zg-illustration{max-width:375px;margin:auto}
+#zg-evidence-study .zg-illustration svg{width:100%;height:auto}
+#zg-evidence-study .zg-mark{color:var(--zg-mark)}
+#zg-evidence-study .zg-box{fill:color-mix(in srgb,var(--zg-mark) 9%,transparent);stroke:currentColor;stroke-width:2;vector-effect:non-scaling-stroke}
+#zg-evidence-study .zg-caption{font-size:11px;text-align:center;color:var(--zg-sub)}
+#zg-evidence-study .zg-paragraph{margin-top:9px;font-size:12px;line-height:1.6}
+#zg-evidence-study [data-part=original]{border:1.5px solid transparent;border-radius:3px;padding:4px 6px;margin:0 -6px}
+#zg-evidence-study[data-boxes=yes] [data-part=original]{border-color:var(--zg-mark);background:color-mix(in srgb,var(--zg-mark) 7%,var(--zg-paper))}
+#zg-evidence-study .zg-fine{margin-top:4px;color:var(--zg-sub)}
+#zg-evidence-study .zg-footer{font-size:11px;color:var(--zg-sub);border-top:1px solid var(--zg-edge);margin-top:10px;padding-top:6px}
+#zg-evidence-study .zg-hint{color:var(--zg-sub);font-size:12px;margin:10px 0 5px}
+#zg-evidence-study blockquote{background:var(--zg-paper);padding:10px 12px;font-size:13px;border:0;border-left:3px solid var(--zg-mark);border-radius:0 6px 6px 0;color:var(--zg-ink)}
+#zg-evidence-study .zg-return{margin-top:8px;color:var(--zg-sub);font-size:12px}
+#zg-evidence-study[data-view=compact] .zg-guidance{margin:2px 0 5px;font-size:12px}
+#zg-evidence-study[data-view=compact] .zg-order{padding:8px 12px}
+#zg-evidence-study[data-view=compact] .zg-question{padding:8px 12px}
+#zg-evidence-study[data-view=compact] .zg-author{margin-block:12px 6px}
+#zg-evidence-study[data-view=compact] .zg-claims{gap:0;margin-bottom:10px}
+#zg-evidence-study[data-view=compact] .zg-claims li{line-height:1.5;padding-block:5px}
+#zg-evidence-study[data-view=compact] .zg-answer h3{font-size:15px}
+#zg-evidence-study[data-quality=related]{--zg-mark:var(--zg-warn)}
+#zg-evidence-study[data-quality=related] .zg-box{stroke-dasharray:5 3}
+#zg-evidence-study[data-quality=related] :is(.zg-locate i,[data-part=original]){border-style:dashed}
+#zg-evidence-study:is([data-quality=page],[data-quality=figure],[data-quality=excerpt]){--zg-mark:var(--zg-sub)}
+#zg-evidence-study:is([data-quality=page],[data-quality=figure],[data-quality=excerpt]) .zg-locate i{display:none}
+#zg-evidence-study[data-boxes=no] .zg-mark{display:none}
+#zg-evidence-study[data-quality=figure] :is(.zg-dochead,.zg-paper h4,.zg-paragraph,.zg-footer){display:none}
+#zg-evidence-study[data-quality=figure] .zg-paper{box-shadow:none;padding-block:20px}
+#zg-evidence-study[data-quality=excerpt] blockquote{padding:22px 16px;font-size:15px}
+#zg-evidence-study[data-zoom=yes] :is(.zg-paper h4,.zg-dochead,.zg-footer,.zg-fine){display:none}
+#zg-evidence-study[data-zoom=yes] .zg-paragraph{font-size:16px;margin-block:18px}
+@media (hover:hover){
+  #zg-evidence-study :is(button:not(:disabled),select){cursor:pointer}
+  #zg-evidence-study .zg-link:hover{text-decoration:underline;text-underline-offset:3px}
+  #zg-evidence-study :is(.zg-pager,.zg-switch) button:enabled:hover{color:var(--zg-brand);background:var(--zg-pale)}
+}
+@media (pointer:coarse){
+  #zg-evidence-study :is(button,select){min-height:44px;min-width:44px}
+  #zg-evidence-study .zg-demo select{font-size:16px}
+}
+@container zg (max-width:800px){
+  #zg-evidence-study .zg-app{--zg-gap:14px}
+  #zg-evidence-study .zg-chat{padding:17px}
+  #zg-evidence-study .zg-paper{padding-inline:12px}
+  #zg-evidence-study .zg-mat{padding:8px}
+}
+@container zg (max-width:685px){
+  #zg-evidence-study .zg-sections{grid-template-columns:minmax(0,1fr)}
+  #zg-evidence-study .zg-source{border-left:0;border-top:1px solid var(--zg-edge)}
+  #zg-evidence-study .zg-author{margin-top:14px}
+  #zg-evidence-study .zg-sources{margin-top:12px}
+  #zg-evidence-study .zg-question{max-width:96%}
+  #zg-evidence-study .zg-chat{padding:14px}
+  #zg-evidence-study .zg-switch button{padding:6px 9px}
+  #zg-evidence-study .zg-caption{font-size:12px}
+  #zg-evidence-study .zg-illustration text{font-size:14px}
+  #zg-evidence-study .zg-empty-message{margin:6px auto;padding:12px}
+}
+</style>
+
+<script>
+(() => {
+  const root = document.getElementById('zg-evidence-study')
+  const get = name => root.querySelector('[data-part="' + name + '"]')
+  const action = name => root.querySelector('[data-action="' + name + '"]')
+  const source = root.querySelector('#zg-study-source')
+  const choices = [...root.querySelectorAll('[data-cite]')]
+  const modes = [...root.querySelectorAll('[data-layout]')]
+  const captions = {
+    exact: ['原文定位', '实线框对应当前原句和图中标记。'],
+    related: ['相关位置', '只匹配到相关词。虚线框供对照，无法确认精确位置。'],
+    page: ['仅定位到页', '可查看整页，未找到能唯一对应这句话的位置。'],
+    figure: ['原图示', '仅保留该页的局部图示，不能在此图上使用整页坐标。'],
+    excerpt: ['仅有摘录', '原页和图示暂不可用。以下仅展示当前可读的摘录。']
+  }
+  const refs = [
+    { page:12, chapter:'02　连接信号线', caption:'图 2　设备背面的信号接口',
+      text:'请查看机身背面信号线所接的输入口标记。', context:'图中信号线连接至输入 A，实际连接以设备为准。',
+      alt:'合成接线示意图，信号线接在背面的输入 A', zoom:'17 17 143 100' },
+    { page:13, chapter:'03　选择输入源', caption:'图 3　输入源菜单',
+      text:'在输入源菜单中，选择与所接输入口标记一致的选项。', context:'如信号线接在输入 A，请在菜单中选择输入 A。',
+      alt:'合成输入源菜单示意图，选中输入 A', zoom:'87 7 201 96' }
+  ]
+  const model = {phase:'answer', ref:1, view:'standard', quality:'exact', boxes:true, zoom:false}
+  const layout = {spacing:20}
+  const available = q => q === 'exact' || q === 'related'
+  const applyLayout = () => root.style.setProperty('--zg-gap', layout.spacing + 'px')
+  function render() {
+    const waiting = model.phase === 'waiting'
+    const missing = model.phase === 'missing'
+    const withSources = model.phase === 'answer'
+    get('phase').value = model.phase
+    get('qualityWrap').hidden = !withSources
+    get('phaseLabel').textContent = waiting ? '待选择商品' : missing ? '资料与售后均待核对' : '部分待核对'
+    get('pending').hidden = !waiting
+    root.querySelector('.zg-answer').hidden = waiting
+    root.querySelector('.zg-sources').hidden = !withSources
+    get('claims').hidden = !withSources
+    get('lead').hidden = !withSources
+    get('gap').hidden = !missing
+    get('headline').textContent = missing ? '尚不能确认排查步骤' : '先核对接口和输入源'
+    get('basis').textContent = missing ? '型号缺少适用手册，本轮不生成具体步骤。' : '两条建议分别关联到手册原文。'
+    source.hidden = !withSources
+    get('empty').hidden = withSources
+    get('emptyTitle').textContent = waiting ? '等待确认商品' : '没有可定位的原件'
+    get('emptyNote').textContent = waiting ? '确认后再核对该商品的适用手册。' : '没有找到示例款 B 的适用资料，本轮不展示其他型号的原图。'
+    get('emptyDetail').hidden = !waiting || model.view !== 'deep'
+    const n = model.ref
+    const item = refs[n - 1]
+    const q = model.quality
+    const canMark = available(q)
+    const show = canMark && model.boxes
+    const zoom = model.zoom && canMark
+    root.dataset.view = model.view
+    root.dataset.ref = String(n)
+    root.dataset.quality = q
+    root.dataset.boxes = show ? 'yes' : 'no'
+    root.dataset.zoom = zoom ? 'yes' : 'no'
+    get('quality').value = q
+    get('detail').hidden = model.view !== 'deep'
+    choices.forEach(button => {
+      const active = Number(button.dataset.cite) === n
+      button.setAttribute('aria-pressed', String(active))
+      button.closest('li').toggleAttribute('data-active', active)
+    })
+    modes.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.layout === model.view)))
+    get('count').textContent = n + ' / ' + refs.length
+    action('prev').disabled = n === 1
+    action('next').disabled = n === refs.length
+    action('other').textContent = '查看引用 [' + (n === 1 ? 2 : 1) + '] →'
+    get('page').textContent = '示例版 · 物理页 ' + item.page
+    get('label').textContent = captions[q][0]
+    get('hint').textContent = '引用 [' + n + ']　' + (canMark && !show ? '标记已隐藏，定位方式不变。' : captions[q][1])
+    action('boxes').hidden = !canMark
+    action('boxes').textContent = show ? '隐藏框选' : '显示框选'
+    action('boxes').setAttribute('aria-pressed', String(show))
+    action('zoom').hidden = !canMark
+    action('zoom').textContent = zoom ? '查看整页' : '放大局部'
+    action('zoom').setAttribute('aria-pressed', String(zoom))
+    get('mat').hidden = q === 'excerpt'
+    get('chapter').textContent = item.chapter
+    get('ports').style.display = n === 1 ? '' : 'none'
+    get('menu').style.display = n === 2 ? '' : 'none'
+    get('art').setAttribute('viewBox', zoom ? item.zoom : '0 0 320 139')
+    get('art').setAttribute('aria-label', item.alt)
+    get('caption').textContent = item.caption
+    get('original').textContent = item.text
+    get('context').textContent = item.context
+    get('folio').textContent = String(item.page)
+    get('quote').textContent = item.text
+    get('quote').hidden = q === 'exact'
+    get('origin').textContent = '对应排查建议 [' + n + ']'
+  }
+  function save() {
+    if (typeof window.openai?.setWidgetState === 'function') {
+      window.openai.setWidgetState({
+        modelContent:{phase:model.phase, view:model.view, quality:model.quality, ref:model.ref},
+        privateContent:{boxes:model.boxes, zoom:model.zoom}
+      }).catch(() => {})
+    }
+  }
+  function restore(snapshot) {
+    const state = snapshot?.modelContent
+    const local = snapshot?.privateContent
+    model.phase = ['answer','waiting','missing'].includes(state?.phase) ? state.phase : 'answer'
+    model.view = modes.some(b => b.dataset.layout === state?.view) ? state.view : 'standard'
+    model.quality = Object.keys(captions).includes(state?.quality) ? state.quality : 'exact'
+    model.ref = state?.ref === 2 ? 2 : 1
+    model.boxes = local?.boxes !== false
+    model.zoom = available(model.quality) && local?.zoom === true
+    render()
+  }
+  function selectRef(n, reveal) {
+    if (n < 1 || n > refs.length) return
+    model.ref = n
+    model.zoom = false
+    model.boxes = true
+    render()
+    save()
+    if (reveal && root.clientWidth <= 685) {
+      const target = n === 1 ? action('next') : action('prev')
+      target.focus({preventScroll:true})
+      source.scrollIntoView({block:'start'})
+    }
+  }
+  choices.forEach(button => button.addEventListener('click', () => selectRef(Number(button.dataset.cite), true)))
+  modes.forEach(button => button.addEventListener('click', () => {
+    model.view = button.dataset.layout
+    render()
+    save()
+  }))
+  function changePhase(phase) {
+    Object.assign(model, {phase, ref:1, boxes:true, zoom:false, quality:'exact'})
+    render()
+    save()
+  }
+  get('phase').addEventListener('change', event => changePhase(event.currentTarget.value))
+  root.querySelectorAll('[data-product]').forEach(button => button.addEventListener('click', () => {
+    changePhase(button.dataset.product)
+    const next = model.phase === 'answer' ? choices[0] : get('phase')
+    next.focus({preventScroll:true})
+    get('headline').scrollIntoView({block:'nearest'})
+  }))
+  get('quality').addEventListener('change', event => {
+    model.quality = event.currentTarget.value
+    model.boxes = true
+    model.zoom = false
+    render()
+    save()
+  })
+  action('prev').addEventListener('click', () => {
+    selectRef(model.ref - 1, false)
+    if (action('prev').disabled) action('next').focus({preventScroll:true})
+  })
+  action('next').addEventListener('click', () => {
+    selectRef(model.ref + 1, false)
+    if (action('next').disabled) action('prev').focus({preventScroll:true})
+  })
+  action('other').addEventListener('click', () => selectRef(model.ref === 1 ? 2 : 1, true))
+  action('boxes').addEventListener('click', () => {
+    model.boxes = !model.boxes
+    render()
+    save()
+  })
+  action('zoom').addEventListener('click', () => {
+    model.zoom = !model.zoom
+    render()
+    save()
+  })
+  function backToAnswer() {
+    const button = choices[model.ref - 1]
+    button.focus({preventScroll:true})
+    button.closest('li').scrollIntoView({block:'nearest'})
+  }
+  action('back').addEventListener('click', backToAnswer)
+  source.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    if (model.zoom) {
+      model.zoom = false
+      render()
+      save()
+    } else backToAnswer()
+  })
+  restore(window.openai?.widgetState)
+  window.addEventListener('openai:set_globals', event => {
+    const globals = event.detail?.globals
+    if (globals && 'widgetState' in globals) restore(globals.widgetState)
+  })
+  if (globalThis.Tweak) {
+    const tweak = new globalThis.Tweak({container:root, onChange:applyLayout})
+    tweak.addSlider(layout, 'spacing', {label:'面板留白', min:12, max:28, step:2, unit:'px'})
+  }
+})()
+</script>

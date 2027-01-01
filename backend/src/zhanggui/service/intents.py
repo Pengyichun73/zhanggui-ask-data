@@ -6,7 +6,7 @@
 import re
 from enum import StrEnum
 
-from zhanggui.service.routing import selected_goals, selected_service_clauses
+from zhanggui.service.routing import active_position, selected_goals, selected_service_clauses
 
 
 class ServiceIntent(StrEnum):
@@ -23,11 +23,33 @@ _ORDER_ID = re.compile(
 )
 
 _ORDER_LIST = ("我的订单", "订单列表", "查订单", "查询订单", "有哪些订单")
+_LABELED_ID = re.compile(r"订单号\s*(?:为|是|[:：])?\s*([A-Za-z0-9_-]{1,50})(?![A-Za-z0-9_-])")
+
+
+def order_candidates(text: str, *, explicit: bool = False) -> list[str]:
+    """只读有效子句。多目标咨询中不把裸设备型号或日期当作订单号。"""
+    found: dict[str, None] = {}
+    for clause in selected_service_clauses(text or ""):
+        labeled = set()
+        for match in _LABELED_ID.finditer(clause):
+            labeled.add(match.start(1))
+            if active_position(clause, match.start()):
+                found[match[1]] = None
+        for match in _ORDER_ID.finditer(clause):
+            if match.start() in labeled or not active_position(clause, match.start()):
+                continue
+            value = match[0]
+            prefix = clause[:match.start()]
+            if (not explicit or value.lower().startswith("ord")
+                    or re.search(r"订单\s*[:：]?\s*$", prefix)
+                    or value.isdigit() and re.search(r"订单|售后|物流", clause)):
+                found[value] = None
+    return list(found)
 
 
 def extract_order_id(text: str) -> str | None:
-    match = _ORDER_ID.search(text or "")
-    return match.group(0) if match else None
+    candidates = order_candidates(text)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def detect_intent(text: str) -> ServiceIntent:

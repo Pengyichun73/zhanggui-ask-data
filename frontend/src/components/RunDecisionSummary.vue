@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { Citation, Run } from '../types'
 import DecisionSummary from './DecisionSummary.vue'
 
-const props = defineProps<{ run?: Run }>()
+const props = defineProps<{ run?: Run; outputView?: 'structured' | 'compact' | 'deep' }>()
 const emit = defineEmits<{ citation: [citation: Citation] }>()
 
 const citations = computed<Citation[]>(() => {
@@ -22,6 +22,7 @@ const citations = computed<Citation[]>(() => {
   <DecisionSummary
     v-if="run && (run.decisionSummary || run.evidenceAssessment || run.evidenceAssessments) && !run.readDenied && !run.displayFrozen && ['completed', 'waiting_input'].includes(run.status)"
     :summary="run.decisionSummary"
+    :output-view="outputView"
     :evidence-assessment="run.evidenceAssessment"
     :evidence-assessments="run.evidenceAssessments"
     :citations="citations"

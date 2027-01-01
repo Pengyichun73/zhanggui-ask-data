@@ -3,7 +3,6 @@ import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, TypedDict
-from zoneinfo import ZoneInfo
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
@@ -14,8 +13,11 @@ from zhanggui.knowledge.sufficiency import assess
 from zhanggui.knowledge.scope import evidence_targets_in_scope, model_version_matches, resolve_scope, scoped_catalog
 from zhanggui.knowledge.governance import validate_relations
 from zhanggui.orchestration.harness import invocation_config, publish_progress
+from zhanggui.service.intents import order_candidates
 from zhanggui.service.repository import CustomerRepository
-from zhanggui.unified.contracts import CapabilityResult, demo_mapping, evaluate_eligibility, explicit_order_id, query_goals, technical_question
+from zhanggui.unified.contracts import (
+    CapabilityResult, demo_mapping, query_goals, service_case_status, service_eligibility, technical_question,
+)
 from zhanggui.unified.repository import CaseRepository, ScopeRepository
 from zhanggui.orchestration.delivery import stable_blocks
 from zhanggui.service.routing import ensure_readonly_request
@@ -157,14 +159,21 @@ class UnifiedServiceExecutor:
             for field, source in (("customer_id", "customer_ref"), ("order_id", "order_ref"), ("line_id", "order_line_ref")):
                 if case.get(source):
                     plan[field] = case[source]["source_id"]
-            if not plan.get("order_id"):
-                selected_order = explicit_order_id(query)
-                if selected_order:
-                    plan["order_id"] = selected_order
         plan["owner_id"] = context.owner_id
         hint = case.get('catalog_sku_hint')
         if hint:
             plan['catalog_sku_hint'] = hint
+        if not pending or pending.get("field") == "query":
+            candidates = order_candidates(plan["query"], explicit=True)
+            if len(candidates) > 1:
+                return {"result": self.waiting(plan, "collect_detail",
+                    "本次提到多笔订单，请只提供一个订单号并说明要查询的内容。", [], "query")}
+            if candidates:
+                if plan.get("order_id") and plan["order_id"] != candidates[0]:
+                    return {"result": self.waiting(plan, "collect_detail",
+                        "本次订单号与当前服务问题不一致。继续查询原订单请重新说明问题，查询另一笔订单请新建会话。",
+                        [], "query")}
+                plan["order_id"] = candidates[0]
         if not plan["goals"]:
             return {"result": self.waiting(plan, "collect_detail", "请说明需要查询订单、物流、设备资料还是售后资格。", [], "query")}
         grants = await self.scopes.grants(context.owner_id)
@@ -307,10 +316,15 @@ class UnifiedServiceExecutor:
         ) for goal in plan["goals"]]
         blocked = any(item.step_id != "troubleshooting" for item in results)
         return {"blocks": ([{"type": "text", "text": scope_message}] if blocked else []) + technical_blocks,
-                "_case_context": plan, "case_status": "needs_review", "capability_results": [item.model_dump() for item in results],
-                "outcomes": [{"goal": item.step_id, "status": item.status,
-                              "evidence_ids": [evidence["evidence_id"] for evidence in item.evidence]} for item in results],
-                "warnings": [warning for item in results for warning in item.warnings]}
+                "_case_context": plan, **self.goal_summary(results)}
+
+    @staticmethod
+    def goal_summary(results: list[CapabilityResult]) -> dict[str, Any]:
+        outcomes = [{"goal": item.step_id, "status": item.status,
+                     "evidence_ids": [evidence["evidence_id"] for evidence in item.evidence]} for item in results]
+        warnings = [warning for item in results for warning in item.warnings]
+        return {"outcomes": outcomes, "warnings": warnings, "case_status": service_case_status(outcomes, warnings),
+                "capability_results": [item.model_dump() for item in results]}
 
     async def read_and_respond(self, state: ServiceState, context: Any) -> dict[str, Any]:
         plan, detail, line = state["plan"], state["detail"], state.get("line")
@@ -363,6 +377,10 @@ class UnifiedServiceExecutor:
             if latest_order is None:
                 raise PlatformError("ORDER_NOT_FOUND", "订单访问范围已变化，本轮结果未发布。", 404)
         await self.check_catalog_line(plan, latest_order, line)
+        if (latest_order.order_status, latest_order.status_code, latest_order.delivered_time) != (
+            detail.order_status, detail.status_code, detail.delivered_time
+        ):
+            return self.unavailable(plan, "ORDER_SCOPE_CHANGED", "订单状态或签收时间已变化，请重新查询后核对。")
         for index, result in enumerate(results):
             if result.capability_id == "knowledge.retrieve" and result.status == "succeeded":
                 current = await self.knowledge_scope(line["sku_id"], plan["owner_id"])
@@ -372,17 +390,12 @@ class UnifiedServiceExecutor:
                     _, result_blocks[index] = self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，本轮未发布旧资料答复。")
                     await publish_progress({"step_id": "troubleshooting", "step": "复核适用资料", "status": "error"})
             blocks.extend(result_blocks[index])
-        unresolved = any(result.status != "succeeded" or any(warning["code"] == "KNOWLEDGE_EXTRACTIVE_FALLBACK"
-            for warning in result.warnings) for result in results)
         if plan.get("demo"):
             blocks.insert(0, {"type": "text", "text": "当前使用显式授权的演示业务数据。"})
         return {
             "blocks": blocks, "_case_context": plan,
             "_service_context": self.context_snapshot(plan, detail, results, observed_at),
-            "outcomes": [{"goal": result.step_id, "status": result.status, "evidence_ids": [item["evidence_id"] for item in result.evidence]} for result in results],
-            "capability_results": [result.model_dump() for result in results],
-            "warnings": [warning for result in results for warning in result.warnings],
-            "case_status": "needs_review" if unresolved else "answered",
+            **self.goal_summary(results),
         }
 
     async def check_catalog_line(self, plan, order, line):
@@ -460,15 +473,12 @@ class UnifiedServiceExecutor:
             return result, [{"type": "text", "text": "物流：\n" + ("\n".join(record.tracking or "暂无轨迹" for record in records) or "当前没有物流记录。") }]
         if goal == "eligibility":
             result.capability_id = "business.postsale.evaluate"
-            evaluated = evaluate_eligibility(detail.status_code, detail.delivered_time, self.settings.customer_postsale_window_days,
-                                             now=datetime.now(ZoneInfo(self.settings.service_business_timezone)).replace(tzinfo=None))
-            evaluated["time_zone"] = self.settings.service_business_timezone
+            evaluated, text = service_eligibility(detail, self.settings)
             result.data = evaluated
             if evaluated["eligibility"] == "undetermined":
                 result.status = "insufficient_evidence"
                 result.warnings = [{"code": "RULE_INPUT_INCOMPLETE", "message": "售后资格暂无法确定，需核查状态或签收日期。"}]
-            text = {"eligible": "满足当前配置规则", "ineligible": "不满足当前配置规则", "undetermined": "暂无法确定"}[evaluated["eligibility"]]
-            return result, [{"type": "text", "text": f"售后资格：{text}。" + "；".join(evaluated["reasons"]) + "\n仅为规则检查，未提交售后申请。"}]
+            return result, [{"type": "text", "text": text}]
         result.capability_id = "knowledge.retrieve"
         scope = await self.knowledge_scope(line["sku_id"], plan["owner_id"])
         product, documents = scope["product"], scope["documents"]

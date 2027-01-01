@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from zhanggui.core.config import Settings
 from zhanggui.core.errors import PlatformError
 from zhanggui.service.repository import CustomerRepository, OrderSummary
+from zhanggui.unified.contracts import service_eligibility
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +21,7 @@ class ActionOutcome:
     slots: dict[str, Any] = field(default_factory=dict)
     options: list[dict[str, str]] = field(default_factory=list)
     question: str | None = None
+    warnings: list[dict[str, str]] = field(default_factory=list)
 
 
 class ActionHandler(Protocol):
@@ -200,44 +202,18 @@ class CheckPostsaleEligibleAction:
     ) -> ActionOutcome:
         order_id = str(slots.get("order_id") or "")
         if not order_id or order_id == "false":
-            return ActionOutcome(blocks=[{"type": "text", "text": "请先选择要申请售后的订单。"}])
+            return ActionOutcome(blocks=[{"type": "text", "text": "请选择要核对售后资格的订单。"}])
         user_id = str(slots.get("user_id") or "")
         if not user_id:
             raise PlatformError("CUSTOMER_SCOPE_REQUIRED", "请重新核对客户授权。", 403)
         detail = await repository.get_order(user_id, order_id)
         if detail is None:
             return ActionOutcome(blocks=[{"type": "text", "text": f"未找到订单 {order_id}。"}])
-        if detail.status_code is None or detail.status_code < 330:
-            return ActionOutcome(
-                blocks=[
-                    {
-                        "type": "text",
-                        "text": f"订单 {order_id} 当前状态为“{detail.order_status}”，需签收后才能申请售后。",
-                    }
-                ]
-            )
-        from datetime import datetime
-
-        anchor = detail.delivered_time or detail.create_time
-        if anchor is not None:
-            days = (datetime.now() - anchor).days
-            if days > settings.customer_postsale_window_days:
-                return ActionOutcome(
-                    blocks=[
-                        {
-                            "type": "text",
-                            "text": f"订单 {order_id} 已超过 {settings.customer_postsale_window_days} 天售后期限。",
-                        }
-                    ]
-                )
-        return ActionOutcome(
-            blocks=[
-                {
-                    "type": "text",
-                    "text": f"订单 {order_id} 符合售后申请条件，可选：退款 / 退货 / 换货。",
-                }
-            ]
-        )
+        evaluation, text = service_eligibility(detail, settings)
+        warnings = []
+        if evaluation["eligibility"] == "undetermined":
+            warnings.append({"code": "RULE_INPUT_INCOMPLETE", "message": "售后资格暂无法确定，需核查状态或签收日期。"})
+        return ActionOutcome(blocks=[{"type": "text", "text": text}], warnings=warnings)
 
 
 class NotImplementedAction:

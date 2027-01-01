@@ -192,7 +192,11 @@ class RunWorker:
             try:
                 result = await execute_capability(executor, dict(run.input_json), context, self._settings, progress_sink)
                 if buffer is not None:
+                    flush_started = time.monotonic()
                     await buffer.flush()
+                    logger.info("run.delivery.flushed", extra={
+                        "duration_ms": round((time.monotonic() - flush_started) * 1000, 2),
+                    })
                 return result
             finally:
                 reset_delivery(token)
@@ -214,12 +218,17 @@ class RunWorker:
                 await self._repository.cancel_claimed_run(run.id, self._worker_id, run.attempt)
                 logger.info("run.cancelled")
                 return
+            commit_started = time.monotonic()
             if result.get("status") == "awaiting_input":
                 waiting = await self._await_input(run, result)
-                logger.info("run.waiting_input" if waiting else "run.cancelled")
+                logger.info("run.waiting_input" if waiting else "run.cancelled", extra={
+                    "persistence_ms": round((time.monotonic() - commit_started) * 1000, 2),
+                })
                 return
             outcome = await self._repository.complete_run(run.id, self._worker_id, run.attempt, result)
-            logger.info("run.cancelled" if outcome == "cancelled" else "run.completed")
+            logger.info("run.cancelled" if outcome == "cancelled" else "run.completed", extra={
+                "persistence_ms": round((time.monotonic() - commit_started) * 1000, 2),
+            })
             if outcome != "cancelled" and getattr(self._settings, "suggestions_enabled", True):
                 self._schedule_suggestions(run.id)
         except asyncio.CancelledError:

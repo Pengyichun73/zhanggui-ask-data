@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { prefersReducedMotion } from '../../../services/motion'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { pageMarks } from '../../../services/evidence'
+import EvidenceCanvas from '../../../components/workspace/EvidenceCanvas.vue'
+import EvidenceControls from '../../../components/workspace/EvidenceControls.vue'
 import MotionModal from '../../../components/ui/MotionModal.vue'
 import type { CatalogEvidencePreviewResponse, CatalogSpecification } from '../types'
 import { fetchEvidencePreview } from '../../../services/catalog'
@@ -24,6 +27,8 @@ const currentPage = ref<number>(1)
 const viewMode = ref<'layout' | 'ocr'>('layout')
 const showHighlight = ref(true)
 const zoom = ref<number>(100)
+const hit = ref(0)
+let pinnedRevision: string | null = null
 const imageFailed = ref(false)
 const canvasWrap = ref<HTMLElement>()
 const lightboxRoot = ref<HTMLElement>()
@@ -46,6 +51,7 @@ function openLightbox(src: string, caption: string, isMainPage = false) {
 }
 function closeLightbox() {
   lightbox.value.open = false
+  lightbox.value.src = ''
   void nextTick(() => {
     if (lightboxOpener?.isConnected && lightboxOpener.getClientRects().length) lightboxOpener.focus({ preventScroll: true })
     lightboxOpener = undefined
@@ -81,9 +87,8 @@ function handleLightboxKeydown(event: KeyboardEvent) {
   }
 }
 
-const activeHighlights = computed(() =>
-  (data.value?.highlights ?? []).filter(item => item.page === currentPage.value),
-)
+const activeHighlights = computed(() => data.value?.anchor_mode === 'bbox'
+  ? pageMarks(data.value.highlights, currentPage.value) : [])
 
 const isVisualAvailable = computed(() =>
   Boolean(data.value?.original_available && data.value?.render?.signed_url && !imageFailed.value),
@@ -124,6 +129,7 @@ import { onAccessInvalidated } from '../../../services/access-context'
 const failure = ref('')
 function clearEvidence() {
   abortController?.abort()
+  closeLightbox()
   data.value = null
   failure.value = ''
   if (props.open) emit('close')
@@ -133,6 +139,8 @@ window.addEventListener('zhanggui:knowledge-changed', clearEvidence)
 document.addEventListener('visibilitychange', clearEvidence)
 async function loadPreview(spec: CatalogSpecification, page?: number) {
   abortController?.abort()
+  if (lightbox.value.open) closeLightbox()
+  hit.value = 0
   const active = new AbortController()
   abortController = active
   failure.value = ''
@@ -142,11 +150,11 @@ async function loadPreview(spec: CatalogSpecification, page?: number) {
   try {
     const result = await fetchEvidencePreview(props.skuId, spec, props.allSpecs, page, active.signal)
     if (active.signal.aborted) return
+    if (pinnedRevision && result.document.revision_id !== pinnedRevision) throw new Error('资料修订已变化，请重新核对商品规格。')
+    pinnedRevision = result.document.revision_id
     data.value = result
     currentPage.value = result.document.current_page ?? spec.page_start ?? 1
     viewMode.value = result.original_available && result.render ? 'layout' : 'ocr'
-    await nextTick()
-    scrollHighlightIntoView()
   } catch (error) {
     if (!active.signal.aborted && active === abortController) {
       failure.value = error instanceof Error ? error.message : '资料暂不可用。'
@@ -157,9 +165,11 @@ async function loadPreview(spec: CatalogSpecification, page?: number) {
   }
 }
 
-function scrollHighlightIntoView() {
-  const firstBox = canvasWrap.value?.querySelector<HTMLElement>('.evidence-bbox')
-  firstBox?.scrollIntoView({ block: 'center', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+function scrollHighlightIntoView(index: number) {
+  hit.value = index
+  const target = lightbox.value.open ? lightboxRoot.value : canvasWrap.value
+  const box = target?.querySelector<HTMLElement>('[data-hit="' + index + '"]')
+  box?.scrollIntoView({ block: 'center', inline: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
 }
 
 function changePage(delta: number) {
@@ -172,6 +182,8 @@ function changePage(delta: number) {
 watch(
   () => [props.open, props.spec?.id, props.skuId, props.spec?.evidence_link_id] as const,
   ([isOpen, specId]) => {
+    pinnedRevision = null
+    if (lightbox.value.open) closeLightbox()
     if (isOpen && props.spec && specId) {
       zoom.value = 100
       showHighlight.value = true
@@ -261,31 +273,15 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
+              <EvidenceControls v-if="activeHighlights.length" :marks="activeHighlights" :hit="hit" @select="scrollHighlightIntoView" />
               <div class="evidence-paper-desk">
                 <div class="evidence-canvas-frame" :style="{ width: `${zoom}%` }">
-                  <img
-                    :src="data.render.signed_url"
-                    :alt="`${data.document.title} 第 ${currentPage} 页`"
-                    class="evidence-page-image is-zoomable"
-                    title="点击全屏高清放大查看"
-                    @click="openLightbox(data.render.signed_url, `${data.document.title} · 第 ${currentPage} 页`, true)"
-                    @error="imageFailed = true"
-                  />
-                  <template v-if="showHighlight">
-                    <div
-                      v-for="box in activeHighlights"
-                      :key="box.anchor_id"
-                      class="evidence-bbox"
-                      :style="{
-                        left: `${box.bbox[0] * 100}%`,
-                        top: `${box.bbox[1] * 100}%`,
-                        width: `${(box.bbox[2] - box.bbox[0]) * 100}%`,
-                        height: `${(box.bbox[3] - box.bbox[1]) * 100}%`,
-                      }"
-                    >
-                      <span class="evidence-bbox-tag">{{ box.label }}</span>
-                    </div>
-                  </template>
+                  <button type="button" class="page-opener" aria-label="放大原件"
+                    @click="openLightbox(data.render.signed_url, `${data.document.title} · 第 ${currentPage} 页`, true)">
+                    <EvidenceCanvas :src="data.render.signed_url" :alt="`${data.document.title} 第 ${currentPage} 页`"
+                      :page="currentPage" :marks="activeHighlights" :active="hit" :hidden-marks="!showHighlight"
+                      @loaded="scrollHighlightIntoView(hit)" @failed="imageFailed = true" />
+                  </button>
                 </div>
               </div>
             </template>
@@ -446,30 +442,16 @@ onBeforeUnmount(() => {
               <button type="button" :class="{ active: lightbox.zoom === 100 }" @click="lightbox.zoom = 100">100%</button>
               <button type="button" :class="{ active: lightbox.zoom === 150 }" @click="lightbox.zoom = 150">150%</button>
               <button type="button" :class="{ active: lightbox.zoom === 200 }" @click="lightbox.zoom = 200">200%</button>
-              <button type="button" @click="lightbox.zoom = Math.max(75, lightbox.zoom - 25)">−</button>
-              <span class="lightbox-zoom-val">{{ lightbox.zoom }}%</span>
-              <button type="button" @click="lightbox.zoom = Math.min(300, lightbox.zoom + 25)">+</button>
+              <EvidenceControls :zoom="lightbox.zoom" @zoom="lightbox.zoom = $event" />
               <button ref="lightboxCloseButton" type="button" class="lightbox-close" aria-label="退出放大" @click="closeLightbox">✕ 关闭</button>
             </div>
           </div>
+          <EvidenceControls v-if="lightbox.isMainPage && activeHighlights.length" :marks="activeHighlights" :hit="hit" @select="scrollHighlightIntoView" />
           <div class="lightbox-stage" @click.self="closeLightbox">
             <div class="lightbox-frame" :style="{ width: `${lightbox.zoom}%` }">
-              <img :src="lightbox.src" :alt="lightbox.caption" />
-              <template v-if="lightbox.isMainPage && showHighlight">
-                <div
-                  v-for="box in activeHighlights"
-                  :key="`lb-${box.anchor_id}`"
-                  class="evidence-bbox"
-                  :style="{
-                    left: `${box.bbox[0] * 100}%`,
-                    top: `${box.bbox[1] * 100}%`,
-                    width: `${(box.bbox[2] - box.bbox[0]) * 100}%`,
-                    height: `${(box.bbox[3] - box.bbox[1]) * 100}%`,
-                  }"
-                >
-                  <span class="evidence-bbox-tag">{{ box.label }}</span>
-                </div>
-              </template>
+              <EvidenceCanvas :src="lightbox.src" :alt="lightbox.caption" :page="currentPage"
+                :marks="lightbox.isMainPage ? activeHighlights : undefined" :active="hit" :hidden-marks="!showHighlight"
+                @loaded="lightbox.isMainPage && scrollHighlightIntoView(hit)" @failed="closeLightbox" />
             </div>
           </div>
         </div>
@@ -661,31 +643,7 @@ onBeforeUnmount(() => {
     0 4px 12px -4px color-mix(in srgb, var(--color-shadow) 8%, transparent);
   transition: width 0.16s ease;
 }
-.evidence-page-image { display: block; width: 100%; height: auto; border-radius: 10px; }
-.evidence-page-image.is-zoomable { cursor: zoom-in; }
-
-.evidence-bbox {
-  position: absolute;
-  border: 2px solid var(--color-warning);
-  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
-  border-radius: 5px;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-warning) 16%, transparent);
-  pointer-events: none;
-  animation: evidence-pulse 2s ease-out 2;
-}
-.evidence-bbox-tag {
-  position: absolute;
-  top: -25px;
-  left: -2px;
-  white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: var(--color-warning);
-  color: var(--color-warning-bg);
-  font-size: 11px;
-  font-weight: 700;
-  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--color-warning) 55%, transparent);
-}
+.page-opener { display: block; width: 100%; border: 0; padding: 0; background: transparent; cursor: zoom-in; }
 
 .evidence-excerpt-card {
   width: min(680px, 100%);
@@ -854,7 +812,7 @@ onBeforeUnmount(() => {
 .lightbox-controls .lightbox-close { background: var(--color-danger-bg); color: var(--color-danger); border-color: var(--color-danger-border); }
 .lightbox-stage { flex: 1; overflow: auto; padding: 24px; display: flex; justify-content: safe center; align-items: flex-start; }
 .lightbox-frame { position: relative; max-width: none; background: var(--color-surface); border-radius: 8px; box-shadow: 0 18px 48px color-mix(in srgb, var(--color-shadow) 45%, transparent); flex-shrink: 0; }
-.lightbox-frame img { display: block; width: 100%; height: auto; border-radius: 8px; }
+
 .mono { font-family: var(--font-mono); }
 
 @keyframes ev-spin { to { transform: rotate(360deg); } }
@@ -863,7 +821,7 @@ onBeforeUnmount(() => {
   50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--color-warning) 28%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ev-spinner, .evidence-bbox { animation: none; }
+  .ev-spinner { animation: none; }
 }
 @media (max-width: 860px) {
   .evidence-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }

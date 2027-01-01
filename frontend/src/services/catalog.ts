@@ -174,12 +174,21 @@ export async function fetchEvidencePreview(
     if (preview.sku_id !== skuId || preview.attribute_id !== spec.id
       || (spec.source_document_sha256 && spec.source_document_sha256 !== preview.document.document_id)
       || (spec.revision_short && !preview.document.revision_id?.startsWith(spec.revision_short))) return invalid()
+    const doc = preview.document
+    function matchesCanvas(url: string, figure: boolean) {
+      if (!doc.document_id || !doc.revision_id || !doc.current_page || doc.current_page !== (page ?? spec.page_start ?? 1)) return false
+      const path = `/api/v1/catalog/evidence-pages/${doc.document_id}/${doc.current_page}/content?`
+      if (!url.startsWith(path)) return false
+      const params = new URLSearchParams(url.slice(path.length))
+      return params.get('rev') === doc.revision_id && params.get('sku') === skuId && params.get('attr') === spec.id
+        && !!params.get('figure') === figure && (!spec.evidence_link_id || params.get('link') === spec.evidence_link_id)
+    }
     for (const image of preview.figures ?? []) {
-      if (!/^\/api\/v1\/catalog\/evidence-pages\/[a-f0-9]{64}\/\d+\/content\?/.test(image.signed_url)) return invalid()
+      if (image.page !== doc.current_page || !matchesCanvas(image.signed_url, true)) return invalid()
       image.signed_url = resolveBaseUrl() + image.signed_url
     }
     if (preview.render) {
-      if (!/^\/api\/v1\/catalog\/evidence-pages\/[a-f0-9]{64}\/\d+\/content\?/.test(preview.render.signed_url)) return invalid()
+      if (!matchesCanvas(preview.render.signed_url, false)) return invalid()
       preview.render.signed_url = resolveBaseUrl() + preview.render.signed_url
     }
     return preview

@@ -230,7 +230,7 @@ class CustomerFlowExecutor:
                 if order_id:
                     initial_slots["order_id"] = order_id
                 result = await graph.ainvoke(
-                    {"slots": initial_slots, "blocks": []},
+                    {"slots": initial_slots, "blocks": [], "warnings": []},
                     config=config,
                 )
 
@@ -272,6 +272,7 @@ class CustomerFlowExecutor:
 
             return {
                 "blocks": list(result.get("blocks") or []),
+                **({"warnings": result["warnings"]} if result.get("warnings") else {}),
                 "service": {
                     "flow_id": flow_id,
                     "step_id": result.get("step_id"),

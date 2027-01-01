@@ -21,6 +21,7 @@ from zhanggui.service.repository import CustomerRepository
 class FlowState(TypedDict, total=False):
     slots: dict[str, Any]
     blocks: list[dict[str, Any]]
+    warnings: list[dict[str, str]]
     step_id: str
     completed: bool
     error: str | None
@@ -85,6 +86,7 @@ def _apply_outcome(context: CompileContext, state: FlowState, outcome: ActionOut
     return {
         "slots": _typed_slots(context, {**state.get("slots", {}), **outcome.slots}),
         "blocks": [*state.get("blocks", []), *outcome.blocks],
+        "warnings": [*state.get("warnings", []), *outcome.warnings],
     }
 
 

@@ -4,6 +4,7 @@ import type { Citation } from '../types'
 import type { DecisionSummary, EvidenceAssessment, EvidenceCoverageRow } from '../services/decision-summary'
 
 const props = defineProps<{
+  outputView?: 'structured' | 'compact' | 'deep'
   summary?: DecisionSummary
   evidenceAssessment?: EvidenceAssessment
   evidenceAssessments?: Record<string, EvidenceAssessment>
@@ -25,7 +26,7 @@ const processingPaths: Record<DecisionSummary['processing_path'], string> = {
 const assessmentStatuses: Record<string, string> = {
   supported: '证据充分',
   partially_supported: '部分支持',
-  partial_with_gap: '部分覆盖放行',
+  partial_with_gap: '资料仅覆盖部分事实',
   insufficient: '证据不足',
   withheld: '已拦截',
   conflict: '存在冲突',
@@ -36,6 +37,16 @@ const nliLabels: Record<'entailment' | 'contradiction' | 'neutral', { label: str
   neutral: { label: '中立', tone: 'warning' },
 }
 const stripExpanded = ref(false)
+const deep = computed(() => props.outputView === 'deep')
+const attention = computed(() => [...new Set([
+  ...(props.summary?.outcomes ?? []).filter(item => item.status !== 'succeeded' || props.outputView === 'structured')
+    .map(item => item.goal + ' · ' + outcomeStates[item.status]),
+  ...(props.summary?.limitations ?? []),
+  ...(props.summary?.fallback.reasons ?? []),
+  ...(props.summary?.answer_kind === 'extractive_fallback' ? ['以下为资料摘录，未形成完整判断。'] : []),
+  ...[props.evidenceAssessment, ...Object.values(props.evidenceAssessments ?? {})].flatMap(item =>
+    item && item.status !== 'supported' ? [assessmentStatuses[item.status] ?? '资料待核对', ...item.conflicts, ...item.missing] : []),
+])])
 const rowStatuses: Record<EvidenceCoverageRow['status'], { label: string; tone: string }> = {
   supported: { label: '已支持', tone: 'success' },
   conflict: { label: '冲突', tone: 'danger' },
@@ -44,12 +55,12 @@ const rowStatuses: Record<EvidenceCoverageRow['status'], { label: string; tone: 
 
 const assessmentGroups = computed(() => {
   const groups: { key: string; label?: string; assessment: EvidenceAssessment }[] = []
-  if (props.evidenceAssessment && props.evidenceAssessment.coverage_matrix.length) {
+  if (props.evidenceAssessment && (props.evidenceAssessment.coverage_matrix.length || props.evidenceAssessment.nli_verification)) {
     groups.push({ key: 'primary', label: props.evidenceAssessment.model_code, assessment: props.evidenceAssessment })
   }
   if (props.evidenceAssessments) {
     for (const [key, assessment] of Object.entries(props.evidenceAssessments)) {
-      if (!assessment.coverage_matrix.length) continue
+      if (!assessment.coverage_matrix.length && !assessment.nli_verification) continue
       groups.push({ key, label: assessment.model_code ?? key, assessment })
     }
   }
@@ -73,6 +84,16 @@ const stripStats = computed(() => {
     ?? assessmentGroups.value.find(g => g.assessment.nli_verification)?.assessment.nli_verification
   return { supported, missing, conflict, total: supported + missing + conflict, hasPartialGap, nli }
 })
+
+function nliLabel(assessment: EvidenceAssessment) {
+  const report = assessment.nli_verification
+  if (!report) return '未记录 NLI 复核结果'
+  if (report.status === 'not_executed') return 'NLI 未执行'
+  const scope = report.binding_scope === 'explicit' ? '按正文引用核对'
+    : report.binding_scope === 'candidate_pool' ? '含候选资料比对，未逐句绑定引用'
+      : report.binding_scope === 'not_applicable' ? '无可核对句子' : '未记录引用绑定范围'
+  return [report.engine, scope, report.status === 'conflict' ? '存在冲突，未发布生成结论' : '矛盾 ' + report.contradiction_count + ' 句'].join(' · ')
+}
 
 function formatPct(value: number | null): string {
   return value === null ? '未返回' : `${Math.round(value * 100)}%`
@@ -105,15 +126,18 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 
 <template>
   <div v-if="summary || assessmentGroups.length" class="decision-wrap">
-    <section v-if="assessmentGroups.length" class="evidence-verify-strip" :class="{ 'has-conflict': stripStats.conflict > 0 }" aria-label="证据核验条">
+    <ul v-if="attention.length" class="answer-limits">
+      <li v-for="line in attention" :key="line">{{ line }}</li>
+    </ul>
+    <section v-if="assessmentGroups.length && !deep && outputView !== 'compact'" class="evidence-verify-strip" :class="{ 'has-conflict': stripStats.conflict > 0 }" aria-label="证据核验条">
       <button type="button" class="verify-strip-bar" :aria-expanded="stripExpanded" @click="stripExpanded = !stripExpanded">
         <span class="verify-strip-left">
           <span class="verify-strip-title">证据核验</span>
           <span v-if="stripStats.supported > 0" class="verify-pill tone-success">✓ 已覆盖 {{ stripStats.supported }} 项</span>
           <span v-if="stripStats.missing > 0" class="verify-pill tone-warning">⚠ 缺失 {{ stripStats.missing }} 项</span>
           <span v-if="stripStats.conflict > 0" class="verify-pill tone-danger">✕ 冲突 {{ stripStats.conflict }} 项</span>
-          <span v-if="stripStats.hasPartialGap" class="verify-pill tone-info">部分覆盖放行</span>
-          <span v-if="stripStats.nli && stripStats.nli.total_sentences > 0" :class="['verify-pill', stripStats.nli.contradiction_count > 0 ? 'tone-danger' : 'tone-info']">
+          <span v-if="stripStats.hasPartialGap" class="verify-pill tone-info">部分覆盖</span>
+          <span v-if="stripStats.nli?.binding_scope === 'explicit' && stripStats.nli.total_sentences > 0" :class="['verify-pill', stripStats.nli.contradiction_count > 0 ? 'tone-danger' : 'tone-info']">
             NLI 蕴含 {{ stripStats.nli.entailment_count }}/{{ stripStats.nli.total_sentences }}<template v-if="stripStats.nli.contradiction_count > 0"> · 矛盾 {{ stripStats.nli.contradiction_count }}</template>
           </span>
         </span>
@@ -143,7 +167,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
         </div>
         <div v-if="stripStats.nli && stripStats.nli.verdicts.length" class="verify-nli-box">
           <div class="verify-nli-head">
-            <strong>中文 NLI 逐句蕴含复核</strong>
+            <strong>NLI 参考结果</strong>
             <span class="muted small">{{ stripStats.nli.engine }} · 蕴含 {{ stripStats.nli.entailment_count }} · 中立 {{ stripStats.nli.neutral_count }} · 矛盾 {{ stripStats.nli.contradiction_count }}</span>
           </div>
           <ul class="verify-fact-list">
@@ -157,11 +181,11 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
       </div>
     </section>
 
-  <details class="trace-card">
+  <details class="trace-card" :open="deep">
     <summary class="trace-summary">
       <span class="trace-summary-left">
         <span v-if="summary" :class="['status-dot', summary.state === 'returned' ? 'completed' : 'waiting_input']" aria-hidden="true"></span>
-        <span>{{ summary ? '思考路径与检索来源' : '证据覆盖矩阵' }}</span>
+        <span>{{ summary ? '处理过程与依据' : '证据覆盖矩阵' }}</span>
       </span>
       <span v-if="summary" class="trace-pills">
         <span class="badge info">{{ routes[summary.route] }}</span>
@@ -189,11 +213,11 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
       </dl>
 
       <ul v-if="summary.rules.length"><li v-for="rule in summary.rules" :key="rule">{{ rule }}</li></ul>
-      <ul v-if="summary.sources.length" aria-label="实际引用的资料与物理页码">
+      <ul v-if="summary.sources.length" aria-label="答复关联的资料与物理页码">
         <li v-for="(source, index) in summary.sources" :key="index">{{ source.title }}<template v-if="source.page_start !== null"> · PDF 物理页 {{ source.page_start }}<template v-if="source.page_end !== source.page_start">–{{ source.page_end }}</template></template><template v-else> · 页码未记录</template></li>
       </ul>
       <p v-else class="muted small">未记录手册引用；订单事实或目录规格仍以本次结果中的来源为准。</p>
-      <p v-if="summary.evidence_count > summary.sources.length" class="muted small">共 {{ summary.evidence_count }} 组引用范围，此处展示前 {{ summary.sources.length }} 组。</p>
+      <p v-if="summary.evidence_count > summary.sources.length" class="muted small">共 {{ summary.evidence_count }} 组资料范围，此处展示前 {{ summary.sources.length }} 组。</p>
       <ul v-if="summary.fallback.reasons.length" aria-label="兜底原因"><li v-for="reason in summary.fallback.reasons" :key="reason">{{ reason }}</li></ul>
       <ul v-if="summary.limitations.length" aria-label="待核对事项"><li v-for="item in summary.limitations" :key="item">{{ item }}</li></ul>
 
@@ -263,14 +287,18 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
         </div>
       </section>
 
+      <p v-for="group in assessmentGroups" :key="'nli-' + group.key" class="muted small">
+        {{ group.label }} {{ nliLabel(group.assessment) }}
+      </p>
       <template v-if="summary?.metrics">
         <dl class="decision-metrics">
           <div><dt>能力执行耗时</dt><dd>{{ duration(summary.metrics.execution_ms) }}</dd></div>
           <div><dt>知识模型首段</dt><dd>{{ summary.metrics.knowledge_ttft_ms === null ? '未取得观测值' : duration(summary.metrics.knowledge_ttft_ms) }}</dd></div>
           <div><dt>模型调用次数</dt><dd>{{ summary.metrics.model_calls }}</dd></div>
-          <div><dt>已上报 Token</dt><dd>{{ summary.metrics.total_tokens === null ? '未上报' : summary.metrics.total_tokens }}<template v-if="!summary.metrics.usage_complete">（用量不完整）</template></dd></div>
+          <div><dt>已上报 Token（{{ summary.metrics.usage_reported_calls }}/{{ summary.metrics.model_calls }} 次调用）</dt><dd>{{ summary.metrics.total_tokens === null ? '未上报' : summary.metrics.total_tokens }}<template v-if="!summary.metrics.usage_complete">（用量不完整）</template></dd></div>
         </dl>
       </template>
+      <p v-else class="muted small">执行耗时与模型用量未记录。</p>
       <p v-if="summary" class="muted small">本摘要说明本次处理路径与来源，供结果核对参考。</p>
     </div>
   </details>
@@ -278,6 +306,8 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
 </template>
 
 <style scoped>
+.answer-limits { margin: 0; padding: 4px 0 4px 1.2em; font-size: 13px; color: var(--color-text); line-height: 1.65; overflow-wrap: anywhere; }
+
 .decision-wrap {
   display: grid;
   gap: 8px;

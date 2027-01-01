@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import type { FigureAsset, FigureGalleryBlock } from '../../types'
-import { documentHref } from '../../services/citations'
+import type { Citation, FigureAsset, FigureGalleryBlock } from '../../types'
+import { citationKey, citationPages, documentHref } from '../../services/citations'
 import { navigate } from '../../platform'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
-import { figureExpired, readFigureSignature, type FigureLoadStatus } from '../../services/figures'
+import { figureExpired, figureSources, readFigureSignature, type FigureLoadStatus } from '../../services/figures'
 import FigureLightboxModal from './FigureLightboxModal.vue'
 
-const props = defineProps<{ block: FigureGalleryBlock; numberOffset?: number; originRunId?: string | null }>()
+const props = defineProps<{ block: FigureGalleryBlock; citations?: Citation[]; numberOffset?: number; originRunId?: string | null }>()
 interface FigureState {
   key: string; figure: FigureAsset; sourceUrl: string; sourceExpiry?: string
   status: FigureLoadStatus; hasRetried: boolean; version: number
@@ -83,11 +83,10 @@ async function resign(item: FigureState) {
 }
 function imageError(item: FigureState, version: number) {
   if (item.version !== version || item.status === 'resigning' || item.status === 'failed') return
-  if (!item.hasRetried && !item.sourceUrl.startsWith('/media/')) void resign(item)
+  if (!item.hasRetried && figureExpired(item.figure) && !item.sourceUrl.startsWith('/media/')) void resign(item)
   else {
     item.status = 'failed'
     item.figure.url = ''
-    if (selectedKey.value === item.key) close()
   }
 }
 function imageReady(item: FigureState, version: number) {
@@ -98,16 +97,30 @@ function open(item: FigureState) {
   selectedKey.value = item.key
   if (figureExpired(item.figure) && !item.hasRetried) void resign(item)
 }
-function locationFor(figure: FigureAsset) {
-  if (!figure.revisionId || !props.originRunId) return ''
+function locations(figure: FigureAsset) {
+  if (!figure.revisionId || !props.originRunId || !/^[a-z0-9_-]{1,128}$/i.test(props.originRunId)) return []
   const path = documentHref(figure.documentId, figure.revisionId, figure.page)
-  return path && path + '&run_id=' + encodeURIComponent(props.originRunId)
+  if (!path) return []
+  const candidates = figureSources(figure, props.citations ?? [])
+  const ref = figure.citation
+  const bound = ref && candidates.find(item => citationKey(item) === citationKey(ref))
+  return (bound ? [bound] : candidates).map(item => ({
+    path: path + '&run_id=' + encodeURIComponent(props.originRunId!) + '&citation_id=' + encodeURIComponent(item.id),
+    label: [item.sourceNumber ? '[' + item.sourceNumber + ']' : '', citationPages(item), item.section, item.text.slice(0, 90)].filter(Boolean).join(' · '),
+  }))
 }
-function locate(figure: FigureAsset) {
-  const path = locationFor(figure)
-  if (!path) return
-  selectedKey.value = undefined
-  navigate(path)
+function locate(figure: FigureAsset, index?: number) {
+  const choices = locations(figure)
+  if (index === undefined && choices.length !== 1) {
+    const state = figures.value.find(item => item.figure === figure)
+    if (state) open(state)
+    return
+  }
+  const target = choices[index ?? 0]
+  if (target) {
+    close()
+    navigate(target.path)
+  }
 }
 function close() { selectedKey.value = undefined }
 window.addEventListener('hashchange', close)
@@ -132,13 +145,13 @@ onBeforeUnmount(() => {
             <img v-if="item.figure.url && item.status !== 'resigning'" :key="item.version" :data-version="item.version" :src="item.figure.url" :alt="item.figure.caption" referrerpolicy="no-referrer" :class="{ pending: item.status === 'loading' }" @load="imageReady(item, imageVersion($event))" @error="imageError(item, imageVersion($event))" />
             <span v-if="item.status !== 'ready'" class="figure-loading" role="status">{{ item.status === 'resigning' ? '正在续签图示…' : '正在加载图示…' }}</span>
           </button>
-          <div v-else class="figure-fallback" role="status"><span>图示暂不可读取</span><button v-if="item.sourceUrl" type="button" @click="resign(item)">重新读取</button><button v-if="locationFor(item.figure)" type="button" @click="locate(item.figure)">定位原手册</button></div>
+          <div v-else class="figure-fallback" role="status"><span>图示暂不可读取</span><button v-if="item.sourceUrl" type="button" @click="resign(item)">重新读取</button><button v-if="locations(item.figure).length" type="button" @click="locate(item.figure)">定位原手册</button></div>
           <span class="figure-badge">图 {{ (numberOffset ?? 0) + figures.indexOf(item) + 1 }} · P.{{ item.figure.page }}</span>
         </div>
-        <div class="figure-info"><strong :title="item.figure.caption">{{ item.figure.caption }}</strong><div class="figure-actions"><button type="button" :disabled="!item.figure.url" @click="open(item)">查看原图</button><button v-if="locationFor(item.figure)" type="button" @click="locate(item.figure)">定位手册</button></div></div>
+        <div class="figure-info"><strong :title="item.figure.caption">{{ item.figure.caption }}</strong><div class="figure-actions"><button type="button" :disabled="!item.figure.url" @click="open(item)">查看原图</button><button v-if="locations(item.figure).length" type="button" @click="locate(item.figure)">定位手册</button></div></div>
       </article>
     </div>
-    <FigureLightboxModal :open="!!selected" :figure="selected?.figure ?? null" :status="selected?.status ?? 'ready'" :version="selected?.version ?? 0" @close="close" @locate="selected && locate(selected.figure)" @retry="selected && resign(selected)" @loaded="selected && imageReady(selected, $event)" @failed="selected && imageError(selected, $event)" />
+    <FigureLightboxModal :key="selectedKey" :locations="selected ? locations(selected.figure) : []" :open="!!selected" :figure="selected?.figure ?? null" :status="selected?.status ?? 'ready'" :version="selected?.version ?? 0" @close="close" @locate="selected && locate(selected.figure, $event)" @retry="selected && resign(selected)" @loaded="selected && imageReady(selected, $event)" @failed="selected && imageError(selected, $event)" />
   </section>
 </template>
 

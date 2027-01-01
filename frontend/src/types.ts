@@ -25,6 +25,7 @@ export interface FigureAsset {
   mediaStatus?: 'loading' | 'ready' | 'fallback'
   figureId: string; documentId: string; page: number; caption: string; url: string
   expiresAt?: string; documentName?: string; revisionId?: string
+  citation?: Pick<Citation, 'id' | 'documentId' | 'revisionId' | 'pageStart' | 'pageEnd'>
 }
 export interface FigureGalleryBlock { type: 'figure_gallery'; figures: FigureAsset[]; status?: 'loading' | 'ready' | 'fallback' | 'empty'; sourcePage?: {documentId: string; page: number} }
 export type ResultBlock = Block
