@@ -19,15 +19,22 @@ const props = withDefaults(
 )
 
 const display = ref<number>(props.value)
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
 let raf = 0
+function finishAnimation() {
+  if (raf) cancelAnimationFrame(raf)
+  raf = 0
+  display.value = props.value
+}
+motionPreference.addEventListener('change', finishAnimation)
 
 function animateTo(target: number) {
   if (raf) cancelAnimationFrame(raf)
-  if (!Number.isFinite(target) || prefersReducedMotion() || props.duration <= 0) {
-    display.value = target
+  if (!Number.isFinite(target) || !Number.isFinite(display.value) || prefersReducedMotion() || props.duration <= 0) {
+    finishAnimation()
     return
   }
-  const start = Number.isFinite(display.value) ? display.value : 0
+  const start = display.value
   if (Math.abs(target - start) < 0.0001) {
     display.value = target
     return
@@ -55,12 +62,13 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  motionPreference.removeEventListener('change', finishAnimation)
   if (raf) cancelAnimationFrame(raf)
 })
 
-function formatted(): string {
-  if (!Number.isFinite(display.value)) return '0'
-  return display.value.toLocaleString('zh-CN', {
+function formatted(value: number): string {
+  if (!Number.isFinite(value)) return '—'
+  return value.toLocaleString('zh-CN', {
     minimumFractionDigits: props.decimals,
     maximumFractionDigits: props.decimals,
   })
@@ -68,5 +76,8 @@ function formatted(): string {
 </script>
 
 <template>
-  <span class="tabular">{{ prefix }}{{ formatted() }}{{ suffix }}</span>
+  <span class="tabular">
+    <span aria-hidden="true">{{ prefix }}{{ formatted(display) }}{{ suffix }}</span>
+    <span class="sr-only">{{ prefix }}{{ formatted(value) }}{{ suffix }}</span>
+  </span>
 </template>

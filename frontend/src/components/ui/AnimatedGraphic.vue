@@ -334,6 +334,7 @@ const pxSize = computed(() => (typeof props.size === 'number' ? `${props.size}px
   stroke-linecap: round;
   stroke-dasharray: 200, 400;
   animation: ag-dash-move 4.5s linear infinite;
+  animation-play-state: paused;
 }
 .ag-glow-blur {
   fill: none;
@@ -341,6 +342,14 @@ const pxSize = computed(() => (typeof props.size === 'number' ? `${props.size}px
   stroke-linecap: round;
   stroke-dasharray: 250, 350;
   animation: ag-dash-move 4.5s linear infinite, ag-breathe-glow 2.5s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+:global(.feature-card:hover) .ag-glow-rect,
+:global(.feature-card:focus-within) .ag-glow-rect,
+:global(.feature-card:hover) .ag-glow-blur,
+:global(.feature-card:focus-within) .ag-glow-blur {
+  animation-play-state: running;
 }
 
 /* 6. Ranking Bars */

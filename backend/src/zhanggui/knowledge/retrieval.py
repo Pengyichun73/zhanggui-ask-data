@@ -232,19 +232,21 @@ def chunk_key(chunk: KnowledgeChunk) -> tuple[str, ...]:
 
 
 def prefer_goal_evidence(selected, lexical, anchor_query: str | None, limit: int):
-    """Keep up to two lexical hits that contain every added technical term."""
+    """只提升已入选且命中全部技术词的正文，保留精排分数、摘录和同分顺序。"""
+    if limit <= 0:
+        return []
     tokens = [token.lower() for token in technical_query_terms(anchor_query or "").split() if len(token) > 2]
-    if not tokens or limit <= 0:
-        return selected[:limit] if limit > 0 else []
+    if not tokens:
+        return selected[:limit]
+    lexical_keys = {chunk_key(chunk) for chunk in lexical}
     matches = []
-    for chunk in lexical:
+    for chunk in selected:
         content = (chunk.content or "").lower()
-        if all(token in content for token in tokens):
+        if (chunk_key(chunk) in lexical_keys and not is_toc_or_index_chunk(content)
+                and all(token in content for token in tokens)):
             matches.append(chunk)
             if len(matches) == 2:
                 break
-    if not matches:
-        return selected[:limit]
     chosen = {chunk_key(chunk) for chunk in matches}
     return (matches + [chunk for chunk in selected if chunk_key(chunk) not in chosen])[:limit]
 

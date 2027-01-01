@@ -29,7 +29,7 @@ async function confirmDocument(sku: string, version: number, link: string, revis
   }
 }
 
-const read = useCatalogRead(signal => managementApi.getCatalogGovernance(offset.value, signal), () => String(offset.value))
+const read = useCatalogRead(signal => managementApi.getCatalogGovernance(offset.value, signal), () => String(offset.value), { cache: 'no-store' })
 
 const summary = computed(() =>
   (read.data.value?.items ?? []).reduce(
@@ -110,7 +110,7 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
               原关联 <code class="mono">{{ doc.revision_id?.slice(0, 12) ?? '未登记' }}</code> → 当前发布 <code class="mono">{{ doc.current.slice(0, 12) }}</code>
             </p>
             <div class="todo-doc-actions">
-              <a class="gov-link" :href="doc.document_id ? `#/knowledge/documents/${encodeURIComponent(doc.document_id)}` : '#/knowledge'">查看资料</a>
+              <a class="gov-link" :href="doc.document_id && doc.revision_id ? `#/knowledge/documents/${encodeURIComponent(doc.document_id)}?revision_id=${encodeURIComponent(doc.revision_id)}` : '#/knowledge/library'">查看资料</a>
               <button
                 v-if="doc.current"
                 type="button"
@@ -147,11 +147,13 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
 
 <style scoped>
 .gov-card {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   padding: 22px 24px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 14px;
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 18px;
 }
@@ -348,10 +350,12 @@ const rows = computed(() => [...(read.data.value?.items ?? [])].sort((left, righ
   display: inline-block;
 }
 
-@media (max-width: 1020px) {
+@container maintenance (max-width: 1020px) {
   .todo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 720px) {
-  .todo-grid { grid-template-columns: 1fr; }
+@container maintenance (max-width: 720px) {
+  .gov-card { padding: 12px; }
+  .todo-grid { grid-template-columns: minmax(0, 1fr); }
+  .gov-btn { height: auto; min-height: 44px; white-space: normal; }
 }
 </style>

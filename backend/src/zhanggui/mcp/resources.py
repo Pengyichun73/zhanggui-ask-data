@@ -65,7 +65,7 @@ class ResourceService:
                 payload = await read_catalog(session, "categories", None)
         elif resource.uri == "zhanggui://knowledge/documents":
             repo = IngestionRepository(self.sessions)
-            listing = await repo.list_documents(limit=50, offset=0, status="published")
+            listing = await repo.list_documents(limit=50, offset=0, status="published", reader=principal.owner_id)
             items = listing.get("items", []) if isinstance(listing, dict) else []
             payload = {
                 "items": [

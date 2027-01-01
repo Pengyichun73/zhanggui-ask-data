@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import CountUpNumber from '../ui/CountUpNumber.vue'
+import { compareMagnitude, magnitude } from '../../services/analytics-order'
 import { currentTheme } from '../../services/theme'
 import type { ChartMode } from '../../services/chart-engine'
 import type { EChartsType } from 'echarts/core'
@@ -20,34 +20,32 @@ const failed = ref(false)
 const column = computed(() => props.dataset.columns.find(col => col.key === props.block.series[0]?.columnKey))
 
 const kpiStats = computed(() => {
-  const key = props.block.series[0]?.columnKey
+  const key = column.value?.key
   if (!key) return null
-  const nums: { label: string; value: number }[] = []
-  for (const row of props.dataset.rows) {
+  const values = props.dataset.rows.flatMap(row => {
     const raw = row[key]
-    if (raw === null || raw === undefined || raw === '') continue
-    const num = Number(raw)
-    if (Number.isFinite(num)) nums.push({ label: row[props.block.xKey] ?? '—', value: num })
+    return raw == null ? [] : [{ raw, value: magnitude(raw), label: row[props.block.xKey] }]
+  })
+  if (!values.length) return null
+  let max = values[0]!
+  let min = values[0]!
+  for (const item of values) {
+    if (compareMagnitude(item.value, max.value) > 0) max = item
+    if (compareMagnitude(item.value, min.value) < 0) min = item
   }
-  if (!nums.length) return null
-  const total = nums.reduce((sum, item) => sum + item.value, 0)
-  let maxItem = nums[0]!
-  let minItem = nums[0]!
-  for (const item of nums) {
-    if (item.value > maxItem.value) maxItem = item
-    if (item.value < minItem.value) minItem = item
-  }
-  const fmt = (n: number) => Number.isInteger(n) ? n.toLocaleString('zh-CN') : n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
-  return {
-    count: nums.length,
-    total: fmt(total),
-    mean: fmt(total / nums.length),
-    max: `${fmt(maxItem.value)}`,
-    maxLabel: maxItem.label,
-    min: `${fmt(minItem.value)}`,
-    minLabel: minItem.label,
-  }
+  return { count: values.length, max, min }
 })
+
+// 均值、去重人数和缺少分组的数据无法直接相加得到全量占比。
+const canShowShares = computed(() => {
+  const stats = kpiStats.value
+  return !!stats && ['GMV', 'ORDER_COUNT', 'ORDER_QUANTITY'].includes(column.value?.metricId ?? '')
+    && !props.dataset.truncated && !props.dataset.scope.limitSql && stats.count === props.dataset.rows.length
+    && stats.min.value.sign >= 0 && stats.max.value.sign > 0
+})
+watch(canShowShares, enabled => {
+  if (!enabled && chartType.value === 'pie') chartType.value = 'bar'
+}, { flush: 'sync' })
 
 function downloadChart() {
   if (!chart || !host.value) return
@@ -55,7 +53,7 @@ function downloadChart() {
   try {
     const link = document.createElement('a')
     link.download = `analytics-${chartType.value}.png`
-    link.href = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: getComputedStyle(host.value).getPropertyValue('--color-surface').trim() || '#ffffff' })
+    link.href = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: getComputedStyle(host.value).getPropertyValue('--color-surface').trim() })
     link.click()
   } catch { exportError.value = '图表导出失败，请重试。' }
 }
@@ -71,6 +69,7 @@ let deadline: ReturnType<typeof setTimeout> | undefined
 function dispose() { chart?.dispose(); chart = undefined }
 async function load() {
   const current = ++generation
+  exportError.value = ''
   clearTimeout(deadline)
   dispose()
   loading.value = true
@@ -130,11 +129,9 @@ const chartModes: { value: ChartMode; label: string }[] = [
 <template>
   <div class="bi-chart">
     <div v-if="kpiStats" class="bi-kpi-ribbon" aria-label="核心统计摘要">
-      <div class="bi-kpi-cell"><span>有效样本</span><strong class="tabular"><CountUpNumber :value="kpiStats.count" /></strong></div>
-      <div class="bi-kpi-cell"><span>合计</span><strong class="tabular">{{ kpiStats.total }}</strong></div>
-      <div class="bi-kpi-cell"><span>均值</span><strong class="tabular">{{ kpiStats.mean }}</strong></div>
-      <div class="bi-kpi-cell"><span>最高 · {{ kpiStats.maxLabel }}</span><strong class="tabular is-max">{{ kpiStats.max }}</strong></div>
-      <div class="bi-kpi-cell"><span>最低 · {{ kpiStats.minLabel }}</span><strong class="tabular">{{ kpiStats.min }}</strong></div>
+      <div class="bi-kpi-cell"><span>有值分组</span><strong class="tabular">{{ kpiStats.count }} / {{ dataset.rows.length }}</strong></div>
+      <div class="bi-kpi-cell"><span>返回范围最高 · {{ kpiStats.max.label }}</span><strong class="tabular is-max">{{ kpiStats.max.raw }}</strong></div>
+      <div class="bi-kpi-cell"><span>返回范围最低 · {{ kpiStats.min.label }}</span><strong class="tabular">{{ kpiStats.min.raw }}</strong></div>
     </div>
     <div class="bi-chart-head">
       <p class="bi-chart-caption">{{ column?.label }} · {{ column?.unit ? `单位：${column.unit}` : '单位未确认' }}<span v-if="column?.precision === 'approximate'"> · 近似值</span></p>
@@ -145,6 +142,8 @@ const chartModes: { value: ChartMode; label: string }[] = [
           type="button"
           class="capsule-item"
           :class="{ 'is-active': chartType === mode.value }"
+          :disabled="mode.value === 'pie' && !canShowShares"
+          :title="mode.value === 'pie' && !canShowShares ? '仅完整、可加且非负的分组支持占比' : undefined"
           :aria-pressed="chartType === mode.value"
           @click="chartType = mode.value"
         >{{ mode.label }}</button>
@@ -158,17 +157,23 @@ const chartModes: { value: ChartMode; label: string }[] = [
         <button type="button" class="capsule-item" :disabled="loading || failed" @click="downloadChart">导出 PNG</button>
       </div>
     </div>
+    <p v-if="!canShowShares" class="muted small">环形占比只适用于完整、可相加、非负且合计大于零的分组。</p>
     <p v-if="exportError" role="alert">{{ exportError }}</p>
     <div class="bi-chart-stage" :aria-busy="loading">
       <div ref="host" class="bi-chart-canvas" role="img" :aria-label="`${column?.label ?? '查询结果'}交互图表，精确原值请查看明细表`" :aria-hidden="loading || failed" />
       <div v-if="loading" class="bi-chart-placeholder" role="status"><span>正在加载图表资源</span><i class="bi-skeleton"></i><i class="bi-skeleton"></i></div>
       <div v-else-if="failed" class="bi-chart-placeholder" role="status"><p>图表加载或绘制失败，明细结果仍可查看。</p><div class="inline-actions wrap"><button class="button secondary" @click="$emit('showTable')">返回明细表</button><button class="button secondary" @click="load">再次加载图表</button></div><small>只尝试加载图表资源，不重新提交任务。</small></div>
     </div>
-    <p class="muted small">点击图表元素定位明细，悬浮查看精确原值与占比。缺失值不补零，完整原值以明细表为准。</p>
+    <div v-if="!loading && !failed" class="chart-actions">
+      <p class="muted small">点击图表定位原始行。缺失值不补零，排序仅影响当前图表。</p>
+      <button type="button" class="button secondary" @click="emit('showTable')">查看明细表</button>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.bi-chart { min-width: 0; overflow-wrap: anywhere; container-type: inline-size; }
+.chart-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .bi-kpi-ribbon {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
@@ -186,11 +191,9 @@ const chartModes: { value: ChartMode; label: string }[] = [
   min-width: 0;
 }
 .bi-kpi-cell span {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--color-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.5;
 }
 .bi-kpi-cell strong {
   font-size: 14px;
@@ -211,6 +214,7 @@ const chartModes: { value: ChartMode; label: string }[] = [
 }
 .bi-chart-head .bi-chart-caption { margin: 0; }
 .chart-capsule-bar {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -223,6 +227,7 @@ const chartModes: { value: ChartMode; label: string }[] = [
 }
 .capsule-item,
 .capsule-select {
+  min-height: 34px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -249,4 +254,13 @@ const chartModes: { value: ChartMode; label: string }[] = [
 .capsule-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .capsule-select { padding-right: 16px; color: var(--color-text); }
 .capsule-sep { width: 1px; height: 14px; background: var(--color-border); flex: none; }
+@container (max-width: 640px) {
+  .chart-capsule-bar { width: 100%; border-radius: 10px; gap: 4px; }
+  .capsule-sep { display: none; }
+  .capsule-select, .capsule-item { flex: 1 1 82px; border-radius: 6px; font-size: 13px; }
+  .chart-actions .button { width: 100%; }
+}
+@media (pointer: coarse) {
+  .capsule-item, .capsule-select { min-height: 44px; }
+}
 </style>

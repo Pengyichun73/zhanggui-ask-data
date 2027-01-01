@@ -3,6 +3,8 @@ import { catalogEnabled } from '../features/catalog/features'
 import { onAccessInvalidated } from './access-context'
 import { loginCheck } from './auth'
 import { catalogClient } from './catalog'
+import { documentHref } from './citations'
+import { knowledgeClient } from './knowledge'
 import { scopedStorageKey } from './storage-scope'
 
 export type RecentEntityKind = 'page' | 'sku' | 'document'
@@ -14,6 +16,7 @@ export interface RecentEntity {
   path: string
   subtitle?: string
   visitedAt: number
+  revisionId?: string
 }
 
 export interface PinnedPrompt {
@@ -38,7 +41,7 @@ function currentScope(): string {
   return scopedStorageKey(RECENT_KEY)
 }
 
-type RecentKey = Pick<RecentEntity, 'kind' | 'id' | 'visitedAt'>
+type RecentKey = Pick<RecentEntity, 'kind' | 'id' | 'visitedAt' | 'revisionId'>
 let recentKeys: RecentKey[] = []
 let currentRead: AbortController | undefined
 
@@ -47,6 +50,7 @@ function validKey(item: unknown): item is RecentKey {
   const entry = item as Partial<RecentKey>
   return (entry.kind === 'sku' || entry.kind === 'document') && typeof entry.id === 'string'
     && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(entry.id)
+    && (entry.kind !== 'document' || (typeof entry.revisionId === 'string' && !!documentHref(entry.id, entry.revisionId)))
     && typeof entry.visitedAt === 'number' && Number.isFinite(entry.visitedAt)
 }
 
@@ -60,6 +64,7 @@ function clearVisible() {
 }
 
 onAccessInvalidated(clearVisible)
+window.addEventListener('zhanggui:knowledge-changed', () => { if (workspaceHub.loadedScope) void readRecent(currentScope()) })
 watch(() => loginCheck.refreshing, checking => {
   if (checking) clearVisible()
   else if (!document.hidden) loadWorkspaceHub()
@@ -69,11 +74,14 @@ async function readRecent(scope: string) {
   currentRead?.abort()
   const request = currentRead = new AbortController()
   workspaceHub.recent = []
-  if (!catalogEnabled) return
-  // 旧文档接口尚未提供用户视角的发布修订校验，不能用本机标题代替授权。
   const items = await Promise.all(recentKeys.map(async entry => {
-    if (entry.kind !== 'sku') return null
     try {
+      if (entry.kind === 'document') {
+        const doc = await knowledgeClient.getDocument(entry.id, request.signal)
+        if (doc.revision_id !== entry.revisionId) return null
+        return { ...entry, label: doc.title, path: documentHref(doc.id, doc.revision_id), subtitle: '已发布资料' }
+      }
+      if (entry.kind !== 'sku' || !catalogEnabled) return null
       const sku = await catalogClient.detail(entry.id, request.signal)
       return { ...entry, label: [sku.brand, sku.model_code, sku.name].join(' · '),
         path: '/catalog/sku/' + sku.sku_id, subtitle: sku.category_name }
@@ -127,7 +135,7 @@ export function loadWorkspaceHub(force = false): void {
 
 function persistRecent(): void {
   try {
-    localStorage.setItem(scopedStorageKey(RECENT_KEY), JSON.stringify(recentKeys.map(({ kind, id, visitedAt }) => ({ kind, id, visitedAt }))))
+    localStorage.setItem(scopedStorageKey(RECENT_KEY), JSON.stringify(recentKeys.map(({ kind, id, visitedAt, revisionId }) => ({ kind, id, visitedAt, revisionId }))))
   } catch {
     // Ignore storage quota or private-mode errors
   }
@@ -143,11 +151,11 @@ function persistPinned(): void {
 
 export function recordRecentEntity(entry: Omit<RecentEntity, 'visitedAt'>): void {
   loadWorkspaceHub()
-  const key: RecentKey = { kind: entry.kind, id: entry.id, visitedAt: Date.now() }
+  const key: RecentKey = { kind: entry.kind, id: entry.id, revisionId: entry.revisionId, visitedAt: Date.now() }
   if (loginCheck.refreshing || !validKey(key)) return
   recentKeys = [key, ...recentKeys.filter(item => item.kind !== key.kind || item.id !== key.id)].slice(0, MAX_RECENT)
   persistRecent()
-  if (key.kind === 'sku') void readRecent(currentScope())
+  void readRecent(currentScope())
 }
 
 export function removeRecentEntity(kind: RecentEntityKind, id: string): void {

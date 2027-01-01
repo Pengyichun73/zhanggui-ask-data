@@ -32,7 +32,15 @@ const missingLabels: Record<string, string> = { status_code: '订单状态', del
 </template>
 
 <style scoped>
-.service-context-body { display: grid; gap: 12px; }
+.service-context-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  font-variant-numeric: tabular-nums;
+}
 .context-disclaimer { margin: 0; padding: 10px 12px; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); border-radius: 8px; font-size: 12px; color: var(--color-warning); }
 .context-section { padding: 12px 14px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 8px; display: grid; gap: 6px; }
 .context-section h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--color-text); }
@@ -41,5 +49,7 @@ const missingLabels: Record<string, string> = { status_code: '订单状态', del
 .context-warning { display: inline-block; width: fit-content; padding: 2px 8px; border-radius: 999px; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); color: var(--color-warning); font-size: 11px; font-weight: 600; }
 .context-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 12.5px; color: var(--color-secondary); }
 .context-evidence { display: grid; gap: 2px; text-align: left; padding: 8px 10px; background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: 6px; cursor: pointer; }
+.context-list li > :is(strong, span, small) { display: block; }
+.context-section .context-evidence { min-height: 44px; color: var(--color-text); }
 .context-evidence:hover { border-color: var(--color-primary-border); background: var(--color-selected); }
 </style>

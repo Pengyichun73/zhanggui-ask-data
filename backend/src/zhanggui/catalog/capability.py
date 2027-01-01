@@ -96,7 +96,7 @@ class CatalogExecutor:
     async def _execute(self, payload, context, stack):
         snapshot = payload.get("catalog_snapshot")
         await publish_progress({"step_id": "catalog_snapshot", "step": "核对提交时的目录快照", "status": "running"})
-        await check_snapshot(self.sessions, snapshot)
+        await check_snapshot(self.sessions, snapshot, owner_id=context.owner_id)
         await publish_progress({"step_id": "catalog_snapshot", "step": "核对提交时的目录快照", "status": "success"})
         items, binding = snapshot["items"], snapshot["request"]
         try:
@@ -122,7 +122,7 @@ class CatalogExecutor:
         else:
             blocks.append({"type": "text", "text": "当前目录条件没有候选商品。请调整筛选后再咨询，不会使用其他型号代替。"})
         async def guard():
-            await check_snapshot(self.sessions, snapshot)
+            await check_snapshot(self.sessions, snapshot, owner_id=context.owner_id)
 
         result_guard = guard
         assessments = {}
@@ -144,7 +144,7 @@ class CatalogExecutor:
             loading = {**card, 'items': [{**value, 'categoryId': item['category_id'], 'coverStatus': 'loading'} for value, item in zip(card['items'], items)]}
             async def resolve():
                 message = {'blocks': [loading]}
-                await MediaResolverService(self.sessions, self.settings).rehydrate([message])
+                await MediaResolverService(self.sessions, self.settings).rehydrate([message], context.owner_id)
                 return message['blocks'][0]
             missing = {**loading, 'items': [{**item, 'coverStatus': 'fallback'} for item in loading['items']]}
             covers = await stack.enter_async_context(media_patch(loading, resolve, missing, guard,
@@ -157,21 +157,21 @@ class CatalogExecutor:
         if len(items) == 1:
             item = items[0]
             await publish_progress({"step_id": "catalog_manual", "step": "核对当前型号适用资料", "status": "running"})
-            catalog = await self.knowledge.catalog()
+            catalog = await self.knowledge.catalog(context.owner_id)
             linked = {(link["document_id"], link["revision_id"]) for link in item["documents"] if link["confirmed"]}
-            documents = [document for document in catalog if (document["document_id"], document["revision_id"]) in linked]
+            documents = [document for document in catalog if (document["document_id"], document["revision_id"]) in linked and item["sku_id"] in document["sku_ids"].split(",")]
             selected = await self.knowledge.retrieve(payload["query"], revision_ids=[doc["revision_id"] for doc in documents],
-                                                     model_code=item["model_code"], catalog=documents) if documents else []
+                                                     model_code=item["model_code"], catalog=documents, owner_id=context.owner_id) if documents else []
             if selected and not evidence_targets_in_scope(selected, documents):
                 raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
             decision = evaluate(item, payload["query"], selected, documents)
             if decision.status in {"supported", "partially_supported"}:
                 async def publication_guard():
                     await guard()
-                    if not evidence_targets_in_scope(selected, await self.knowledge.catalog()):
+                    if not evidence_targets_in_scope(selected, await self.knowledge.catalog(context.owner_id)):
                         raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "手册版本已变化，请重新咨询。", 409)
                     if any(chunk.relation_type for chunk in selected):
-                        await self.knowledge.check_relations(selected)
+                        await self.knowledge.check_relations(selected, context.owner_id)
                 result_guard = publication_guard
                 query = product_manual_prompt(payload["query"], item)
                 query += "\n" + decision.guidance()
@@ -197,16 +197,16 @@ class CatalogExecutor:
                 if binding["view"] == "comparison":
                     blocks.append({"type": "text", "text": comparison_answer(payload["query"], items)})
                 blocks.append({"type": "text", "text": "以下分别核对每个型号的已确认适用资料；引用不会跨型号共用。"})
-                available_catalog = await self.knowledge.catalog()
+                available_catalog = await self.knowledge.catalog(context.owner_id)
                 for item in items:
                     linked = {(link["document_id"], link["revision_id"]) for link in item["documents"] if link["confirmed"]}
                     documents = [document for document in available_catalog
-                                 if (document["document_id"], document["revision_id"]) in linked]
+                                 if (document["document_id"], document["revision_id"]) in linked and item["sku_id"] in document["sku_ids"].split(",")]
                     target_question = manual_question_for_item(payload["query"], item, items)
                     selected = await self.knowledge.retrieve(
                         target_question,
                         revision_ids=[doc["revision_id"] for doc in documents],
-                        model_code=item["model_code"], catalog=documents,
+                        model_code=item["model_code"], catalog=documents, owner_id=context.owner_id,
                     ) if documents else []
                     if selected and not evidence_targets_in_scope(selected, documents):
                         raise PlatformError("KNOWLEDGE_EVIDENCE_SCOPE_MISMATCH", "片段不属于当前型号适用资料。", 409)
@@ -219,11 +219,11 @@ class CatalogExecutor:
 
                     async def item_guard(selected=selected, documents=documents):
                         await guard()
-                        current_catalog = await self.knowledge.catalog()
+                        current_catalog = await self.knowledge.catalog(context.owner_id)
                         if not evidence_targets_in_scope(selected, current_catalog):
                             raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "型号资料版本或适用范围已变化，请重新咨询。", 409)
                         if any(chunk.relation_type for chunk in selected):
-                            await self.knowledge.check_relations(selected)
+                            await self.knowledge.check_relations(selected, context.owner_id)
 
                     scope_guards.append(item_guard)
 

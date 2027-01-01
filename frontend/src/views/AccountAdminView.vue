@@ -194,6 +194,7 @@ async function changePassword() {
 }
 
 function openCreate() {
+  error.value = ''
   editing.value = null
   showModalPwd.value = false
   copiedPwd.value = false
@@ -202,6 +203,7 @@ function openCreate() {
 }
 
 function openEdit(i: Account) {
+  error.value = ''
   editing.value = i
   showModalPwd.value = false
   copiedPwd.value = false
@@ -288,11 +290,11 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 
       <nav aria-label="账号中心导航">
         <p class="nav-group-label">{{ administration ? '管理中心' : '个人账号' }}</p>
-        <button v-if="!administration" type="button" :class="['side-nav-btn', { selected: section === 'profile' }]" @click="section = 'profile'">
+        <button v-if="!administration" type="button" :class="['side-nav-btn', { selected: section === 'profile' }]" :aria-current="section === 'profile' ? 'page' : undefined" @click="section = 'profile'">
           <span>个人资料与头像</span>
           <Icon name="chevron-right" :size="13" class="nav-arrow" />
         </button>
-        <button v-if="!administration" type="button" :class="['side-nav-btn', { selected: section === 'security' }]" @click="section = 'security'">
+        <button v-if="!administration" type="button" :class="['side-nav-btn', { selected: section === 'security' }]" :aria-current="section === 'security' ? 'page' : undefined" @click="section = 'security'">
           <span>账号安全与密码</span>
           <Icon name="chevron-right" :size="13" class="nav-arrow" />
         </button>
@@ -306,13 +308,13 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
       </nav>
     </aside>
 
-    <main class="account-main">
+    <div class="account-main">
       <header class="account-header">
-        <h1 class="atelier-serif">{{ section === 'accounts' ? '账号与角色管理' : section === 'security' ? '账号安全与密码' : '个人资料与头像' }}</h1>
+        <h1>{{ section === 'accounts' ? '账号与角色管理' : section === 'security' ? '账号安全与密码' : '个人资料与头像' }}</h1>
         <p>管理当前账号资料与系统成员权限，所有变更均经后端严格校验。</p>
       </header>
 
-      <div v-if="error" class="acct-alert danger" role="alert">
+      <div v-if="error && !modal" class="acct-alert danger" role="alert">
         <span>{{ error }}</span>
         <button type="button" class="alert-close" aria-label="关闭提示" @click="error = ''">
           <Icon name="x" :size="13" />
@@ -393,24 +395,24 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
         <form class="form-grid" @submit.prevent="changePassword">
           <div class="field wide">
             <label for="acct-old-pwd">当前密码</label>
-            <div class="input-box"><input id="acct-old-pwd" v-model="oldPassword" type="password" placeholder="输入当前登录密码" required /></div>
+            <div class="input-box"><input id="acct-old-pwd" autocomplete="current-password" v-model="oldPassword" type="password" placeholder="输入当前登录密码" required /></div>
           </div>
           <div class="field">
             <label for="acct-new-pwd">新密码（12–128 位）</label>
-            <div class="input-box"><input id="acct-new-pwd" v-model="newPassword" type="password" minlength="12" placeholder="至少 12 位强密码" required /></div>
+            <div class="input-box"><input id="acct-new-pwd" autocomplete="new-password" aria-describedby="account-password-rules" v-model="newPassword" type="password" minlength="12" placeholder="至少 12 位强密码" required /></div>
           </div>
           <div class="field">
             <label for="acct-confirm-pwd">再次输入新密码</label>
-            <div class="input-box"><input id="acct-confirm-pwd" v-model="confirmation" type="password" minlength="12" placeholder="请再次输入新密码" required /></div>
+            <div class="input-box"><input id="acct-confirm-pwd" autocomplete="new-password" aria-describedby="account-password-rules" :aria-invalid="!!confirmation && !pwdMatchOk" v-model="confirmation" type="password" minlength="12" placeholder="请再次输入新密码" required /></div>
           </div>
-          <div class="pwd-checklist wide">
+          <div id="account-password-rules" class="pwd-checklist wide">
             <span :class="['check-pill', pwdLengthOk ? 'is-ok' : '']">
               <Icon name="check" :size="11" />
-              <span>密码长度不少于 12 位</span>
+              <span>{{ pwdLengthOk ? '长度已达 12 位' : '密码长度不少于 12 位' }}</span>
             </span>
             <span :class="['check-pill', pwdMatchOk ? 'is-ok' : '']">
               <Icon name="check" :size="11" />
-              <span>两次新密码输入一致</span>
+              <span>{{ !confirmation ? '请再次输入新密码' : pwdMatchOk ? '两次新密码输入一致' : '两次新密码输入不一致' }}</span>
             </span>
           </div>
           <div class="card-footer">
@@ -546,7 +548,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
           <nav v-if="filtered.length" class="inline-actions" aria-label="账号分页"><button class="button secondary" :disabled="offset === 0" @click="offset = Math.max(0, offset - PAGE_SIZE)">上一页</button><span>第 {{ Math.floor(offset / PAGE_SIZE) + 1 }} 页 · 每页 {{ PAGE_SIZE }} 条已读取账号</span><button class="button secondary" :disabled="offset + PAGE_SIZE >= filtered.length" @click="offset += PAGE_SIZE">下一页</button></nav>
         </section>
       </div>
-    </main>
+    </div>
 
     <MotionModal :open="modal" labelled-by="account-dialog-heading" :busy="busy" @close="modal = false">
       <form class="modal" @submit.prevent="saveAccount">
@@ -575,7 +577,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
             <div class="password-inline">
               <div class="input-box">
                 <input
-                  id="m-password"
+                  id="m-password" autocomplete="new-password"
                   v-model="form.password"
                   :type="showModalPwd ? 'text' : 'password'"
                   :required="!editing"
@@ -586,6 +588,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
                   v-if="form.password"
                   type="button"
                   class="pwd-toggle-btn"
+                  :aria-pressed="showModalPwd"
+                  aria-controls="m-password"
                   @click="showModalPwd = !showModalPwd"
                 >
                   {{ showModalPwd ? '隐藏' : '显示' }}
@@ -607,6 +611,7 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
           </label>
         </fieldset>
 
+        <p v-if="error" class="acct-alert danger" role="alert">{{ error }}</p>
         <div class="card-footer modal-footer">
           <button class="acct-btn" type="button" :disabled="busy" @click="modal = false">取消</button>
           <button class="acct-btn acct-btn-primary" type="submit" :disabled="busy">
@@ -842,6 +847,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 
 /* 右侧主区 */
 .account-main {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   min-width: 0;
   display: grid;
   gap: 16px;
@@ -902,6 +909,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 .alert-close:hover { opacity: 1; }
 
 .content-card {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   padding: 22px;
   display: grid;
   gap: 16px;
@@ -1097,6 +1106,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 
 /* 成员管理 */
 .account-management {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 16px;
 }
@@ -1238,6 +1249,8 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
 
 /* 弹窗 */
 .modal {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   position: relative;
   width: min(100%, 600px);
   padding: 22px 24px;
@@ -1353,6 +1366,15 @@ watch(() => props.administration, value => { if (value && isSuper.value) void lo
   }
 }
 @media (max-width: 720px) {
+  .account-center { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .content-card, .modal { padding: 14px; gap: 12px; }
+  .avatar-workspace, .password-inline { display: flex; flex-direction: column; align-items: stretch; }
+  .password-inline .input-box { flex: auto; min-width: 0; }
+  .input-box input { font-size: 16px; }
+  .acct-btn, .role-check, .side-nav-btn, .modal-close { min-height: 44px; }
+  .modal-footer { display: flex; flex-wrap: wrap; }
+  .modal-footer .acct-btn { flex: 1 1 110px; }
+  .field, .role-fieldset { min-width: 0; }
   .form-grid,
   .role-fieldset,
   .toolbar {

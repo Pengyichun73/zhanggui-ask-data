@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 export interface WorkspaceRailsState {
   leftWidth: number
@@ -47,7 +47,9 @@ function saveState(next: WorkspaceRailsState) {
 }
 
 export function useDualWorkspaceRails() {
-  const isNarrow = ref(window.innerWidth < 1024)
+  const shell = ref<HTMLElement>()
+  const availableWidth = ref(window.innerWidth)
+  const isNarrow = computed(() => availableWidth.value < 1024)
   const saved = loadSaved()
 
   const leftWidth = ref(
@@ -62,9 +64,14 @@ export function useDualWorkspaceRails() {
   )
 
   const leftOpen = ref(isNarrow.value ? false : saved.leftOpen ?? true)
-  const rightOpen = ref(isNarrow.value ? false : saved.rightOpen ?? window.innerWidth >= 1120)
+  const rightPreferred = ref(saved.rightOpen ?? true)
+  const floatingRightOpen = ref(false)
   const resizingSide = ref<'left' | 'right' | null>(null)
   const isResizing = computed(() => resizingSide.value !== null)
+  // 分隔柄以负边距覆盖边线，不额外占据正文宽度。
+  const rightFloating = computed(() => isNarrow.value || (resizingSide.value !== 'right'
+    && availableWidth.value - (leftOpen.value ? leftWidth.value : 0) - rightWidth.value < 600))
+  const rightOpen = computed(() => rightFloating.value ? floatingRightOpen.value : rightPreferred.value)
 
   let activePointerId: number | null = null
   let dragStartX = 0
@@ -77,45 +84,68 @@ export function useDualWorkspaceRails() {
       leftWidth: leftWidth.value,
       rightWidth: rightWidth.value,
       leftOpen: leftOpen.value,
-      rightOpen: rightOpen.value,
+      rightOpen: rightPreferred.value,
     })
   }
 
-  function syncViewport() {
-    const narrow = window.innerWidth < 1024
-    if (narrow === isNarrow.value) return
-    isNarrow.value = narrow
-    if (narrow) {
-      leftOpen.value = false
-      rightOpen.value = false
-    } else {
-      const currentSaved = loadSaved()
-      leftOpen.value = currentSaved.leftOpen ?? true
-      rightOpen.value = currentSaved.rightOpen ?? window.innerWidth >= 1120
+  watch(shell, (element, _, cleanup) => {
+    floatingRightOpen.value = false
+    if (!element) {
+      stopDrag()
+      if (isNarrow.value) leftOpen.value = false
+      return
     }
-  }
+    const syncWidth = () => { availableWidth.value = element.clientWidth }
+    const syncHeight = () => {
+      const viewport = window.visualViewport
+      if (!viewport || viewport.scale !== 1) {
+        element.style.removeProperty('--visible-height')
+        return
+      }
+      const top = Math.max(0, element.getBoundingClientRect().top - viewport.offsetTop)
+      element.style.setProperty('--visible-height', `${Math.max(0, viewport.height - top)}px`)
+    }
+    syncWidth()
+    syncHeight()
+    const observer = new ResizeObserver(syncWidth)
+    observer.observe(element)
+    window.visualViewport?.addEventListener('resize', syncHeight)
+    window.visualViewport?.addEventListener('scroll', syncHeight)
+    cleanup(() => {
+      observer.disconnect()
+      window.visualViewport?.removeEventListener('resize', syncHeight)
+      window.visualViewport?.removeEventListener('scroll', syncHeight)
+    })
+  }, { flush: 'post' })
+
+  watch(isNarrow, narrow => {
+    stopDrag()
+    floatingRightOpen.value = false
+    leftOpen.value = narrow ? false : loadSaved().leftOpen ?? true
+  })
+  watch(rightFloating, () => { floatingRightOpen.value = false })
 
   function toggleLeft() {
-    leftOpen.value = !leftOpen.value
-    if (isNarrow.value && leftOpen.value) rightOpen.value = false
-    persist()
+    setLeftOpen(!leftOpen.value)
   }
 
   function toggleRight() {
-    rightOpen.value = !rightOpen.value
-    if (isNarrow.value && rightOpen.value) leftOpen.value = false
-    persist()
+    setRightOpen(!rightOpen.value)
   }
 
   function setLeftOpen(open: boolean) {
     leftOpen.value = open
-    if (isNarrow.value && open) rightOpen.value = false
+    if (open) floatingRightOpen.value = false
     persist()
   }
 
   function setRightOpen(open: boolean) {
-    rightOpen.value = open
-    if (isNarrow.value && open) leftOpen.value = false
+    if (rightFloating.value) {
+      floatingRightOpen.value = open
+      if (open && isNarrow.value) leftOpen.value = false
+      return
+    }
+    rightPreferred.value = open
     persist()
   }
 
@@ -125,7 +155,7 @@ export function useDualWorkspaceRails() {
       leftOpen.value = true
     } else {
       rightWidth.value = RIGHT_RAIL.defaultWidth
-      rightOpen.value = true
+      rightPreferred.value = true
     }
     persist()
   }
@@ -136,7 +166,7 @@ export function useDualWorkspaceRails() {
       leftOpen.value = true
     } else {
       rightWidth.value = clamp(rightWidth.value - delta, RIGHT_RAIL.min, RIGHT_RAIL.max)
-      rightOpen.value = true
+      rightPreferred.value = true
     }
     persist()
   }
@@ -155,9 +185,9 @@ export function useDualWorkspaceRails() {
     } else {
       const next = dragStartWidth - deltaX
       if (next < RIGHT_RAIL.collapseThreshold) {
-        rightOpen.value = false
+        rightPreferred.value = false
       } else {
-        rightOpen.value = true
+        rightPreferred.value = true
         rightWidth.value = clamp(next, RIGHT_RAIL.min, RIGHT_RAIL.max)
       }
     }
@@ -203,13 +233,11 @@ export function useDualWorkspaceRails() {
     window.addEventListener('pointercancel', stopDrag)
   }
 
-  onMounted(() => window.addEventListener('resize', syncViewport))
-  onBeforeUnmount(() => {
-    window.removeEventListener('resize', syncViewport)
-    stopDrag()
-  })
+  onBeforeUnmount(() => stopDrag())
 
   return {
+    shell,
+    rightFloating,
     isNarrow,
     leftWidth,
     rightWidth,

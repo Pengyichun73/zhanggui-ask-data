@@ -17,14 +17,13 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from zhanggui.api.routes.knowledge_uploads import can_manage_knowledge
 from zhanggui.catalog.evidence import _signing_secret
 from zhanggui.catalog.models import DocumentLink, SpecEvidenceAnchor
 from zhanggui.core.async_io import blocking_io
 from zhanggui.core.errors import PlatformError
-from zhanggui.knowledge.ingestion.artifacts import Artifacts, source_path
+from zhanggui.knowledge.ingestion.artifacts import Artifacts, file_hash, source_path
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeSource
-from zhanggui.knowledge.originals import ORIGINAL_HEADERS, authorize_evidence
+from zhanggui.knowledge.originals import ORIGINAL_HEADERS, authorize_evidence, check_original_permission
 from zhanggui.knowledge.scope import canonical_text
 
 logger = logging.getLogger(__name__)
@@ -518,7 +517,7 @@ async def resolve_pdf_file(settings: Any, session_factory: Any, document_id: str
     if not _HEX64.match(document_id):
         return None
     candidate = Artifacts(Path(settings.knowledge_original_dir)).original(document_id)
-    if candidate.is_file():
+    if candidate.is_file() and await blocking_io(file_hash, candidate) == document_id:
         return candidate
     if session_factory is None:
         return None
@@ -530,7 +529,7 @@ async def resolve_pdf_file(settings: Any, session_factory: Any, document_id: str
     for src in sources:
         try:
             resolved = source_path(src_root, src.relative_path)
-            if resolved.suffix.lower() == ".pdf" and resolved.is_file():
+            if resolved.suffix.lower() == ".pdf" and resolved.is_file() and await blocking_io(file_hash, resolved) == document_id:
                 return resolved
         except Exception:
             continue
@@ -546,6 +545,9 @@ async def _is_authorized_for_preview(
 ) -> tuple[bool, str | None]:
     state = request.app.state
     settings = state.settings
+    check_original_permission(settings, owner_id)
+    if settings.environment == 'local' and any(request.headers.get(name) for name in ('x-zhanggui-subject', 'x-zhanggui-gateway-key')):
+        raise PlatformError("ORIGINAL_FORBIDDEN", "原件页图需要独立认证身份。", 403)
     if run_id:
         if not revision_id or not _HEX64.match(revision_id):
             return False, None
@@ -553,34 +555,21 @@ async def _is_authorized_for_preview(
             settings, state.session_factory, state.customer_session_factory, owner_id, document_id, revision_id, run_id
         )
         return True, revision_id
-    if await can_manage_knowledge(request, owner_id):
-        effective_rev = revision_id
-        if not effective_rev and state.session_factory is not None:
-            async with state.session_factory() as session:
-                doc = await session.get(KnowledgeDocument, document_id)
-                if doc is not None:
-                    effective_rev = doc.published_revision_id
-        return True, effective_rev
-
     if state.session_factory is not None:
+        from zhanggui.knowledge.visibility import readable_ids
         async with state.session_factory() as session:
-            doc = await session.get(KnowledgeDocument, document_id)
-            if doc is not None and doc.published_revision_id:
-                pub_link = await session.scalar(
-                    select(DocumentLink.id).where(
-                        DocumentLink.document_id == document_id,
-                        DocumentLink.confirmed.is_(True),
-                        DocumentLink.access_scope == "public_catalog",
-                    ).limit(1)
-                )
-                if pub_link is not None:
-                    return True, doc.published_revision_id
+            published = await session.scalar(select(KnowledgeDocument.published_revision_id).where(
+                KnowledgeDocument.id == document_id,
+                KnowledgeDocument.id.in_(readable_ids(owner_id))))
+            if published and (revision_id is None or published == revision_id):
+                return True, published
     return False, None
 
 
 async def _resolve_minio_figure_page(
     session_factory: Any,
     document_id: str,
+    revision_id: str,
     requested_page: int,
 ) -> tuple[Any | None, int | None]:
     if session_factory is None:
@@ -593,6 +582,7 @@ async def _resolve_minio_figure_page(
                 select(KnowledgeFigureAsset)
                 .where(
                     KnowledgeFigureAsset.document_id == document_id,
+                    KnowledgeFigureAsset.revision_id == revision_id,
                     KnowledgeFigureAsset.status == "active",
                 )
                 .order_by(KnowledgeFigureAsset.page_number, KnowledgeFigureAsset.figure_index)
@@ -604,8 +594,7 @@ async def _resolve_minio_figure_page(
     exact = next((a for a in assets if int(a.page_number or 0) == requested_page), None)
     if exact is not None:
         return exact, max_page
-    closest = min(assets, key=lambda a: abs(int(a.page_number or 1) - requested_page))
-    return closest, max_page
+    return None, max_page
 
 
 async def build_citation_preview(
@@ -654,7 +643,8 @@ async def build_citation_preview(
 
     pdf_path = await resolve_pdf_file(settings, state.session_factory, document_id)
     if pdf_path is None:
-        fig_asset, fig_max_page = await _resolve_minio_figure_page(state.session_factory, document_id, payload.page)
+        fig_asset, fig_max_page = (await _resolve_minio_figure_page(state.session_factory, document_id, effective_rev, payload.page)
+            if settings.knowledge_governance_read_enabled and settings.knowledge_figures_enabled else (None, None))
         if fig_asset is None:
             return {
                 "document_id": document_id,
@@ -677,7 +667,7 @@ async def build_citation_preview(
                 anchors = list(
                     await session.scalars(
                         select(SpecEvidenceAnchor).where(
-                            SpecEvidenceAnchor.document_sha256 == document_id,
+                            SpecEvidenceAnchor.document_sha256 == document_id, SpecEvidenceAnchor.revision_id == effective_rev,
                             SpecEvidenceAnchor.page_number == fig_page,
                             SpecEvidenceAnchor.anchor_mode == "bbox",
                         ).limit(8)
@@ -751,7 +741,7 @@ async def build_citation_preview(
             anchors = list(
                 await session.scalars(
                     select(SpecEvidenceAnchor).where(
-                        SpecEvidenceAnchor.document_sha256 == document_id,
+                        SpecEvidenceAnchor.document_sha256 == document_id, SpecEvidenceAnchor.revision_id == effective_rev,
                         SpecEvidenceAnchor.page_number == payload.page,
                         SpecEvidenceAnchor.anchor_mode == "bbox",
                     ).limit(20)
@@ -862,12 +852,15 @@ async def read_knowledge_page_content(
     state = request.app.state
     settings = state.settings
     verify_knowledge_page_signature(settings, document_id, rev, page, owner_id, run_id, expires, sig)
-    authorized, _ = await _is_authorized_for_preview(request, owner_id, document_id, rev, run_id or None)
-    if not authorized:
-        raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "当前账号无权读取该原件页图。", 403)
+    async def recheck():
+        authorized, _ = await _is_authorized_for_preview(request, owner_id, document_id, rev, run_id or None)
+        if not authorized:
+            raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "当前账号无权读取该原件页图。", 403)
+    await recheck()
     pdf_path = await resolve_pdf_file(settings, state.session_factory, document_id)
     if pdf_path is None:
-        fig_asset, _ = await _resolve_minio_figure_page(state.session_factory, document_id, page)
+        fig_asset, _ = (await _resolve_minio_figure_page(state.session_factory, document_id, rev, page)
+            if settings.knowledge_governance_read_enabled and settings.knowledge_figures_enabled else (None, None))
         if fig_asset is None:
             raise PlatformError("ORIGINAL_UNAVAILABLE", "原件 PDF 当前不可用。", 404)
         from zhanggui.knowledge.figures import read_asset
@@ -875,8 +868,10 @@ async def read_knowledge_page_content(
         async with asyncio.timeout(15):
             async with state.original_gate:
                 data = await blocking_io(read_asset, settings, fig_asset)
+        await recheck()
         return data, {**ORIGINAL_HEADERS, "Content-Type": fig_asset.mime_type or "image/png"}
     async with asyncio.timeout(15):
         async with state.original_gate:
             data, _ = await blocking_io(render_pdf_page_webp, settings, pdf_path, document_id, rev, page)
+    await recheck()
     return data, {**ORIGINAL_HEADERS, "Content-Type": "image/webp"}

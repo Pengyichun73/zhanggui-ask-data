@@ -225,7 +225,7 @@ class UnifiedServiceExecutor:
         sku_id = plan["catalog_sku_hint"]
         result = CapabilityResult(capability_id="knowledge.retrieve", step_id="troubleshooting", status="succeeded")
         scope = await self.scopes.catalog_knowledge_scope(
-            sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model,
+            sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model, owner_id=context.owner_id,
         )
         product, documents = scope.get("product"), scope.get("documents", [])
         if not product or not documents:
@@ -240,7 +240,7 @@ class UnifiedServiceExecutor:
                 )
             else:
                 revisions = [document["revision_id"] for document in documents]
-                catalog = scoped_catalog(await self.knowledge.catalog(), documents, product["model_code"])
+                catalog = scoped_catalog(await self.knowledge.catalog(plan["owner_id"]), documents, product["model_code"])
                 requested_scope = resolve_scope(plan["query"], catalog)
                 if requested_scope.status in {"missing", "ambiguous"}:
                     result, technical_blocks = self.insufficient(
@@ -250,7 +250,7 @@ class UnifiedServiceExecutor:
                     if requested_scope.status == "specific":
                         revisions = requested_scope.revision_ids
                     allowed_documents = [document for document in documents if document["revision_id"] in revisions]
-                    chunks = await self.knowledge.retrieve(question, revision_ids=revisions, model_code=product["model_code"], catalog=allowed_documents)
+                    chunks = await self.knowledge.retrieve(question, owner_id=plan["owner_id"], revision_ids=revisions, model_code=product["model_code"], catalog=allowed_documents)
                     decision = assess(question, chunks, allowed_documents, model_code=product["model_code"])
                     if decision.status in {"insufficient", "withheld"}:
                         result, technical_blocks = self.insufficient(
@@ -264,12 +264,12 @@ class UnifiedServiceExecutor:
 
                         async def validate_text() -> None:
                             current = await self.scopes.catalog_knowledge_scope(
-                                sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model,
+                                sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model, owner_id=context.owner_id,
                             )
                             if current != scope:
                                 raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。", 409)
                             if any(chunk.relation_type for chunk in chunks):
-                                await self.knowledge.check_relations(chunks)
+                                await self.knowledge.check_relations(chunks, plan["owner_id"])
 
                         answer_query = (
                             "仅依据当前型号的适用资料回答技术问题，不讨论订单、物流或售后资格。"
@@ -328,7 +328,7 @@ class UnifiedServiceExecutor:
                     citations = [block['citation'] for block in goal_blocks if block.get('type') == 'citation' and block['citation'].get('relationType')]
                     if citations:
                         async with self.platform_sessions() as session:
-                            await validate_relations(session, citations)
+                            await validate_relations(session, citations, owner_id=context.owner_id)
 
                 await publish_blocks(goal_blocks, validate_branch)
             await publish_progress({"step_id": goal, "step": goal, "status": "success" if result.status == "succeeded" else "error"})
@@ -354,7 +354,7 @@ class UnifiedServiceExecutor:
         await self.check_catalog_line(plan, latest_order, line)
         for index, result in enumerate(results):
             if result.capability_id == "knowledge.retrieve" and result.status == "succeeded":
-                current = await self.knowledge_scope(line["sku_id"])
+                current = await self.knowledge_scope(line["sku_id"], plan["owner_id"])
                 latest_line = next((item for item in latest_order.items if item["order_detail_id"] == line["order_detail_id"]), None)
                 if latest_line is None or latest_line["sku_id"] != line["sku_id"] or current != (result.data or {}).get("knowledge_scope"):
                     plan["product_id"] = None
@@ -393,7 +393,7 @@ class UnifiedServiceExecutor:
         await self.check_catalog_line(plan, latest, line)
         if scope is not None:
             selected = next((item for item in latest.items if item["order_detail_id"] == line["order_detail_id"]), None)
-            if selected is None or selected["sku_id"] != line["sku_id"] or await self.knowledge_scope(line["sku_id"]) != scope:
+            if selected is None or selected["sku_id"] != line["sku_id"] or await self.knowledge_scope(line["sku_id"], plan["owner_id"]) != scope:
                 raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "商品资料适用范围已变化，结果未发布。", 409)
 
     def context_snapshot(
@@ -459,7 +459,7 @@ class UnifiedServiceExecutor:
             text = {"eligible": "满足当前配置规则", "ineligible": "不满足当前配置规则", "undetermined": "暂无法确定"}[evaluated["eligibility"]]
             return result, [{"type": "text", "text": f"售后资格：{text}。" + "；".join(evaluated["reasons"]) + "\n仅为规则检查，未提交售后申请。"}]
         result.capability_id = "knowledge.retrieve"
-        scope = await self.knowledge_scope(line["sku_id"])
+        scope = await self.knowledge_scope(line["sku_id"], plan["owner_id"])
         product, documents = scope["product"], scope["documents"]
         plan["product_id"] = product["product_id"] if product else None
         if demo_mapping(scope):
@@ -469,7 +469,7 @@ class UnifiedServiceExecutor:
             return self.insufficient(result, "PRODUCT_SCOPE_REQUIRED", "该商品尚未确认型号或适用的已发布资料，未进行全库猜测检索。")
         if not model_version_matches(product["model_code"], documents):
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CONFLICT", "已关联手册标注的硬件版本与商品型号不一致，请核查适用关联。")
-        catalog = scoped_catalog(await self.knowledge.catalog(), documents, product["model_code"])
+        catalog = scoped_catalog(await self.knowledge.catalog(plan["owner_id"]), documents, product["model_code"])
         requested_scope = resolve_scope(plan["query"], catalog)
         if requested_scope.status == "missing" or (
             requested_scope.status in {"specific", "ambiguous"} and not set(requested_scope.revision_ids).issubset(revisions)
@@ -481,8 +481,8 @@ class UnifiedServiceExecutor:
         question = technical_question(plan["query"], product.get("model_code", ""))
         if not question:
             return self.insufficient(result, "TECHNICAL_QUESTION_REQUIRED", "请单独说明设备问题，订单、物流与售后资格由业务查询提供。")
-        chunks = await self.knowledge.retrieve(question, revision_ids=revisions, model_code=product["model_code"])
-        if await self.knowledge_scope(line["sku_id"]) != scope:
+        chunks = await self.knowledge.retrieve(question, owner_id=plan["owner_id"], revision_ids=revisions, model_code=product["model_code"])
+        if await self.knowledge_scope(line["sku_id"], plan["owner_id"]) != scope:
             plan["product_id"] = None
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "商品型号或资料适用关联已变化，未使用原检索结果。")
         if not chunks:
@@ -496,7 +496,7 @@ class UnifiedServiceExecutor:
         async def validate_text() -> None:
             await self.check_publication(plan, detail, line, scope=scope)
             if any(chunk.relation_type for chunk in chunks):
-                await self.knowledge.check_relations(chunks)
+                await self.knowledge.check_relations(chunks, plan["owner_id"])
 
         decision = assess(question, chunks, allowed_documents, model_code=product["model_code"])
         if decision.status in {"insufficient", "withheld"}:
@@ -515,15 +515,15 @@ class UnifiedServiceExecutor:
             answer_blocks = to_blocks(answer, chunks)
         if fallback:
             result.warnings.append({"code": "KNOWLEDGE_EXTRACTIVE_FALLBACK", "message": "仅提供适用资料摘录，未形成完整排查答复。"})
-        if await self.knowledge_scope(line["sku_id"]) != scope:
+        if await self.knowledge_scope(line["sku_id"], plan["owner_id"]) != scope:
             plan["product_id"] = None
             return self.insufficient(result, "KNOWLEDGE_SCOPE_CHANGED", "资料关联或发布状态已变化，未发布旧资料答复。")
         result.data = {"product": product, "technical_query": question, "knowledge_scope": scope, "mapping_demo": demo_mapping(scope),
                        "answer_kind": "extractive_fallback" if fallback else "model"}
         return result, [{"type": "text", "text": warning["message"]} for warning in result.warnings] + stable_blocks("knowledge", answer_blocks)
 
-    async def knowledge_scope(self, sku_id: str) -> dict[str, Any]:
-        return await self.scopes.knowledge_scope(sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model)
+    async def knowledge_scope(self, sku_id: str, owner_id: str) -> dict[str, Any]:
+        return await self.scopes.knowledge_scope(sku_id, self.settings.knowledge_ingest_collection, self.settings.knowledge_embedding_model, owner_id=owner_id)
 
     def insufficient(self, result: CapabilityResult, code: str, message: str) -> tuple[CapabilityResult, list[dict[str, Any]]]:
         result.status = "insufficient_evidence"

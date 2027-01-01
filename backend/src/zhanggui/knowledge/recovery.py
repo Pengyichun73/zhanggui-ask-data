@@ -16,8 +16,9 @@ from zhanggui.knowledge.ingestion.models import (
     ACTIVE_STATUSES, KnowledgeDocument, KnowledgeRevision, KnowledgeScan, KnowledgeSource, KnowledgeUploadJob,
 )
 from zhanggui.knowledge.ingestion.repository import ERROR_MESSAGES
+from zhanggui.knowledge.ingestion.errors import IngestionError
 from zhanggui.knowledge.ingestion.vector_writer import valid_vectors
-from zhanggui.knowledge.recovery_writer import RecoveryVectorWriter
+from zhanggui.knowledge.recovery_writer import IndexMismatch, RecoveryVectorWriter
 from zhanggui.unified.contracts import check_idempotency, request_hash
 
 
@@ -69,8 +70,9 @@ def inspect_cache(settings, document_id, revision_id, chunk_count, page_count, p
             raise ValueError('chunks')
         fingerprints = {'chunks.json': digest}
         for index, chunk in enumerate(chunks):
-            if (not isinstance(chunk, dict) or set(chunk) != {'chunk_id', 'revision_id', 'document_id', 'content',
+            if (not isinstance(chunk, dict) or set(chunk) - {'bboxes'} != {'chunk_id', 'revision_id', 'document_id', 'content',
                     'title', 'parent_title', 'item_name', 'page_start', 'page_end'}
+                    or ('bboxes' in chunk and not isinstance(chunk['bboxes'], list))
                     or chunk['document_id'] != document_id or chunk['revision_id'] != revision_id
                     or not isinstance(chunk['content'], str) or not 0 < len(chunk['content']) <= min(settings.knowledge_chunk_chars, 1400)
                     or type(chunk['page_start']) is not int or type(chunk['page_end']) is not int
@@ -112,7 +114,7 @@ def iso(value):
     return value.isoformat() + 'Z' if value else None
 
 
-async def replay_cache(settings, revision, fingerprints, writer, guard):
+async def replay_cache(settings, revision, fingerprints, writer, guard, *, verify_only=False):
     async def checked_cache():
         await guard()
         current = await blocking_io(inspect_cache, settings, revision.document_id, revision.id,
@@ -132,9 +134,11 @@ async def replay_cache(settings, revision, fingerprints, writer, guard):
         raise conflict()
     await blocking_io(writer.prepare)
     await checked_cache()
+    process = writer.expect if verify_only else writer.upsert
     indexed = 0
     for start in range(0, len(chunks), settings.embedding_batch_size):
-        await checked_cache()
+        if not verify_only:
+            await checked_cache()
         name = f'vectors/{start // settings.embedding_batch_size:08d}.json'
         vectors, digest = await blocking_io(cache_payload, root, revision.document_id,
             revision.id, name, [MAX_CACHE_BYTES])
@@ -144,7 +148,7 @@ async def replay_cache(settings, revision, fingerprints, writer, guard):
         if vectors.get('chunk_ids') != [chunk['chunk_id'] for chunk in batch]:
             raise conflict()
         await guard()
-        await blocking_io(writer.upsert, batch, vectors['dense_vectors'])
+        await blocking_io(process, batch, vectors['dense_vectors'])
         indexed += len(batch)
     await checked_cache()
     await blocking_io(writer.finish, revision.id, [chunk['chunk_id'] for chunk in chunks])
@@ -313,60 +317,87 @@ class RecoveryService:
                     return prior.result_json
             raise conflict() from None
 
-    async def execute(self, key, *, writer_factory=RecoveryVectorWriter):
-        writer = None
+    async def _index(self, revision, cache, guard, writer_factory, *, verify_only):
+        writer = writer_factory(self.settings)
         try:
-            async with self.sessions() as session, session.begin():
-                await self.authorize(session)
-                command = await session.get(CatalogAdminCommand, (self.owner, key), with_for_update=True)
-                if command is None or command.operation != OPERATION:
-                    raise PlatformError('RESOURCE_NOT_FOUND', '未找到本人的恢复审批。', 404)
-                approved = command.result_json
-                if approved.get('status') == 'published':
-                    return approved
-                if approved.get('status') not in {'approved', 'indexed_pending_publication'} or 'preview_expires_at' not in approved:
-                    raise conflict('此审批不可执行，请重新预览并审批。')
-                deadline = datetime.fromisoformat(approved['execute_before'].replace('Z', '+00:00'))
-
-                async def guard():
-                    await self.authorize(session)
-                    now = await session.scalar(select(func.utc_timestamp()))
-                    if now.replace(tzinfo=UTC) >= deadline:
-                        raise conflict('恢复执行批准已过期；已发布版本保持不变。')
-
-                await guard()
-                await session.get(KnowledgeScan, 1, with_for_update=True)
-                preview, cache, sources = await self.snapshot(session, approved['document_id'], lock=True,
-                    expires_at=approved['preview_expires_at'])
-                if not preview['eligible'] or preview['snapshot_hash'] != approved['snapshot_hash']:
-                    raise conflict()
-                revision = await session.get(KnowledgeRevision, approved['revision_id'], with_for_update=True)
-                if revision is None or revision.id != preview['latest']['revision_id']:
-                    raise conflict()
-                indexed = approved.get('indexed_chunks')
-                if approved.get('status') != 'indexed_pending_publication':
-                    writer = writer_factory(self.settings)
-                    async with asyncio.timeout(180):
-                        result = await replay_cache(self.settings, revision, cache['fingerprints'], writer, guard)
-                    indexed = result['indexed_chunks']
-                await guard()
-                published_at = await self.publish_recovered(session, revision, sources)
-                now = await session.scalar(select(func.utc_timestamp()))
-                receipt = {**approved, 'status': 'published',
-                    'indexed_chunks': indexed, 'indexed_at': approved.get('indexed_at', iso(now)),
-                    'published_at': iso(published_at),
-                    'bm25_collection': self.settings.knowledge_native_bm25_collection if self.settings.knowledge_native_bm25_enabled else None,
-                    'message': '已完成单份索引回读、来源元数据复核和关系库发布。'}
-                command.result_json = receipt
-                append_audit(session, actor=self.owner, action=OPERATION + '.execute',
-                    target_type='knowledge_revision', target_id=revision.id, command_ref=key,
-                    request_hash=command.request_hash,
-                    summary={'document_id': revision.document_id, 'count': indexed,
-                             'status': 'published'})
-            return receipt
+            async with asyncio.timeout(180):
+                return await replay_cache(self.settings, revision, cache['fingerprints'], writer, guard,
+                                          verify_only=verify_only)
+        except IndexMismatch:
+            raise conflict('索引与批准修订不一致，未切换发布版本。请重新预览。') from None
+        except (IngestionError, TimeoutError, OSError):
+            raise PlatformError('KNOWLEDGE_RECOVERY_UNAVAILABLE',
+                                '暂时无法核对索引，请保留原命令并读取回执。', 503) from None
         finally:
-            if writer is not None:
-                await blocking_io(writer.close)
+            await blocking_io(writer.close)
+
+    async def execute(self, key, *, writer_factory=RecoveryVectorWriter):
+        # 索引回读成功后先提交原命令的检查点。发布事务失败时，重试只再核对和发布。
+        async with self.sessions() as session, session.begin():
+            command, approved, revision, cache, guard = await self._execution_target(session, key)
+            if approved['status'] == 'published':
+                return approved
+            if approved['status'] == 'approved':
+                result = await self._index(revision, cache, guard, writer_factory, verify_only=False)
+                now = await session.scalar(select(func.utc_timestamp()))
+                command.result_json = {**approved, 'status': 'indexed_pending_publication',
+                    'indexed_chunks': result['indexed_chunks'], 'indexed_at': iso(now),
+                    'message': '索引已完成回读，发布尚未确认。请按原命令核对发布状态。'}
+
+        async with self.sessions() as session, session.begin():
+            command, approved, revision, cache, guard = await self._execution_target(session, key)
+            if approved['status'] == 'published':
+                return approved
+            indexed = approved.get('indexed_chunks')
+            if approved['status'] != 'indexed_pending_publication' or indexed != revision.chunk_count:
+                raise conflict('索引回执与批准修订不一致，请重新核对。')
+            # 跨事务后依据批准缓存重新回读两个集合。即使索引缺失也不在发布阶段补写。
+            await self._index(revision, cache, guard, writer_factory, verify_only=True)
+            _, _, _, sources = await self.records(session, approved['document_id'], lock=True)
+            await guard()
+            published_at = await self.publish_recovered(session, revision, sources)
+            now = await session.scalar(select(func.utc_timestamp()))
+            receipt = {**approved, 'status': 'published',
+                'indexed_chunks': indexed, 'indexed_at': approved.get('indexed_at', iso(now)),
+                'published_at': iso(published_at),
+                'bm25_collection': self.settings.knowledge_native_bm25_collection if self.settings.knowledge_native_bm25_enabled else None,
+                'message': '已完成单份索引回读、来源元数据复核和关系库发布。'}
+            command.result_json = receipt
+            append_audit(session, actor=self.owner, action=OPERATION + '.execute',
+                target_type='knowledge_revision', target_id=revision.id, command_ref=key,
+                request_hash=command.request_hash,
+                summary={'document_id': revision.document_id, 'count': indexed,
+                         'status': 'published'})
+        return receipt
+
+    async def _execution_target(self, session, key):
+        await self.authorize(session)
+        command = await session.get(CatalogAdminCommand, (self.owner, key), with_for_update=True)
+        if command is None or command.operation != OPERATION:
+            raise PlatformError('RESOURCE_NOT_FOUND', '未找到本人的恢复审批。', 404)
+        approved = command.result_json
+        if approved.get('status') == 'published':
+            return command, approved, None, None, None
+        if approved.get('status') not in {'approved', 'indexed_pending_publication'} or 'preview_expires_at' not in approved:
+            raise conflict('此审批不可执行，请重新预览并审批。')
+        deadline = datetime.fromisoformat(approved['execute_before'].replace('Z', '+00:00'))
+
+        async def guard():
+            await self.authorize(session)
+            now = await session.scalar(select(func.utc_timestamp()))
+            if now.replace(tzinfo=UTC) >= deadline:
+                raise conflict('恢复执行批准已过期；已发布版本保持不变。')
+
+        await guard()
+        await session.get(KnowledgeScan, 1, with_for_update=True)
+        preview, cache, sources = await self.snapshot(session, approved['document_id'], lock=True,
+            expires_at=approved['preview_expires_at'])
+        if not preview['eligible'] or preview['snapshot_hash'] != approved['snapshot_hash']:
+            raise conflict()
+        revision = await session.get(KnowledgeRevision, approved['revision_id'], with_for_update=True)
+        if revision is None or revision.id != preview['latest']['revision_id']:
+            raise conflict()
+        return command, approved, revision, cache, guard
 
     async def publish_recovered(self, session, revision, sources):
         document = await session.get(KnowledgeDocument, revision.document_id, with_for_update=True)

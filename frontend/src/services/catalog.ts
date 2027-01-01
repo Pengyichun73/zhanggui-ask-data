@@ -151,7 +151,7 @@ export function buildFallbackEvidence(
 export async function fetchEvidencePreview(
   skuId: string,
   spec: CatalogSpecification,
-  allSpecs: CatalogSpecification[],
+  _allSpecs: CatalogSpecification[],
   page?: number,
   signal?: AbortSignal,
 ): Promise<CatalogEvidencePreviewResponse> {
@@ -168,9 +168,12 @@ export async function fetchEvidencePreview(
       }),
       signal,
     })
-    if (!response.ok) return buildFallbackEvidence(skuId, spec, allSpecs)
+    if (!response.ok) throw new Error([401, 403, 404].includes(response.status)
+      ? '当前资料不可访问。' : '原件预览暂不可用，请稍后重试。')
     const preview = (await response.json()) as CatalogEvidencePreviewResponse
-    if (preview.sku_id !== skuId || preview.attribute_id !== spec.id) return invalid()
+    if (preview.sku_id !== skuId || preview.attribute_id !== spec.id
+      || (spec.source_document_sha256 && spec.source_document_sha256 !== preview.document.document_id)
+      || (spec.revision_short && !preview.document.revision_id?.startsWith(spec.revision_short))) return invalid()
     for (const image of preview.figures ?? []) {
       if (!/^\/api\/v1\/catalog\/evidence-pages\/[a-f0-9]{64}\/\d+\/content\?/.test(image.signed_url)) return invalid()
       image.signed_url = resolveBaseUrl() + image.signed_url
@@ -182,7 +185,7 @@ export async function fetchEvidencePreview(
     return preview
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error
-    return buildFallbackEvidence(skuId, spec, allSpecs)
+    throw error
   }
 }
 
@@ -272,6 +275,8 @@ export const catalogClient = {
     return result.map(value => {
       if (!record(value) || !validId(value.id) || !text(value.title) || !text(value.basis)
         || !['archived_public', 'archived_authorized', 'linked_unchecked', 'unlinked', 'restricted_or_unlinked'].includes(String(value.archive_state))
+        || (value.document_id != null && !/^[a-f0-9]{64}$/.test(String(value.document_id)))
+        || (value.revision_id != null && !/^[a-f0-9]{64}$/.test(String(value.revision_id)))
         || typeof value.original_available !== 'boolean' || typeof value.confirmed !== 'boolean') return invalid()
       vendorLink(value.source_url)
       return value as unknown as CatalogDocument

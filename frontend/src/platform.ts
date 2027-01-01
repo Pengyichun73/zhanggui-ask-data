@@ -10,9 +10,10 @@ import { PlatformApi, PlatformApiError, RequestNotSentError } from './services/a
 import { createProgressRenderer, eventRecord, isSettledRun, isFinalRun, freezeRun, mergeRunView, reduceRunEvent, reduceRunSnapshot, createEventRun } from './services/run-events'
 import { resolveBaseUrl } from './services/analytics'
 import { estimateSessionTokenBudget, MAX_CHAT_TOKENS } from './services/token-budget'
-import { listSessionReferences, removeSessionReference, saveSessionReference, type SessionReference } from './services/session-references'
+import { legacySessionPath, listSessionReferences, removeSessionReference, saveSessionReference, sessionIdentifier, sessionPath, type SessionReference } from './services/session-references'
 import { readDrafts, storeDraft } from './services/session-drafts'
 import { onAccessInvalidated } from './services/access-context'
+import { readRunState } from './services/run-recovery'
 
 const uid = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`
 const platformApi = new PlatformApi(resolveBaseUrl())
@@ -46,27 +47,13 @@ export function runStatusClass(run: Run): string {
   return run.decisionSummary?.state === 'needs_review' || run.decisionSummary?.state === 'needs_input' ? 'interrupted' : 'completed'
 }
 
-export const salesTable: Block = {
-  type: 'table', truncated: false,
-  columns: [{ key: 'region', label: '地区' }, { key: 'amount', label: '销售总额（元）' }, { key: 'orders', label: '订单数量' }, { key: 'source', label: '数据来源' }],
-  rows: [{ region: '华东', amount: '1,280,000.00', orders: '640', source: '演示数据' }, { region: '华南', amount: '960,000.00', orders: '480', source: '演示数据' }, { region: '华北', amount: '720,000.00', orders: '360', source: '演示数据' }, { region: '华中', amount: '540,000.00', orders: '270', source: '演示数据' }],
-}
-export const citation = { id: 'citation-demo-1', title: '设备操作手册 · 演示文档', section: '02 启动前检查', text: '这里展示来源原文的阅读位置。正式接入后，内容应来自所选已发布修订。原型不提供设备参数或真实操作规程。', documentId: 'doc-manual' }
 const now = () => new Date().toLocaleString('zh-CN', { hour12: false })
 const initialSession: Session = { id: uid('session'), title: '新的会话', messages: [], draft: '', mode: 'auto', attachments: [] }
 export const state = reactive({
   sessions: [initialSession] as Session[],
   sessionId: initialSession.id,
-  runs: [
-    { id: 'run-report', sessionId: 'session-welcome', title: '产品销售与资料分析说明', mode: 'auto', status: 'completed', createdAt: '演示记录', source: 'demo', steps: ['分析问题', '查询销售数据', '检索产品资料', '整理说明'].map(title => ({ title, status: 'completed' })), blocks: [{ type: 'text', text: '这是多能力结果的布局演示。数据与资料需按明确标识对齐，无法对齐时先澄清。' }, salesTable, { type: 'citation', citation }, { type: 'artifact', name: '分析说明.md', content: '# 分析说明\n\n此文件为掌柜智元前端原型生成的演示文档，不是实际业务分析结果。' }] },
-    { id: 'run-failed', title: '地区销售查询', mode: 'analytics', status: 'failed', createdAt: '演示记录', source: 'demo', steps: [{ title: '读取查询结果', status: 'pending' }], blocks: [], error: '演示失败状态：当前未取得数据结果。真实接入后由后端返回安全错误信息。' },
-    { id: 'run-uncertain', title: '订单操作结果核对', mode: 'service', status: 'interrupted', createdAt: '演示记录', source: 'demo', steps: [], blocks: [], note: '演示状态：结果不确定时应核对业务记录，不能直接重跑写入。' },
-  ] as Run[],
-  documents: [
-    { id: 'doc-manual', name: '设备操作手册.pdf', size: 248000, activeRevision: 'v1', revisions: [{ id: 'v1', status: 'ready', stage: '已发布', outline: ['01 设备概述', '02 启动前检查', '03 操作说明', '04 维护事项'] }, { id: 'v2', status: 'processing', stage: '解析文档' }] },
-    { id: 'doc-aftersale', name: '售后服务说明.md', size: 12400, activeRevision: 'v1', revisions: [{ id: 'v1', status: 'ready', stage: '已发布', outline: ['01 服务范围', '02 申请步骤', '03 联系方式'] }] },
-    { id: 'doc-failed', name: '产品资料.pdf', size: 36000, revisions: [{ id: 'v1', status: 'failed', stage: '解析文档', error: '演示失败状态：当前版本未生成可读取的结构清单。' }] },
-  ] as KnowledgeDocument[],
+  runs: [] as Run[],
+  documents: [] as KnowledgeDocument[],
   businesses: {} as Record<string, ServiceBusiness>,
   inputs: {} as Record<string, PendingInput>,
   notice: '',
@@ -77,7 +64,7 @@ const bindings = reactive(new Map<string, string>())
 export const messageCursors = reactive<Record<string, string | null>>({})
 export const sessionRevision = reactive({ value: 0 })
 export const serverSessionId = (localId: string) => bindings.get(localId)
-export const sessionPath = (id: string) => '/workspace?session=' + encodeURIComponent(id)
+export { sessionPath }
 const unconfirmed = new Set<string>()
 let draftsLoaded = false
 export function loadSessionDrafts() {
@@ -98,9 +85,6 @@ export function loadSessionDrafts() {
   }
 }
 const creationNotice = '尚未确认会话是否创建。请先从历史核对，原问题不会自动重发。'
-const reportRun = state.runs.find(run => run.id === 'run-report')!
-reportRun.sessionId = 'session-report'
-state.sessions.push({ id: 'session-report', title: '产品销售与资料分析说明', draft: '', mode: 'auto', attachments: [], messages: [{ id: 'message-report-user', role: 'user', blocks: [{ type: 'text', text: '结合销售数据与产品资料，整理分析说明。' }] }, { id: 'message-report-answer', role: 'assistant', runId: reportRun.id, blocks: reportRun.blocks }] })
 export const session = computed(() => state.sessions.find(item => item.id === state.sessionId) ?? state.sessions[0]!)
 let draftWarning = false
 function persistDraft(id: string, mode: Mode, text: string) {
@@ -115,9 +99,10 @@ watch(() => [session.value.id, session.value.mode, session.value.draft] as const
 export const business = computed(() => state.businesses[state.sessionId])
 export const pendingInput = computed(() => state.inputs[state.sessionId])
 export const activeRun = computed(() => state.runs.find(item => item.sessionId === state.sessionId && ['queued', 'running', 'cancelling'].includes(item.status)))
-export const latestCompletedBackendRun = computed(() =>
-  state.runs.find(item => item.sessionId === state.sessionId && item.source === 'backend' && item.status === 'completed'),
-)
+export const latestCompletedBackendRun = computed(() => {
+  const current = state.runs.find(item => item.sessionId === state.sessionId && item.source === 'backend')
+  return current?.status === 'completed' && !current.readDenied && !current.displayFrozen ? current : undefined
+})
 export const caseSessionReadOnly = computed(() => ['resolved', 'closed'].includes(serviceCases[state.sessionId]?.status ?? ''))
 export const caseActionsLocked = computed(() => !!activeRun.value || !!sessionReadBusy[state.sessionId]
   || !!caseCommandPending[state.sessionId] || ['loading', 'error'].includes(sessionRecovery[state.sessionId]?.status ?? ''))
@@ -166,20 +151,13 @@ export function notify(message: string) {
 }
 export function navigate(path: string) {
   if (window.location.hash === `#${path}`) return
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  if (typeof doc.startViewTransition === 'function' && !reduced) {
-    doc.startViewTransition(() => {
-      window.location.hash = path
-    })
-    return
-  }
+  // 与链接、前进和后退共用 hashchange 入口，避免在隐私判断前捕获页面。
   window.location.hash = path
 }
 export function selectSession(id: string) {
   const saved = serverSessionId(id)
   if (saved) { navigate(sessionPath(saved)); return }
-  if (listSessionReferences(id).length) { navigate('/sessions/' + encodeURIComponent(id)); return }
+  if (listSessionReferences(id).length) { navigate(legacySessionPath(id)); return }
   if (state.sessions.some(item => item.id === id)) {
     state.sessionId = id
     navigate('/workspace')
@@ -421,7 +399,8 @@ onAccessInvalidated(() => {
     sessionRecovery, messageCursors, sessionReadBusy]) {
     for (const id of Object.keys(map)) delete map[id]
   }
-  state.runs = state.runs.filter(item => item.source === 'demo')
+  state.runs = []
+  state.documents = []
   const blank: Session = { id: uid('session'), title: '新的会话', mode: 'auto', messages: [], draft: '', attachments: [] }
   state.sessions = [blank]
   state.sessionId = blank.id
@@ -562,6 +541,14 @@ async function sendUnified(target: Session, question: string, input?: PendingInp
     applyUnified(target, tracked, result)
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (input && !target.draft && !tracked.backendRunId) target.draft = question
+    if (input && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
+      if (!target.draft) target.draft = question
+      tracked.status = 'interrupted'
+      notify('原交互已处理，补充内容已保留，请核对更新后的会话。')
+      await restoreSession(target.id, true)
+      return
+    }
     if (settleUnsentRequest(tracked, error)) return
     if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
@@ -607,6 +594,14 @@ async function sendAuto(target: Session, question: string, input?: PendingInput)
     } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (input && !target.draft && !tracked.backendRunId) target.draft = question
+    if (input && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
+      if (!target.draft) target.draft = question
+      tracked.status = 'interrupted'
+      notify('原交互已处理，补充内容已保留，请核对更新后的会话。')
+      await restoreSession(target.id, true)
+      return
+    }
     if (settleUnsentRequest(tracked, error)) return
     if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
@@ -649,6 +644,7 @@ export async function updateCase(operation: 'confirm-resolution' | 'close', expe
     serviceCases[localId] = result
     delete serviceContexts[localId]
     if (operation === 'close') delete state.inputs[localId]
+    sessionRevision.value++
   } catch (error) {
     if (!ownsRead(localId, controller)) return
     needsRecovery.add(localId)
@@ -692,13 +688,24 @@ export function forgetServerSession(id: string) {
   window.dispatchEvent(new CustomEvent('zhanggui:session-hidden', { detail: id }))
 }
 
-export async function openServerSession(id: string, signal: AbortSignal) {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('会话地址无效。')
-  if (bindings.get(state.sessionId) === id && sessionReads.has(state.sessionId)) return
+export async function openServerSession(id: string, signal: AbortSignal, runId?: string) {
+  if (!sessionIdentifier.test(id)) throw new Error('会话地址无效。')
+  if (bindings.get(state.sessionId) === id && sessionReads.has(state.sessionId)) {
+    if (runId) throw new Error('任务与商品会话不匹配。')
+    return
+  }
   const detail = await platformApi.getSession(id, signal)
   signal.throwIfAborted()
   if (detail.session_id !== id || !Object.hasOwn(modeLabels, detail.mode)) throw new Error('会话信息不匹配。')
-  if (detail.catalog_thread) throw new Error('这是商品咨询，请从商品伴随助手恢复。')
+  if (detail.catalog_thread) {
+    const { requestCatalogThread } = await import('./features/catalog/copilot-store')
+    signal.throwIfAborted()
+    if (detail.case_id || detail.mode !== 'auto') throw new Error('商品会话归属不明。')
+    requestCatalogThread({ sessionId: id, runId })
+    navigate('/catalog')
+    return
+  }
+  if (runId) throw new Error('任务与商品会话不匹配。')
   const saved = listSessionReferences().find(ref => ref.sessionId === id && ref.mode === detail.mode
     && listSessionReferences(ref.localId).length === 1)
   const localId = [...bindings].find(([, value]) => value === id)?.[0] ?? saved?.localId ?? uid('session')
@@ -781,7 +788,7 @@ export async function restoreSession(localId: string = state.sessionId, force = 
   const selected = bindings.get(localId)
   const references = listSessionReferences(localId).filter(ref => !selected || ref.sessionId === selected)
   if (references.length > 1) {
-    navigate('/sessions/' + encodeURIComponent(localId))
+    navigate(legacySessionPath(localId))
     return
   }
   if (!target) return
@@ -810,14 +817,15 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       if (!ownsRead(localId, controller)) return
       bindings.set(localId, detail.session_id)
       messageCursors[localId] = detail.next_cursor ?? null
-      const runId = detail.latest_run?.run_id ?? detail.pending_input?.target_run_id
+      const pending = detail.pending_input
+      if (pending && !pending.target_run_id) throw new Error('当前交互缺少原任务，请重新读取会话。')
+      const runId = pending?.target_run_id ?? detail.latest_run?.run_id
       const caseId = reference.mode === 'auto' ? detail.case_id : undefined
       const [snapshot, caseValue] = await Promise.all([
-        runId ? platformApi.getRun(runId, controller.signal) : Promise.resolve(null),
+        runId ? readRunState(platformApi, runId, controller.signal, detail.session_id) : Promise.resolve(null),
         caseId ? platformApi.getCase(caseId, controller.signal) : Promise.resolve(null),
       ])
-      if (snapshot?.session_id && snapshot.session_id !== detail.session_id) throw new Error('任务不属于待恢复的会话。')
-      if (snapshot?.mode && snapshot.mode !== reference.mode) throw new Error('任务模式与恢复引用不匹配。')
+      if (snapshot && snapshot.mode !== reference.mode) throw new Error('任务模式与恢复引用不匹配。')
       const current = caseId ? readServiceCase(caseValue, caseId, detail.session_id) : null
       if (current && current.session_id !== detail.session_id) throw new Error('服务问题与会话不匹配。')
       if (!ownsRead(localId, controller)) return
@@ -843,9 +851,12 @@ export async function restoreSession(localId: string = state.sessionId, force = 
       }
       if (current && snapshot.status === 'completed') serviceContexts[localId] = readServiceContext(snapshot.result, current, snapshot.run_id)
       const tracked = reactive(reduceRunSnapshot({ ...createEventRun(snapshot, reference.mode), sessionId: localId,
-        title: titleForRun(detail.messages, snapshot.run_id, target.title), createdAt: snapshot.created_at ?? '已恢复记录' }, snapshot))
+        title: snapshot.title || titleForRun(detail.messages, snapshot.run_id, target.title), createdAt: snapshot.created_at ?? '已恢复记录' }, snapshot))
       state.runs.unshift(tracked)
       const interaction = eventRecord(eventRecord(snapshot.result)?.interaction)
+      if (snapshot.status === 'waiting_input' && (!pending || pending.id !== interaction?.interaction_id
+        || pending.version !== interaction?.interaction_version || pending.target_run_id !== snapshot.run_id))
+        throw new Error('待补充内容已变化，请重新读取原会话。')
       const caseInteraction = current && snapshot.status === 'waiting_input' ? readCaseInteraction(snapshot.result, current, snapshot.run_id) : undefined
       if (current?.status === 'waiting_input' && !caseInteraction) {
         throw new Error('当前服务问题与澄清记录不同步，请重新读取状态。')
@@ -957,11 +968,11 @@ async function sendAnalytics(target: Session, question: string) {
   }
 }
 
-async function sendKnowledge(target: Session, question: string, input?: PendingInput) {
+async function sendKnowledge(target: Session, question: string, input?: PendingInput, mode: 'knowledge' | 'analytics' = 'knowledge') {
   const controller = beginRead(target.id)
   const localRunId = uid('run')
   const run: Run = {
-    id: localRunId, sessionId: target.id, title: question, mode: 'knowledge',
+    id: localRunId, sessionId: target.id, title: question, mode,
     status: 'queued', createdAt: now(), steps: [], blocks: [], source: 'backend',
   }
   state.runs.unshift(run)
@@ -969,11 +980,11 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
   append(target, 'assistant', [], localRunId)
   if (!serverSessionId(target.id)) navigate('/workspace')
   try {
-    const client = readClient(target.id, 'knowledge')
+    const client = readClient(target.id, mode)
     const receive = (event: StreamEvent) => { if (ownsRead(target.id, controller)) recordReadEvent(tracked, event) }
     const result = input
-      ? await client.resume(input.id, input.version, question, receive, controller.signal, 'knowledge')
-      : await client.run(question, receive, controller.signal, 'knowledge')
+      ? await client.resume(input.id, input.version, question, receive, controller.signal, mode)
+      : await client.run(question, receive, controller.signal, mode)
     if (!ownsRead(target.id, controller)) return
     flushRunRendering(tracked)
     commitRunView(tracked, { ...tracked, backendRunId: result.runId, steps: result.steps, status: result.status, blocks: result.blocks, decisionSummary: result.decisionSummary, evidenceAssessment: result.evidenceAssessment, evidenceAssessments: result.evidenceAssessments })
@@ -982,16 +993,24 @@ async function sendKnowledge(target: Session, question: string, input?: PendingI
     if (reply) reply.blocks = tracked.blocks
     if (result.interaction && result.status === 'waiting_input' && !tracked.displayFrozen) {
       state.inputs[target.id] = { id: result.interaction.interaction_id, version: result.interaction.interaction_version,
-        question: result.interaction.question, source: 'knowledge', backend: true }
+        question: result.interaction.question, source: mode, backend: true }
     } else if (state.inputs[target.id]?.backend) delete state.inputs[target.id]
     target.attachments = []
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
+    if (input && !target.draft && !tracked.backendRunId) target.draft = question
+    if (input && error instanceof PlatformApiError && ['STALE_INPUT', 'STALE_CASE', 'STALE_ACTION'].includes(error.code)) {
+      if (!target.draft) target.draft = question
+      tracked.status = 'interrupted'
+      notify('原交互已处理，补充内容已保留，请核对更新后的会话。')
+      await restoreSession(target.id, true)
+      return
+    }
     if (settleUnsentRequest(tracked, error)) return
     if (retainStopIntent(tracked, error)) return
     flushRunRendering(tracked)
     if (!isSettledRun(tracked.status)) tracked.status = 'interrupted'
-    tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取知识任务，请核对服务端状态。'
+    tracked.error = controller.signal.aborted ? '读取已停止，任务可能仍在服务端执行。' : error instanceof Error ? error.message : '无法读取查询任务，请核对服务端状态。'
     notify(tracked.error)
     if (!serverSessionId(target.id)) {
       if (!target.draft) target.draft = question
@@ -1123,10 +1142,10 @@ export async function answerInput(answer: string, interactionId?: string, versio
     else await sendAuto(target, answer, pending)
     return
   }
-  if (pending.source === 'knowledge' && pending.backend) {
+  if ((pending.source === 'knowledge' || pending.source === 'analytics') && pending.backend) {
     target.draft = ''
-    append(target, 'user', [{ type: 'text', text: '已提交资料范围补充或选择。' }])
-    await sendKnowledge(target, answer, pending)
+    append(target, 'user', [{ type: 'text', text: '已提交补充信息或选择。' }])
+    await sendKnowledge(target, answer, pending, pending.source)
     return
   }
   const capturedId = pending.id
@@ -1149,18 +1168,20 @@ export async function abandonInput() {
   if (activeRun.value) { notify('请先等待查询结束或请求取消。'); return }
   const pending = state.inputs[target.id]
   const current = serviceCases[target.id]
+  if (!pending) return
+  if (pending.source === 'auto' && current) {
+    if (current.pending_input?.id !== pending.id || current.pending_input.version !== pending.version) {
+      notify('当前交互已变化，请重新读取原问题。')
+      return
+    }
+    await updateCase('close', current)
+    return
+  }
   const controller = beginRead(target.id)
   try {
-    if (pending?.source === 'knowledge' && pending.backend) {
-      const client = readClient(target.id, 'knowledge')
-      await client.abandon(pending.id, pending.version)
-    }
-    if (pending?.source === 'auto' && current) {
-      await unifiedClient.api.abandonCaseInput(current.session_id, pending.id, pending.version)
-      const value = readServiceCase(await unifiedClient.api.getCase(current.case_id, controller.signal), current.case_id, current.session_id)
-      if (!ownsRead(target.id, controller)) return
-      serviceCases[target.id] = value
-      delete serviceContexts[target.id]
+    if ((pending.source === 'knowledge' || pending.source === 'analytics') && pending.backend) {
+      const client = readClient(target.id, pending.source)
+      await client.abandon(pending.id, pending.version, controller.signal)
     }
     if (pending?.source === 'auto' && !current && pending.backend) {
       await readClient(target.id, 'auto').abandon(pending.id, pending.version, controller.signal)
@@ -1168,6 +1189,7 @@ export async function abandonInput() {
     if (!ownsRead(target.id, controller)) return
     delete state.inputs[target.id]
     if (state.businesses[target.id]) state.businesses[target.id]!.suspended = false
+    sessionRevision.value++
     notify('已放弃本次查询，原办理保持不变。')
   } catch (error) {
     if (!ownsRead(target.id, controller)) return
@@ -1208,4 +1230,13 @@ export function download(name: string, content: string) {
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-export async function copy(text: string) { try { await navigator.clipboard.writeText(text); notify('已复制完整内容。') } catch { notify('浏览器未允许复制，请手动选择文字。') } }
+export async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    notify('已复制完整内容。')
+    return true
+  } catch {
+    notify('浏览器未允许复制，请手动选择文字。')
+    return false
+  }
+}

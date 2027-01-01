@@ -80,9 +80,10 @@ async function reset() {
 </script>
 
 <template>
-  <section v-if="canReset" class="round">
+  <section v-if="canReset && (round || pending || receipt || notice || busy)" class="round" aria-label="演示轮次管理">
+    <strong>演示轮次管理</strong>
     <span v-if="round">当前轮次 {{ round }}</span>
-    <button v-if="pending" class="button secondary" type="button" :disabled="busy" @click="reset">按原键重试并核对切换</button>
+    <button v-if="pending" class="button secondary" type="button" :disabled="busy" @click="reset">{{ busy ? '正在核对切换…' : '按原键重试并核对切换' }}</button>
     <template v-else-if="confirming">
       <p>将结束 {{ confirming }}。所有用户的当前演示订单和未决操作都将失效，每款库存重置为 999 件。保留审计，归档及真实订单不变。</p>
       <button class="button secondary" type="button" @click="confirming = ''">返回</button>
@@ -97,6 +98,12 @@ async function reset() {
 </template>
 
 <style scoped>
-.round { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding-block: 12px; overflow-wrap: anywhere; }
+.round { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px; border: 1px solid var(--color-border-strong); border-radius: 10px; background: var(--color-surface); overflow-wrap: anywhere; }
 .round p { flex-basis: 100%; margin: 0; }
+.round button { min-height: 44px; white-space: normal; }
+.round [role=alert] { color: var(--color-danger); }
+.round [role=status] { color: var(--color-success); }
+@container records (max-width: 520px) {
+  .round button { width: 100%; }
+}
 </style>

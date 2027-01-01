@@ -592,8 +592,8 @@ function confirm() {
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
   animation: req-spin 0.8s linear infinite;
 }
 
@@ -633,9 +633,9 @@ function confirm() {
 .req-class-eyebrow { font-size: 11px; font-weight: 700; color: var(--color-secondary); text-transform: uppercase; padding: 2px 7px; border-radius: 6px; background: var(--color-surface-subtle); }
 .req-class-title strong { font-size: 14.5px; color: var(--color-text); }
 .req-conf-pill { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-.req-conf-pill[data-confidence='high'] { background: var(--color-success-bg, #ecfdf5); color: var(--color-success, #059669); border: 1px solid var(--color-success-border, #a7f3d0); }
+.req-conf-pill[data-confidence='high'] { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
 .req-conf-pill[data-confidence='medium'] { background: var(--color-selected); color: var(--color-primary-hover); border: 1px solid var(--color-primary-border); }
-.req-conf-pill[data-confidence='low'] { background: var(--color-warning-bg, #fffbeb); color: var(--color-warning, #b45309); border: 1px solid var(--color-warning-border, #fde68a); }
+.req-conf-pill[data-confidence='low'] { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
 .req-class-reason { margin: 0; font-size: 12.5px; color: var(--color-secondary); }
 .req-candidates { display: flex; flex-wrap: wrap; gap: 6px; }
 .req-candidate-chip {

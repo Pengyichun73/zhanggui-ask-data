@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { documentHref } from '../../../services/citations'
 import { catalogClient } from '../../../services/catalog'
 import KnowledgeManagement from '../../../components/KnowledgeManagement.vue'
 import { useCatalogRead } from '../useCatalogRead'
@@ -8,6 +9,7 @@ const props = defineProps<{ skuId: string; active: boolean }>()
 const documents = useCatalogRead(
   signal => catalogClient.documents(props.skuId, signal),
   () => props.active ? `managed-documents:${props.skuId}` : null,
+  { cache: 'no-store' },
 )
 </script>
 
@@ -30,7 +32,7 @@ const documents = useCatalogRead(
       <li v-for="item in documents.data.value" :key="item.id" class="md-doc-card">
         <span class="md-doc-icon" aria-hidden="true"><Icon name="book-open" :size="16" /></span>
         <div class="md-doc-body">
-          <a :href="`#/knowledge/documents/${encodeURIComponent(item.id)}`" class="md-doc-title">{{ item.title }}</a>
+          <span class="md-doc-title">{{ item.title }}</span>
           <div class="md-doc-meta">
             <span :class="['md-badge', item.confirmed ? 'is-ok' : 'is-warn']">
               {{ item.confirmed ? '关联已确认' : '关联待核对' }}
@@ -38,15 +40,15 @@ const documents = useCatalogRead(
             <span v-if="item.page_count" class="md-page-chip">共 {{ item.page_count }} 页</span>
           </div>
         </div>
-        <a :href="`#/knowledge/documents/${encodeURIComponent(item.id)}`" class="md-btn">查看详情 ↗</a>
+        <a v-if="item.document_id && item.revision_id" :href="'#' + documentHref(item.document_id, item.revision_id)" class="md-btn">查看详情 ↗</a>
       </li>
     </ul>
     <div v-else-if="documents.data.value" class="md-empty">
-      <p>当前未取得已关联资料，可从下方直接上传新资料并自动建立关联。</p>
+      <p>当前未取得已关联资料。上传受理后，请在处理记录中核对发布和关联状态。</p>
     </div>
 
     <div class="md-upload-divider">
-      <span>上传并关联新资料</span>
+      <span>上传关联资料 · SKU {{ skuId }}</span>
     </div>
     <KnowledgeManagement :key="skuId" :linked-sku-id="skuId" upload-only />
   </section>
@@ -54,11 +56,13 @@ const documents = useCatalogRead(
 
 <style scoped>
 .md-panel {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   padding: 22px 24px;
   border: 1px solid var(--color-border);
   border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 16px;
 }
@@ -80,7 +84,7 @@ const documents = useCatalogRead(
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -109,22 +113,22 @@ const documents = useCatalogRead(
   flex-shrink: 0;
 }
 .md-doc-body { flex: 1; min-width: 0; display: grid; gap: 5px; }
-.md-doc-title { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-doc-title { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: none; overflow-wrap: anywhere; }
 .md-doc-title:hover { color: var(--color-primary); }
 .md-doc-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.md-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
-.md-badge.is-ok { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
-.md-badge.is-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-.md-page-chip { font-size: 11px; color: var(--color-secondary); font-family: var(--font-mono); }
+.md-badge { font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+.md-badge.is-ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+.md-badge.is-warn { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
+.md-page-chip { font-size: 13px; color: var(--color-secondary); font-family: var(--font-mono); }
 .md-empty { padding: 16px; border: 1px dashed var(--color-border-strong); border-radius: 10px; color: var(--color-secondary); font-size: 13px; }
 .md-empty p { margin: 0; }
 .md-note { margin: 0; font-size: 13px; color: var(--color-secondary); }
-.md-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-size: 13px; }
+.md-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); font-size: 13px; }
 .md-upload-divider {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-muted);
   margin-top: 4px;
@@ -135,5 +139,11 @@ const documents = useCatalogRead(
   flex: 1;
   height: 1px;
   background: var(--color-border);
+}
+@container maintenance (max-width: 640px) {
+  .md-panel { padding: 14px; }
+  .md-head, .md-doc-card, .md-doc-meta { flex-wrap: wrap; }
+  .md-doc-body { flex: 1 1 140px; }
+  .md-btn { min-height: 44px; width: 100%; }
 }
 </style>

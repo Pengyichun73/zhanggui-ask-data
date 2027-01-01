@@ -123,7 +123,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   <div class="admin-page">
     <header class="page-heading">
       <div>
-        <h1 class="atelier-serif">管理权限与审计</h1>
+        <h1>管理权限与审计</h1>
         <p>基于当前身份读取权限，管理变更仅在事务提交后记入审计。</p>
       </div>
       <div class="inline-actions">
@@ -159,6 +159,46 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 
     <div v-else class="admin-body">
       <AdminModuleNavigation :permissions="access.data.value.permissions" :can-manage-catalog="catalog.data.value?.can_manage" current="/admin" />
+
+      <section class="adm-panel section-card" aria-labelledby="admin-role-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="admin-role-heading">
+              <Icon name="check" :size="15" class="sec-icon" />
+              <span>当前角色与能力</span>
+            </h2>
+            <p class="section-sub">角色权限与功能开关共同生效。业务台账只读，沙箱履约和提案审批分别核权。</p>
+          </div>
+          <div class="inline-actions">
+            <a v-if="catalog.data.value?.can_manage" class="adm-btn adm-btn-sm" href="#/catalog/manage">
+              <span>进入商品管理</span>
+              <Icon name="chevron-right" :size="13" />
+            </a>
+            <a v-if="access.data.value.permissions.includes('knowledge.manage')" class="adm-btn adm-btn-sm" href="#/admin/knowledge">
+              <Icon name="book-open" :size="13" />
+              <span>管理已发布资料</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="role-summary-row">
+          <div class="role-identity">
+            <span class="role-caption">当前角色</span>
+            <strong>{{ roleNames || '未分配' }}</strong>
+          </div>
+          <div class="admin-perm-pills">
+            <span v-for="permission in access.data.value.permissions" :key="permission" class="adm-badge info">
+              <Icon name="check" :size="11" />
+              <span>{{ permissionLabels[permission] ?? permission }}</span>
+            </span>
+          </div>
+        </div>
+
+        <p v-if="!catalog.data.value?.can_manage && access.data.value.permissions.includes('catalog.manage')" class="muted-small" role="status">
+          {{ catalog.error.value ? '商品管理状态暂不可读，请在商品管理入口重新核对。' : catalog.loading.value ? '正在读取商品管理权限…' : '当前未开放商品管理。' }}
+        </p>
+      </section>
+
 
       <section v-if="access.data.value.permissions.includes('catalog.manage')" class="adm-panel section-card" aria-labelledby="evidence-health-heading">
         <div class="section-head">
@@ -280,45 +320,6 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
         </template>
       </section>
 
-      <section class="adm-panel section-card" aria-labelledby="admin-role-heading">
-        <div class="section-head">
-          <div>
-            <h2 id="admin-role-heading">
-              <Icon name="check" :size="15" class="sec-icon" />
-              <span>当前角色与能力</span>
-            </h2>
-            <p class="section-sub">角色权限与功能开关共同生效。台账按独立读取权限开放；AI 商品标签提案有独立开关，订单、客户和物流写入尚未开放。</p>
-          </div>
-          <div class="inline-actions">
-            <a v-if="catalog.data.value?.can_manage" class="adm-btn adm-btn-sm" href="#/catalog/manage">
-              <span>进入商品管理</span>
-              <Icon name="chevron-right" :size="13" />
-            </a>
-            <a v-if="access.data.value.permissions.includes('knowledge.manage')" class="adm-btn adm-btn-sm" href="#/knowledge">
-              <Icon name="book-open" :size="13" />
-              <span>进入知识库</span>
-            </a>
-          </div>
-        </div>
-
-        <div class="role-summary-row">
-          <div class="role-identity">
-            <span class="role-caption">当前角色</span>
-            <strong>{{ roleNames || '未分配' }}</strong>
-          </div>
-          <div class="admin-perm-pills">
-            <span v-for="permission in access.data.value.permissions" :key="permission" class="adm-badge info">
-              <Icon name="check" :size="11" />
-              <span>{{ permissionLabels[permission] ?? permission }}</span>
-            </span>
-          </div>
-        </div>
-
-        <p v-if="!catalog.data.value?.can_manage && access.data.value.permissions.includes('catalog.manage')" class="muted-small">
-          {{ catalog.error.value ? '商品管理状态暂不可读，请在商品管理入口重新核对。' : '商品管理未开放或正在读取。' }}
-        </p>
-      </section>
-
       <section v-if="access.data.value.permissions.includes('audit.read')" class="adm-panel section-card" aria-labelledby="admin-audit-heading">
         <div class="section-head">
           <div>
@@ -356,10 +357,10 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
               </thead>
               <tbody>
                 <tr v-for="item in audit.data.value.items" :key="item.id">
-                  <td class="mono muted-cell">{{ new Date(item.created_at).toLocaleString('zh-CN', { hour12: false }) }}</td>
-                  <td><span :class="['adm-badge', actionBadgeTone(item.action)]">{{ actions[item.action] ?? '管理变更（待识别）' }}</span></td>
-                  <td class="actor-cell">{{ item.actor_label }}</td>
-                  <td>
+                  <td data-label="时间" class="mono muted-cell">{{ new Date(item.created_at).toLocaleString('zh-CN', { hour12: false }) }}</td>
+                  <td data-label="操作"><span :class="['adm-badge', actionBadgeTone(item.action)]">{{ actions[item.action] ?? '管理变更（待识别）' }}</span></td>
+                  <td data-label="执行人" class="actor-cell">{{ item.actor_label }}</td>
+                  <td data-label="目标引用">
                     <span class="target-chip mono">{{ item.target_type === 'admin_role_binding' ? '管理角色' : item.target_id }}</span>
                   </td>
                 </tr>
@@ -383,21 +384,18 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 
 <style scoped>
 .admin-page {
+  container: overview / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  padding: 16px 20px 32px;
   max-width: 1240px;
   width: 100%;
   margin: 0 auto;
   display: grid;
   gap: 20px;
 }
-.admin-page .page-heading {
-  padding: 20px 24px;
-  border: 1px solid var(--color-border);
-  border-left: 4px solid var(--color-primary);
-  border-radius: 14px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-}
 .admin-body {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 20px;
 }
@@ -434,7 +432,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 .adm-btn-sm {
   height: 30px;
   padding: 0 11px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .adm-btn:disabled {
   opacity: 0.48;
@@ -447,7 +445,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   gap: 5px;
   padding: 3px 10px;
   border-radius: var(--radius-pill, 999px);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
   border: 1px solid transparent;
@@ -485,7 +483,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-primary);
 }
@@ -493,7 +491,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   margin: 4px 0 4px;
   font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  line-height: 1.32;
   color: var(--color-text);
 }
 .page-heading p {
@@ -503,6 +501,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 
 .section-card {
+  grid-template-columns: minmax(0, 1fr);
   padding: 20px 22px;
   display: grid;
   gap: 15px;
@@ -528,7 +527,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .section-sub {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 .inline-actions {
@@ -539,7 +538,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .time-pill,
 .page-pill {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
   background: var(--color-surface-subtle);
   padding: 3px 9px;
@@ -616,7 +615,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   border-left-width: 3px;
 }
 .readiness-item dt {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
   font-weight: 500;
 }
@@ -633,7 +632,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   color: var(--color-warning);
 }
 .readiness-item small {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
   line-height: 1.45;
 }
@@ -673,7 +672,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   gap: 8px;
 }
 .ev-card-label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-muted);
 }
@@ -716,7 +715,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 }
 .ev-card-sub {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
   line-height: 1.45;
 }
@@ -728,7 +727,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   border-radius: 9px;
   background: var(--color-canvas);
   border: 1px solid var(--color-border);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 .ev-meta-strip strong {
@@ -736,12 +735,12 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 1080px) {
+@container overview (max-width: 1080px) {
   .ev-health-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 600px) {
+@container overview (max-width: 600px) {
   .ev-health-grid {
     grid-template-columns: 1fr;
   }
@@ -772,7 +771,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   gap: 4px;
   padding: 3px 9px;
   border-radius: var(--radius-pill, 999px);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 .policy-pill.is-on {
@@ -790,7 +789,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   padding-left: 18px;
   display: grid;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
   line-height: 1.55;
 }
@@ -816,7 +815,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   gap: 2px;
 }
 .role-caption {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 .role-identity strong {
@@ -848,7 +847,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   background: var(--color-canvas);
   color: var(--color-secondary);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
   border-bottom: 1px solid var(--color-border);
 }
 .audit-table tbody td {
@@ -932,7 +931,7 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .muted-cell {
@@ -940,21 +939,32 @@ function refreshAccess() { cursor.value = null; trail.value = []; void access.re
   white-space: nowrap;
 }
 .muted-small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
   margin: 0;
 }
 
-@media (max-width: 960px) {
+@container overview (max-width: 960px) {
   .readiness-cards,
   .sk-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 720px) {
+@container overview (max-width: 720px) {
   .readiness-cards,
   .sk-grid {
     grid-template-columns: 1fr;
   }
+}
+@container overview (max-width: 640px) {
+  .section-card { padding: 14px; }
+  .adm-btn, .adm-badge, .target-chip { height: auto; white-space: normal; }
+  .adm-btn { min-height: 44px; }
+  .audit-table { min-width: 0; display: block; }
+  .audit-table thead { display: none; }
+  .audit-table tbody, .audit-table tr { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .audit-table tr + tr { border-top: 1px solid var(--color-border); }
+  .audit-table tbody td { display: block; padding: 6px 12px; border: 0; }
+  .audit-table td::before { content: attr(data-label); color: var(--color-text-muted); margin-right: 8px; font: 13px/20px var(--font-sans); }
 }
 </style>

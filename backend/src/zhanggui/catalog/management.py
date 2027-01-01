@@ -4,7 +4,8 @@ import uuid
 import re
 from decimal import Decimal
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, or_, select
+from zhanggui.knowledge.visibility import readable_ids
 from sqlalchemy.exc import IntegrityError
 
 from zhanggui.admin.audit import append_audit
@@ -118,6 +119,8 @@ class CatalogManagement:
                 raise PlatformError('CATALOG_DOCUMENT_NOT_LINKED', '请先核对该型号与归档文档的对应。', 409)
             revision = await session.scalar(select(KnowledgeRevision.id).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeRevision.document_id).where(
                 KnowledgeDocument.id == link.document_id, KnowledgeDocument.published_revision_id == payload.revision_id,
+                KnowledgeDocument.id.in_(readable_ids(self.owner)),
+                or_(link.source_document_sha256 is None, KnowledgeDocument.sha256 == link.source_document_sha256),
                 KnowledgeRevision.id == payload.revision_id, KnowledgeRevision.status == 'published',
                 KnowledgeRevision.collection_name == self.settings.knowledge_ingest_collection,
                 KnowledgeRevision.embedding_model == self.settings.knowledge_embedding_model,

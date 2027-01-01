@@ -8,7 +8,17 @@ import { accessSignal } from './access-context'
 export interface CreateRunRequest { query: string; mode: Mode; artifact_ids: string[]; idempotency_key: string; case_id?: string; expected_case_version?: number; catalog_context?: import('../features/catalog/copilot-contract').CatalogContext }
 export interface RunReference { run_id: string; status: string; attempt?: number; last_event_sequence?: number; scheduling?: { channel?: unknown; queue_wait_ms?: unknown } }
 export interface StreamEvent { run_id: string; sequence: number; type: string; step_id?: string; payload: Record<string, unknown> }
-export interface RunSnapshot extends RunReference { session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
+export interface RunSummary {
+  run_id: string
+  session_id: string
+  title: string
+  origin: 'workspace' | 'catalog'
+  mode: Mode
+  status: import('../types').RunStatus
+  created_at: string
+}
+export interface RunPage { items: RunSummary[]; total: number; next_cursor: string | null }
+export interface RunSnapshot extends RunReference { title?: string; origin?: RunSummary['origin']; next_action?: string; session_id?: string; mode?: Mode; created_at?: string; result?: unknown; error?: unknown }
 export interface CapabilityInfo { id: string; mode: Mode; label: string; available: boolean }
 export interface SessionSummary {
   session_id: string
@@ -273,7 +283,14 @@ export class PlatformApi {
       headers: { 'Content-Type': file.type, 'X-Catalog-Intent': 'catalog-admin.v1', 'X-Catalog-Image-Metadata': header }, signal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]) })
   }
   getKnowledgeDocuments(query: URLSearchParams, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents?${query}`, { signal }) }
-  getKnowledgeDocument(documentId: string, signal?: AbortSignal) { return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}`, { signal }) }
+  getKnowledgeDocument(documentId: string, signal?: AbortSignal, view: 'user' | 'admin' = 'user') {
+    return this.request<unknown>(`/knowledge/documents/${encodeURIComponent(documentId)}?view=${view}`, { signal })
+  }
+  setDocumentVisibility(id: string, visibility: 'public' | 'private', expectedVersion: number, signal?: AbortSignal) {
+    return this.request<{ document_id: string; visibility: 'public' | 'private'; version: number }>(
+      `/knowledge/documents/${encodeURIComponent(id)}/visibility`,
+      { method: 'PATCH', body: JSON.stringify({ visibility, expected_version: expectedVersion }), signal })
+  }
   getKnowledgeIngestion(signal?: AbortSignal) { return this.request<unknown>('/knowledge/ingestion', { signal }) }
   knowledgeAccess(signal: AbortSignal) { return this.request<{can_manage: boolean; can_recover?: boolean; can_read_governance: boolean}>('/knowledge/access', { signal }) }
   knowledgeGovernance(id: string, signal: AbortSignal) {
@@ -343,6 +360,9 @@ export class PlatformApi {
   }
   createRun(sessionId: string, input: CreateRunRequest, signal?: AbortSignal) { return this.request<RunReference>(`/sessions/${encodeURIComponent(sessionId)}/runs`, { method: 'POST', body: JSON.stringify(input), signal }) }
   cancelRun(runId: string, signal?: AbortSignal) { return this.request<RunReference>(`/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}', signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]) }) }
+  listRuns(query: URLSearchParams, signal?: AbortSignal) {
+    return this.request<RunPage>(`/runs?${query}`, { signal })
+  }
   getRun(runId: string, signal?: AbortSignal) { return this.request<RunSnapshot>(`/runs/${encodeURIComponent(runId)}`, { signal }) }
   createCase(sessionId: string, key: string, catalogSkuHint?: string) { return this.request<unknown>('/service-cases', { method: 'POST', body: JSON.stringify({ session_id: sessionId, idempotency_key: key, catalog_sku_hint: catalogSkuHint }) }) }
   getCase(caseId: string, signal?: AbortSignal) { return this.request<unknown>(`/service-cases/${encodeURIComponent(caseId)}`, { signal }) }

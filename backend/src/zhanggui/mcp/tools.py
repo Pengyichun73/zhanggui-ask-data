@@ -212,13 +212,13 @@ class ReadToolService:
                 if name == "catalog_list_categories":
                     result = await read_catalog(session, "categories", payload.domain)
                 elif name == "catalog_search":
-                    result = await read_catalog(session, "list_skus", payload, payload.summary_attributes)
+                    result = await read_catalog(session, "list_skus", payload, payload.summary_attributes, owner_id=principal.owner_id)
                 elif name == "catalog_get_sku":
-                    result = await read_catalog(session, "get_sku", payload.sku_id)
+                    result = await read_catalog(session, "get_sku", payload.sku_id, owner_id=principal.owner_id)
                 elif name == "catalog_compare_skus":
-                    _, result = await load_and_compare_skus(session, payload.sku_ids)
+                    _, result = await load_and_compare_skus(session, payload.sku_ids, owner_id=principal.owner_id)
                 else:
-                    result = await read_catalog(session, "documents", payload.sku_id)
+                    result = await read_catalog(session, "documents", payload.sku_id, owner_id=principal.owner_id)
         elif name in {"platform_list_sessions", "platform_get_run"}:
             if self.repository is None:
                 raise PlatformError("MCP_DEPENDENCY_UNAVAILABLE", "工具数据暂不可读取。", 503)
@@ -244,21 +244,18 @@ class ReadToolService:
         if name == "knowledge_list_documents":
             ensure_non_monetary_mcp_query(payload.query or "")
             repo = IngestionRepository(self.sessions)
-            listing = await repo.list_documents(limit=payload.limit, offset=payload.offset, status="published")
+            listing = await repo.list_documents(limit=payload.limit, offset=payload.offset, status="published",
+                                                reader=principal.owner_id, q=payload.query)
             items = listing.get("items", []) if isinstance(listing, dict) else []
-            keyword = (payload.query or "").strip().lower()
             filtered = []
             for item in items:
                 title = str(item.get("title") or item.get("name") or "")
-                if keyword and keyword not in title.lower():
-                    continue
                 filtered.append({
                     "document_id": item.get("id"),
                     "title": title,
                     "published_revision_id": item.get("published_revision_id"),
                     "page_count": item.get("page_count"),
                     "published_at": item.get("published_at"),
-                    "source_missing": bool(item.get("source_missing")),
                 })
             ensure_non_monetary_result(filtered)
             return {"items": filtered, "total": listing.get("total", len(filtered)),
@@ -269,8 +266,8 @@ class ReadToolService:
                 principal.owner_id, payload.document_id, payload.revision_id, payload.run_id,
             )
             repo = IngestionRepository(self.sessions)
-            doc = await repo.get_document(payload.document_id)
-            if doc is None:
+            doc = await repo.get_document(payload.document_id, reader=principal.owner_id)
+            if doc["published_revision_id"] != payload.revision_id:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
             query = urlencode({"revision_id": payload.revision_id, "run_id": payload.run_id})
             result = {
@@ -279,7 +276,7 @@ class ReadToolService:
                 "title": doc.get("title") or doc.get("name"),
                 "page_count": doc.get("page_count"),
                 "requested_page": payload.page,
-                "sha256": doc.get("sha256"),
+                "sha256": doc["id"],
                 "access_mode": "controlled_readonly_endpoint",
                 "original_path": f"/api/v1/knowledge/documents/{payload.document_id}/original?{query}",
                 "note": "仅返回受控只读访问句柄与元数据，不内联原始文件字节流。",
@@ -382,10 +379,8 @@ class ReadToolService:
                 "last_event_sequence": record.last_event_sequence,
             }
         if name == "ai_submit_input":
-            latest = await self.repository.get_latest_run_for_session(owner_id, payload.session_id)
+            latest = await self.repository.input_target(owner_id, payload.session_id, payload.idempotency_key)
             principal.require(_scope_for_run(latest))
-            if latest.status != "waiting_input":
-                raise PlatformError("STALE_INPUT", "当前任务没有待处理的澄清问题。", 409)
             ensure_non_monetary_mcp_query(latest.input_json.get("query", ""))
             ensure_non_monetary_mcp_query(payload.text)
             record, _ = await self.repository.create_input_run(

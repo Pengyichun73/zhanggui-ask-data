@@ -173,6 +173,9 @@ async function create() {
         :details="details"
         :categories="categoriesRead.data.value ?? []"
       />
+      <p v-if="categoriesRead.error.value" class="catalog-reading-note selection-metadata-warning" role="status">
+        品类元数据暂不可读，当前仍按清单商品自身的已登记属性提供条件编辑。<button type="button" class="catalog-text-button" @click="categoriesRead.refresh">重新读取品类元数据</button>
+      </p>
       <SelectionRanking
         :requirements="activeRequirements"
         :details="details"
@@ -304,4 +307,5 @@ async function create() {
 .plan-date { font-size: 12px; color: var(--color-secondary); font-variant-numeric: tabular-nums; }
 .save-plan-drawer summary { font-size: 13.5px; font-weight: 600; color: var(--color-primary); cursor: pointer; }
 .plan-req-preview { margin: 6px 0; padding-left: 18px; font-size: 12.5px; color: var(--color-secondary); display: grid; gap: 4px; }
+.selection-metadata-warning { color: var(--color-warning); }
 </style>

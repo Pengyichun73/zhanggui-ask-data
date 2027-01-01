@@ -6,7 +6,6 @@ import { queueWaitLabel, runActivityLabel } from '../services/run-events'
 
 const props = defineProps<{ run: Run; expanded?: boolean }>()
 const active = computed(() => ['running', 'queued', 'cancelling'].includes(props.run.status))
-const startedAt = ref<number | null>(active.value ? Date.now() : null)
 const liveElapsedMs = ref(0)
 let elapsedTimer: number | undefined
 
@@ -18,19 +17,15 @@ function stopElapsedTimer() {
 }
 
 watch(
-  active,
-  isRunning => {
+  [() => props.run.id, active],
+  ([, isRunning]) => {
     stopElapsedTimer()
+    liveElapsedMs.value = 0
     if (isRunning) {
-      if (startedAt.value === null) startedAt.value = Date.now()
-      liveElapsedMs.value = Math.max(0, Date.now() - startedAt.value)
+      const startedAt = Date.now()
       elapsedTimer = window.setInterval(() => {
-        if (startedAt.value !== null) {
-          liveElapsedMs.value = Math.max(0, Date.now() - startedAt.value)
-        }
-      }, 200)
-    } else {
-      startedAt.value = null
+        liveElapsedMs.value = Math.max(0, Date.now() - startedAt)
+      }, 1000)
     }
   },
   { immediate: true },
@@ -73,15 +68,15 @@ function stepClass(step: Step): string {
 <template>
   <details class="trace-card" :open="expanded || active || ['failed', 'interrupted'].includes(run.status)">
     <summary class="trace-summary">
-      <span class="trace-summary-left" aria-live="polite" aria-atomic="true">
+      <span class="trace-summary-left">
         <span :class="['status-dot', runStatusClass(run), { 'is-pulsing': active }]" aria-hidden="true"></span>
-        <span>{{ runStatusLabel(run) }}</span>
+        <span aria-live="polite" aria-atomic="true">{{ runStatusLabel(run) }}</span>
         <span v-if="active" class="trace-sub">{{ runActivityLabel(run) }}</span>
         <span v-else-if="lastCompletedTitle" class="trace-sub trace-summary-line">{{ lastCompletedTitle }}</span>
         <span v-if="queueWaitLabel(run.queueWaitMs)" class="trace-sub">{{ queueWaitLabel(run.queueWaitMs) }}</span>
       </span>
       <span class="trace-pills">
-        <span v-if="active && liveElapsedMs > 0" class="trace-duration is-live" aria-label="当前已用时">{{ durationLabel(liveElapsedMs) }}</span>
+        <span v-if="active && liveElapsedMs > 0" class="trace-duration is-live" role="timer" aria-live="off">本页已等待 {{ Math.floor(liveElapsedMs / 1000) }} 秒</span>
         <span v-else-if="!active && durationLabel(totalDurationMs)" class="trace-duration">{{ durationLabel(totalDurationMs) }}</span>
         <span v-if="run.steps.length" class="badge">{{ completedCount }}/{{ run.steps.length }} 步</span>
         <span v-else class="badge">无步骤记录</span>
@@ -141,6 +136,8 @@ function stepClass(step: Step): string {
 .trace-pills { margin-inline-start: auto; }
 .trace-summary::-webkit-details-marker { display: none; }
 .trace-summary-left {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -261,6 +258,7 @@ function stepClass(step: Step): string {
   color: var(--color-danger);
 }
 .timeline-title {
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -296,5 +294,9 @@ function stepClass(step: Step): string {
   border: 1px solid var(--color-danger-border);
   color: var(--color-danger);
   font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-dot.is-pulsing, .timeline-row.is-running .timeline-node { animation: none; }
+  .trace-summary::after { transition: none; }
 }
 </style>

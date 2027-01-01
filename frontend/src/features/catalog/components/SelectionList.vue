@@ -89,6 +89,17 @@ watch(read.data, () => { acknowledgements.value = [] }, { flush: 'sync' })
 
 const details = computed(() => new Map(models.value.map(item => [item.sku_id, item])))
 const totalQuantity = computed(() => selection.items.reduce((sum, item) => sum + item.quantity, 0))
+const persistenceLabel = computed(() => {
+  if (selection.persistence === 'saved') return '已保存在本机浏览器'
+  if (selection.persistence === 'unavailable') return '仅保存在页面内存'
+  if (selection.persistence === 'conflict') return '存在跨标签冲突'
+  return '正在读取本机记录'
+})
+const persistenceClass = computed(() => {
+  if (selection.persistence === 'saved') return 'is-ok'
+  if (selection.persistence === 'conflict') return 'is-error'
+  return 'is-warn'
+})
 const emit = defineEmits<{ consult: [ids: string[]] }>()
 const checked = ref<string[]>([])
 
@@ -286,12 +297,11 @@ onBeforeUnmount(() => exportController?.abort())
   <div class="selection-page">
     <header class="selection-hero">
       <div class="hero-copy">
-        <span class="hero-eyebrow">SELECTION BOM · LOCAL WORKSPACE</span>
         <div class="hero-title-row">
           <h1>选型清单</h1>
           <span class="hero-count-pill">{{ selection.items.length }} / 50 款 · 共 {{ totalQuantity }} 件</span>
-          <span class="persist-badge" :class="selection.persistence === 'saved' ? 'is-ok' : 'is-warn'">
-            {{ selection.persistence === 'saved' ? '已保存在本机浏览器' : '内存或待核对记录' }}
+          <span class="persist-badge" :class="persistenceClass" role="status">
+            {{ persistenceLabel }}
           </span>
         </div>
         <p class="hero-sub">清单保存在本机。核对订单时仅发送所选商品编号、数量和选型依据指纹。</p>
@@ -589,7 +599,7 @@ onBeforeUnmount(() => exportController?.abort())
 </template>
 
 <style scoped>
-.selection-page { max-width: 1120px; width: 100%; margin: 0 auto; display: grid; gap: 16px; padding-bottom: 32px; }
+.selection-page { max-width: 1120px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 16px; padding-bottom: 32px; }
 
 .selection-hero {
   display: flex;
@@ -600,15 +610,15 @@ onBeforeUnmount(() => exportController?.abort())
   padding: 20px 24px;
   border-radius: 16px;
   border: 1px solid var(--color-border);
-  background: radial-gradient(circle at 92% 16%, color-mix(in srgb, var(--color-primary) 8%, transparent), transparent 40%), linear-gradient(180deg, var(--color-surface) 0%, var(--color-surface-subtle) 100%);
+  background: var(--color-surface);
 }
-.hero-eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--color-primary); margin-bottom: 4px; }
 .hero-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.hero-title-row h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--color-text); }
+.hero-title-row h1 { margin: 0; font-size: var(--font-heading); line-height: var(--line-heading); font-weight: 650; color: var(--color-text); }
 .hero-count-pill { padding: 3px 10px; border-radius: 999px; background: var(--color-selected); border: 1px solid var(--color-primary-border); color: var(--color-primary-hover); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .persist-badge { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
 .persist-badge.is-ok { background: var(--color-success-bg); color: var(--color-success); }
 .persist-badge.is-warn { background: var(--color-warning-bg); color: var(--color-warning); }
+.persist-badge.is-error { background: var(--color-danger-bg); color: var(--color-danger); }
 .hero-sub { margin: 6px 0 0; font-size: 13px; color: var(--color-secondary); }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .purchase-scope { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; font-variant-numeric: tabular-nums; }
@@ -803,8 +813,19 @@ onBeforeUnmount(() => exportController?.abort())
   flex-shrink: 0;
 }
 
-@media (max-width: 860px) {
+@container catalog-canvas (max-width: 860px) {
   .bom-item-card { grid-template-columns: 1fr; }
   .bom-controls { border-left: 0; border-top: 1px solid var(--color-surface-subtle); padding-left: 0; padding-top: 12px; }
+}
+@container catalog-canvas (max-width: 560px) {
+  .selection-hero { padding: 16px; }
+  .selection-hero .hero-actions, .purchase-scope .hero-actions { width: 100%; }
+  .selection-hero .hero-actions > *, .purchase-scope .hero-actions > * { flex: 1 1 100%; }
+  .purchase-scope { align-items: stretch; }
+  .purchase-scope > div { min-width: 0; }
+  .bom-item-card { padding: 16px; }
+  .bom-titles { align-items: flex-start; }
+  .bom-controls { gap: 12px; }
+  .btn-remove { align-self: flex-start; }
 }
 </style>

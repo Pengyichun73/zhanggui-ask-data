@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { parseOrderLocation } from '../services/order-targets'
+import { parseProposalTarget, proposalRoute } from '../services/navigation'
 import OrderLocator from '../components/commerce/OrderLocator.vue'
 import AppShell from '../layouts/AppShell.vue'
 import { catalogClient } from '../services/catalog'
@@ -12,6 +13,7 @@ import MotionModal from '../components/ui/MotionModal.vue'
 import ProductQuickPreview from '../features/catalog/components/ProductQuickPreview.vue'
 import ProductDetail from '../features/catalog/components/ProductDetail.vue'
 import CatalogCopilot from '../features/catalog/components/CatalogCopilot.vue'
+import { catalogTarget } from '../features/catalog/copilot-store'
 import { catalogContext } from '../features/catalog/context-store'
 import { storefrontUi } from '../features/catalog/ui-actions'
 import { planId } from '../features/catalog/selection-plans'
@@ -20,6 +22,7 @@ import { comparisonHref, loadSelection, parseComparisonIds, rememberCompareLabel
 import { recordRecentEntity } from '../services/workspace-hub'
 import { prioritized, requirementsForQuery } from '../features/catalog/requirement-selection'
 import { prepareCatalogManual } from '../platform'
+import { prefersReducedMotion, runSharedElementTransition } from '../services/motion'
 import '../features/catalog/catalog.css'
 import '../features/catalog/selection.css'
 import '../features/catalog/management.css'
@@ -38,8 +41,13 @@ const props = defineProps<{ hashRoute: string }>()
 const workspace = ref<InstanceType<typeof AppShell>>()
 const assistant = ref<InstanceType<typeof CatalogCopilot>>()
 const previewId = ref<string | null>(null)
+const previewTransitionSku = ref<string | null>(null)
+const previewTransitionSrc = ref<string | null>(null)
 const catalogHeader = ref<HTMLElement>()
 const gridDensity = ref<'comfortable' | 'compact'>('comfortable')
+const initialEntryKey = ref<string | null>(null)
+let hasCapturedInitialEntry = false
+let initialEntryTimer: number | undefined
 
 let questionSku: string | undefined
 function openModelManual(skuId: string, model: string, brand?: string) {
@@ -58,6 +66,9 @@ function askProduct(skuId: string) {
   window.location.hash = `/catalog/sku/${encodeURIComponent(skuId)}${search.value ? '?' + search.value : ''}`
 }
 
+watch(catalogTarget, target => {
+  if (target) void nextTick(() => workspace.value?.revealCopilot())
+}, { immediate: true, flush: 'sync' })
 onMounted(() => loadSelection())
 watch(() => storefrontUi.navigationVersion, () => workspace.value?.revealMain())
 
@@ -67,9 +78,8 @@ const route = computed(() => {
   const path = separator < 0 ? props.hashRoute : props.hashRoute.slice(0, separator)
   const search = separator < 0 ? '' : props.hashRoute.slice(separator + 1)
   try {
-    if (path === '/admin/proposals') {
-      if (search) throw new Error('商品提案地址不接受查询参数。')
-      return { kind: 'proposals', query: null, id: null, ids: [], error: '' }
+    if (path === proposalRoute) {
+      return { kind: 'proposals', proposal: parseProposalTarget(search), query: null, id: null, ids: [], error: '' }
     }
     if (path === '/orders') {
       const location = orderLocation.value
@@ -124,6 +134,8 @@ watch(listKey, (next, previous) => {
 })
 watch(route, value => {
   previewId.value = null
+  previewTransitionSku.value = null
+  previewTransitionSrc.value = null
   if (value.kind === 'comparison') selection.compareIds = [...value.ids]
   if (value.kind === 'comparison' && value.ids.length >= 2) catalogContext.navigateComparison(value.ids)
   else if (value.kind === 'comparison' && value.ids.length === 1) catalogContext.navigate(value.ids[0] ?? null, value.query)
@@ -152,6 +164,15 @@ const page = useCatalogRead(
   { keepPreviousData: true },
 )
 watch(() => page.data.value, value => {
+  if (!value || hasCapturedInitialEntry) return
+  hasCapturedInitialEntry = true
+  initialEntryKey.value = listKey.value
+  initialEntryTimer = window.setTimeout(() => {
+    initialEntryKey.value = null
+    initialEntryTimer = undefined
+  }, 720)
+})
+watch(() => page.data.value, value => {
   const labels: Record<string, string> = {}
   for (const item of value?.items ?? []) labels[item.sku_id] = item.model_code || item.name
   rememberCompareLabels(labels)
@@ -169,13 +190,60 @@ watch(previewId, id => {
     })
   }
 })
+onBeforeUnmount(() => window.clearTimeout(initialEntryTimer))
 const search = computed(() => route.value.query ? catalogParams(route.value.query).toString() : '')
 function pageLink(offset: number) { return route.value.query ? catalogHref({ ...route.value.query, offset }) : '#/catalog' }
 
 let previewTrigger: HTMLElement | undefined
+function visibleReadyPreviewImage(target: HTMLElement): HTMLImageElement | undefined {
+  const card = target.closest<HTMLElement>('.sku-card')
+  const image = card?.querySelector<HTMLImageElement>('img.card-photo.is-ready')
+  if (!image || !image.complete || image.naturalWidth <= 0) return undefined
+  const rect = image.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0 ? image : undefined
+}
+
 function showPreview(id: string, target: HTMLElement) {
   previewTrigger = target
-  previewId.value = id
+  const source = prefersReducedMotion() ? undefined : visibleReadyPreviewImage(target)
+  previewTransitionSku.value = source ? id : null
+  previewTransitionSrc.value = source?.currentSrc || source?.src || null
+  if (!source) {
+    previewId.value = id
+    return
+  }
+  void nextTick(async () => {
+    if (previewId.value || previewTransitionSku.value !== id) return
+    await runSharedElementTransition(() => {
+      if (route.value.kind === 'catalog' && previewTransitionSku.value === id) previewId.value = id
+    })
+  })
+}
+
+function canReturnToPreviewImage(): boolean {
+  if (!previewId.value || previewTransitionSku.value !== previewId.value || !previewTransitionSrc.value) return false
+  if (!previewTrigger?.isConnected || !previewTrigger.getClientRects().length) return false
+  const source = visibleReadyPreviewImage(previewTrigger)
+  if (!source || source.currentSrc !== previewTransitionSrc.value) return false
+  const image = document.querySelector<HTMLImageElement>('dialog[open] .modal-gallery img.card-photo.is-ready')
+  return !!image && image.complete && image.naturalWidth > 0 && image.currentSrc === previewTransitionSrc.value
+}
+
+function clearPreviewTransition() {
+  previewTransitionSku.value = null
+  previewTransitionSrc.value = null
+}
+
+function closePreview(options?: { transition?: boolean }) {
+  const shouldTransition = options?.transition !== false && !prefersReducedMotion() && canReturnToPreviewImage()
+  if (!shouldTransition) {
+    previewId.value = null
+    void nextTick(clearPreviewTransition)
+    return
+  }
+  void runSharedElementTransition(() => { previewId.value = null }).finally(() => {
+    if (!previewId.value) clearPreviewTransition()
+  })
 }
 function restorePreviewFocus() {
   if (previewId.value || route.value.kind !== 'catalog' || document.querySelector('dialog[open]')) return
@@ -201,17 +269,18 @@ function stepPreview(delta: -1 | 1) {
       <CatalogCopilot ref="assistant" @close="close" />
     </template>
 
-    <p v-if="selection.notice" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
+    <p v-if="selection.notice && !['management', 'administration', 'accounts', 'express', 'users', 'products', 'orders', 'proposals'].includes(route.kind)" class="catalog-reading-note" role="status">{{ selection.notice }}</p>
     <section v-if="route.error" class="catalog-read-state" role="status">
-      <h1>目录地址待核对</h1>
+      <h1>访问地址待核对</h1>
       <p>{{ route.error }}</p>
-      <a class="button secondary" href="#/catalog">清空地址条件</a>
+      <a v-if="props.hashRoute.split('?')[0] === proposalRoute" class="button secondary" :href="'#' + proposalRoute">返回商品提案</a>
+      <a v-else class="button secondary" href="#/catalog">清空地址条件</a>
     </section>
 
     <AccountAdminView v-else-if="route.kind === 'accounts'" :administration="props.hashRoute.split('?')[0] === '/admin/accounts'" />
     <CatalogAdminView v-else-if="route.kind === 'management'" :key="route.id ?? 'create'" :sku-id="route.id" />
     <AdminOverview v-else-if="route.kind === 'administration'" />
-    <AdminProposals v-else-if="route.kind === 'proposals'" />
+    <AdminProposals v-else-if="route.kind === 'proposals' && route.proposal" :target="route.proposal" />
     <WorkbenchRecords v-else-if="route.kind === 'express' || route.kind === 'users' || route.kind === 'products'" :key="route.kind" :kind="route.kind" />
     <OrderLocator v-else-if="route.kind === 'orders' && !['list', 'logistics'].includes(orderLocation.kind)"
       :key="props.hashRoute" :location="orderLocation" />
@@ -294,11 +363,15 @@ function stepPreview(delta: -1 | 1) {
             aria-label="商品目录列表"
           >
             <ProductCard
-              v-for="sku in page.data.value.items"
+              v-for="(sku, index) in page.data.value.items"
               :key="sku.sku_id"
               :sku="sku"
               :search="search"
               :priority="summaryAttributes"
+              :preview-image-transition="!previewId && previewTransitionSku === sku.sku_id"
+              :preview-image-src="previewTransitionSrc ?? undefined"
+              :entrance-index="index"
+              :animate-entrance="initialEntryKey === listKey"
               @ask="askProduct"
               @preview="showPreview"
             />
@@ -319,7 +392,7 @@ function stepPreview(delta: -1 | 1) {
           <CatalogPagination v-if="!page.loading.value" :query="route.query" :total="page.data.value.total" :returned="page.data.value.items.length" />
         </template>
 
-        <MotionModal :open="!!previewId" size="preview" labelled-by="catalog-preview-heading" @close="previewId = null" @closed="restorePreviewFocus">
+        <MotionModal :open="!!previewId" size="preview" labelled-by="catalog-preview-heading" @close="closePreview" @closed="restorePreviewFocus">
           <ProductQuickPreview
             v-if="previewId"
             :sku-id="previewId"
@@ -327,7 +400,9 @@ function stepPreview(delta: -1 | 1) {
             :has-prev="hasPrevPreview"
             :has-next="hasNextPreview"
             :position-label="previewPositionLabel"
-            @close="previewId = null"
+            :transition-image="previewTransitionSku === previewId"
+            :transition-image-src="previewTransitionSrc ?? undefined"
+            @close="closePreview"
             @ask="askProduct"
             @step="stepPreview"
           />

@@ -105,8 +105,8 @@ const singleItem = computed<CatalogDetail | null>(() => (props.ids.length === 1 
 
 const singleSpecStats = computed(() => {
   const specs = singleItem.value?.specifications ?? []
-  const verified = specs.filter(s => s.quality === 'known' && s.evidence_status === 'verified').length
-  const contextual = specs.filter(s => s.quality === 'known' && s.evidence_status !== 'verified').length
+  const verified = specs.filter(s => s.quality === 'known' && s.evidence_status === 'verified' && s.evidence_origin === 'published_document').length
+  const contextual = specs.filter(s => s.quality === 'known' && !(s.evidence_status === 'verified' && s.evidence_origin === 'published_document')).length
   const unknown = specs.filter(s => s.quality === 'unknown').length
   const notApplicable = specs.filter(s => s.quality === 'not_applicable').length
   const applicable = verified + contextual + unknown
@@ -175,7 +175,7 @@ function selectEvidenceSpec(attributeId: string) {
 function specEvidenceMeta(spec: CatalogSpecification): { label: string; cls: string } {
   if (spec.quality === 'not_applicable') return { label: '不适用', cls: 'is-na' }
   if (spec.quality === 'unknown') return { label: '待核对', cls: 'is-unknown' }
-  if (spec.evidence_status === 'verified' || spec.evidence_origin === 'published_document') {
+  if (spec.evidence_status === 'verified' && spec.evidence_origin === 'published_document') {
     return { label: '已核验原件', cls: 'is-verified' }
   }
   if (spec.evidence_origin === 'description_excerpt') return { label: '简介摘录', cls: 'is-contextual' }
@@ -686,6 +686,7 @@ function exportMarkdown() {
           </table>
         </div>
 
+        <p class="compare-scroll-hint">焦点进入表格后可用横向滚动查看全部型号，参数名和型号标题会保持可识别。</p>
         <p v-if="!rows.length" class="compare-empty-note">当前过滤条件下没有可展示的规格项；未展示差异不代表产品完全等同或可互换。</p>
       </section>
 
@@ -898,6 +899,12 @@ function exportMarkdown() {
   .single-spec-action { justify-content: flex-start; }
 }
 .comparison-sections { display: flex; flex-direction: column; gap: 24px; }
+@media (max-width: 720px) {
+  .compare-table { min-width: 640px; }
+  .compare-table thead th:not(.sticky-corner), .compare-table tbody td { min-width: 144px; }
+  .compare-table tbody th.sticky-col { width: 104px; min-width: 104px; max-width: 112px; padding-inline: 10px; }
+  .compare-scroll-hint { margin-inline: 10px; }
+}
 .compare-page { max-width: 1280px; width: 100%; margin: 0 auto; display: grid; gap: 18px; padding-bottom: 32px; }
 
 .compare-hero {
@@ -1089,6 +1096,7 @@ function exportMarkdown() {
 .source-popover-body a { font-weight: 600; color: var(--color-primary); text-decoration: none; }
 .no-source { font-size: 11.5px; color: var(--color-secondary); }
 .compare-empty-note { margin: 0; padding: 18px; font-size: 13px; color: var(--color-secondary); text-align: center; }
+.compare-scroll-hint { margin: 8px 14px 0; font-size: 12px; color: var(--color-secondary); }
 
 .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .metric-tile { padding: 14px 16px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-subtle); display: grid; gap: 10px; }

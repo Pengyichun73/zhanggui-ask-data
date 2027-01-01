@@ -12,11 +12,12 @@ from urllib.parse import urlencode
 
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, select
+from zhanggui.knowledge.visibility import readable_ids
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import DocumentLink, Product, Sku, SpecAttribute, SpecEvidenceAnchor, SpecValue
 from zhanggui.catalog.schemas import vendor_url
-from zhanggui.catalog.quality import located_specification, published_spec_links, readable_document
+from zhanggui.catalog.quality import located_specification, published_spec_links, readable_document, readable_links
 from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.figures import read_asset
 from zhanggui.knowledge.ingestion.models import KnowledgeFigureAsset
@@ -99,6 +100,13 @@ async def _owner_has_doc_citation(session: AsyncSession, owner_id: str, document
                 continue
             cit = block.get("citation")
             if isinstance(cit, dict) and cit.get("documentId") == document_id and cit.get("revisionId") == revision_id:
+                from zhanggui.knowledge.governance import validate_relations
+                from zhanggui.unified.repository import validate_customer_access
+                try:
+                    await validate_relations(session, [cit], owner_id=owner_id)
+                    await validate_customer_access(session, owner_id, value)
+                except PlatformError:
+                    continue
                 return True
     return False
 
@@ -145,7 +153,9 @@ async def resolve_document_access(
     doc_id = link.document_id if link else None
     sha = doc_sha256 or (link.source_document_sha256 if link else None)
 
-    if not confirmed or not doc_id or scope == "restricted" or not settings.knowledge_original_enabled or not _signing_secret(settings):
+    if (not confirmed or not doc_id or scope not in ("public_catalog", "owner_scoped")
+            or not settings.knowledge_original_enabled or not _signing_secret(settings)
+            or not await session.scalar(readable_links(owner_id).where(DocumentLink.id == link.id))):
         return {
             "archive_state": "restricted_or_unlinked",
             "original_available": False,
@@ -155,6 +165,9 @@ async def resolve_document_access(
             "sha256": sha,
         }
 
+    if not await session.scalar(readable_ids(owner_id).where(KnowledgeDocument.id == doc_id)):
+        return {"archive_state": "restricted_or_unlinked", "original_available": False,
+                "document_id": None, "revision_id": None, "page_count": None, "sha256": None}
     published = await _find_published_doc(session, doc_id, sha)
     if (published is None or published[0].id != doc_id or published[1].id != link.revision_id
             or (sha and sha != published[0].sha256)):
@@ -220,7 +233,7 @@ async def list_sku_documents_with_access(
         raise PlatformError("CATALOG_SKU_NOT_FOUND", "商品不存在或未登记。", 404)
     links = (
         await session.scalars(
-            select(DocumentLink).where(DocumentLink.sku_id == sku_id).order_by(DocumentLink.id)
+            readable_links(owner_id).where(DocumentLink.sku_id == sku_id).order_by(DocumentLink.id)
         )
     ).all()
     items = []
@@ -235,7 +248,8 @@ async def list_sku_documents_with_access(
                 "archive_state": access["archive_state"],
                 "original_available": access["original_available"],
                 "confirmed": readable_document(item).confirmed,
-                "document_id": access["document_id"],
+                "document_id": item.document_id,
+                "revision_id": item.revision_id,
                 "sha256": access["sha256"],
                 "page_count": access["page_count"],
             }
@@ -274,7 +288,7 @@ async def build_evidence_preview(
                 select(SpecValue, SpecAttribute)
                 .join(SpecAttribute, SpecAttribute.id == SpecValue.attribute_id)
                 .where(SpecValue.sku_id == sku_id, SpecValue.attribute_id == payload.attribute_id,
-                       *located_specification())
+                       *located_specification(owner_id))
             )
         ).first()
         if row is None:
@@ -283,13 +297,13 @@ async def build_evidence_preview(
 
     links = (
         await session.scalars(
-            select(DocumentLink).where(DocumentLink.sku_id == sku_id).order_by(DocumentLink.id)
+            readable_links(owner_id).where(DocumentLink.sku_id == sku_id).order_by(DocumentLink.id)
         )
     ).all()
 
     matched_link: DocumentLink | None = None
     if spec_val is not None:
-        allowed = set(await session.scalars(published_spec_links().select_from(SpecValue).where(
+        allowed = set(await session.scalars(published_spec_links(owner_id).select_from(SpecValue).where(
             SpecValue.sku_id == sku_id, SpecValue.attribute_id == payload.attribute_id)))
         links = [link for link in links if link.id in allowed]
         if not links:
@@ -312,6 +326,8 @@ async def build_evidence_preview(
     )
     access = await resolve_document_access(session, settings, owner_id, matched_link, doc_sha)
 
+    if not access["original_available"]:
+        raise PlatformError("ORIGINAL_FORBIDDEN", "当前手册原件不可访问。", 403)
     target_page = payload.page or (spec_val.page_start if spec_val and spec_val.page_start else 1)
     if access["page_count"] and target_page > access["page_count"]:
         raise PlatformError("INVALID_PREVIEW_PAGE", "请求页码超出文档总页数。", 422)
@@ -356,7 +372,7 @@ async def build_evidence_preview(
         await session.execute(
             select(SpecValue, SpecAttribute)
             .join(SpecAttribute, SpecAttribute.id == SpecValue.attribute_id)
-            .where(SpecValue.sku_id == sku_id, *located_specification())
+            .where(SpecValue.sku_id == sku_id, *located_specification(owner_id))
             .order_by(SpecAttribute.display_order, SpecAttribute.id)
         )
     ).all()
@@ -401,7 +417,7 @@ async def build_evidence_preview(
             "match_end": (match_start + len(excerpt_text)) if (match_start >= 0 and excerpt_text) else None,
         }
 
-    if access["original_available"] and access["document_id"] and access["revision_id"]:
+    if access["document_id"] and access["revision_id"]:
         expires = int(time.time()) + _TICKET_TTL_SECONDS
         def media_url(figure=""):
             scope = json.dumps([owner_id, matched_link.id, sku_id, payload.attribute_id or "", figure])
@@ -412,7 +428,7 @@ async def build_evidence_preview(
 
         signed_url = media_url()
         figures = []
-        if settings.knowledge_figures_enabled:
+        if settings.knowledge_governance_read_enabled and settings.knowledge_figures_enabled:
             assets = await session.scalars(select(KnowledgeFigureAsset).where(
                 KnowledgeFigureAsset.document_id == access['document_id'], KnowledgeFigureAsset.revision_id == access['revision_id'],
                 KnowledgeFigureAsset.page_number == target_page, KnowledgeFigureAsset.status == 'active'
@@ -455,37 +471,7 @@ async def build_evidence_preview(
             "sibling_specs_in_doc": sibling_specs,
         }
 
-    # Mode C: uniform anti-enumeration degradation
-    is_desc_origin = bool(description_context and description_context.get("match_start") is not None)
-    return {
-        "sku_id": sku_id,
-        "attribute_id": spec_val.attribute_id if spec_val else None,
-        "attribute_label": spec_attr.label if spec_attr else None,
-        "extracted_value": _format_spec_value(spec_attr, spec_val) if spec_attr and spec_val else None,
-        "evidence_tier": "description_excerpt" if is_desc_origin else "catalog_source",
-        "evidence_tier_label": "商品简介原文依据" if is_desc_origin else "目录登记来源",
-        "preview_mode": "excerpt_only",
-        "anchor_mode": "excerpt_only",
-        "original_available": False,
-        "degrade_reason": "ORIGINAL_NOT_ACCESSIBLE",
-        "document": {
-            "document_id": None,
-            "revision_id": None,
-            "revision_short": (matched_link.revision_id[:12] if matched_link and matched_link.confirmed and matched_link.access_scope == "public_catalog" and matched_link.revision_id else None),
-            "title": doc_title,
-            "sha256_short": sha_short,
-            "page_count": None,
-            "current_page": target_page,
-            "page_start": spec_val.page_start if spec_val else None,
-            "page_end": spec_val.page_end if spec_val else None,
-            "official_url": vendor_url(official_url),
-        },
-        "render": None,
-        "highlights": [],
-        "ocr_text_fallback": excerpt_text,
-        "product_description_context": description_context,
-        "sibling_specs_in_doc": sibling_specs,
-    }
+    raise PlatformError("RESOURCE_NOT_FOUND", "当前资料依据不可用。", 404)
 
 
 def _render_pdf_page_to_webp(settings, document_id, page_number):
@@ -522,8 +508,8 @@ async def read_evidence_page_content(
         DocumentLink.document_id == document_id, DocumentLink.revision_id == rev))
     if current and attr:
         current = current if await session.scalar(select(SpecValue.attribute_id).where(
-            SpecValue.sku_id == sku, SpecValue.attribute_id == attr, *located_specification(),
-            exists(published_spec_links().where(DocumentLink.id == link)))) else None
+            SpecValue.sku_id == sku, SpecValue.attribute_id == attr, *located_specification(owner_id),
+            exists(published_spec_links(owner_id).where(DocumentLink.id == link)))) else None
     if not current or not (await resolve_document_access(session, settings, owner_id, current))["original_available"]:
         raise PlatformError("EVIDENCE_SIGNATURE_EXPIRED", "资料关联或访问权限已变化。", 403)
     try:
@@ -534,7 +520,7 @@ async def read_evidence_page_content(
                         KnowledgeFigureAsset.id == figure, KnowledgeFigureAsset.document_id == document_id,
                         KnowledgeFigureAsset.revision_id == rev, KnowledgeFigureAsset.page_number == page,
                         KnowledgeFigureAsset.status == 'active'))
-                    if not asset or not settings.knowledge_figures_enabled:
+                    if not asset or not settings.knowledge_figures_enabled or not settings.knowledge_governance_read_enabled:
                         raise PlatformError("RESOURCE_NOT_FOUND", "图示已不可用。", 404)
                     data = await asyncio.to_thread(read_asset, settings, asset)
                     return data, {**ORIGINAL_HEADERS, "Content-Type": asset.mime_type}

@@ -20,7 +20,7 @@ from zhanggui.core.database import create_database_engine, create_session_factor
 from zhanggui.knowledge.ingestion.artifacts import file_hash, read_source, source_path
 from zhanggui.knowledge.ingestion.errors import IngestionError, LeaseLost
 from zhanggui.knowledge.ingestion.models import (
-    ACTIVE_STATUSES, KnowledgeDocument, KnowledgeFigureAsset, KnowledgeRevision, KnowledgeSource, KnowledgeUploadJob,
+    ACTIVE_STATUSES, KnowledgeDocument, KnowledgeFigureAsset, KnowledgeRevision, KnowledgeSource, KnowledgeUploadJob, KnowledgeVisibility,
 )
 from zhanggui.knowledge.ingestion.pipeline import MARKDOWN_VERSION, Pipeline
 from zhanggui.knowledge.ingestion.repository import Lease, Repository, Source
@@ -152,6 +152,7 @@ class UploadWorker:
                 path = source_path(self.root, job.local_raw_key)
                 pipeline = self.md if path.suffix == '.md' else self.pdf
                 digest = job.content_sha256
+                previous_document = job.target_doc_id if job.upload_mode == 'supersede' else None
                 revision_id = pipeline.revision_id(digest)
                 stat = path.stat()
                 source_id = job.target_source_id or hashlib.sha256(job.local_raw_key.encode()).hexdigest()
@@ -161,7 +162,11 @@ class UploadWorker:
                     size_bytes=job.size_bytes, created_at=now, updated_at=now)
                 await session.execute(doc_stmt.on_duplicate_key_update(id=KnowledgeDocument.id))
                 doc = await session.get(KnowledgeDocument, digest, with_for_update=True)
+                if await session.get(KnowledgeVisibility, digest, with_for_update=True) is None:
+                    session.add(KnowledgeVisibility(document_id=digest, visibility="private", version=1))
                 rev = await session.get(KnowledgeRevision, revision_id, with_for_update=True)
+                if rev and rev.document_id != digest:
+                    raise IngestionError('REVISION_SUPERSEDED')
                 published = bool(rev and rev.status == 'published' and doc.published_revision_id == revision_id and
                     await session.scalar(select(KnowledgeSource.id).where(KnowledgeSource.published_sha256 == digest).limit(1)))
                 if not published:
@@ -188,13 +193,13 @@ class UploadWorker:
             async def finish(current_lease, selected, count, confirm, figures):
                 async with self.sessions() as session, session.begin():
                     record = await session.get(KnowledgeUploadJob, job_id, with_for_update=True)
-                    if record.status != 'queued':
+                    if record.status != 'queued' or record.content_sha256 != digest:
                         raise LeaseLost()
                     doc = await session.get(KnowledgeDocument, digest, with_for_update=True)
                     revision = await session.get(KnowledgeRevision, revision_id, with_for_update=True)
                     if current_lease:
                         await self.repo._leased(session, current_lease)
-                    elif (not revision or revision.status != 'published' or doc.published_revision_id != revision_id
+                    elif (not revision or revision.document_id != digest or revision.status != 'published' or doc.published_revision_id != revision_id
                             or not await session.scalar(select(KnowledgeSource.id).where(KnowledgeSource.published_sha256 == digest).limit(1).with_for_update())):
                         raise IngestionError('REVISION_SUPERSEDED')
                     if record.target_doc_id:
@@ -244,7 +249,8 @@ class UploadWorker:
                 if lease is None:
                     await publish(None, source, 0, lambda: blocking_io(file_hash, path))
                 else:
-                    await pipeline.process(lease, source=source, original=original, publish=publish)
+                    await pipeline.process(lease, source=source, original=original, publish=publish,
+                                           previous_document=previous_document)
 
             if lease is None:
                 await process_content()

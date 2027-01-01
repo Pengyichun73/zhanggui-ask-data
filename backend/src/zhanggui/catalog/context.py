@@ -53,9 +53,9 @@ class CatalogContext(StrictModel):
         return value
 
 
-async def resolve_snapshot(session, context: CatalogContext) -> dict:
+async def resolve_snapshot(session, context: CatalogContext, *, owner_id: str) -> dict:
     try:
-        service = CatalogService(session)
+        service = CatalogService(session, owner_id=owner_id)
         query = CatalogQuery(q=context.q, category_id=context.category_id, domain=context.domain, brand=context.brand,
                              doc_status=context.doc_status, sort=context.sort, offset=context.offset,
                              filters=json.dumps([item.model_dump() for item in context.filters]), limit=min(6, context.limit))
@@ -91,18 +91,18 @@ async def resolve_snapshot(session, context: CatalogContext) -> dict:
         raise translate_catalog_error(error) from None
 
 
-async def check_snapshot(sessions, expected: dict) -> None:
+async def check_snapshot(sessions, expected: dict, *, owner_id: str) -> None:
     if not isinstance(expected, dict) or expected.get("schema_version") != "catalog-snapshot.v1":
         raise PlatformError("CATALOG_CONTEXT_INVALID", "商品快照缺失，请重新发起咨询。", 409)
     async with sessions() as session, session.begin():
         if session.get_bind().dialect.name == "mysql":
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        await validate_snapshot(session, expected)
+        await validate_snapshot(session, expected, owner_id=owner_id)
 
 
-async def validate_snapshot(session, expected: dict) -> None:
+async def validate_snapshot(session, expected: dict, *, owner_id: str) -> None:
     if not isinstance(expected, dict) or expected.get("schema_version") != "catalog-snapshot.v1":
         raise PlatformError("CATALOG_CONTEXT_INVALID", "商品快照缺失，请重新发起咨询。", 409)
-    current = await resolve_snapshot(session, CatalogContext.model_validate(expected["request"]))
+    current = await resolve_snapshot(session, CatalogContext.model_validate(expected["request"]), owner_id=owner_id)
     if current != expected:
         raise PlatformError("CATALOG_CONTEXT_CHANGED", "商品规格或资料关联已变化，请核对当前商品后重新咨询。", 409)

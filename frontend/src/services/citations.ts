@@ -4,9 +4,19 @@ export function citationKey(citation: Pick<Citation, 'id' | 'documentId' | 'revi
   return JSON.stringify([citation.id, citation.documentId, citation.revisionId ?? null, citation.pageStart ?? null, citation.pageEnd ?? null])
 }
 
-export function citationDocumentHref(citation: Pick<Citation, 'documentId' | 'pageStart'>): string {
-  const page = citation.pageStart
-  return `#/knowledge/documents/${encodeURIComponent(citation.documentId)}${Number.isSafeInteger(page) && page! > 0 ? `?page=${page}` : ''}`
+export function documentHref(documentId: string, revisionId?: string, page?: number): string {
+  if (!/^[a-f0-9]{64}$/i.test(documentId) || (revisionId !== undefined && !/^[a-f0-9]{64}$/i.test(revisionId))) return ''
+  const params = new URLSearchParams()
+  if (revisionId) params.set('revision_id', revisionId)
+  if (Number.isSafeInteger(page) && page! > 0) params.set('page', String(page))
+  return '/knowledge/documents/' + documentId + (params.size ? '?' + params : '')
+}
+
+export function citationDocumentHref(citation: Pick<Citation, 'documentId' | 'revisionId' | 'pageStart' | 'originRunId' | 'id'>): string {
+  const path = documentHref(citation.documentId, citation.revisionId, citation.pageStart)
+  if (!path) return '#/knowledge/library'
+  if (!citation.revisionId || !citation.originRunId || !/^[a-z0-9_-]{1,128}$/i.test(citation.originRunId)) return '#/knowledge/library'
+  return '#' + path + '&run_id=' + encodeURIComponent(citation.originRunId) + '&citation_id=' + encodeURIComponent(citation.id)
 }
 
 export function citationPages(citation: Citation): string {

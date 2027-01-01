@@ -2,9 +2,10 @@ import type { Block, CancelControlState, Run, RunExecutionChannel, RunStatus, St
 import { normalizeResultBlocks, readResultBlocks } from './result-contract'
 import { PlatformApi, PlatformApiError, type RunReference, type RunSnapshot, type SessionDetail, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
-import { createEventRun, isFinalRun, isSettledRun, freezeRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot } from './run-events'
+import { createEventRun, isFinalRun, freezeRun, parseRunStatus, reduceRunEvent, reduceRunSnapshot } from './run-events'
 import type { ReferenceOptions } from './session-references'
 import { reconnectDelay } from './reconnect'
+import { observeRun, readRunState } from './run-recovery'
 
 export interface ServiceOption {
   action_id: string
@@ -234,12 +235,13 @@ export class ServiceClient {
       if (detail.session_id !== sessionId) throw this.wrap(null, '恢复的会话不匹配。', { code: 'SESSION_ID_MISMATCH' })
       this.current = this.empty(detail.session_id)
       const latest = detail.messages.at(-1)
-      const runId = detail.latest_run?.run_id ?? detail.pending_input?.target_run_id ?? latest?.run_id
+      const runId = detail.pending_input?.target_run_id ?? detail.latest_run?.run_id ?? latest?.run_id
       this.current.runId = runId ?? null
       options.onReference?.(detail.session_id, runId ?? undefined)
       this.applySession(detail)
       if (runId) {
-        const snapshot = await this.api.getRun(runId, options.signal)
+        const snapshot = await readRunState(this.api, runId, options.signal ?? new AbortController().signal, sessionId)
+        if (snapshot.mode !== 'service') throw this.wrap(null, '恢复的客服任务不匹配。', { code: 'SESSION_ID_MISMATCH' })
         this.applySnapshot(snapshot)
         if (options.subscribe !== false && ['queued', 'running', 'cancelling'].includes(snapshot.status)) {
           await this.follow(runId, options)
@@ -323,36 +325,28 @@ export class ServiceClient {
     this.eventRun = { ...createEventRun({ run_id: runId, status: this.current?.status ?? 'running' }, 'service'),
       blocks: this.current?.blocks ?? [], displayFrozen: this.current?.displayFrozen, cancelControl: this.current?.cancelControl,
       contentResetSequence: this.current?.contentResetSequence, readDenied: this.current?.readDenied }
-    for (let reconnect = 0; reconnect < 3; reconnect++) {
-      if (reconnect) await reconnectDelay(reconnect - 1, options.signal)
-      let callbackError: unknown
-      let callbackFailed = false
-      let renewable = false
-      try {
-        const stream = await this.api.readEvents(runId, this.eventRun.lastEventSequence ?? 0, event => {
+    try {
+      await observeRun(this.api, { run_id: runId, status: this.eventRun.status }, 'service', {
+        signal: options.signal, parent: this.requireSession(),
+        onEvent: event => {
           this.applyEvent(event)
-          try { options.onEvent?.(event) } catch (error) { callbackFailed = true; callbackError = error; throw error }
-        }, options.signal)
-        renewable = stream.renewable
-      } catch (error) {
-        if (callbackFailed) throw this.wrap(callbackError, '事件回调执行失败。', { code: 'EVENT_CALLBACK_FAILED', runId })
-        if (options.signal?.aborted) throw this.wrap(error, '读取已取消，任务可能仍在服务端执行。', { code: 'ABORTED', runId })
-        if (error instanceof PlatformApiError && error.status < 500) {
-          if ([401, 403, 404].includes(error.status)) {
-            this.eventRun = { ...this.eventRun, blocks: [], decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, readDenied: true }
-            if (this.current) { this.current.blocks = []; this.current.decisionSummary = undefined; this.current.evidenceAssessment = undefined; this.current.evidenceAssessments = undefined; this.current.readDenied = true }
+          try { options.onEvent?.(event) } catch (error) {
+            throw this.wrap(error, '事件回调执行失败。', { code: 'EVENT_CALLBACK_FAILED', runId })
           }
-          throw error
-        }
+        },
+        apply: (run, snapshot) => {
+          if (snapshot) { this.eventRun = run; this.applySnapshot(snapshot) }
+        },
+      })
+      this.applySession(await this.api.getSession(this.requireSession(), options.signal))
+    } catch (error) {
+      if (error instanceof PlatformApiError && [401, 403, 404].includes(error.status)) {
+        this.eventRun = null
+        if (this.current) Object.assign(this.current, { blocks: [], steps: [], interaction: null, service: null,
+          decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined, readDenied: true })
       }
-      this.applySnapshot(await this.api.getRun(runId, options.signal))
-      if (this.current?.status && isSettledRun(this.current.status)) {
-        this.applySession(await this.api.getSession(this.requireSession(), options.signal))
-        return
-      }
-      if (renewable) reconnect = -1
+      throw error
     }
-    throw this.wrap(null, '任务仍在服务端执行，未重复提交，请读取快照核对。', { code: 'RUN_STILL_ACTIVE', runId })
   }
 
   private applyResult(value: unknown): void {

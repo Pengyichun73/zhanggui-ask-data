@@ -29,6 +29,17 @@ class KnowledgeDocument(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
 
 
+class KnowledgeVisibility(Base):
+    __tablename__ = "knowledge_document_visibility"
+    __table_args__ = (
+        CheckConstraint("visibility IN ('public', 'private')", name="ck_kb_visibility_value"),
+        CheckConstraint("version > 0", name="ck_kb_visibility_version"), TABLE_OPTIONS,
+    )
+    document_id: Mapped[str] = mapped_column(ForeignKey(KnowledgeDocument.id, name="fk_kb_visibility_document"), primary_key=True)
+    visibility: Mapped[str] = mapped_column(String(16), nullable=False)
+    version: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class KnowledgeRevision(Base):
     __tablename__ = "knowledge_ingest_revisions"
     __table_args__ = (

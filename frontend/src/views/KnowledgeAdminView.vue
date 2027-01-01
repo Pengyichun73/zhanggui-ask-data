@@ -7,40 +7,35 @@ import Icon from '../components/Icon.vue'
 import { PlatformApi } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
 import { useCatalogRead } from '../features/catalog/useCatalogRead'
-import { useKnowledgeDocuments } from '../composables/useKnowledge'
-import { knowledgeStatusLabel, type KnowledgeStatus } from '../services/knowledge'
+import { useKnowledgeDocuments, useKnowledgeIngestion } from '../composables/useKnowledge'
+import { knowledgeStatusLabel, knowledgeStatuses, knowledgeStatusLabels, type KnowledgeStatus } from '../services/knowledge'
 import { PAGE_SIZE } from '../services/pagination'
 
 const props = defineProps<{ hashRoute: string }>()
 const parameters = computed(() => new URLSearchParams(props.hashRoute.split('?')[1] ?? ''))
+const governance = computed(() => props.hashRoute.split('?')[0] === '/knowledge/governance')
 const uploads = computed(() => props.hashRoute.split('?')[0] === '/admin/knowledge/uploads')
 const creating = computed(() => uploads.value && parameters.value.get('new') === '1')
 const skuId = computed(() => parameters.value.get('sku_id') ?? undefined)
 const jobId = computed(() => parameters.value.get('job_id') ?? undefined)
 const api = new PlatformApi(resolveBaseUrl())
-const access = useCatalogRead(signal => api.knowledgeAccess(signal), () => 'knowledge-admin-access', { cache: 'no-store' })
+const access = useCatalogRead(signal => api.knowledgeAccess(signal), () => 'knowledge-admin-access:' + props.hashRoute, { cache: 'no-store' })
 const offset = ref(0)
 const keyword = ref('')
 const status = ref<KnowledgeStatus>('published')
-const query = computed(() => ({ status: status.value, offset: offset.value, limit: PAGE_SIZE }))
-const documents = useKnowledgeDocuments(query)
-const items = computed(() =>
-  documents.data.value?.items.filter(item =>
-    `${item.title} ${item.name}`.toLowerCase().includes(keyword.value.trim().toLowerCase()),
-  ) ?? [],
-)
+const query = computed(() => ({ q: keyword.value, view: 'admin' as const, status: status.value, offset: offset.value, limit: PAGE_SIZE }))
+const managingQueue = () => access.data.value?.can_manage === true && !uploads.value && !governance.value
+const documents = useKnowledgeDocuments(query, managingQueue)
+const ingestion = useKnowledgeIngestion(managingQueue)
+const pipeline = computed(() => {
+  const value = ingestion.data.value
+  return value && 'counts' in value ? value : null
+})
+const items = computed(() => documents.data.value?.items ?? [])
 const currentPage = computed(() => Math.floor(offset.value / PAGE_SIZE) + 1)
 const totalPages = computed(() => Math.max(1, Math.ceil((documents.data.value?.total ?? 0) / PAGE_SIZE)))
 
-const statusTabs: { value: KnowledgeStatus; label: string }[] = [
-  { value: 'published', label: '已发布' },
-  { value: 'queued', label: '排队中' },
-  { value: 'parsing', label: '解析中' },
-  { value: 'embedding', label: '向量化中' },
-  { value: 'indexing', label: '索引中' },
-  { value: 'needs_ocr', label: '需要 OCR' },
-  { value: 'failed', label: '失败' },
-]
+const statusTabs = knowledgeStatuses.map(value => ({ value, label: knowledgeStatusLabels[value] }))
 
 function statusTone(st: string) {
   if (st === 'published') return 'is-ok'
@@ -49,7 +44,7 @@ function statusTone(st: string) {
   return 'is-info'
 }
 
-watch(status, () => { offset.value = 0 })
+watch([status, keyword, uploads, governance], () => { offset.value = 0 }, { flush: 'sync' })
 </script>
 
 <template>
@@ -59,12 +54,13 @@ watch(status, () => { offset.value = 0 })
         <div class="ka-hero-copy">
           <span class="ka-eyebrow">
             <Icon :name="uploads ? 'download' : 'book-open'" :size="13" />
-            <span>商品知识 · {{ uploads ? '流水线与回执' : '文档资产巡检' }}</span>
+            <span>商品知识 · {{ uploads ? '上传与处理' : governance ? '资料治理' : '文档与修订' }}</span>
           </span>
-          <h1>{{ uploads ? (creating ? '上传资料' : '上传与处理记录') : '已发布资料' }}</h1>
-          <p>{{ uploads ? '选择商品、准备内容、核对预检结果，再查看实际处理状态。' : '检索已发布知识文档；补充、勘误及恢复操作从文档详情进入。' }}</p>
+          <h1>{{ uploads ? (creating ? '上传资料' : '上传与处理记录') : governance ? '资料关系与恢复' : '资料管理' }}</h1>
+          <p>{{ uploads ? '选择商品、准备内容、核对预检结果，再查看实际处理状态。' : '按最新处理状态检索文档，分别核对最新修订和发布版本。' }}</p>
         </div>
         <div class="ka-hero-actions">
+          <a v-if="access.data.value?.can_manage && !uploads" class="ka-btn-secondary" href="#/admin/knowledge/uploads">上传与处理记录</a>
           <a v-if="uploads && creating" class="ka-btn-secondary" href="#/admin/knowledge/uploads">返回处理记录</a>
           <a v-if="access.data.value?.can_manage && !creating" class="ka-btn-primary" href="#/admin/knowledge/uploads?new=1">+ 上传资料</a>
         </div>
@@ -75,40 +71,53 @@ watch(status, () => { offset.value = 0 })
         <span>{{ access.error.value.message }}</span>
         <button type="button" class="ka-btn-secondary" @click="access.refresh">重新读取</button>
       </div>
+      <KnowledgeManagement v-else-if="governance && (access.data.value?.can_recover || access.data.value?.can_read_governance || access.data.value?.can_manage)"
+        :key="hashRoute" :document-id="parameters.get('document_id') || undefined" />
       <div v-else-if="!access.data.value?.can_manage" class="ka-state" role="status">
         没有知识资料管理权限。仍可从商品详情查看可访问的资料与支持。
       </div>
 
       <template v-else-if="uploads">
         <KnowledgeManagement v-if="creating" :key="skuId ?? 'new'" upload-only :linked-sku-id="skuId" />
-        <KnowledgeUploadRecords v-else :key="jobId ?? 'recent'" :job-id="jobId" :linked-sku-id="skuId" />
+        <KnowledgeUploadRecords v-else :key="JSON.stringify([jobId, skuId])" :job-id="jobId" :linked-sku-id="skuId" />
       </template>
 
       <template v-else>
-        <div class="ka-panel">
-          <div class="ka-status-tabs" role="tablist" aria-label="按文档状态筛选">
+        <div class="ka-panel" :aria-busy="documents.loading.value">
+          <details v-if="pipeline" class="ka-pipeline">
+            <summary>入库运行记录 · 最近心跳 {{ pipeline.worker_last_heartbeat_at ?? '未知' }}</summary>
+            <p>入库配置 {{ pipeline.enabled ? '开启' : '关闭' }} · 工作进程 {{ pipeline.actual_enabled === null ? '未知' : pipeline.actual_enabled ? '已启用' : '未启用' }}</p>
+            <p>解析器 {{ pipeline.parser }} · 嵌入模型 {{ pipeline.embedding_model }} · 检索模式 {{ pipeline.retrieval_mode }}</p>
+            <p>最近扫描 {{ pipeline.last_scan_at ?? '未知' }} · 扫描间隔 {{ pipeline.scan_interval_seconds }} 秒</p>
+            <p v-if="pipeline.scan_error" role="alert">{{ pipeline.scan_error.message }}</p>
+          </details>
+          <p v-else-if="ingestion.error.value" role="status">入库运行记录暂不可读取。
+            <button type="button" class="ka-btn-secondary" @click="ingestion.refresh()">重新读取</button>
+          </p>
+          <div class="ka-status-tabs" role="group" aria-label="按文档状态筛选">
             <button
               v-for="tab in statusTabs"
               :key="tab.value"
               type="button"
-              role="tab"
-              :aria-selected="status === tab.value"
+              :aria-pressed="status === tab.value"
               :class="['ka-tab', { 'is-active': status === tab.value }]"
               @click="status = tab.value"
             >
-              {{ tab.label }}
+              {{ tab.label }}<span v-if="pipeline && !keyword.trim()"> · {{ pipeline.counts[tab.value] }}</span>
             </button>
           </div>
 
           <div class="ka-toolbar">
             <div class="ka-search-box">
               <Icon name="search" :size="14" class="ka-search-icon" />
-              <input v-model="keyword" type="search" placeholder="筛选本页资料名称…" aria-label="筛选本页名称" />
+              <input v-model="keyword" type="search" placeholder="在当前状态下检索标题或文档 ID" aria-label="在当前状态下检索标题或文档 ID" />
               <button v-if="keyword" type="button" class="ka-clear-btn" aria-label="清空" @click="keyword = ''">
                 <Icon name="x" :size="12" />
               </button>
             </div>
-            <span v-if="documents.data.value" class="ka-total-pill mono">共 {{ documents.data.value.total }} 份</span>
+            <span v-if="documents.data.value && !documents.error.value" class="ka-total-pill mono">
+              {{ documents.loading.value ? '正在更新…' : `本页 ${items.length} 份 · 匹配 ${documents.data.value.total} 份` }}
+            </span>
             <button type="button" class="ka-btn-secondary" :disabled="documents.loading.value" @click="documents.refresh">
               {{ documents.loading.value ? '刷新中…' : '刷新资料' }}
             </button>
@@ -116,9 +125,13 @@ watch(status, () => { offset.value = 0 })
 
           <div v-if="documents.loading.value && !documents.data.value" class="ka-state" role="status">正在读取资料…</div>
           <div v-else-if="documents.error.value" class="ka-alert danger" role="alert">{{ documents.error.value.message }}</div>
-          <div v-else-if="!items.length" class="ka-empty">
+          <div v-else-if="!items.length && offset" class="ka-empty" role="status">
+            <p>本页暂无资料，可返回第一页重新查看。</p>
+            <button type="button" class="ka-btn-secondary" @click="offset = 0">返回第一页</button>
+          </div>
+          <div v-else-if="!items.length" class="ka-empty" role="status">
             <Icon name="book-open" :size="24" />
-            <p>{{ keyword ? '本页没有匹配资料，可清空筛选或翻页查找。' : '当前状态下没有资料。上传受理不代表已经发布。' }}</p>
+            <p>{{ keyword ? '没有匹配资料，可清空筛选。' : '当前状态下没有资料。上传受理不代表已经发布。' }}</p>
             <button v-if="keyword" type="button" class="ka-btn-secondary" @click="keyword = ''">清空筛选</button>
           </div>
 
@@ -126,14 +139,16 @@ watch(status, () => { offset.value = 0 })
             <li v-for="item in items" :key="item.id" :class="['ka-doc-row', statusTone(item.status)]">
               <span class="ka-doc-icon" aria-hidden="true"><Icon name="file-text" :size="16" /></span>
               <div class="ka-doc-info">
-                <a class="ka-doc-title" :href="`#/knowledge/documents/${encodeURIComponent(item.id)}`">{{ item.title || item.name }}</a>
+                <a class="ka-doc-title" :href="`#/knowledge/documents/${encodeURIComponent(item.id)}?view=admin`">{{ item.title || item.name }}</a>
                 <div class="ka-doc-meta">
-                  <span :class="['ka-badge', statusTone(item.status)]">{{ knowledgeStatusLabel(item.status) }}</span>
-                  <span class="ka-page-chip mono">{{ item.page_count }} 页</span>
+                  <span :class="['ka-badge', statusTone(item.status)]">最新修订 {{ item.latest_revision_id?.slice(0, 8) || '未取得' }} · {{ knowledgeStatusLabel(item.status) }}</span>
+                  <span>发布版 {{ item.published_revision_id && item.published_status === 'published' ? item.published_revision_id.slice(0, 8) : '暂无有效版本' }}</span>
+                  <span>可见范围 {{ item.visibility === 'public' ? '公开' : item.visibility === 'private' ? '私有' : '未知' }}</span>
+                  <span class="ka-page-chip mono">{{ item.page_count == null ? '页数未知' : item.page_count + ' 页' }}</span>
                   <span v-if="item.source_missing" class="ka-badge is-warn">来源暂不可读</span>
                 </div>
               </div>
-              <a class="ka-btn-secondary" :href="`#/knowledge/documents/${encodeURIComponent(item.id)}`">查看文档 ↗</a>
+              <a class="ka-btn-secondary" :href="`#/knowledge/documents/${encodeURIComponent(item.id)}?view=admin`">查看文档 ↗</a>
             </li>
           </ul>
 
@@ -151,7 +166,7 @@ watch(status, () => { offset.value = 0 })
 </template>
 
 <style scoped>
-.ka-page { max-width: 1240px; width: 100%; margin: 0 auto; display: grid; gap: 20px; }
+.ka-page { container: knowledge-admin / inline-size; grid-template-columns: minmax(0, 1fr); padding: 16px 20px 32px; overflow-wrap: anywhere; max-width: 1240px; width: 100%; margin: 0 auto; display: grid; gap: 20px; }
 .ka-hero {
   display: flex;
   flex-wrap: wrap;
@@ -163,19 +178,20 @@ watch(status, () => { offset.value = 0 })
   border-left: 4px solid var(--color-link);
   border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
 }
 .ka-hero-copy { display: grid; gap: 5px; }
-.ka-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--color-primary); }
-.ka-hero h1 { margin: 0; font-size: 22px; font-weight: 700; color: var(--color-text); }
+.ka-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-primary); }
+.ka-hero h1 { margin: 0; font-size: var(--font-heading); line-height: var(--line-heading); font-weight: 650; color: var(--color-text); }
 .ka-hero p { margin: 0; font-size: 13.5px; color: var(--color-secondary); }
 .ka-hero-actions { display: flex; gap: 10px; align-items: center; }
 .ka-panel {
+  grid-template-columns: minmax(0, 1fr);
   padding: 20px 22px;
   border: 1px solid var(--color-border);
   border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 16px;
 }
@@ -184,7 +200,7 @@ watch(status, () => { offset.value = 0 })
   border: 0;
   background: transparent;
   color: var(--color-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   padding: 6px 12px;
   border-radius: 7px;
@@ -196,7 +212,7 @@ watch(status, () => { offset.value = 0 })
   background: var(--color-surface);
   color: var(--color-primary);
   font-weight: 600;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-card);
 }
 .ka-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ka-search-box {
@@ -215,7 +231,7 @@ watch(status, () => { offset.value = 0 })
 .ka-search-icon { color: var(--color-muted); }
 .ka-search-box input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 13px; color: var(--color-text); }
 .ka-clear-btn { border: 0; background: transparent; color: var(--color-muted); cursor: pointer; display: grid; place-items: center; }
-.ka-total-pill { font-size: 12px; font-weight: 600; color: var(--color-primary); background: var(--color-selected); border: 1px solid var(--color-primary-border); border-radius: 999px; padding: 3px 10px; }
+.ka-total-pill { font-size: 13px; font-weight: 600; color: var(--color-primary); background: var(--color-selected); border: 1px solid var(--color-primary-border); border-radius: 999px; padding: 3px 10px; }
 .ka-btn-primary, .ka-btn-secondary {
   display: inline-flex;
   align-items: center;
@@ -229,7 +245,7 @@ watch(status, () => { offset.value = 0 })
   cursor: pointer;
   white-space: nowrap;
 }
-.ka-btn-primary { border: 0; color: #fff; background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%); box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--color-link) calc(0.35 * 100%), transparent); }
+.ka-btn-primary { border: 0; color: var(--color-on-primary); background: var(--color-primary); box-shadow: var(--shadow-btn-primary); }
 .ka-btn-secondary { border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); }
 .ka-btn-secondary:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-selected); }
 .ka-btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -245,30 +261,36 @@ watch(status, () => { offset.value = 0 })
   background: var(--color-surface);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
-.ka-doc-row.is-ok { border-left-color: #059669; }
-.ka-doc-row.is-warn { border-left-color: #d97706; }
-.ka-doc-row.is-danger { border-left-color: #dc2626; }
+.ka-doc-row.is-ok { border-left-color: var(--color-success); }
+.ka-doc-row.is-warn { border-left-color: var(--color-warning); }
+.ka-doc-row.is-danger { border-left-color: var(--color-danger); }
 .ka-doc-row.is-info { border-left-color: var(--color-link); }
-.ka-doc-row:hover { box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.08); }
+.ka-doc-row:hover { box-shadow: var(--shadow-card-hover); }
 .ka-doc-icon { width: 36px; height: 36px; border-radius: 9px; background: var(--color-surface-subtle); color: var(--color-primary); display: grid; place-items: center; flex-shrink: 0; }
 .ka-doc-info { flex: 1; min-width: 0; display: grid; gap: 5px; }
-.ka-doc-title { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-doc-title { font-size: 14px; font-weight: 600; color: var(--color-text); text-decoration: none; overflow-wrap: anywhere; }
 .ka-doc-title:hover { color: var(--color-primary); }
 .ka-doc-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.ka-badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
-.ka-badge.is-ok { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
-.ka-badge.is-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-.ka-badge.is-danger { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+.ka-badge { font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+.ka-badge.is-ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
+.ka-badge.is-warn { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
+.ka-badge.is-danger { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
 .ka-badge.is-info { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
-.ka-page-chip { font-size: 11.5px; color: var(--color-secondary); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; }
+.ka-page-chip { font-size: 13px; color: var(--color-secondary); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; }
 .ka-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--color-border); }
-.ka-pager-info { font-size: 12.5px; color: var(--color-secondary); }
+.ka-pager-info { font-size: 13px; color: var(--color-secondary); }
 .ka-pager-btns { display: flex; gap: 8px; }
 .ka-state, .ka-empty { padding: 28px 18px; text-align: center; color: var(--color-secondary); border: 1px dashed var(--color-border-strong); border-radius: 12px; display: grid; justify-items: center; gap: 10px; }
 .ka-empty p { margin: 0; font-size: 13.5px; }
-.ka-alert { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 10px; font-size: 13px; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
+.ka-alert { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 10px; font-size: 13px; border: 1px solid var(--color-danger-border); background: var(--color-danger-bg); color: var(--color-danger); }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-@media (max-width: 767px) {
+@container knowledge-admin (max-width: 767px) {
+  .ka-panel, .ka-hero { padding: 12px; min-width: 0; }
+  .ka-search-box { min-width: 0; flex-basis: 100%; min-height: 44px; }
+  .ka-search-box input { font-size: 16px; }
+  .ka-hero-actions, .ka-alert, .ka-pager-btns { flex-wrap: wrap; }
+  .ka-btn-primary, .ka-btn-secondary, .ka-tab, .ka-clear-btn { min-height: 44px; height: auto; white-space: normal; }
+  .ka-doc-info { width: 100%; }
   .ka-doc-row { flex-direction: column; align-items: flex-start; }
 }
 </style>

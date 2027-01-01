@@ -66,7 +66,7 @@ const navIndicator = useSlidingIndicator(
 
 function isPathActive(target: string) {
   const path = currentPath.value
-  if (target === '/knowledge/governance') return path.startsWith('/knowledge')
+  if (target === '/knowledge/library') return path === target || path.startsWith('/knowledge/documents/')
   if (target === '/tasks') return path === '/tasks' || path.startsWith('/tasks/')
   if (target === '/catalog') return path === '/catalog' || path.startsWith('/catalog/sku/')
   if (target === '/admin') return path === '/admin'

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AnimatePresence, m } from 'motion-v'
-import { motionSprings, prefersReducedMotion } from '../services/motion'
+import { prefersReducedMotion } from '../services/motion'
 import type { Citation, Message, Run } from '../types'
 import {
   activeRun,
@@ -13,7 +12,7 @@ import {
   modeLabels,
   navigate,
   pendingInput,
-  prepare,
+  notify,
   restoreUnifiedCase,
   serviceCases,
   session,
@@ -25,8 +24,8 @@ import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
 import ServiceCaseCard from '../components/ServiceCaseCard.vue'
-import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
-import OrchestrationBeamCard from '../components/workspace/OrchestrationBeamCard.vue'
+import RecentWorkspaceRuns from '../components/workspace/RecentWorkspaceRuns.vue'
+import { promptsForMode } from '../services/workspace-prompts'
 import AnimatedGraphic from '../components/ui/AnimatedGraphic.vue'
 import { runActivityLabel } from '../services/run-events'
 import {
@@ -112,6 +111,7 @@ let lastScrollTop = 0
 function trackScroll() {
   const region = scrollRegion.value
   if (!region) return
+  if (landing.value) return
   const wasFollowing = following.value
   const distance = region.scrollHeight - region.clientHeight - region.scrollTop
   if (distance <= 1) following.value = true
@@ -140,7 +140,7 @@ function scrollToBottom(smooth = false) {
   lastScrollTop = region.scrollTop
 }
 function followContent() {
-  if (!following.value || scrollFrame) return
+  if (landing.value || !following.value || scrollFrame) return
   const sessionId = session.value.id
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0
@@ -160,7 +160,7 @@ onMounted(() => {
   resizeObserver = new ResizeObserver(followContent)
   if (scrollContent.value) resizeObserver.observe(scrollContent.value)
   if (scrollRegion.value) resizeObserver.observe(scrollRegion.value)
-  scrollToBottom()
+  if (!landing.value) scrollToBottom()
 })
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
@@ -169,92 +169,7 @@ onBeforeUnmount(() => {
 })
 
 const landing = computed(() => !session.value.messages.length)
-const isAdminUser = computed(() => Boolean((state as { adminAccess?: { permissions?: string[] } }).adminAccess?.permissions?.length))
-const userFeatures: {
-  badgeClass: 'info' | 'success' | 'warning'
-  tag: string
-  title: string
-  description: string
-  question: string
-  icon: string
-  number: string
-}[] = [
-  {
-    badgeClass: 'info',
-    tag: '手册与框选',
-    title: '设备手册与 BBox 原件溯源',
-    description: '检索 ASUS FA507NU / 腾达路由器规格手册，支持直达原件页图与框选高亮。',
-    question: '根据 Tenda AC10 V4.0 操作手册，说明端口规格与恢复出厂步骤',
-    icon: 'book-open',
-    number: '01',
-  },
-  {
-    badgeClass: 'success',
-    tag: '订单与物流',
-    title: '我的订单与物流追踪',
-    description: '在本人授权范围内查询近期订单状态、中转轨迹与预计送达时间。',
-    question: '查询我最近订单的物流信息',
-    icon: 'headset',
-    number: '02',
-  },
-  {
-    badgeClass: 'info',
-    tag: '售后与边界',
-    title: '售后资格与超期升级方案',
-    description: '检查已购设备是否在 7 天无理由退换期内，超期时明确边界并给参考方向。',
-    question: '检查我已购设备的售后退换货资格',
-    icon: 'file-text',
-    number: '03',
-  },
-  {
-    badgeClass: 'warning',
-    tag: '复合协同',
-    title: '查物流 + 手册故障排查',
-    description: '单次提问自动拆分客服订单与知识库手册两条线路，合并输出溯源证据。',
-    question: '查我最近的路由器订单物流，顺便看下说明书里的复位方法',
-    icon: 'list-checks',
-    number: '04',
-  },
-]
-const adminFeatures: typeof userFeatures = [
-  {
-    badgeClass: 'info',
-    tag: '经营趋势',
-    title: '年度多维销售趋势分析',
-    description: '生成受控只读 SQL，支持柱状/条形/折线/环形 4 态图表与 KPI 极值摘要。',
-    question: '统计 2026 年各月份的销售总额与订单趋势',
-    icon: 'chart-column',
-    number: '01',
-  },
-  {
-    badgeClass: 'info',
-    tag: '结构占比',
-    title: '大区与品类占比结构分析',
-    description: '按地区和品类汇总营业额，一键切换环形占比图与交互排序明细表。',
-    question: '统计 2026 年各地区的销售总额',
-    icon: 'book-open',
-    number: '02',
-  },
-  {
-    badgeClass: 'success',
-    tag: '原件溯源',
-    title: '旗舰手册与 BBox 证据核验',
-    description: '检索明纬 IRM-20-24 / ThinkVision T27i-30 官方规格并高亮框选定位。',
-    question: '根据 ThinkVision T27i-30 规格手册，说明分辨率、接口与供电参数',
-    icon: 'file-text',
-    number: '03',
-  },
-  {
-    badgeClass: 'warning',
-    tag: '跨源协同',
-    title: '多源运维与售后协同排查',
-    description: '单次提问自动联动资料、数据与订单规则，缺依据时明确边界。',
-    question: '查询设备订单物流，顺便提供联网故障排查依据，并检查售后资格',
-    icon: 'list-checks',
-    number: '04',
-  },
-]
-const features = computed(() => (isAdminUser.value ? adminFeatures : userFeatures))
+const features = computed(() => promptsForMode(session.value.mode))
 const recentHubItems = computed(() =>
   workspaceHub.recent.filter(item => item.kind !== 'page' && (item.kind !== 'sku' || catalogEnabled)).slice(0, 6),
 )
@@ -297,7 +212,7 @@ function precedingUserPrompt(messageId: string): string {
 async function copyMessageMarkdown(message: Message) {
   const content = messageMarkdown(message)
   if (!content) return
-  await copy(content)
+  if (!await copy(content)) return
   copiedMessageId.value = message.id
   if (copiedMessageTimer) window.clearTimeout(copiedMessageTimer)
   copiedMessageTimer = window.setTimeout(() => {
@@ -318,19 +233,19 @@ function reaskFromMessage(message: Message) {
 }
 
 function choose(question: string) {
-  prepare('auto', question)
+  if (pendingInput.value || activeRun.value) return
+  if (session.value.draft.trim() && session.value.draft !== question) {
+    notify('已保留正在编辑的内容，清空输入框后可填入问题。')
+  } else {
+    session.value.draft = question
+  }
   document.getElementById('task-input')?.focus()
 }
 function messageSource(message: Message): string {
-  if (!message.runId) return ''
   const run = messageRun(message)
   if (!run) return ''
-  return sourceLabel(run.source, true)
-}
-function sourceLabel(source: Run['source'], message = false): string {
-  if (source === 'backend') return message ? '后端返回 · 自动路由' : '后端任务'
-  if (source === 'demo') return message ? '演示内容' : '演示记录'
-  return '来源未标注'
+  if (run.source === 'demo') return '演示内容'
+  return run.mode === 'document' ? '文档处理' : modeLabels[run.mode]
 }
 
 watch(
@@ -361,7 +276,9 @@ watch(
     following.value = true
     lastScrollTop = 0
     await nextTick()
-    if (session.value.id === id) scrollToBottom()
+    if (session.value.id !== id) return
+    if (landing.value) scrollRegion.value?.scrollTo({ top: 0 })
+    else scrollToBottom()
   },
 )
 watch(
@@ -406,13 +323,12 @@ watch(
         <template v-if="landing">
           <div class="welcome-head">
             <div>
-              <h2 class="atelier-serif welcome-title">一次提问，协同资料、数据与业务服务</h2>
-              <p>无需手动切换模式，自动路由至知识溯源、只读问数或订单服务，所有结果附可核对依据。</p>
+              <span class="welcome-eyebrow">{{ modeLabels[session.mode] }}</span>
+              <h2 class="atelier-serif welcome-title">今天想了解什么？</h2>
+              <p>直接输入问题，或选择下方示例。示例只填入草稿，发送前可以修改。</p>
             </div>
-            <button class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
+            <button v-if="session.mode === 'auto'" class="button secondary" type="button" @click="restoreUnifiedCase()">恢复上次服务问题</button>
           </div>
-
-          <OrchestrationBeamCard @choose="choose" />
 
           <section v-if="hasHubContent" class="workspace-hub" aria-label="工作台快捷工作区">
             <div v-if="workspaceHub.pinned.length" class="hub-group">
@@ -461,73 +377,24 @@ watch(
             </div>
           </section>
 
-          <div class="feature-grid">
-            <button
-              v-for="feature in features"
-              :key="feature.number"
-              type="button"
-              class="feature-card atelier-card relative overflow-hidden"
-              @click="choose(feature.question)"
-            >
-              <AnimatedGraphic name="card-glow" />
-              <div class="feature-top">
-                <span class="feature-icon"><Icon :name="feature.icon" :size="16" /></span>
-                <span :class="['badge', feature.badgeClass]">{{ feature.tag }}</span>
-                <span
-                  role="button"
-                  tabindex="0"
-                  class="feature-pin-btn"
-                  :class="{ 'is-pinned': isPromptPinned(feature.question) }"
-                  :aria-label="isPromptPinned(feature.question) ? '取消置顶此模板' : '置顶此模板到快捷工作区'"
-                  :title="isPromptPinned(feature.question) ? '已置顶' : '置顶到快捷工作区'"
-                  @click.stop="togglePinPromptTemplate(feature.title, feature.question)"
-                  @keydown.enter.prevent.stop="togglePinPromptTemplate(feature.title, feature.question)"
-                  @keydown.space.prevent.stop="togglePinPromptTemplate(feature.title, feature.question)"
-                >
-                  {{ isPromptPinned(feature.question) ? '★' : '☆' }}
-                </span>
-              </div>
-              <strong>{{ feature.title }}</strong>
-              <p>{{ feature.description }}</p>
-              <span class="feature-example">
-                <span>{{ feature.question }}</span>
-                <span class="feature-arrow" aria-hidden="true">→</span>
-              </span>
-            </button>
-          </div>
-
-          <section class="recent-card" aria-label="最近处理记录">
-            <div class="recent-head">
-              <h3>最近处理记录</h3>
-              <button class="text-button" type="button" @click="navigate('/tasks')">
-                <span>查看全部记录</span>
-                <Icon name="chevron-right" :size="14" />
+          <section class="feature-grid" aria-label="提问示例">
+            <div v-for="feature in features" :key="feature.text" class="prompt-tile">
+              <button type="button" class="prompt-main" @click="choose(feature.text)">
+                <span class="prompt-kind"><Icon :name="feature.icon" :size="16" />{{ feature.tag }}</span>
+                <strong>{{ feature.title }}</strong>
+                <span>{{ feature.text }}</span>
               </button>
-            </div>
-            <template v-if="state.runs.length">
               <button
-                v-for="run in state.runs.slice(0, 3)"
-                :key="run.id"
-                type="button"
-                class="recent-row"
-                @click="navigate(`/tasks/${run.id}`)"
-              >
-                <span :class="['status-dot', run.status === 'completed' ? 'completed' : run.status]" aria-hidden="true"></span>
-                <span class="recent-title">{{ run.title }}</span>
-                <span class="badge info">{{ run.mode === 'document' ? '文档处理' : modeLabels[run.mode] }}</span>
-                <span class="recent-time">{{ run.createdAt }}</span>
-              </button>
-            </template>
-            <div v-else class="recent-empty">
-              <WorkbenchEmptyState
-                icon="list-checks"
-                title="还没有本地任务记录"
-                description="点击上方任意场景示例或在底部直接提问，系统将自动完成路由并保留可追溯记录。"
-                action-label="打开任务记录"
-                action-href="#/tasks"
-              />
+                type="button" class="feature-pin-btn"
+                :class="{ 'is-pinned': isPromptPinned(feature.text) }"
+                :aria-pressed="isPromptPinned(feature.text)"
+                :aria-label="'置顶示例 ' + feature.title"
+                :title="isPromptPinned(feature.text) ? '取消置顶' : '置顶示例'"
+                @click="togglePinPromptTemplate(feature.title, feature.text)"
+              >{{ isPromptPinned(feature.text) ? '★' : '☆' }}</button>
             </div>
           </section>
+          <RecentWorkspaceRuns />
         </template>
 
         <template v-else>
@@ -563,7 +430,7 @@ watch(
                     <RunSteps :run="messageRun(message)!" :expanded="currentOutputView === 'deep'" />
                     <RunDecisionSummary :run="messageRun(message)" @citation="emit('citation', $event, messageRun(message), message)" />
                   </div>
-                  <div class="answer-card">
+                  <div v-if="message.blocks.length" class="answer-card">
                     <ResultBlocks
                       :blocks="message.blocks"
                       :origin-run-id="citationRunId(message)"
@@ -580,7 +447,7 @@ watch(
                     />
                   </div>
                   <div
-                    v-if="message.blocks.length && messageRun(message)?.status !== 'running'"
+                    v-if="message.blocks.length && messageRun(message)?.status === 'completed' && !messageRun(message)?.readDenied && !messageRun(message)?.displayFrozen"
                     class="msg-action-bar"
                     aria-label="回复快捷操作"
                   >
@@ -603,12 +470,12 @@ watch(
                       <span class="tabular">巡检引用 ({{ messageCitations(message).length }})</span>
                     </button>
                     <button
-                      v-if="precedingUserPrompt(message.id)"
+                      v-if="!activeRun && !pendingInput && precedingUserPrompt(message.id)"
                       type="button"
                       class="msg-act-btn"
                       @click="reaskFromMessage(message)"
                     >
-                      <span>再次提问</span>
+                      <span>填回问题</span>
                     </button>
                   </div>
                   <p
@@ -640,22 +507,18 @@ watch(
     </div>
 
     <div class="composer-area-wrap">
-      <AnimatePresence>
-        <m.button
-          v-if="!following"
+      <Transition name="follow">
+        <button
+          v-if="!landing && !following"
           key="follow"
-          :initial="{ opacity: 0, y: 8 }"
-          :animate="{ opacity: 1, y: 0 }"
-          :exit="{ opacity: 0, y: 4 }"
-          :transition="motionSprings.snappy"
           class="button secondary scroll-to-bottom"
           type="button"
           @click="scrollToBottom(true)"
         >
           <span>回到底部</span>
           <Icon name="arrow-down" :size="16" />
-        </m.button>
-      </AnimatePresence>
+        </button>
+      </Transition>
       <Composer :show-mode-picker="false" @open-mcp-import="emit('openMcpImport')" />
     </div>
   </section>
@@ -763,9 +626,10 @@ watch(
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
-  padding: 20px clamp(16px, 2.8vw, 36px) 220px;
+  padding: 20px clamp(16px, 2.8vw, 36px) 16px;
 }
 .chat-inner {
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   max-width: min(100%, 1040px);
   margin: 0 auto;
@@ -787,6 +651,8 @@ watch(
   text-decoration: underline;
 }
  .support-scope-banner {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -844,8 +710,8 @@ watch(
 
 .feature-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(280px, 45%)), 1fr));
+  gap: 12px;
 }
 .workspace-hub {
   padding: 14px 16px;
@@ -940,9 +806,12 @@ watch(
   color: var(--color-danger);
 }
 .feature-pin-btn {
-  margin-left: auto;
-  width: 24px;
-  height: 24px;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 36px;
+  height: 36px;
+  background: transparent;
   border-radius: 6px;
   border: 1px solid transparent;
   display: grid;
@@ -958,29 +827,27 @@ watch(
   background: var(--color-selected);
   border-color: var(--color-primary-border);
 }
-.feature-card {
+.prompt-tile { position: relative; min-width: 0; }
+.prompt-main {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 15px 17px;
   text-align: left;
-  padding: 18px 20px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-secondary);
+  background: var(--color-surface);
   border-radius: var(--radius-panel, 12px);
   border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card), var(--rim-light);
-  display: grid;
-  gap: 8px;
   cursor: pointer;
-  transition: border-color var(--duration-release) var(--ease-tactile), box-shadow var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
+  transition: border-color var(--duration-release) var(--ease-tactile);
 }
-.feature-card:hover {
-  border-color: var(--color-primary-border);
-  box-shadow: var(--shadow-card-hover), var(--rim-light);
-  transform: translateY(-2px);
-}
-.feature-card:hover .feature-example span:last-child {
-  transform: translateX(3px);
-}
-.feature-example span:last-child {
-  transition: transform var(--duration-release) var(--ease-tactile);
-}
+.prompt-main strong { color: var(--color-text); font-size: 15px; }
+.prompt-main:hover, .prompt-main:focus-visible { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-selected) 38%, var(--color-surface)); }
+.prompt-kind { display: flex; gap: 6px; align-items: center; color: var(--color-primary); padding-right: 30px; font-size: 12px; font-weight: 600; }
 .message-row :deep(.copy-answer) {
   opacity: 0.24;
   transition: opacity var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile);
@@ -1034,103 +901,8 @@ watch(
     opacity: 1;
   }
 }
-.feature-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.feature-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--color-selected);
-  color: var(--color-primary);
-  display: grid;
-  place-items: center;
-}
-.feature-num {
-  margin-left: auto;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-border-strong);
-}
-.feature-card strong {
-  font-size: 14.5px;
-  color: var(--color-text);
-}
-.feature-card p {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--color-secondary);
-  line-height: 1.55;
-}
-.feature-example {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-primary);
-}
-
-.recent-card {
-  padding: 18px 20px;
-  border-radius: var(--radius-panel, 12px);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  display: grid;
-  gap: 10px;
-}
-.recent-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.recent-head h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-.recent-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: var(--radius-card, 8px);
-  border: 1px solid var(--color-border);
-  background: var(--color-canvas);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-.recent-row:hover {
-  border-color: var(--color-primary-border);
-  background: var(--color-surface);
-}
-.recent-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.recent-time {
-  font-size: 11.5px;
-  color: var(--color-muted);
-  white-space: nowrap;
-}
-
 .pending-business {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1150,6 +922,10 @@ watch(
 }
 
 .messages-stack {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 20px;
 }
@@ -1157,6 +933,8 @@ watch(
   gap: 12px;
 }
 .message-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -1188,6 +966,7 @@ watch(
   overflow: hidden;
 }
 .ai-body {
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-width: 0;
   display: grid;
@@ -1261,23 +1040,38 @@ watch(
   50% { opacity: 1; transform: scale(1.1); }
 }
 
-.feature-card:hover :deep(.ag-card-glow),
-.feature-card:focus-visible :deep(.ag-card-glow) {
-  opacity: 0.9;
-}
-
 .inline-side-question {
   justify-self: start;
 }
 
 .composer-area-wrap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex: 0 0 auto;
   z-index: 12;
   background: transparent;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .follow-enter-active, .follow-leave-active { transition: opacity 140ms ease; }
+  .follow-enter-from, .follow-leave-to { opacity: 0; }
+}
+@container (max-height: 500px) {
+  .composer-area-wrap {
+    flex-shrink: 1;
+    min-height: 0;
+    max-height: 72cqh;
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .composer-area-wrap .scroll-to-bottom {
+    position: sticky;
+    top: 0;
+    bottom: auto;
+    display: flex;
+    margin-inline: auto;
+    left: auto;
+    translate: none;
+  }
 }
 .scroll-to-bottom {
   position: absolute;

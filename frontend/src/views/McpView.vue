@@ -102,7 +102,8 @@ const scopeGroups = [
 ] as const
 
 const allScopeValues = scopeGroups.flatMap(group => group.items.map(item => item.value))
-const activeKeyCount = computed(() => keys.value.filter(item => item.active && !item.revoked_at).length)
+const countsReady = ref(false)
+const activeKeyCount = computed(() => countsReady.value ? keyCounts.value.active : null)
 
 const filteredTools = computed(() => {
   const q = toolQuery.value.trim().toLowerCase()
@@ -394,8 +395,8 @@ function formatJsonArguments() {
       throw new Error('参数必须是 JSON 对象。')
     }
     callArguments.value = JSON.stringify(parsed, null, 2)
-  } catch (value) {
-    callError.value = message(value)
+  } catch {
+    callError.value = '请检查 JSON 格式，参数须为对象。'
   }
 }
 
@@ -423,7 +424,13 @@ watch(
 
 let disposed = false
 const controller = new AbortController()
-const message = (value: unknown) => (value instanceof Error ? value.message : '请求未完成，请重新读取状态。')
+function message(value: unknown) {
+  if (value instanceof Error && 'status' in value) {
+    if (value.status === 401 || value.status === 403) return '请核对登录状态及当前操作权限。'
+    if (value.status === 409) return '状态已变化，请刷新后核对。'
+  }
+  return '请求未完成，请重新读取状态。'
+}
 
 async function readKeys() {
   const value = await api.getMcpKeys(
@@ -435,6 +442,7 @@ async function readKeys() {
   keyTotal.value = value.total ?? value.items.length
   keyTotalPages.value = value.total_pages ?? 1
   if (value.counts) keyCounts.value = value.counts
+  countsReady.value = !!value.counts
   cursor.value = value.next_cursor
   issuanceUncertain.value = false
 }
@@ -496,6 +504,9 @@ async function refresh() {
   error.value = ''
   keyError.value = ''
   status.value = null
+  countsReady.value = false
+  auditLogs.value = []
+  auditNote.value = '审计记录尚未取得。'
   tools.value = []
   keys.value = []
   cursor.value = null
@@ -617,7 +628,7 @@ async function callTool() {
       throw new Error('请填写有效格式的本人 MCP Key（zg_mcp_...）。')
     }
   } catch (value) {
-    callError.value = message(value)
+    callError.value = value instanceof SyntaxError ? 'JSON 格式错误，请检查引号和括号。' : value instanceof Error ? value.message : '请核对参数。'
     return
   }
   calling.value = true
@@ -634,7 +645,10 @@ async function callTool() {
       callResult.value = JSON.stringify(value.result, null, 2)
       try {
         const audits = await api.getMcpAuditLogs(20, controller.signal)
-        if (!disposed && audits.available) auditLogs.value = audits.items
+        if (!disposed && audits.available) {
+          auditLogs.value = audits.items
+          auditNote.value = ''
+        }
       } catch {
         // 审计刷新失败不影响主结果展示
       }
@@ -658,10 +672,10 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <section class="page-view mcp-page">
+  <section class="page-view mcp-page" data-private-view>
     <header class="page-heading">
       <div class="heading-main">
-        <h1 class="atelier-serif">MCP 接入</h1>
+        <h1>MCP 接入</h1>
         <p>将本站能力连接到外部 AI 客户端。直接在网页中咨询商品无需配置 MCP。</p>
       </div>
       <div class="heading-actions">
@@ -694,12 +708,12 @@ onScopeDispose(() => {
       ></span>
       <button v-for="item in [{id: 'connect', title: '快速接入与凭据'}, {id: 'tools', title: '工具与在线调试'}, {id: 'external', title: '个人 HTTP MCP 资源库'}, {id: 'audit', title: '调用审计'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.title }}</button>
     </nav>
-    <p v-if="issuedKey && section !== 'connect'" role="status">有新签发的凭据尚在快速接入页展示，请确认保存后关闭。</p>
+    <p v-if="issuedKey && section !== 'connect'" role="status">新凭据尚未关闭，请返回快速接入页保存后隐藏。</p>
     <section v-show="section === 'connect'" class="mcp-stats-grid" aria-label="MCP 运行概览">
       <article class="mcp-panel mcp-stat-card">
         <span class="mcp-stat-label">服务状态</span>
         <strong :class="['mcp-stat-value', { 'is-live-text': status?.enabled }]">
-          {{ status?.enabled ? '运行中' : loading ? '检测中' : '未启用' }}
+          {{ loading ? '读取中' : !status ? '未取得' : status.enabled ? '已启用' : '未启用' }}
         </strong>
         <span class="mcp-stat-sub">
           SDK {{ status?.sdk_version ?? '—' }} · {{ status?.sdk_compatible ? '版本匹配' : '待核对' }}
@@ -707,16 +721,16 @@ onScopeDispose(() => {
       </article>
       <article class="mcp-panel mcp-stat-card">
         <span class="mcp-stat-label">有效 API Key</span>
-        <strong class="mcp-stat-value tabular"><CountUpNumber :value="activeKeyCount" suffix=" / 3" /></strong>
+        <strong class="mcp-stat-value tabular"><CountUpNumber v-if="activeKeyCount !== null" :value="activeKeyCount" suffix=" / 3" /><template v-else>未取得</template></strong>
         <span class="mcp-stat-sub">
-          {{ status?.key_management_enabled ? '支持创建与撤销' : '凭据管理未开启' }}
+          {{ !status ? '等待服务状态' : status.key_management_enabled ? '按服务端统计' : '凭据管理未开启' }}
         </span>
       </article>
       <article class="mcp-panel mcp-stat-card">
         <span class="mcp-stat-label">已开放工具</span>
-        <strong class="mcp-stat-value tabular"><CountUpNumber :value="status?.registered_tools ?? tools.length" /></strong>
+        <strong class="mcp-stat-value tabular"><CountUpNumber v-if="status" :value="status.registered_tools ?? tools.length" /><template v-else>未取得</template></strong>
         <span class="mcp-stat-sub">
-          Resources {{ status?.registered_resources ?? 0 }} · Prompts {{ status?.registered_prompts ?? 0 }}
+          Resources {{ status?.registered_resources ?? '—' }} · Prompts {{ status?.registered_prompts ?? '—' }}
         </span>
       </article>
       <article class="mcp-panel mcp-stat-card">
@@ -728,7 +742,7 @@ onScopeDispose(() => {
           </button>
         </div>
         <strong class="mcp-stat-value mcp-stat-endpoint">Streamable HTTP</strong>
-        <span class="mcp-stat-sub"><code>{{ mcpEndpointUrl }}</code></span>
+        <code class="stat-url" tabindex="0">{{ mcpEndpointUrl }}</code>
       </article>
     </section>
 
@@ -739,10 +753,13 @@ onScopeDispose(() => {
             <h2 id="mcp-keys-heading">个人 API 密钥管理</h2>
             <p class="mcp-card-sub">每个账号最多同时持有 3 把有效密钥；完整明文仅在创建成功时展示一次。</p>
           </div>
-          <span class="mcp-badge neutral mono">{{ activeKeyCount }} / 3</span>
+          <span v-if="activeKeyCount !== null" class="mcp-badge neutral mono">{{ activeKeyCount }} / 3</span>
         </div>
 
-        <div v-if="status && !status.key_management_enabled" class="empty-hint-box">
+        <p v-if="!status" class="muted-small" role="status">
+          {{ loading ? '正在读取凭据管理状态…' : '未取得凭据管理状态，请刷新。' }}
+        </p>
+        <div v-else-if="!status.key_management_enabled" class="empty-hint-box">
           <p class="muted-small">
             当前环境未开启 <code>MCP_KEY_MANAGEMENT_ENABLED</code>，请联系管理员开启后再创建密钥。
           </p>
@@ -756,9 +773,9 @@ onScopeDispose(() => {
             </button>
           </div>
 
-          <div v-if="issuedKey" class="mcp-issued" role="status">
+          <div v-if="issuedKey && section === 'connect'" class="mcp-issued">
             <div class="mcp-issued-top">
-              <strong>新密钥已创建（仅本次展示）</strong>
+              <strong role="status">新密钥已创建（仅本次展示）</strong>
               <div class="inline-actions">
                 <button class="mcp-btn mcp-btn-primary mcp-btn-sm" type="button" @click="copyIssuedKey">
                   <Icon v-if="keyCopied" name="check" :size="13" />
@@ -769,7 +786,7 @@ onScopeDispose(() => {
                 </button>
               </div>
             </div>
-            <code class="mcp-issued-code">{{ issuedKey }}</code>
+            <code class="mcp-issued-code" translate="no" tabindex="0">{{ issuedKey }}</code>
             <p class="muted-small">
               请立即保存至客户端环境变量 <code>ZHANGGUI_MCP_KEY</code>；离开此页后无法再次查看明文。
             </p>
@@ -886,9 +903,10 @@ onScopeDispose(() => {
             <h2 id="mcp-existing-keys-heading">已有 API 凭据</h2>
             <p class="mcp-card-sub">每页最多展示 4 条，支持按状态筛选、撤销有效密钥及永久删除失效旧密钥。</p>
           </div>
-          <span class="mcp-badge neutral mono">{{ keyTotal }} 条</span>
+          <span v-if="countsReady" class="mcp-badge neutral mono">匹配 {{ keyTotal }} 条</span>
         </div>
-        <KeyList
+        <p v-if="!countsReady" class="muted-small">{{ loading ? '正在读取本人凭据…' : status && !status.key_management_enabled ? '凭据管理未开启。' : '尚未取得本人凭据，请刷新状态。' }}</p>
+        <KeyList v-else
           v-model:pending-revoke="pendingRevoke"
           :keys="keys"
           :counts="keyCounts"
@@ -919,16 +937,16 @@ onScopeDispose(() => {
         </div>
 
         <div class="mode-tabs" role="group" aria-label="选择客户端类型">
-          <button type="button" :class="{ active: clientKind === 'antigravity' }" @click="clientKind = 'antigravity'">
+          <button type="button" :aria-pressed="clientKind === 'antigravity'" :class="{ active: clientKind === 'antigravity' }" @click="clientKind = 'antigravity'">
             Antigravity
           </button>
-          <button type="button" :class="{ active: clientKind === 'cursor' }" @click="clientKind = 'cursor'">
+          <button type="button" :aria-pressed="clientKind === 'cursor'" :class="{ active: clientKind === 'cursor' }" @click="clientKind = 'cursor'">
             Cursor
           </button>
-          <button type="button" :class="{ active: clientKind === 'claude' }" @click="clientKind = 'claude'">
+          <button type="button" :aria-pressed="clientKind === 'claude'" :class="{ active: clientKind === 'claude' }" @click="clientKind = 'claude'">
             Claude Desktop
           </button>
-          <button type="button" :class="{ active: clientKind === 'codex' }" @click="clientKind = 'codex'">
+          <button type="button" :aria-pressed="clientKind === 'codex'" :class="{ active: clientKind === 'codex' }" @click="clientKind = 'codex'">
             Codex
           </button>
         </div>
@@ -1136,7 +1154,7 @@ onScopeDispose(() => {
           </button>
         </div>
         <CodeBlock
-          v-if="callResult"
+          v-if="callResult && section === 'tools'"
           :code="callResult"
           language="json"
           aria-label="工具返回结果"
@@ -1152,9 +1170,10 @@ onScopeDispose(() => {
           <h2 id="mcp-audit-heading">本人 MCP 调用审计（最近 20 条）</h2>
           <p class="mcp-card-sub">记录通过外部客户端或在线控制台发起的本人工具调用。</p>
         </div>
-        <span class="mcp-badge neutral mono">{{ auditLogs.length }} 条</span>
+        <span v-if="!auditNote && !loading" class="mcp-badge neutral mono">{{ auditLogs.length }} 条</span>
       </div>
-      <div v-if="auditNote" class="empty-hint-box">
+      <p v-if="loading" role="status">正在读取本人审计记录…</p>
+      <div v-else-if="auditNote" class="empty-hint-box">
         <p class="muted-small">{{ auditNote }}</p>
       </div>
       <div v-else-if="!auditLogs.length" class="empty-hint-box">
@@ -1198,6 +1217,9 @@ onScopeDispose(() => {
   box-shadow: var(--shadow-card), var(--rim-light);
 }
 .mcp-page {
+  container: mcp-page / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   max-width: 1260px;
   width: 100%;
   margin: 0 auto;
@@ -1207,6 +1229,7 @@ onScopeDispose(() => {
 }
 
 .mcp-panel {
+  min-width: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel, 12px);
@@ -1252,7 +1275,7 @@ onScopeDispose(() => {
 .mcp-btn-sm {
   height: 28px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 13px;
   border-radius: var(--radius-chip, 6px);
 }
 .mcp-btn:disabled {
@@ -1266,7 +1289,7 @@ onScopeDispose(() => {
   gap: 5px;
   padding: 2px 9px;
   border-radius: var(--radius-pill, 999px);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.45;
   border: 1px solid transparent;
@@ -1311,7 +1334,7 @@ onScopeDispose(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-primary);
   letter-spacing: 0.02em;
@@ -1400,7 +1423,7 @@ onScopeDispose(() => {
   border: 1px solid var(--color-border-strong);
   background: var(--color-canvas);
   color: var(--color-secondary);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), border-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
@@ -1411,7 +1434,7 @@ onScopeDispose(() => {
   color: var(--color-primary);
 }
 .mcp-stat-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
   font-weight: 500;
 }
@@ -1429,14 +1452,14 @@ onScopeDispose(() => {
   font-size: 16px;
 }
 .mcp-stat-sub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-secondary);
   overflow-wrap: anywhere;
 }
 
 .mcp-page code {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 12px;
+  font-size: 13px;
   background: var(--color-surface-subtle);
   padding: 1px 5px;
   border-radius: 4px;
@@ -1476,7 +1499,7 @@ onScopeDispose(() => {
 }
 .mcp-card-sub {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 
@@ -1507,6 +1530,13 @@ onScopeDispose(() => {
   color: var(--color-primary-hover);
   font-size: 13.5px;
 }
+.mcp-page .stat-url, .mcp-page .mcp-issued-code {
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  display: block;
+}
 .mcp-issued-code {
   display: block;
   padding: 10px 12px;
@@ -1514,7 +1544,7 @@ onScopeDispose(() => {
   border: 1px solid var(--color-primary-border);
   border-radius: var(--radius-chip, 6px);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 12.5px;
+  font-size: 13px;
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -1535,7 +1565,7 @@ onScopeDispose(() => {
 .field > span,
 .field > label,
 .field-label-row label {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--color-secondary);
 }
@@ -1563,7 +1593,7 @@ onScopeDispose(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-secondary);
 }
@@ -1589,7 +1619,7 @@ onScopeDispose(() => {
   gap: 6px;
 }
 .tf-name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-text);
   background: var(--color-surface-subtle);
@@ -1604,8 +1634,8 @@ onScopeDispose(() => {
 }
 .tf-badge.is-req { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
 .tf-badge.is-opt { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
-.tf-type { font-size: 11px; color: var(--color-secondary); }
-.tf-desc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--color-secondary); }
+.tf-type { font-size: 13px; color: var(--color-secondary); }
+.tf-desc { margin: 0; font-size: 13px; line-height: 1.45; color: var(--color-secondary); }
 .req {
   color: var(--color-danger);
 }
@@ -1648,7 +1678,7 @@ onScopeDispose(() => {
 }
 .input-box textarea {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 12.5px;
+  font-size: 13px;
   resize: vertical;
   line-height: 1.5;
 }
@@ -1669,7 +1699,7 @@ onScopeDispose(() => {
 }
 .preset-pills button {
   padding: 5px 9px;
-  font-size: 12px;
+  font-size: 13px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-chip, 6px);
   background: var(--color-canvas);
@@ -1722,7 +1752,7 @@ onScopeDispose(() => {
   border: 0;
   background: none;
   color: var(--color-primary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -1738,7 +1768,7 @@ onScopeDispose(() => {
   gap: 10px;
 }
 .scope-group-title {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-muted);
   margin-bottom: 5px;
@@ -1757,7 +1787,7 @@ onScopeDispose(() => {
   border-radius: var(--radius-chip, 6px);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-text);
   cursor: pointer;
   transition: border-color var(--duration-release) var(--ease-tactile), background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
@@ -1778,7 +1808,7 @@ onScopeDispose(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-text);
   cursor: pointer;
 }
@@ -1792,7 +1822,7 @@ onScopeDispose(() => {
 .scope-tag {
   display: inline-block;
   padding: 1px 7px;
-  font-size: 11px;
+  font-size: 13px;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -1812,7 +1842,7 @@ onScopeDispose(() => {
 }
 .mode-tabs button {
   padding: 5px 11px;
-  font-size: 12.5px;
+  font-size: 13px;
   border: 1px solid transparent;
   border-radius: var(--radius-chip, 6px);
   background: transparent;
@@ -1844,7 +1874,7 @@ onScopeDispose(() => {
   padding: 8px 12px;
   background: var(--color-surface-subtle);
   color: var(--color-secondary);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 .code-copy-btn {
   padding: 3px 9px;
@@ -1852,7 +1882,7 @@ onScopeDispose(() => {
   border: 1px solid color-mix(in srgb, var(--color-secondary) 30%, transparent);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
@@ -1868,7 +1898,7 @@ onScopeDispose(() => {
   border-radius: var(--radius-control);
   overflow: auto;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
   tab-size: 2;
   font-variant-numeric: tabular-nums;
@@ -1892,7 +1922,7 @@ onScopeDispose(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-success);
   font-weight: 500;
 }
@@ -1920,7 +1950,7 @@ onScopeDispose(() => {
   padding-left: 18px;
   display: grid;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 
@@ -2004,7 +2034,7 @@ onScopeDispose(() => {
 }
 .tool-top p {
   margin: 3px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 .tool-foot {
@@ -2012,7 +2042,7 @@ onScopeDispose(() => {
   gap: 6px;
 }
 .tool-foot details {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 .tool-foot summary {
@@ -2026,7 +2056,7 @@ onScopeDispose(() => {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 
@@ -2038,17 +2068,17 @@ onScopeDispose(() => {
   flex-wrap: wrap;
 }
 .muted-small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
   margin: 0;
 }
 .mono {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 1020px) {
+@container mcp-page (max-width: 1020px) {
   .mcp-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2057,9 +2087,23 @@ onScopeDispose(() => {
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 720px) {
+@container mcp-page (max-width: 720px) {
   .mcp-form-row {
     grid-template-columns: 1fr;
   }
+}
+@container mcp-page (max-width: 720px) {
+  .mode-tabs, .scopes-head, .scope-presets { flex-wrap: wrap; }
+  .scopes-box { min-width: 0; }
+  .mode-tabs button, .scope-presets button { min-height: 44px; }
+  .mcp-section-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .mcp-card { padding: 14px; }
+  .mcp-issued, .mcp-key-form, .tool-list, .mcp-card { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .mcp-section-switch > button, .mcp-btn, .link-btn, .mini-copy-btn { min-height: 44px; height: auto; white-space: normal; }
+  .input-box :is(input, textarea) { min-width: 0; font-size: 16px; }
+  .heading-actions, .field-label-row, .field-label-actions, .inline-actions, .mcp-issued-top { flex-wrap: wrap; }
+}
+@container mcp-page (max-width: 410px) {
+  .mcp-stats-grid, .mcp-section-switch { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

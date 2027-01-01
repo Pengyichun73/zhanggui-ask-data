@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Citation } from '../../types'
-import { isArchivedDocumentId, knowledgeClient, type CitationVisualPreview } from '../../services/knowledge'
+import { isArchivedDocumentId, knowledgeClient, KnowledgeClientError, type CitationVisualPreview } from '../../services/knowledge'
 import Icon from '../Icon.vue'
 import AnimatedGraphic from '../ui/AnimatedGraphic.vue'
 
@@ -13,6 +13,9 @@ const loading = ref(false)
 const imgFailed = ref(false)
 const showBoxes = ref(true)
 
+const evidenceRoot = ref<HTMLElement>()
+const enlargeButton = ref<HTMLButtonElement>()
+let openedFrom: HTMLElement | null = null
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const zoom = ref(1)
 const panX = ref(0)
@@ -24,28 +27,24 @@ let dragOriginX = 0
 let dragOriginY = 0
 let activeAbort: AbortController | undefined
 
-// Module-level short LRU cache to keep switching citations instantaneous
-const previewCache = new Map<string, { data: CitationVisualPreview; cachedAt: number }>()
-const CACHE_MAX = 40
-const CACHE_TTL_MS = 60_000
+import { onAccessInvalidated } from '../../services/access-context'
 
-function cacheKey(docId: string, revId: string | undefined, page: number, pageEnd: number | undefined, autoLocate: boolean, query: string, excerpt: string) {
-  return `${docId}:${revId ?? ''}:${page}:${pageEnd ?? ''}:${autoLocate ? 1 : 0}:${query.slice(0, 32)}:${excerpt.slice(0, 64)}`
+function clearPreview(keepDialog = false) {
+  activeAbort?.abort()
+  activeAbort = undefined
+  preview.value = null
+  loading.value = false
+  if (!keepDialog) dialogRef.value?.close()
+  zoom.value = 1
+  panX.value = panY.value = 0
 }
-
-function isCacheFresh(entry: { data: CitationVisualPreview; cachedAt: number }): boolean {
-  if (Date.now() - entry.cachedAt > CACHE_TTL_MS) return false
-  const item = entry.data
-  if (item.fallback_reason === 'PRIVATE_DOCUMENT_RESTRICTED') return false
-  if (!item.expires_at) return true
-  const expiresMs = Date.parse(item.expires_at)
-  return Number.isFinite(expiresMs) && expiresMs - Date.now() > 30_000
-}
+const unsubscribe = onAccessInvalidated(() => clearPreview())
 
 async function fetchPreview(page: number, autoLocate = true) {
+  clearPreview(!autoLocate)
   const docId = props.citation.documentId
   imgFailed.value = false
-  if (!isArchivedDocumentId(docId)) {
+  if (!isArchivedDocumentId(docId) || !props.citation.originRunId || !props.citation.revisionId) {
     preview.value = {
       document_id: docId,
       revision_id: props.citation.revisionId ?? null,
@@ -61,18 +60,8 @@ async function fetchPreview(page: number, autoLocate = true) {
     return
   }
 
-  const key = cacheKey(docId, props.citation.revisionId, page, props.citation.pageEnd, autoLocate, props.query || '', props.citation.text || '')
-  const cached = previewCache.get(key)
-  if (cached && isCacheFresh(cached)) {
-    preview.value = cached.data
-    currentPage.value = cached.data.page
-    return
-  } else if (cached) {
-    previewCache.delete(key)
-  }
-
-  activeAbort?.abort()
-  activeAbort = new AbortController()
+  const controller = new AbortController()
+  activeAbort = controller
   loading.value = true
   try {
     const res = await knowledgeClient.getCitationPreview(
@@ -88,21 +77,25 @@ async function fetchPreview(page: number, autoLocate = true) {
         excerpt: props.citation.text || null,
         citation_id: props.citation.id || null,
       },
-      activeAbort.signal,
+      controller.signal,
     )
+    if (controller.signal.aborted || activeAbort !== controller) return
+    if (res.document_id !== docId || (props.citation.revisionId && res.revision_id !== props.citation.revisionId))
+      throw new Error('原修订无法核实。')
     if (res.fallback_reason === 'PRIVATE_DOCUMENT_RESTRICTED') {
-      previewCache.delete(key)
-    } else {
-      if (previewCache.size >= CACHE_MAX) {
-        const oldest = previewCache.keys().next().value
-        if (oldest) previewCache.delete(oldest)
-      }
-      previewCache.set(key, { data: res, cachedAt: Date.now() })
+      clearPreview()
+      window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
+      return
     }
     preview.value = res
     currentPage.value = res.page
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') return
+    if (controller.signal.aborted || activeAbort !== controller) return
+    if (err instanceof KnowledgeClientError && [401, 404, 409].includes(err.status ?? 0)) {
+      clearPreview()
+      window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
+      return
+    }
     preview.value = {
       document_id: docId,
       revision_id: props.citation.revisionId ?? null,
@@ -116,12 +109,15 @@ async function fetchPreview(page: number, autoLocate = true) {
       fallback_reason: 'REQUEST_FAILED',
     }
   } finally {
-    loading.value = false
+    if (controller === activeAbort) {
+      loading.value = false
+      if (!preview.value?.signed_page_url || preview.value.preview_mode === 'excerpt_only') closeLightbox()
+    }
   }
 }
 
 watch(
-  () => [props.citation.documentId, props.citation.revisionId, props.citation.pageStart, props.citation.pageEnd, props.citation.id] as const,
+  () => [props.citation.originRunId, props.citation.documentId, props.citation.revisionId, props.citation.pageStart, props.citation.pageEnd, props.citation.id] as const,
   () => {
     currentPage.value = props.citation.pageStart || 1
     void fetchPreview(currentPage.value, true)
@@ -130,7 +126,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  activeAbort?.abort()
+  unsubscribe()
+  clearPreview()
 })
 
 const hasImage = computed(() =>
@@ -138,12 +135,14 @@ const hasImage = computed(() =>
 )
 const activeHighlights = computed(() => {
   if (!showBoxes.value) return []
+  if (!hasImage.value) return []
   const remote = preview.value?.highlights ?? []
   if (remote.length) return remote
   return (props.citation.bboxes ?? []).filter(b => b.page === currentPage.value)
 })
 const modeLabel = computed(() => {
-  if (!hasImage.value) return '受控摘录'
+  if (loading.value) return '正在读取'
+  if (!hasImage.value) return '页图不可用'
   return activeHighlights.value.length ? '原件框选' : '原件页图'
 })
 const modeTone = computed(() => {
@@ -162,6 +161,7 @@ function boxStyle(bbox: [number, number, number, number]) {
 }
 
 function goPage(next: number) {
+  if (loading.value || !preview.value?.page_count) return
   const max = Math.max(1, preview.value?.page_count ?? next)
   const clamped = Math.max(1, Math.min(max, next))
   if (clamped === currentPage.value) return
@@ -187,7 +187,18 @@ function setZoom(next: number) {
 function openLightbox() {
   if (!hasImage.value || !dialogRef.value) return
   resetView()
-  if (!dialogRef.value.open) dialogRef.value.showModal()
+  if (!dialogRef.value.open) {
+    openedFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    dialogRef.value.showModal()
+  }
+}
+
+function restoreViewerFocus() {
+  if (document.activeElement === document.body || dialogRef.value?.contains(document.activeElement)) {
+    const target = openedFrom?.isConnected ? openedFrom : enlargeButton.value ?? evidenceRoot.value
+    target?.focus({ preventScroll: true })
+  }
+  openedFrom = null
 }
 
 function closeLightbox() {
@@ -249,7 +260,7 @@ function onDialogKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="visual-evidence">
+  <div ref="evidenceRoot" class="visual-evidence" tabindex="-1">
     <div class="visual-bar">
       <span :class="['badge', modeTone]">{{ modeLabel }}</span>
       <div class="visual-bar-controls">
@@ -262,6 +273,7 @@ function onDialogKeydown(event: KeyboardEvent) {
           v-if="hasImage"
           type="button"
           :class="['ve-mini-btn', { 'is-active': showBoxes }]"
+          :aria-pressed="showBoxes"
           title="切换高亮框选"
           @click="showBoxes = !showBoxes"
         >
@@ -270,6 +282,7 @@ function onDialogKeydown(event: KeyboardEvent) {
         <button
           v-if="hasImage"
           type="button"
+          ref="enlargeButton"
           class="ve-mini-btn is-primary"
           title="全屏放大与滚轮缩放"
           @click="openLightbox"
@@ -296,7 +309,7 @@ function onDialogKeydown(event: KeyboardEvent) {
           :src="preview.signed_page_url"
           :alt="`${citation.title} 第 ${currentPage} 页原件截图`"
           class="visual-img"
-          @error="imgFailed = true"
+          @error="imgFailed = true; closeLightbox()"
         />
         <span
           v-for="(item, idx) in activeHighlights"
@@ -316,12 +329,12 @@ function onDialogKeydown(event: KeyboardEvent) {
         {{
           preview?.fallback_reason === 'PDF_NOT_AVAILABLE'
             ? '当前资料非 PDF 或原件未落盘，以下展示受控原文摘录。'
-            : '当前仅展示受控原文摘录；管理员发布 PDF 后可自动渲染原件框选。'
+            : '当前无法核对或读取原件页图。'
         }}
       </span>
     </div>
 
-    <dialog ref="dialogRef" class="ve-lightbox" @keydown="onDialogKeydown" @click.self="closeLightbox">
+    <dialog ref="dialogRef" class="ve-lightbox" :aria-label="citation.title + ' · 原件页图'" @close="restoreViewerFocus" @keydown="onDialogKeydown" @click.self="closeLightbox">
       <div class="ve-lightbox-shell">
         <header class="ve-lightbox-head">
           <div class="ve-lightbox-title">
@@ -329,16 +342,17 @@ function onDialogKeydown(event: KeyboardEvent) {
             <span class="badge" :class="modeTone">{{ modeLabel }}</span>
           </div>
           <div class="ve-lightbox-tools">
+            <span v-if="loading" role="status">正在读取第 {{ currentPage }} 页…</span>
             <template v-if="preview?.page_count">
               <button type="button" class="ve-mini-btn" :disabled="currentPage <= 1" @click="goPage(currentPage - 1)">上一页</button>
               <span class="ve-page-text mono">第 {{ currentPage }} / {{ preview.page_count }} 页</span>
               <button type="button" class="ve-mini-btn" :disabled="currentPage >= preview.page_count" @click="goPage(currentPage + 1)">下一页</button>
             </template>
-            <button type="button" class="ve-mini-btn" @click="setZoom(zoom - 0.25)">−</button>
+            <button type="button" class="ve-mini-btn" aria-label="缩小" :disabled="loading || zoom <= 0.5" @click="setZoom(zoom - 0.25)">−</button>
             <span class="ve-page-text mono">{{ Math.round(zoom * 100) }}%</span>
-            <button type="button" class="ve-mini-btn" @click="setZoom(zoom + 0.25)">+</button>
+            <button type="button" class="ve-mini-btn" aria-label="放大" :disabled="loading || zoom >= 3" @click="setZoom(zoom + 0.25)">+</button>
             <button type="button" class="ve-mini-btn" @click="resetView">复位</button>
-            <button type="button" :class="['ve-mini-btn', { 'is-active': showBoxes }]" @click="showBoxes = !showBoxes">
+            <button type="button" :aria-pressed="showBoxes" :class="['ve-mini-btn', { 'is-active': showBoxes }]" @click="showBoxes = !showBoxes">
               {{ showBoxes ? '隐藏框选' : '显示框选' }}
             </button>
             <button type="button" class="ve-close-btn" aria-label="关闭大图预览" @click="closeLightbox">
@@ -362,7 +376,7 @@ function onDialogKeydown(event: KeyboardEvent) {
             :style="{ transform: `translate(${panX}px, ${panY}px) scale(${zoom})` }"
           >
             <div class="visual-stage">
-              <img :src="preview.signed_page_url" :alt="`${citation.title} 第 ${currentPage} 页高清原件`" class="visual-img is-lightbox" draggable="false" />
+              <img :src="preview.signed_page_url" :alt="`${citation.title} 第 ${currentPage} 页高清原件`" class="visual-img is-lightbox" draggable="false" @error="imgFailed = true; closeLightbox()" />
               <span
                 v-for="(item, idx) in activeHighlights"
                 :key="idx"
@@ -381,6 +395,9 @@ function onDialogKeydown(event: KeyboardEvent) {
 
 <style scoped>
 .visual-evidence {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   display: grid;
   gap: 7px;
 }
@@ -392,18 +409,19 @@ function onDialogKeydown(event: KeyboardEvent) {
   flex-wrap: wrap;
 }
 .visual-bar-controls {
+  flex-wrap: wrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 .ve-mini-btn {
-  height: 24px;
+  min-height: 34px;
   padding: 0 7px;
   border-radius: 6px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-secondary);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -431,7 +449,7 @@ function onDialogKeydown(event: KeyboardEvent) {
   color: var(--color-on-primary);
 }
 .ve-page-text {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--color-secondary);
   padding: 0 2px;
 }
@@ -443,7 +461,7 @@ function onDialogKeydown(event: KeyboardEvent) {
   background: var(--color-surface-subtle);
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 
@@ -454,7 +472,7 @@ function onDialogKeydown(event: KeyboardEvent) {
   padding: 0;
   border-radius: 9px;
   border: 1px solid var(--color-border-strong);
-  background: #f1f5f9;
+  background: var(--color-surface-subtle);
   overflow: hidden;
   cursor: zoom-in;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--color-shadow) 8%, transparent);
@@ -478,21 +496,21 @@ function onDialogKeydown(event: KeyboardEvent) {
   width: auto;
   max-width: 90vw;
   border-radius: 4px;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.35);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--color-shadow) 35%, transparent);
 }
 
 .bbox-overlay {
   position: absolute;
-  border: 2px solid #f59e0b;
-  background: rgba(245, 158, 11, 0.2);
+  border: 2px solid var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
   border-radius: 3px;
   pointer-events: none;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-warning) 18%, transparent);
   animation: bbox-pulse 2.2s ease-in-out infinite;
 }
 @keyframes bbox-pulse {
-  0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18); }
-  50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.08); }
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-warning) 18%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-warning) 8%, transparent); }
 }
 .bbox-tag {
   position: absolute;
@@ -500,10 +518,10 @@ function onDialogKeydown(event: KeyboardEvent) {
   left: -2px;
   padding: 0 5px;
   border-radius: 3px 3px 3px 0;
-  background: #d97706;
-  color: #fff;
+  background: var(--color-warning);
+  color: var(--color-warning-bg);
   font-style: normal;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 16px;
   white-space: nowrap;
@@ -516,9 +534,9 @@ function onDialogKeydown(event: KeyboardEvent) {
   transform: translateX(-50%);
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
-  color: #fff;
-  font-size: 11px;
+  background: var(--color-media-overlay);
+  color: var(--color-media-ink);
+  font-size: 13px;
   white-space: nowrap;
   opacity: 0;
   transition: opacity 150ms ease;
@@ -536,7 +554,7 @@ function onDialogKeydown(event: KeyboardEvent) {
   border-radius: 8px;
   background: var(--color-surface-subtle);
   border: 1px dashed var(--color-border-strong);
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
   line-height: 1.45;
 }
@@ -553,8 +571,7 @@ function onDialogKeydown(event: KeyboardEvent) {
   overflow: visible;
 }
 .ve-lightbox::backdrop {
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(4px);
+  background: var(--color-scrim);
 }
 .ve-lightbox-shell {
   display: flex;
@@ -565,9 +582,11 @@ function onDialogKeydown(event: KeyboardEvent) {
   overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--color-shadow) 42%, transparent);
 }
 .ve-lightbox-head {
+  max-height: 50dvh;
+  overflow-y: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -617,7 +636,7 @@ function onDialogKeydown(event: KeyboardEvent) {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: #1e293b;
+  background: var(--color-canvas);
   display: grid;
   place-items: center;
   touch-action: none;
@@ -633,6 +652,14 @@ function onDialogKeydown(event: KeyboardEvent) {
 }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
+@media (pointer: coarse), (max-width: 768px) {
+  .ve-mini-btn, .ve-close-btn { min-width: 44px; min-height: 44px; }
+  .ve-lightbox-head { gap: 6px; padding: 8px; max-height: 48dvh; overflow-y: auto; }
+  .ve-lightbox-title { max-width: calc(100% - 54px); }
+  .ve-lightbox-title strong { max-width: 58vw; }
+  .ve-lightbox-tools { padding-right: 48px; }
+  .ve-close-btn { position: absolute; top: 8px; right: 8px; z-index: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .bbox-overlay { animation: none; }
 }

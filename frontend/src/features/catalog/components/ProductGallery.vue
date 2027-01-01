@@ -3,7 +3,16 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { ProductImage } from '../types'
 import { catalogMediaUrl } from '../../../services/catalog'
 import ProductVisual from './ProductVisual.vue'
-const props = defineProps<{ path: string | null; name: string; detail?: boolean; categoryId?: string; categoryName?: string; images?: ProductImage[] }>()
+const props = defineProps<{
+  path: string | null
+  name: string
+  detail?: boolean
+  categoryId?: string
+  categoryName?: string
+  images?: ProductImage[]
+  transitionImage?: boolean
+  transitionImageSrc?: string
+}>()
 const track = ref<HTMLElement>()
 const active = ref(0)
 function failedThumbnail(event: Event) { if (event.target instanceof HTMLImageElement) { event.target.classList.add('failed'); event.target.parentElement?.setAttribute('data-unavailable', '图片不可用') } }
@@ -39,7 +48,7 @@ watch(() => images.value.map(image => `${image.id}:${image.isDefault}:${image.so
 <template>
   <div :class="{ 'detail-gallery': hasGallery }" @error.capture="failedThumbnail"
     @keydown.left="galleryKey($event, -1)" @keydown.right="galleryKey($event, 1)">
-    <template v-if="hasGallery"><div class="gallery-stage"><div ref="track" class="gallery-track" :tabindex="images.length > 1 ? 0 : undefined" role="region" :aria-label="`${name}商品图片，可横向滚动`" @scroll.passive="scrolled"><div v-for="image in images" :key="image.id" class="gallery-slide"><ProductVisual :path="image.url" :name="image.alt" :category-id="categoryId" :category-name="categoryName" detail /></div></div><template v-if="images.length > 1"><button type="button" class="gallery-nav prev tactile" aria-label="上一张图片" :disabled="active === 0" @click="choose(active - 1)">‹</button><button type="button" class="gallery-nav next tactile" aria-label="下一张图片" :disabled="active === images.length - 1" @click="choose(active + 1)">›</button></template><span v-if="images.length > 1" class="gallery-counter" aria-live="polite">{{ active + 1 }} / {{ images.length }}</span></div><div v-if="images.length > 1" class="gallery-thumbs" aria-label="商品图片缩略图"><button v-for="(image, index) in images" :key="image.id" :class="['gallery-thumb', 'tactile', { 'is-active': active === index }]" type="button" :aria-label="`查看第${index + 1}张：${image.alt}`" :aria-pressed="active === index" @click="choose(index)"><img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="64" height="48" loading="lazy" @error="failedThumbnail" /><span v-if="image.isDefault" class="default-dot" aria-label="默认预览"></span></button></div><p v-if="activeImage?.sourceNote || activeImage?.license" class="catalog-reading-note">{{ activeImage?.sourceNote }}<template v-if="activeImage?.sourceNote && activeImage?.license"> · </template>{{ activeImage?.license ? `展示许可：${activeImage.license}` : '' }}</p></template>
-    <ProductVisual v-else :path="defaultImage?.url ?? path" :name="defaultImage?.alt ?? name" :category-id="categoryId" :category-name="categoryName" :detail="detail"><slot /><span v-if="!detail && images.length > 1" class="card-photo-count">{{ images.length }} 张图</span></ProductVisual>
+    <template v-if="hasGallery"><div class="gallery-stage"><div ref="track" class="gallery-track" :tabindex="images.length > 1 ? 0 : undefined" role="region" :aria-label="`${name}商品图片，可横向滚动`" @scroll.passive="scrolled"><div v-for="image in images" :key="image.id" class="gallery-slide"><ProductVisual :path="image.url" :name="image.alt" :category-id="categoryId" :category-name="categoryName" :transition-image="transitionImage" :transition-image-src="transitionImageSrc" detail /></div></div><template v-if="images.length > 1"><button type="button" class="gallery-nav prev tactile" aria-label="上一张图片" :disabled="active === 0" @click="choose(active - 1)">‹</button><button type="button" class="gallery-nav next tactile" aria-label="下一张图片" :disabled="active === images.length - 1" @click="choose(active + 1)">›</button></template><span v-if="images.length > 1" class="gallery-counter" aria-live="polite">{{ active + 1 }} / {{ images.length }}</span></div><div v-if="images.length > 1" class="gallery-thumbs" aria-label="商品图片缩略图"><button v-for="(image, index) in images" :key="image.id" :class="['gallery-thumb', 'tactile', { 'is-active': active === index }]" type="button" :aria-label="`查看第${index + 1}张：${image.alt}`" :aria-pressed="active === index" @click="choose(index)"><img :src="catalogMediaUrl(image.url)" :alt="image.alt" width="64" height="48" loading="lazy" @error="failedThumbnail" /><span v-if="image.isDefault" class="default-dot" aria-label="默认预览"></span></button></div><p v-if="activeImage?.sourceNote || activeImage?.license" class="catalog-reading-note">{{ activeImage?.sourceNote }}<template v-if="activeImage?.sourceNote && activeImage?.license"> · </template>{{ activeImage?.license ? `展示许可：${activeImage.license}` : '' }}</p></template>
+    <ProductVisual v-else :path="defaultImage?.url ?? path" :name="defaultImage?.alt ?? name" :category-id="categoryId" :category-name="categoryName" :detail="detail" :transition-image="transitionImage" :transition-image-src="transitionImageSrc"><slot /><span v-if="!detail && images.length > 1" class="card-photo-count">{{ images.length }} 张图</span></ProductVisual>
   </div>
 </template>

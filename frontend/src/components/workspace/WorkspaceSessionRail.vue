@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { Mode } from '../../types'
 import { modeLabels } from '../../platform'
 import { formatTokenCount } from '../../services/token-budget'
@@ -27,6 +27,7 @@ const props = defineProps<{
   groups: SessionRailGroup[]
   activeId: string
   open: boolean
+  covered: boolean
   isNarrow: boolean
   width: number
   isResizing: boolean
@@ -61,6 +62,50 @@ const emit = defineEmits<{
 
 const mcp = useExternalMcp()
 const searchInput = ref<HTMLInputElement>()
+const list = ref<HTMLElement>()
+
+function focusAction(id: string) {
+  if (!props.open || props.covered || !list.value) return
+  const trigger = Array.from(list.value.querySelectorAll<HTMLButtonElement>('.ws-more-btn'))
+    .find(button => button.dataset.sessionId === id)
+  ;(trigger ?? searchInput.value)?.focus()
+}
+
+// 置顶后会话可能换组，保留已移到其他控件的焦点。
+watch(() => props.groups, async () => {
+  const current = document.activeElement
+  if (!(current instanceof HTMLButtonElement) || !list.value?.contains(current)) return
+  const id = current.dataset.sessionId
+  if (!id) return
+  await nextTick()
+  if (!current.isConnected && document.activeElement === document.body) focusAction(id)
+})
+watch(() => props.renamingId, (id, previous) => {
+  if (!props.open) return
+  if (id) {
+    const field = list.value?.querySelector<HTMLInputElement>('.ws-rename-box input')
+    field?.focus()
+    field?.select()
+  } else if (previous && (!document.activeElement || document.activeElement === document.body || list.value?.contains(document.activeElement))) {
+    focusAction(previous)
+  }
+}, { flush: 'post' })
+watch(() => props.openActionMenuId, id => {
+  if (id && props.open) list.value?.querySelector<HTMLButtonElement>('.ws-more-btn[aria-expanded="true"] + .ws-action-popover button')?.focus()
+}, { flush: 'post' })
+
+function renameKey(event: KeyboardEvent, id: string) {
+  if (event.isComposing || event.keyCode === 229 || !['Enter', 'Escape'].includes(event.key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.key === 'Enter') emit('commitRename', id)
+  else emit('cancelRename')
+}
+
+function leaveActions(event: FocusEvent, id: string) {
+  if (props.openActionMenuId !== id || !(event.relatedTarget instanceof Node)) return
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget)) emit('update:openActionMenuId', '')
+}
 
 const modeIcon = (mode: Mode) => {
   if (mode === 'knowledge') return 'book-open'
@@ -79,7 +124,7 @@ const railStyle = computed(() => {
   <aside
     :class="['ws-session-rail', { 'is-collapsed': !open, 'is-floating': isNarrow, 'is-resizing': isResizing }]"
     :style="railStyle"
-    :inert="!open"
+    :inert="!open || covered"
     aria-label="会话历史侧边栏"
   >
     <div class="ws-rail-inner">
@@ -103,6 +148,7 @@ const railStyle = computed(() => {
           <Icon name="search" :size="14" class="ws-search-icon" />
           <input
             ref="searchInput"
+            aria-label="搜索历史会话"
             :value="search"
             type="text"
             placeholder="搜索历史会话…"
@@ -121,7 +167,7 @@ const railStyle = computed(() => {
         </div>
       </div>
 
-      <div class="ws-rail-list">
+      <div ref="list" class="ws-rail-list">
         <button type="button" class="ws-btn ws-btn-sm" :aria-pressed="pinnedOnly" @click="emit('toggleFilter')">
           {{ pinnedOnly ? '显示全部' : '只看置顶' }}
         </button>
@@ -141,10 +187,9 @@ const railStyle = computed(() => {
                   :value="renameDraft"
                   type="text"
                   maxlength="120"
-                  autofocus
+                  aria-label="会话标题"
                   @input="emit('update:renameDraft', ($event.target as HTMLInputElement).value)"
-                  @keydown.enter.prevent="emit('commitRename', item.id)"
-                  @keydown.esc.prevent="emit('cancelRename')"
+                  @keydown="renameKey($event, item.id)"
                   :disabled="modifying"
                 />
               </div>
@@ -155,13 +200,14 @@ const railStyle = computed(() => {
               </div>
             </template>
             <template v-else>
-              <button type="button" class="session-card-main" @click="emit('select', item.id)">
+              <button type="button" class="session-card-main" :aria-current="item.id === activeId ? 'true' : undefined" @click="emit('select', item.id)">
                 <span :class="['session-mode-icon', `is-${item.mode}`]" :title="modeLabels[item.mode]">
                   <Icon :name="modeIcon(item.mode)" :size="13" />
                 </span>
                 <span class="session-card-body">
                   <span class="session-card-line">
                     <span class="session-card-title">{{ item.title }}</span>
+                    <span v-if="item.id === activeId" class="session-pin-badge">当前</span>
                     <span v-if="item.pinned" class="session-pin-badge">置顶</span>
                   </span>
                   <span class="session-card-meta mono">
@@ -171,22 +217,23 @@ const railStyle = computed(() => {
                   </span>
                 </span>
               </button>
-              <div v-if="item.remote" class="ws-session-menu-wrap">
+              <div v-if="item.remote" class="ws-session-menu-wrap" @focusout="leaveActions($event, item.id)">
                 <button
                   type="button"
                   class="ws-more-btn"
-                  aria-label="会话操作"
+                  :data-session-id="item.id"
+                  :aria-label="`会话操作：${item.title}`"
                   :aria-expanded="openActionMenuId === item.id"
                   @click.stop="emit('update:openActionMenuId', openActionMenuId === item.id ? '' : item.id)"
                 >
                   ⋮
                 </button>
                 <MotionPopover :open="openActionMenuId === item.id" class="ws-action-popover">
-                  <button type="button" @click="emit('togglePin', item.id)">
+                  <button type="button" @click="focusAction(item.id); emit('togglePin', item.id)">
                     {{ item.pinned ? '取消置顶' : '置顶会话' }}
                   </button>
                   <button type="button" @click="emit('startRename', item.id, item.title)">重命名</button>
-                  <button type="button" class="is-danger" @click="emit('requestDelete', item.id)">删除会话</button>
+                  <button type="button" class="is-danger" @click="focusAction(item.id); emit('requestDelete', item.id)">删除会话</button>
                 </MotionPopover>
               </div>
             </template>
@@ -371,6 +418,7 @@ const railStyle = computed(() => {
 }
 
 .ws-rail-list {
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -380,6 +428,7 @@ const railStyle = computed(() => {
   align-content: start;
 }
 .ws-rail-group {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 4px;
 }
@@ -482,7 +531,7 @@ const railStyle = computed(() => {
 .session-card-title {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--color-text);
   overflow: hidden;
@@ -506,7 +555,7 @@ const railStyle = computed(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--color-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -518,14 +567,14 @@ const railStyle = computed(() => {
   flex-shrink: 0;
 }
 .ws-more-btn {
-  width: 24px;
-  height: 24px;
+  width: 34px;
+  height: 34px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--color-secondary);
   cursor: pointer;
-  opacity: 0;
+  opacity: 0.75;
   transition: opacity 120ms ease, background-color 120ms ease;
 }
 .session-card:hover .ws-more-btn,
@@ -571,8 +620,21 @@ const railStyle = computed(() => {
   background: var(--color-danger-bg);
 }
 .ws-rename-box {
-  width: 100%;
-  margin: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.session-card:has(.ws-rename-box) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px;
+}
+@media (pointer: coarse) {
+  .ws-more-btn, .ws-mcp-add-btn, .ws-rail-icon-btn, .ws-action-popover button, .ws-new-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .ws-search-box { height: 44px; }
+  .ws-search-box input { font-size: 16px; }
 }
 .ws-empty-hint {
   padding: 20px 12px;

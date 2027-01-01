@@ -31,8 +31,8 @@ const props = withDefaults(
     pathColor: 'var(--color-border-strong)',
     pathWidth: 1.75,
     pathOpacity: 0.45,
-    gradientStartColor: '#A4661B',
-    gradientStopColor: '#2A5C8F',
+    gradientStartColor: 'var(--color-warning)',
+    gradientStopColor: 'var(--color-info)',
     startXOffset: 0,
     startYOffset: 0,
     endXOffset: 0,
@@ -141,3 +141,9 @@ onBeforeUnmount(() => {
     </defs>
   </svg>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: reduce) {
+  .atelier-animated-beam-path { display: none; }
+}
+</style>

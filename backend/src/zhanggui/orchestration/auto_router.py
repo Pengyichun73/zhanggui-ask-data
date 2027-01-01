@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from zhanggui.analytics.deterministic import parse_query
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.prompts import render_prompt
 from zhanggui.orchestration.harness import invocation_config, publish_progress
@@ -37,6 +38,9 @@ class RouteDraft(BaseModel):
 
 
 def _signals(query: str) -> list[str]:
+    # 已批准的纯聚合语句优先识别，避免把“查询订单数”当成本人查单。
+    if parse_query(query) is not None:
+        return ["analytics"]
     goals: list[str] = []
     service_goals = selected_goals(query)
     service_requested = bool(
@@ -45,7 +49,7 @@ def _signals(query: str) -> list[str]:
     )
     if service_requested:
         goals.append("service")
-    if re.search(r"(?:GMV|AOV|客单价|销售额|订单数|订单数量|销售数量|经营统计|按.{0,8}(?:地区|月份|日期|品牌).{0,8}(?:统计|汇总|查询))", query, re.I):
+    if re.search(r"(?:GMV|AOV|客单价|销售总?额|订单数量?|订单记录数|销售数量|经营统计|按.{0,8}(?:地区|月份|日期|品牌).{0,8}(?:统计|汇总|查询))", query, re.I):
         goals.append("analytics")
     knowledge_hit = bool(re.search(
         r"(?:手册|说明书|使用指南|规格|参数|接口|端口|网口|兼容|故障|排查|怎么用|如何使用|如何设置|复位|恢复出厂|替代型号|升级方案|为什么.{0,8}(?:黑屏|断网|无法))",

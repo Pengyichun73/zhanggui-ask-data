@@ -7,6 +7,9 @@ const links = useAdministrationLinks()
 const groups = computed(() => [...new Set(links.value.map(link => link.group))])
 const path = ref(window.location.hash.slice(1).split('?')[0])
 const opened = ref(false)
+const compact = window.matchMedia('(max-width: 1023px)')
+const mobile = ref(compact.matches)
+const menu = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 
 const iconMap: Record<string, string> = {
@@ -25,18 +28,35 @@ const currentTitle = computed(() => links.value.find(item => item.path === path.
 
 function sync() {
   path.value = window.location.hash.slice(1).split('?')[0]
-  opened.value = false
+  close()
+}
+function open() {
+  if (!(menu.value instanceof HTMLDialogElement)) return
+  menu.value.showModal()
+  opened.value = true
 }
 function close() {
+  if (!opened.value) return
+  if (menu.value instanceof HTMLDialogElement) menu.value.close()
   opened.value = false
   trigger.value?.focus()
 }
-onMounted(() => window.addEventListener('hashchange', sync))
-onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
+function resize() {
+  close()
+  mobile.value = compact.matches
+}
+onMounted(() => {
+  window.addEventListener('hashchange', sync)
+  compact.addEventListener('change', resize)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', sync)
+  compact.removeEventListener('change', resize)
+})
 </script>
 
 <template>
-  <aside class="administration-sidebar" @keydown.esc.stop="close">
+  <aside class="administration-sidebar">
     <div class="sidebar-mobile-bar">
       <button
         ref="trigger"
@@ -44,7 +64,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
         class="sidebar-menu-toggle"
         :aria-expanded="opened"
         aria-controls="administration-links"
-        @click="opened = !opened"
+        aria-haspopup="dialog"
+        @click="open"
       >
         <Icon name="layout-dashboard" :size="15" />
         <span>管理中心菜单</span>
@@ -53,15 +74,15 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
       <a class="mobile-return-link" href="#/catalog">返回前台</a>
     </div>
 
-    <div v-if="opened" class="sidebar-mobile-scrim" aria-hidden="true" @click="close"></div>
-
-    <nav id="administration-links" :class="{ 'is-open': opened }" aria-label="管理中心">
+    <component :is="mobile ? 'dialog' : 'div'" id="administration-links" ref="menu"
+      aria-label="管理中心菜单" @cancel.prevent="close" @click.self="mobile && close()">
+      <nav aria-label="管理中心">
       <div class="sidebar-brand-head">
         <div class="sidebar-console-badge">
           <Icon name="layout-dashboard" :size="15" />
-          <span>管理控制台</span>
+          <span>管理中心</span>
         </div>
-        <span class="sidebar-console-sub">CONSOLE · V2.0</span>
+        <button v-if="mobile" type="button" class="sidebar-menu-toggle" autofocus @click="close">关闭</button>
       </div>
 
       <a class="administration-return" href="#/catalog">
@@ -77,6 +98,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
             :key="link.path"
             :href="`#${link.path}`"
             class="sidebar-link"
+            @click="close"
             :aria-current="path === link.path ? 'page' : undefined"
           >
             <Icon :name="iconMap[link.path] ?? 'file-text'" :size="15" class="sidebar-link-icon" />
@@ -86,14 +108,15 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
       </div>
 
       <p v-if="!links.length" class="sidebar-empty" role="status">暂无可用的管理入口。</p>
-    </nav>
+      </nav>
+    </component>
   </aside>
 </template>
 
 <style scoped>
 .administration-sidebar {
-  width: 248px;
-  flex: 0 0 248px;
+  width: 232px;
+  flex: 0 0 232px;
   overflow-y: auto;
   padding: 18px 14px 28px;
   border-right: 1px solid var(--color-border);
@@ -101,8 +124,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', sync))
   display: flex;
   flex-direction: column;
 }
-.sidebar-mobile-bar,
-.sidebar-mobile-scrim {
+.sidebar-mobile-bar {
   display: none;
 }
 nav {
@@ -113,8 +135,9 @@ nav {
 .sidebar-brand-head {
   padding: 4px 8px 10px;
   border-bottom: 1px solid var(--color-border);
-  display: grid;
-  gap: 2px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 .sidebar-console-badge {
   display: inline-flex;
@@ -127,13 +150,6 @@ nav {
 .sidebar-console-badge :deep(.icon) {
   color: var(--color-primary);
 }
-.sidebar-console-sub {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  color: var(--color-muted);
-  padding-left: 23px;
-}
 .administration-return {
   display: inline-flex;
   align-items: center;
@@ -143,7 +159,7 @@ nav {
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
   color: var(--color-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
@@ -211,7 +227,7 @@ nav {
 .sidebar-empty {
   margin: 0;
   padding: 12px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 
@@ -234,7 +250,9 @@ nav {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 36px;
+    min-height: 44px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     padding: 0 12px;
     border-radius: 9px;
     border: 1px solid var(--color-border-strong);
@@ -247,40 +265,35 @@ nav {
   .mobile-current-pill {
     padding: 1px 8px;
     border-radius: 999px;
-    font-size: 11.5px;
+    font-size: 13px;
     background: var(--color-selected);
     color: var(--color-primary);
   }
   .mobile-return-link {
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--color-primary);
     text-decoration: none;
     white-space: nowrap;
   }
-  .sidebar-mobile-scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 65;
-    background: rgba(15, 23, 42, 0.34);
-    backdrop-filter: blur(2px);
-  }
-  nav {
-    display: none;
-  }
-  nav.is-open {
-    display: flex;
-    position: fixed;
-    z-index: 70;
-    inset: 66px 14px auto 14px;
-    max-height: calc(100dvh - 86px);
-    overflow: auto;
-    padding: 16px;
+  dialog {
+    margin: auto 0 auto 0;
+    padding: 0;
+    width: min(360px, 96vw);
+    max-width: 100vw;
+    max-height: 100dvh;
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
     background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: 14px;
-    box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.25);
+    color: var(--color-text);
   }
+  dialog::backdrop { background: var(--color-scrim); }
+  nav { padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+  .sidebar-link, .administration-return { min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .mobile-current-pill { display: none; }
 }
 </style>

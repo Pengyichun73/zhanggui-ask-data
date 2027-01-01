@@ -4,7 +4,7 @@ import { auth, authRequest, notifyAccountChange, readLogin, readTurnstileConfig,
 import LoginPreview from '../components/LoginPreview.vue'
 import { catalogEnabled } from '../features/catalog/features'
 import { catalogRoute } from '../services/navigation'
-import { currentTheme, selectTheme, themes } from '../services/theme'
+import { currentTheme, selectTheme, themeNotice, themes } from '../services/theme'
 
 interface TurnstileApi {
   render(container: HTMLElement, options: Record<string, unknown>): string
@@ -285,8 +285,8 @@ async function submit() {
 
 <template>
   <main class="login-shell">
-    <section class="login-frame" aria-labelledby="login-title">
-      <LoginPreview />
+    <section class="login-frame" :class="{ 'form-only': !catalogEnabled }" aria-labelledby="login-title">
+      <LoginPreview v-if="catalogEnabled" />
 
       <section class="auth-pane">
         <div class="auth-inner">
@@ -318,12 +318,13 @@ async function submit() {
             </div>
           </div>
 
+          <p v-if="themeNotice" class="theme-notice" role="status">{{ themeNotice }}</p>
           <div class="auth-header">
-            <h1 id="login-title" class="auth-title">{{ changing ? '设置你的专属密码' : '登录工作台' }}</h1>
+            <h1 id="login-title" class="auth-title">{{ changing ? '设置新密码' : '登录工作台' }}</h1>
             <p class="auth-desc">
               {{ changing
                 ? '首次登录或重置后需更新密码，完成后旧会话将自动退出，请使用新密码重新登录。'
-                : '使用应用账号，访问商品目录、双轨溯源知识库与经营数据分析。' }}
+                : '使用应用账号登录，可访问的功能由账号权限决定。' }}
             </p>
           </div>
 
@@ -420,6 +421,7 @@ async function submit() {
                 </span>
                 <input
                   id="login-new-password"
+                  aria-describedby="login-password-rules"
                   v-model="newPassword"
                   required
                   :type="newPasswordVisible ? 'text' : 'password'"
@@ -455,6 +457,8 @@ async function submit() {
                 </span>
                 <input
                   id="login-confirm-password"
+                  aria-describedby="login-password-rules"
+                  :aria-invalid="!!confirmation && !passwordChecks.matched"
                   v-model="confirmation"
                   required
                   :type="newPasswordVisible ? 'text' : 'password'"
@@ -465,7 +469,7 @@ async function submit() {
                   placeholder="请再次输入新密码"
                 />
               </div>
-              <ul class="pwd-checklist" aria-label="密码规则核对">
+              <ul id="login-password-rules" class="pwd-checklist" aria-label="密码规则核对">
                 <li :class="{ ok: passwordChecks.length }">至少 12 位字符</li>
                 <li :class="{ ok: passwordChecks.matched }">两次输入一致</li>
                 <li :class="{ ok: passwordChecks.distinct }">与当前密码不同</li>
@@ -578,60 +582,11 @@ async function submit() {
   font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
 }
 
-.login-ambient {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  overflow: hidden;
-}
-.ambient-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--color-border-strong) 34%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--color-border-strong) 34%, transparent) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 82% 76% at 50% 44%, #000 32%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 82% 76% at 50% 44%, #000 32%, transparent 100%);
-  opacity: 0.42;
-}
-.ambient-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(88px);
-  opacity: 0.65;
-}
-.ambient-orb-primary {
-  width: 580px;
-  height: 580px;
-  top: -220px;
-  left: -140px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--color-primary) 22%, transparent) 0%, transparent 68%);
-}
-.ambient-orb-secondary {
-  width: 520px;
-  height: 520px;
-  right: -140px;
-  bottom: -200px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--color-info) 16%, transparent) 0%, transparent 70%);
-}
-.ambient-beam {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(92vw, 960px);
-  height: 1px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-primary) 42%, transparent), transparent);
-  opacity: 0.75;
-}
-
 .login-frame {
   margin: auto;
   width: min(100%, 1180px);
   display: grid;
-  grid-template-columns: minmax(0, 1.26fr) minmax(400px, 456px);
+  grid-template-columns: minmax(0, 1.26fr) minmax(380px, 440px);
   background: var(--color-surface-glass, var(--auth-surface));
   border: 1px solid var(--color-border);
   border-radius: 24px;
@@ -642,12 +597,10 @@ async function submit() {
     var(--rim-light);
   -webkit-backdrop-filter: blur(18px) saturate(1.08);
   backdrop-filter: blur(18px) saturate(1.08);
-  animation: login-frame-enter 380ms var(--ease-panel) both;
+
 }
-@keyframes login-frame-enter {
-  from { opacity: 0; transform: translateY(12px) scale(0.99); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
+.login-frame.form-only { grid-template-columns: minmax(0, 1fr); max-width: 440px; }
+.theme-notice { margin: 0; color: var(--color-secondary); font-size: 13px; }
 
 .auth-pane {
   min-width: 0;
@@ -809,7 +762,7 @@ async function submit() {
   box-shadow: 0 0 0 3px var(--color-primary-halo);
 }
 .auth-state-pill { padding: 2px 8px; border-radius: 999px; background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); color: var(--color-warning); font-size: 11px; font-weight: 600; }
-.auth-title { margin: 2px 0 0; font-size: clamp(23px, 2.2vw, 27px); line-height: 1.24; font-weight: 700; letter-spacing: -0.03em; color: var(--auth-ink); }
+.auth-title { margin: 2px 0 0; font-size: clamp(23px, 2.2vw, 27px); line-height: 1.24; font-weight: 700; letter-spacing: normal; color: var(--auth-ink); }
 .auth-desc { margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--auth-muted); text-wrap: pretty; }
 
 .auth-loading-card {
@@ -1143,6 +1096,12 @@ async function submit() {
   color: var(--color-text-muted);
 }
 
+.form-only .mobile-brand { display: inline-flex; }
+.theme-switcher .theme-dot-btn { min-width: 36px; min-height: 36px; justify-content: center; }
+@media (pointer: coarse) {
+  .theme-switcher .theme-dot-btn, .pwd-toggle { min-height: 44px; min-width: 44px; }
+  .input-box input { font-size: 16px; }
+}
 @media (max-width: 1040px) {
   .login-frame { grid-template-columns: 1fr; max-width: 472px; }
   .login-frame :deep(.preview-pane) { display: none; }
@@ -1164,17 +1123,16 @@ async function submit() {
     align-items: flex-start;
   }
   .theme-switcher {
-    margin-left: auto;
-    max-width: calc(100% - 150px);
-    overflow-x: auto;
-    scrollbar-width: none;
+    margin-left: 0;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 1px;
   }
-  .theme-switcher::-webkit-scrollbar {
-    display: none;
-  }
-  .theme-dot-btn {
-    min-width: 28px;
-  }
+  .theme-switcher .theme-dot-btn { padding: 0; min-height: 44px; }
+  .theme-switcher .theme-dot-label { display: none; }
+  .theme-switcher .theme-swatch { width: 18px; height: 18px; }
+  .theme-switcher [aria-pressed="true"] .theme-swatch { outline: 2px solid var(--color-primary); outline-offset: 2px; }
   .auth-inner {
     gap: 16px;
   }

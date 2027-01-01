@@ -93,7 +93,8 @@ export function useCatalogRead<Value>(
   const data = shallowRef<Value | null>(null)
   const error = shallowRef<PlatformApiError | null>(null)
   const loading = ref(false)
-  const cacheable = options?.cache !== 'no-store'
+  // 仅类目字典不含资料权限、规格证据或用户操作。
+  const cacheable = options?.cache !== 'no-store' && key()?.startsWith('categories:') === true
   const keepPrevious = cacheable && options?.keepPreviousData === true
   let controller: AbortController | undefined
   let mounted = false
@@ -138,7 +139,14 @@ export function useCatalogRead<Value>(
     }
   }
 
-  onMounted(() => { mounted = true; void refresh(false) })
+  const knowledgeChanged = () => {
+    if (!cacheable && !key()?.startsWith('knowledge-admin-access:')) void refresh(true)
+  }
+  onMounted(() => {
+    mounted = true
+    if (!cacheable) window.addEventListener('zhanggui:knowledge-changed', knowledgeChanged)
+    void refresh(false)
+  })
   watch([key, () => !cacheable && loginCheck.refreshing], () => { void refresh(false) })
   const release = onAccessInvalidated(() => {
     controller?.abort()
@@ -147,6 +155,9 @@ export function useCatalogRead<Value>(
     error.value = null
     loading.value = false
   })
-  onScopeDispose(() => { release(); mounted = false; controller?.abort(); controller = undefined })
+  onScopeDispose(() => {
+    window.removeEventListener('zhanggui:knowledge-changed', knowledgeChanged)
+    release(); mounted = false; controller?.abort(); controller = undefined
+  })
   return { data, error, loading, refresh: () => refresh(true) }
 }

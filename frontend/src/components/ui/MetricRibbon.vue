@@ -31,6 +31,7 @@ function onClick(item: MetricRibbonItem) {
       :is="item.clickable ? 'button' : 'div'"
       v-for="(item, idx) in props.items"
       :key="item.id ?? item.label ?? idx"
+      :aria-pressed="item.clickable && item.active !== undefined ? item.active : undefined"
       :type="item.clickable ? 'button' : undefined"
       :class="['metric-ribbon-cell', { 'is-clickable': item.clickable, 'is-active': item.active }]"
       @click="onClick(item)"
@@ -47,8 +48,10 @@ function onClick(item: MetricRibbonItem) {
 
 <style scoped>
 .metric-ribbon {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 14px;
@@ -56,6 +59,7 @@ function onClick(item: MetricRibbonItem) {
   box-shadow: var(--shadow-card);
 }
 .metric-ribbon-cell {
+  min-width: 0;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -91,12 +95,12 @@ function onClick(item: MetricRibbonItem) {
   background: var(--color-primary);
 }
 .mr-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-secondary);
   font-weight: 500;
 }
 .mr-value {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 26px;
   line-height: 1.15;
   font-weight: 600;
@@ -108,12 +112,13 @@ function onClick(item: MetricRibbonItem) {
 .mr-value.tone-warning { color: var(--color-warning); }
 .mr-value.tone-danger { color: var(--color-danger); }
 .mr-sub {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-text-muted);
 }
 @media (max-width: 720px) {
   .metric-ribbon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .metric-ribbon-cell { border-bottom: 1px solid var(--color-border); }
+  .metric-ribbon-cell { padding: 12px; border-bottom: 1px solid var(--color-border); }
   .metric-ribbon-cell:nth-child(2n) { border-right: 0; }
 }
+.metric-ribbon-cell:focus-visible { outline-offset: -3px; }
 </style>

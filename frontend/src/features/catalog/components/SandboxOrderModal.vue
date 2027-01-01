@@ -110,7 +110,8 @@ function locate() {
           :round="round || undefined" @expired="emit('close')" />
 
          <section v-if="createdOrder" class="success-panel" role="status">
-           <h3>订单已创建</h3>
+           <h3>演示订单已创建</h3>
+           <p>沙箱演示 · {{ sourceLabel }} · 轮次 {{ createdOrder.round_id }}</p>
            <p>原操作已成功，当前状态为「{{ createdOrder.order_status }}」。请以订单详情显示的状态为准。</p>
            <p>订单号 {{ createdOrder.order_id }} · 成交金额 {{ money(createdOrder.total_amount) }}</p>
            <p v-if="createdOrder.order_status === '待支付' && createdOrder.expires_at">
@@ -220,15 +221,15 @@ function locate() {
 
       <footer class="checkout-total">
         <div aria-live="polite">
-          <span>合计{{ quote && !quote.can_submit ? '（含缺货商品）' : '' }}</span>
-          <strong>{{ quote ? money(quote.total_amount) : '待报价' }}</strong>
-          <small v-if="quote">{{ quote.pricing_disclaimer }}</small>
+          <span>{{ createdOrder ? '成交金额' : '模拟合计' }}{{ !createdOrder && quote && !quote.can_submit ? '（含缺货商品）' : '' }}</span>
+          <strong>{{ createdOrder ? money(createdOrder.total_amount) : quote ? money(quote.total_amount) : '待报价' }}</strong>
+          <small v-if="quote && !createdOrder">{{ quote.pricing_disclaimer }}</small>
         </div>
          <div v-if="!createdOrder" class="checkout-actions">
            <button type="button" class="button secondary" :disabled="!canConfirmQuote || !quote?.can_submit || submitting"
              @click="confirmQuote">{{ confirmedQuote ? '已确认最新单价' : '确认最新单价' }}</button>
            <button type="button" class="button primary" :disabled="!canSubmit || submitting" @click="create">
-             {{ submitting ? '正在提交，请勿重复操作' : payImmediately ? `确认并模拟支付 ${money(quote?.total_amount ?? 0)}` : `创建待支付订单 ${money(quote?.total_amount ?? 0)}` }}
+             {{ submitting ? '正在提交，请勿重复操作' : !quote ? '等待报价' : payImmediately ? `确认并模拟支付 ${money(quote.total_amount)}` : `创建待支付订单 ${money(quote.total_amount)}` }}
            </button>
          </div>
          <span v-else class="status">已保留成功摘要，请从订单详情继续后续操作</span>
@@ -302,11 +303,23 @@ input:is([type=checkbox], [type=radio]) { width: 18px; height: 18px; flex-shrink
   .checkout-lines li, .checkout-lines li.excluded { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .line-data, .excluded small:last-child { grid-column: 1 / -1; }
   .region-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .checkout-total { gap: 4px; }
+  .checkout-total { gap: 8px; }
+  .quantity input, select { font-size: 16px; }
+  .checkout-actions { width: 100%; }
+  .checkout-actions button { flex: 1 1 200px; height: auto; white-space: normal; }
   .checkout-total strong { font-size: 18px; }
 }
 @media (max-width: 420px) {
   .checkout-lines li, .checkout-lines li.excluded { grid-template-columns: minmax(0, 1fr); }
   .quantity { justify-content: space-between; }
+}
+@media (max-height: 600px), (max-width: 420px) {
+  .checkout-sheet { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .checkout-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
+  .checkout-body { overflow: visible; }
+  .checkout-sheet :is(input, select, button, a) { scroll-margin-top: 136px; }
+}
+@media (max-height: 420px) {
+  .checkout-head { position: static; }
 }
 </style>

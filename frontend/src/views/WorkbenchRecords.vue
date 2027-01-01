@@ -40,6 +40,13 @@ const pageFilter = ref<PageQuickFilter>('all')
 const notice = ref('')
 const copiedOrderId = ref('')
 const copiedCellKey = ref('')
+const ledger = ref<HTMLElement>()
+const demonstration = ref<HTMLElement>()
+function goToSection(section?: HTMLElement) {
+  section?.focus({ preventScroll: true })
+  section?.scrollIntoView({ block: 'start', inline: 'nearest' })
+}
+const openingOrderId = ref('')
 const drawerOrder = ref<OrderGroup | null>(null)
 const drawerRecord = ref<ReadItem | null>(null)
 let copyTimer: number | undefined
@@ -74,7 +81,7 @@ const eyebrow = computed(() => ({
   express: '管理后台 · 快递台账',
   users: '管理后台 · 业务客户台账',
   products: '管理后台 · 商品主数据',
-  orders: '本人订单 · 只读视图',
+  orders: '本人订单',
   logistics: '本人订单 · 关联物流明细',
 })[props.kind])
 
@@ -110,8 +117,8 @@ const quickFilterOptions = computed<{ value: PageQuickFilter; label: string; cou
     return [
       { value: 'all', label: '全部', count: all },
       { value: 'with_logistics', label: '已关联物流', count: withLogistics },
-      { value: 'signed', label: '已签收', count: signed },
-      { value: 'unsigned', label: '待签收', count: Math.max(0, all - signed) },
+      { value: 'signed', label: '有签收记录', count: signed },
+      { value: 'unsigned', label: '无签收记录', count: Math.max(0, all - signed) },
     ]
   }
   if (props.kind === 'express' || props.kind === 'logistics') {
@@ -175,14 +182,7 @@ function fulfillmentStages(group: OrderGroup): FulfillmentStage[] {
     { label: '订单登记', state: group.order_status ? 'complete' : 'pending', detail: group.order_status },
     { label: '物流关联', state: logisticsCount > 0 ? 'complete' : 'pending', detail: logisticsCount > 0 ? `${logisticsCount} 条` : '未登记' },
     { label: '签收登记', state: signedCount > 0 ? 'complete' : 'pending', detail: signedCount > 0 ? `${signedCount} 条` : '未登记' },
-    { label: '售后核对', state: 'next', detail: '进入工作台核对' },
   ]
-}
-
-function orderStatusTone(status: string | null | undefined): 'success' | 'info' | 'neutral' {
-  if (!status) return 'neutral'
-  if (status.includes('签收') || status.includes('完成')) return 'success'
-  return 'info'
 }
 
 const expanded = ref('')
@@ -219,11 +219,13 @@ function isCopyableColumn(index: number): boolean {
   return index === 0
 }
 
+const exportRows = computed(() => props.kind === 'orders'
+  ? filteredOrderGroups.value.flatMap(group => group.lines)
+  : filteredItems.value)
+
 function exportCurrentCsv() {
   const cols = columns.value
-  const rows = props.kind === 'orders'
-    ? filteredOrderGroups.value.flatMap(group => group.lines)
-    : filteredItems.value
+  const rows = exportRows.value
   if (!rows.length) {
     notice.value = '当前视图没有可导出的记录。'
     return
@@ -236,7 +238,7 @@ function exportCurrentCsv() {
       value: row => row.values[idx] ?? '',
     })),
   )
-  notice.value = `已导出当前页 ${rows.length} 条记录至 CSV。`
+  notice.value = `已请求下载第 ${currentPageNumber.value} 页筛选结果，共 ${rows.length} 行。`
 }
 
 let details = new AbortController()
@@ -245,6 +247,7 @@ function clearOrderState() {
   details.abort()
   details = new AbortController()
   expanded.value = ''
+  openingOrderId.value = ''
   logistics.value = {}
   drawerOrder.value = drawerRecord.value = null
 }
@@ -300,17 +303,25 @@ async function loadLogistics(id: string) {
 
 let opening = 0
 async function openOrderDrawer(group: OrderGroup) {
+  if (openingOrderId.value === group.id) return
   drawerRecord.value = null
+  openingOrderId.value = group.id
   const attempt = ++opening
   const current = details
   try {
     const order = await readOrder({ source: 'real', order_id: group.id }, current.signal)
-    if (current.signal.aborted || attempt !== opening || order.source !== 'real') return
+    if (current.signal.aborted || attempt !== opening) return
+    if (order.source !== 'real' || order.order_id !== group.id) {
+      notice.value = '未能核对当前订单，请重新读取。'
+      return
+    }
     drawerOrder.value = renderOrder(order)
     void loadLogistics(group.id)
   } catch (failure) {
     if (current.signal.aborted || attempt !== opening || recoverScope(failure)) return
     notice.value = '真实订单详情暂不可用，请重新读取。'
+  } finally {
+    if (attempt === opening) openingOrderId.value = ''
   }
 }
 
@@ -389,7 +400,7 @@ function restart() {
 </script>
 
 <template>
-  <main :class="['records-page', `kind-${kind}`]">
+  <div :class="['records-page', `kind-${kind}`]">
     <AdminModuleNavigation
       v-if="admin && access.data.value"
       :permissions="access.data.value.permissions"
@@ -404,13 +415,13 @@ function restart() {
           <span>{{ eyebrow }}</span>
         </span>
         <h1>{{ title }}</h1>
-        <p class="view-subtitle">只读记录 · 各来源独立分页 · 翻页期间记录可能变化</p>
+        <p class="view-subtitle">{{ kind === 'orders' || kind === 'express' ? '真实记录与沙箱演示分别查询、分页。' : '只读记录' }} 翻页期间记录可能变化。</p>
       </div>
       <div class="inline-actions">
-        <span class="rec-badge success">
-          <span class="badge-dot" aria-hidden="true"></span>
-          <span>只读视图</span>
-        </span>
+        <template v-if="kind === 'orders' || (kind === 'express' && allowed && !access.loading.value && !access.error.value)">
+          <button type="button" class="rec-btn" @click="goToSection(ledger)">{{ kind === 'orders' ? '真实订单' : '快递台账' }}</button>
+          <button type="button" class="rec-btn" @click="goToSection(demonstration)">{{ kind === 'orders' ? '演示订单与归档' : '沙箱履约' }}</button>
+        </template>
         <a v-if="kind === 'logistics'" class="rec-btn" href="#/orders">
           <Icon name="arrow-left" :size="14" />
           <span>返回本人订单列表</span>
@@ -462,12 +473,17 @@ function restart() {
         <p>物流记录按订单关联，无法据此判断单件商品所属包裹。平台沙箱与历史业务明细分别读取，编号前缀不能证明订单来源。</p>
       </details>
 
-      <SandboxOrdersPanel v-if="kind === 'orders'" :initial-exact="orderId" />
-      <AdminFulfillmentPanel v-else-if="kind === 'express'" />
-
-      <h2 v-if="kind === 'orders'">真实订单 · 只读<span v-if="page.data.value"> · 共 {{ page.data.value.total }} 笔</span></h2>
-      <section v-if="kind !== 'logistics'" class="rec-panel filter-bar">
-        <form class="filter-form" @submit.prevent="filter">
+      <section ref="ledger" class="records-ledger" tabindex="-1" aria-labelledby="ledger-title">
+        <header class="ledger-head">
+          <h2 id="ledger-title">{{ kind === 'orders' ? '真实订单' : kind === 'logistics' ? '真实订单物流' : title }}</h2>
+          <span class="rec-badge neutral">只读</span>
+          <span v-if="kind === 'orders' && page.data.value && !page.loading.value && !page.error.value">
+            当前查询共 {{ page.data.value.total }} 笔
+          </span>
+        </header>
+      <section class="rec-panel filter-bar">
+        <p v-if="kind === 'logistics' && exact" class="mono">订单编号 {{ exact }}</p>
+        <form v-if="kind !== 'logistics'" class="filter-form" @submit.prevent="filter">
           <label class="filter-label" :for="`exact-id-${kind}`">
             完整{{ kind === 'users' ? '客户' : kind === 'products' ? '商品' : '订单' }}编号
           </label>
@@ -495,16 +511,14 @@ function restart() {
           <button class="rec-btn" type="button" @click="resetFilter">重置</button>
         </form>
         <div class="filter-meta">
-          <span v-if="exact" class="rec-badge info mono">编号：{{ exact }}</span>
+          <span v-if="exact && kind !== 'logistics'" class="rec-badge info mono">编号：{{ exact }}</span>
           <span v-if="recordCountHint" class="count-pill mono">{{ recordCountHint }}</span>
-          <button
-            v-if="page.data.value && (kind === 'orders' ? filteredOrderGroups.length : filteredItems.length)"
-            type="button"
-            class="rec-btn rec-btn-sm"
-            @click="exportCurrentCsv"
-          >
-            导出当前页 CSV
-          </button>
+          <template v-if="page.data.value && !page.loading.value && !page.error.value">
+            <span class="muted-small">CSV 仅含本页筛选后的{{ kind === 'orders' ? '真实订单行' : '记录' }}，共 {{ exportRows.length }} 行</span>
+            <button type="button" class="rec-btn rec-btn-sm" :disabled="!exportRows.length" @click="exportCurrentCsv">
+              导出本页 CSV
+            </button>
+          </template>
         </div>
         <div v-if="quickFilterOptions.length && page.data.value" class="quick-filter-strip" role="group" aria-label="本页状态快捷筛选">
           <span class="quick-filter-title">本页筛选</span>
@@ -535,7 +549,7 @@ function restart() {
               <span class="sk-line sk-w16"></span>
             </div>
             <div class="sk-order-progress">
-              <span v-for="s in 4" :key="s" class="sk-line sk-step"></span>
+              <span v-for="s in 3" :key="s" class="sk-line sk-step"></span>
             </div>
             <div class="sk-order-lines">
               <span class="sk-line sk-w70"></span>
@@ -574,13 +588,14 @@ function restart() {
 
       <template v-else-if="page.data.value">
         <div v-if="kind === 'orders' && orderGroups.length" class="orders-view">
+          <p class="muted-small">本页真实订单概览 · 按筛选前的整页统计</p>
           <MetricRibbon
-            aria-label="当前页订单概览"
+            aria-label="本页真实订单概览，筛选前"
             :items="[
               { label: '本页订单数', value: orderVolume.totalOrders, sub: `第 ${currentPageNumber} 页汇总` },
               { label: '订单行明细', value: orderVolume.totalLines, sub: '包含商品条目' },
               { label: '已关联物流', value: orderVolume.withLogistics, sub: '可展开核对单号', tone: 'info' },
-              { label: '已签收记录', value: orderVolume.signed, sub: '以源库签收时间为准', tone: 'success' },
+              { label: '有签收的订单', value: orderVolume.signed, sub: '以源库签收时间为准', tone: 'success' },
             ]"
           />
 
@@ -588,18 +603,19 @@ function restart() {
             <article
               v-for="group in filteredOrderGroups"
               :key="group.id"
-              :class="['order-card', `tone-${orderStatusTone(group.order_status)}`]"
+              class="order-card"
             >
               <header class="order-card-head">
                 <div class="order-head-left">
+                  <span class="rec-badge neutral">真实</span>
                   <a class="order-id-code" :href="'#' + orderHref({ source: 'real', order_id: group.id })">{{ group.id }}</a>
                   <button type="button" :class="['rec-btn', 'rec-btn-sm', { 'is-copied': copiedOrderId === group.id }]" @click="copyOrder(group.id)">
                     <Icon :name="copiedOrderId === group.id ? 'check' : 'file-text'" :size="12" />
                     <span>{{ copiedOrderId === group.id ? '已复制编号' : '复制订单编号' }}</span>
                   </button>
-                  <span class="muted-small mono">{{ group.create_time ?? '时间未登记' }}</span>
+                  <span class="order-time muted-small mono">创建时间（源库） {{ group.create_time ?? '时间未登记' }}</span>
                 </div>
-                <span class="rec-badge" :class="orderStatusTone(group.order_status)">
+                <span class="rec-badge info">
                   <span class="badge-dot" aria-hidden="true"></span>
                   <span>{{ group.order_status ?? '状态未登记' }}</span>
                 </span>
@@ -632,10 +648,10 @@ function restart() {
               <footer class="order-card-foot">
                 <p class="logistics-summary-text">{{ group.summary ?? '物流汇总未登记' }}</p>
                 <div class="inline-actions">
-                  <button type="button" class="rec-btn rec-btn-sm" @click="openOrderDrawer(group)">
-                    侧栏详情
+                  <button type="button" class="rec-btn rec-btn-sm" :aria-busy="openingOrderId === group.id" :aria-label="'查看真实订单 ' + group.id + ' 的履约详情'" @click="openOrderDrawer(group)">
+                    {{ openingOrderId === group.id ? '读取详情中…' : '订单与履约详情' }}
                   </button>
-                  <button type="button" class="rec-btn rec-btn-sm" @click="toggleLogistics(group.id)">
+                  <button type="button" class="rec-btn rec-btn-sm" :aria-expanded="expanded === group.id" @click="toggleLogistics(group.id)">
                     {{ expanded === group.id ? '收起物流明细' : '展开物流明细' }}
                   </button>
                   <a class="rec-btn rec-btn-sm" :href="`#/orders?source=real&view=logistics&order=${encodeURIComponent(group.id)}`">查看独立物流页</a>
@@ -694,15 +710,12 @@ function restart() {
           class="rec-panel table-card"
         >
           <div class="table-card-head">
-            <h2>{{ title }}明细</h2>
+            <h3>本页明细</h3>
             <div class="table-head-controls">
               <div class="density-switch" role="group" aria-label="表格行密度">
                 <button type="button" :class="{ active: tableDensity === 'standard' }" :aria-pressed="tableDensity === 'standard'" @click="tableDensity = 'standard'">标准</button>
                 <button type="button" :class="{ active: tableDensity === 'compact' }" :aria-pressed="tableDensity === 'compact'" @click="tableDensity = 'compact'">紧凑</button>
               </div>
-              <button type="button" class="rec-btn rec-btn-sm" :disabled="!filteredItems.length" @click="exportCurrentCsv">
-                导出 CSV
-              </button>
               <span class="count-pill mono">第 {{ currentPageNumber }} 页 · {{ filteredItems.length }} 条</span>
             </div>
           </div>
@@ -726,7 +739,7 @@ function restart() {
                   class="record-row-clickable"
                   @click="openRecordDrawer(item)"
                 >
-                  <td v-for="(cell, index) in item.values" :key="index" :class="{ mono: isMonoColumn(index), numeric: columns[index] === '数量' }">
+                  <td v-for="(cell, index) in item.values" :data-label="columns[index]" :key="index" :class="{ mono: isMonoColumn(index), numeric: columns[index] === '数量' }">
                     <span v-if="cell === null || cell === ''" class="empty-val">未登记</span>
                     <span
                       v-else-if="(kind === 'express' || kind === 'logistics') && index === 3"
@@ -753,7 +766,7 @@ function restart() {
                       <a class="action-pill" :href="`#/catalog/sku/${encodeURIComponent(item.reference)}`">
                         前台 ↗
                       </a>
-                      <a class="action-pill is-edit" :href="`#/catalog/manage?sku_id=${encodeURIComponent(item.reference)}`">
+                      <a v-if="catalogAccess.data.value?.can_manage" class="action-pill is-edit" :href="`#/catalog/manage?sku_id=${encodeURIComponent(item.reference)}`">
                         维护
                       </a>
                     </template>
@@ -800,6 +813,12 @@ function restart() {
           重读第一页
         </button>
       </footer>
+      </section>
+
+      <div v-if="kind === 'orders' || kind === 'express'" ref="demonstration" class="records-demo" tabindex="-1">
+        <SandboxOrdersPanel v-if="kind === 'orders'" :initial-exact="orderId" />
+        <AdminFulfillmentPanel v-else />
+      </div>
 
       <MotionDrawer
         :open="!!drawerOrder || !!drawerRecord"
@@ -810,7 +829,7 @@ function restart() {
         <section class="record-drawer-body">
           <header class="record-drawer-head">
             <div>
-              <span class="drawer-eyebrow">{{ eyebrow }}</span>
+              <span class="drawer-eyebrow">{{ drawerOrder ? '真实订单 · 只读' : eyebrow }}</span>
               <h2 id="record-detail-drawer-title" class="mono">
                 {{ drawerOrder ? drawerOrder.id : drawerRecord?.values[0] || drawerRecord?.reference || '记录详情' }}
               </h2>
@@ -821,6 +840,7 @@ function restart() {
           </header>
 
           <div v-if="drawerOrder" class="record-drawer-content">
+            <p class="muted-small">创建时间（源库） {{ drawerOrder.create_time ?? '未登记' }}</p>
             <OrderFulfillmentTimeline
               :order-id="drawerOrder.id"
               :stages="fulfillmentStages(drawerOrder)"
@@ -851,8 +871,8 @@ function restart() {
                 <div v-for="entry in logistics[drawerOrder.id]?.items ?? []" :key="entry.reference" class="drawer-kv-card">
                   <div><span>物流编号</span><strong class="mono">{{ entry.values[1] ?? '未登记' }}</strong></div>
                   <div><span>物流类别</span><strong>{{ entry.values[4] ?? '未登记' }}</strong></div>
-                  <div><span>创建时间</span><strong class="mono">{{ entry.values[2] ?? '未登记' }}</strong></div>
-                  <div><span>签收时间</span><strong class="mono">{{ entry.values[3] ?? '未登记' }}</strong></div>
+                  <div><span>创建时间（源库）</span><strong class="mono">{{ entry.values[2] ?? '未登记' }}</strong></div>
+                  <div><span>签收时间（源库）</span><strong class="mono">{{ entry.values[3] ?? '未登记' }}</strong></div>
                 </div>
               </template>
               <p v-else class="muted-small">当前订单没有关联物流记录。</p>
@@ -883,7 +903,7 @@ function restart() {
               <a class="rec-btn rec-btn-primary rec-btn-sm" :href="`#/catalog/sku/${encodeURIComponent(drawerRecord.reference)}`" @click="closeDetailDrawer">
                 打开前台详情 ↗
               </a>
-              <a class="rec-btn rec-btn-sm" :href="`#/catalog/manage?sku_id=${encodeURIComponent(drawerRecord.reference)}`" @click="closeDetailDrawer">
+              <a v-if="catalogAccess.data.value?.can_manage" class="rec-btn rec-btn-sm" :href="`#/catalog/manage?sku_id=${encodeURIComponent(drawerRecord.reference)}`" @click="closeDetailDrawer">
                 前往商品维护
               </a>
             </div>
@@ -891,7 +911,7 @@ function restart() {
         </section>
       </MotionDrawer>
     </template>
-  </main>
+  </div>
 </template>
 
 <style scoped>
@@ -900,6 +920,7 @@ function restart() {
 }
 
 .quick-filter-strip {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -908,7 +929,7 @@ function restart() {
   border-top: 1px solid var(--color-border);
 }
 .quick-filter-title {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text-muted);
   margin-right: 2px;
@@ -923,14 +944,14 @@ function restart() {
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: border-color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro);
 }
 .quick-filter-pill em {
   font-style: normal;
-  font-size: 11px;
+  font-size: 13px;
   opacity: 0.78;
 }
 .quick-filter-pill:hover {
@@ -959,10 +980,10 @@ function restart() {
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
   color: var(--color-secondary);
-  font-size: 10.5px;
+  font-size: 13px;
   font-family: var(--font-sans);
   cursor: pointer;
-  opacity: 0.55;
+  opacity: 1;
   transition: opacity var(--duration-micro) var(--ease-micro), border-color var(--duration-micro) var(--ease-micro), color var(--duration-micro) var(--ease-micro), background-color var(--duration-micro) var(--ease-micro);
 }
 .record-row-clickable:hover .cell-copy-btn,
@@ -984,7 +1005,8 @@ function restart() {
   padding: 16px;
 }
 .record-drawer-body {
-  width: min(480px, 94vw);
+  width: 100%;
+  overflow-wrap: anywhere;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -1002,7 +1024,7 @@ function restart() {
 }
 .drawer-eyebrow {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text-muted);
   margin-bottom: 3px;
@@ -1016,7 +1038,9 @@ function restart() {
 .record-drawer-content {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 20px 24px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   align-content: start;
   gap: 16px;
@@ -1039,13 +1063,13 @@ function restart() {
   background: var(--color-canvas);
   display: grid;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 .drawer-line-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 .drawer-kv-card > div {
@@ -1070,7 +1094,7 @@ function restart() {
   gap: 4px;
 }
 .drawer-kv-row dt {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-text-muted);
 }
 .drawer-kv-row dd {
@@ -1085,8 +1109,10 @@ function restart() {
 }
 
 .records-page {
-  --records-drawer-width: min(460px, 94vw);
-  --rec-accent: var(--color-link);
+  container: records / inline-size;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   --rec-canvas: var(--color-canvas);
   --rec-surface: var(--color-surface);
   --rec-subtle: var(--color-surface-subtle);
@@ -1097,7 +1123,7 @@ function restart() {
   --rec-brand-border: var(--color-primary-border);
   --rec-text: var(--color-text);
   --rec-text-secondary: var(--color-secondary);
-  --rec-text-muted: var(--color-muted);
+  --rec-text-muted: var(--color-text-muted);
   --rec-border: var(--color-border);
   --rec-border-strong: var(--color-border-strong);
   --rec-success-bg: var(--color-success-bg);
@@ -1121,22 +1147,20 @@ function restart() {
   line-height: 1.5;
 }
 
-.records-page.kind-express { --rec-accent: #0284c7; }
-.records-page.kind-users { --rec-accent: #4f46e5; }
-.records-page.kind-products { --rec-accent: var(--color-primary); }
-.records-page.kind-orders,
-.records-page.kind-logistics { --rec-accent: #059669; }
-.records-page .view-header {
-  padding: 20px 24px;
-  border: 1px solid var(--color-border);
-  border-left: 4px solid var(--rec-accent);
-  border-radius: 14px;
-  background: var(--color-surface);
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+.records-ledger, .records-demo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+  scroll-margin-top: 12px;
 }
-.records-page .table-scroll {
-  overflow-x: auto;
-  overflow-y: visible;
+.ledger-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ledger-head h2 { margin: 0; font-size: 18px; }
+.records-demo {
+  padding: 16px;
+  border: 1px solid var(--rec-border);
+  background: var(--rec-subtle);
+  border-radius: 12px;
 }
 .product-actions-cell {
   display: inline-flex;
@@ -1173,16 +1197,15 @@ function restart() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--rec-brand);
 }
 
 .view-header h1 {
   margin: 4px 0 4px;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: clamp(22px, 3cqi, 26px);
+  font-weight: 650;
   color: var(--rec-text);
 }
 
@@ -1238,7 +1261,7 @@ function restart() {
 .rec-btn-sm {
   height: 29px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 13px;
   border-radius: var(--rec-radius-sm);
 }
 
@@ -1253,11 +1276,11 @@ function restart() {
   gap: 5px;
   padding: 3px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
   border: 1px solid transparent;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .badge-dot {
@@ -1292,7 +1315,7 @@ function restart() {
   background: var(--rec-surface);
   border: 1px solid var(--rec-border);
   border-left: 3px solid var(--rec-brand);
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--rec-text-secondary);
 }
 
@@ -1330,7 +1353,8 @@ function restart() {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  flex: 1;
+  flex: 1 1 580px;
+  min-width: 0;
 }
 
 .filter-label {
@@ -1348,7 +1372,7 @@ function restart() {
   border: 1px solid var(--rec-border-strong);
   border-radius: var(--rec-radius-md);
   padding: 0 10px;
-  min-width: 280px;
+  min-width: min(280px, 100%);
   flex: 0 1 360px;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -1364,6 +1388,7 @@ function restart() {
 }
 
 .input-box input {
+  min-width: 0;
   width: 100%;
   border: 0 !important;
   outline: none !important;
@@ -1400,7 +1425,7 @@ function restart() {
 }
 
 .count-pill {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--rec-text-muted);
   background: var(--rec-subtle);
@@ -1446,7 +1471,7 @@ function restart() {
 }
 .sk-order-progress {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 10px 0;
 }
@@ -1523,43 +1548,6 @@ function restart() {
   gap: 16px;
 }
 
-.v2-volume-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.v2-volume-card {
-  padding: 15px 18px;
-  background: var(--rec-surface);
-  border: 1px solid var(--rec-border);
-  border-radius: var(--rec-radius-lg);
-  display: grid;
-  gap: 3px;
-}
-
-.vol-label {
-  font-size: 12px;
-  color: var(--rec-text-muted);
-  font-weight: 500;
-}
-
-.v2-volume-card strong {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--rec-text);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.v2-volume-card strong.is-info { color: var(--rec-brand); }
-.v2-volume-card strong.is-success { color: var(--rec-success-text); }
-
-.vol-sub {
-  font-size: 11.5px;
-  color: var(--color-secondary);
-}
-
 .order-card-list {
   display: grid;
   gap: 14px;
@@ -1573,14 +1561,6 @@ function restart() {
   padding: 18px 20px;
   display: grid;
   gap: 14px;
-}
-
-.order-card.tone-success {
-  border-left-color: var(--color-success);
-}
-
-.order-card.tone-neutral {
-  border-left-color: var(--color-secondary);
 }
 
 .order-card-head {
@@ -1620,7 +1600,7 @@ function restart() {
   border: 1px solid var(--rec-border);
   border-radius: 12px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   overflow: hidden;
 }
@@ -1632,7 +1612,7 @@ function restart() {
   align-items: center;
   text-align: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .order-progress li:not(:last-child)::after {
@@ -1647,101 +1627,31 @@ function restart() {
   overflow: hidden;
 }
 
-.order-progress li.complete:not(:last-child)::after {
-  background: linear-gradient(
-    90deg,
-    #10b981 0%,
-    #34d399 28%,
-    var(--color-info) 50%,
-    #34d399 72%,
-    #10b981 100%
-  );
-  background-size: 200% 100%;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.28);
-  animation: logistics-flow-ltr 2.2s linear infinite;
-}
-
-.order-progress li.next:not(:last-child)::after {
-  background: repeating-linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--rec-brand) 68%, transparent) 0 8px,
-    transparent 8px 16px
-  );
-  background-size: 16px 100%;
-  animation: logistics-dash-ltr 0.95s linear infinite;
-}
-
 .progress-node {
-  position: relative;
-  z-index: 1;
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--color-border);
-  color: var(--color-on-primary);
+  background: var(--rec-surface);
+  border: 1px solid var(--rec-border-strong);
   display: grid;
   place-items: center;
-  flex-shrink: 0;
 }
-
 .order-progress li.complete .progress-node {
-  background: #059669;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  background: var(--color-success-bg);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
 }
-
-.order-progress li.next .progress-node {
-  background: var(--rec-brand-soft);
-  border: 2px solid var(--rec-brand);
-  animation: logistics-pulse 1.9s ease-out infinite;
-}
-
-/* Strictly left-to-right flow: on 200% width background, 200% -> 0% shifts pixels from -2W to 0 (+2W rightward) */
-@keyframes logistics-flow-ltr {
-  0% { background-position: 200% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-/* Strictly left-to-right dash advance: pixel offset 0 -> +16px moves rightward */
-@keyframes logistics-dash-ltr {
-  0% { background-position: 0 0; }
-  100% { background-position: 16px 0; }
-}
-
-@keyframes logistics-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-link) calc(0.42 * 100%), transparent); }
-  70% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-link) calc(0 * 100%), transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-link) calc(0 * 100%), transparent); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .order-progress li.complete:not(:last-child)::after,
-  .order-progress li.next:not(:last-child)::after,
-  .order-progress li.next .progress-node {
-    animation: none;
-  }
-}
-
-.progress-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-secondary);
-}
-
-.order-progress li.next .progress-dot {
-  background: var(--rec-brand);
-}
-
+.progress-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-secondary); }
 .progress-copy strong {
   display: block;
   color: var(--rec-text);
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .progress-copy small {
   display: block;
   color: var(--rec-text-muted);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 
 .order-lines {
@@ -1775,7 +1685,7 @@ function restart() {
 }
 
 .line-chip {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--rec-text-muted);
   background: var(--rec-subtle);
   padding: 2px 8px;
@@ -1783,7 +1693,7 @@ function restart() {
 }
 
 .qty-chip {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--rec-text-secondary);
   background: var(--rec-brand-soft);
   border: 1px solid var(--rec-brand-border);
@@ -1808,7 +1718,7 @@ function restart() {
 
 .logistics-summary-text {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--rec-text-secondary);
 }
 
@@ -1830,12 +1740,12 @@ function restart() {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .logistics-entry span {
   display: block;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--rec-text-muted);
   margin-bottom: 2px;
 }
@@ -1856,7 +1766,7 @@ function restart() {
 
 .logistics-error {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--rec-danger-text);
 }
 
@@ -1866,6 +1776,7 @@ function restart() {
 }
 
 .table-card-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1875,7 +1786,7 @@ function restart() {
   background: var(--rec-canvas);
 }
 
-.table-card-head h2 {
+.table-card-head h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 700;
@@ -1902,7 +1813,7 @@ function restart() {
   border-radius: 999px;
   background: transparent;
   color: var(--rec-text-secondary);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
   padding: 3px 9px;
   cursor: pointer;
@@ -1925,7 +1836,7 @@ function restart() {
 .records-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .records-table thead th {
@@ -1934,7 +1845,7 @@ function restart() {
   background: var(--color-table-header);
   color: var(--rec-text-secondary);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
   border-bottom: 1px solid var(--rec-border);
   white-space: nowrap;
   transition: padding 0.16s var(--ease-panel);
@@ -1949,7 +1860,7 @@ function restart() {
 }
 
 .records-table.is-compact {
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .records-table.is-compact thead th {
@@ -1979,7 +1890,7 @@ function restart() {
 
 .empty-val {
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .action-pill {
@@ -1990,7 +1901,7 @@ function restart() {
   border: 1px solid var(--rec-brand-border);
   background: var(--rec-brand-soft);
   color: var(--rec-brand);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -2013,7 +1924,7 @@ function restart() {
 }
 
 .page-indicator {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--rec-text-muted);
   padding: 0 4px;
 }
@@ -2027,37 +1938,48 @@ function restart() {
 
 .mono {
   font-family: var(--rec-mono);
-  font-size: 12.5px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
 .muted-small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--rec-text-muted);
   margin: 0;
 }
 
-@media (max-width: 960px) {
-  .v2-volume-grid,
-  .order-progress,
-  .logistics-entry {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@media (max-width: 768px) {
+  .records-page { padding: 16px 16px 36px; }
+  .record-drawer-head, .record-drawer-content { padding: 12px 16px; }
+  .record-drawer-body { height: auto; max-height: calc(92dvh - 24px - env(safe-area-inset-bottom)); }
+  .drawer-kv-card > div { display: grid; gap: 4px; }
 }
-
-@media (max-width: 720px) {
-  .records-page {
-    padding: 14px 14px 36px;
-  }
-
-  .input-box {
-    min-width: 100%;
-    flex: 1 1 100%;
-  }
-
-  .order-progress,
-  .logistics-entry {
-    grid-template-columns: 1fr;
-  }
+@container records (max-width: 760px) {
+  .order-card, .records-demo, .filter-bar { padding: 12px; }
+  .filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .input-box, .filter-label { grid-column: 1 / -1; min-width: 0; }
+  .input-box input { font-size: 16px; }
+  .order-time, .order-progress, .line-chip, .sk-order-progress { display: none; }
+  .order-head-left { display: contents; }
+  .order-head-left .rec-btn { order: 1; }
+  .order-card-head, .order-card-foot { gap: 8px; }
+  .order-line { padding: 8px 0; border: 0; gap: 6px; }
+  .order-line-name { flex: 1 1 120px; }
+  .order-card-foot .inline-actions { display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+  .logistics-entry { grid-template-columns: minmax(0, 1fr); }
+  .records-table:not(.is-skeleton), .records-table tbody { display: block; }
+  .records-table:not(.is-skeleton) thead { display: none; }
+  .record-row-clickable { display: grid; grid-template-columns: minmax(0, 1fr); padding: 12px 16px; gap: 8px; }
+  .record-row-clickable + tr { border-top: 1px solid var(--rec-border); }
+  .records-table.is-compact .record-row-clickable { gap: 4px; padding-block: 8px; }
+  .records-table tbody .record-row-clickable td { display: flex; flex-wrap: wrap; align-items: center; padding: 0; gap: 6px; border: 0; }
+  .records-table .record-row-clickable td[data-label]::before { content: attr(data-label); font: 13px/20px var(--font-sans); color: var(--rec-text-muted); }
+  .records-table .record-row-clickable td:nth-child(n+3):not(.product-actions-cell),
+  .kind-products .records-table .record-row-clickable td:nth-child(3) { display: none; }
+  .kind-products .records-table .record-row-clickable td:nth-child(4) { display: flex; }
+  .cell-ellipsis { max-width: 100%; white-space: normal; }
+}
+@media (pointer: coarse), (max-width: 768px) {
+  .rec-btn, .input-clear, .quick-filter-pill, .density-switch button, .cell-copy-btn, .action-pill { min-height: 44px; min-width: 44px; }
 }
 </style>

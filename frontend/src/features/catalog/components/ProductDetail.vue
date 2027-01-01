@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { catalogClient } from '../../../services/catalog'
 import { useCatalogRead } from '../useCatalogRead'
 import ProductGallery from './ProductGallery.vue'
@@ -23,6 +23,7 @@ const documents = useCatalogRead(signal => catalogClient.documents(props.skuId, 
 const access = useCatalogRead(readCatalogAccess, () => 'catalog-detail-access', { cache: 'no-store' })
 
 const previewSpec = ref<CatalogSpecification | null>(null)
+watch(() => detail.data.value, () => { previewSpec.value = null }, { flush: 'sync' })
 const previewOpen = computed(() => previewSpec.value !== null)
 const checkoutEntry = ref<InstanceType<typeof CheckoutAvailability>>()
 const purchaseChoice = shallowRef<PurchaseChoice>()
@@ -136,6 +137,8 @@ function openDocumentPreview(doc: CatalogDocument) {
             :key="item.id"
             type="button"
             class="quick-spec-pill"
+            :disabled="!item.source_title"
+            :aria-label="`${item.label}：${specLabel(item)}${item.source_title ? '，查看来源依据' : '，暂无来源依据'}`"
             @click="item.source_title ? openSpecPreview(item) : undefined"
           >
             <span class="pill-label">{{ item.label }}</span>
@@ -209,6 +212,7 @@ function openDocumentPreview(doc: CatalogDocument) {
     <RelatedDocuments
       v-else
       :documents="documents.data.value ?? []"
+      :specifications="detail.data.value.specifications"
       @preview-document="openDocumentPreview"
     />
 
@@ -298,6 +302,8 @@ function openDocumentPreview(doc: CatalogDocument) {
 .quick-spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .quick-spec-pill { text-align: left; padding: 9px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-subtle); display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
 .quick-spec-pill:hover { border-color: var(--color-primary-border); background: var(--color-selected); }
+.quick-spec-pill:disabled { cursor: default; opacity: 0.78; }
+.quick-spec-pill:disabled:hover { border-color: var(--color-border); background: var(--color-surface-subtle); }
 .pill-label { font-size: 11px; color: var(--color-secondary); }
 .pill-value { font-size: 13px; font-weight: 600; color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -315,8 +321,15 @@ function openDocumentPreview(doc: CatalogDocument) {
 .product-support-options h3 { margin: 0 0 6px; font-size: 14px; color: var(--color-text); }
 .product-support-options p { color: var(--color-secondary); font-size: 13px; line-height: 1.55; margin: 0 0 10px; }
 
-@media (max-width: 920px) {
-  .detail-hero-v2 { grid-template-columns: 1fr; }
-  .quick-spec-grid { grid-template-columns: 1fr; }
+@container catalog-canvas (min-width: 921px) {
+  .hero-gallery-wrap { position: sticky; top: var(--space-16); align-self: start; }
+}
+@container catalog-canvas (max-width: 920px) {
+  .detail-hero-v2 { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; }
+}
+@container catalog-canvas (max-width: 560px) {
+  .quick-spec-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero-gallery-wrap { padding: 8px; }
+  .hero-action-bar, .hero-summary-pane { overflow-wrap: anywhere; }
 }
 </style>

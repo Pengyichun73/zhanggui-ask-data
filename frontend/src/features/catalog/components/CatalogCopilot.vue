@@ -9,7 +9,7 @@ import OriginalAccess from '../../../components/OriginalAccess.vue'
 import CitationPager from '../../../components/CitationPager.vue'
 import { citationDocumentHref, citationKey } from '../../../services/citations'
 import { catalogContext } from '../context-store'
-import { cancelCatalogRun, catalogCopilotEnabled, copilot, newCatalogThread, restoreCatalogThread, sendCatalogQuestion, stopCatalogObservation } from '../copilot-store'
+import { cancelCatalogRun, catalogCopilotEnabled, catalogTarget, copilot, newCatalogThread, pendingThread, restoreCatalogThread, sendCatalogQuestion, stopCatalogObservation } from '../copilot-store'
 import { storefrontUi } from '../ui-actions'
 import { useCatalogRead } from '../useCatalogRead'
 import { readSelectionDetails } from '../selection-export'
@@ -61,7 +61,13 @@ function onKey(event: KeyboardEvent) { if (event.key === 'Escape' && source.valu
 watch(() => copilot.messages, messages => {
   if (source.value && !messages.some(message => message.runId === source.value?.originRunId && message.blocks.some(block => block.type === 'citation' && source.value && citationKey(block.citation) === citationKey(source.value)))) source.value = undefined
 }, { deep: true })
-onMounted(() => { void restoreCatalogThread() })
+function restoreTarget() {
+  const target = catalogTarget.value
+  catalogTarget.value = undefined
+  void restoreCatalogThread(target)
+}
+onMounted(restoreTarget)
+watch(catalogTarget, target => { if (target) restoreTarget() })
 onBeforeUnmount(stopCatalogObservation)
 </script>
 <template>
@@ -106,8 +112,8 @@ onBeforeUnmount(stopCatalogObservation)
         </article>
       </div>
       <div v-if="copilot.error || storefrontUi.notice" class="copilot-status"><p v-if="copilot.error" class="copilot-error" role="alert">{{ copilot.error }}</p><p v-if="storefrontUi.notice" role="status">{{ storefrontUi.notice }}</p></div>
-      <div v-if="catalogCopilotEnabled || copilot.sessionId || copilot.pending || !atBottom" class="quick-prompts"><button v-if="!atBottom" type="button" class="quick-chip tactile" @click="scrollBottom">回到底部 ↓</button><button v-if="copilot.sessionId" type="button" class="quick-chip tactile" :disabled="copilot.busy || copilot.restoring" @click="restoreCatalogThread">重新读取状态</button><button v-if="copilot.pending" type="button" class="quick-chip tactile" :disabled="copilot.busy" @click="sendCatalogQuestion(true)">使用原请求重试</button><button type="button" class="quick-chip tactile" :disabled="copilot.busy || copilot.restoring || outstanding || !!copilot.pending" @click="newCatalogThread">新建独立咨询</button></div>
-      <form class="composer" @submit.prevent="sendCatalogQuestion()"><div class="composer-box"><label for="catalog-question" class="sr-only">询问商品与适用资料</label><textarea id="catalog-question" v-model="copilot.draft" maxlength="32000" rows="2" :disabled="!catalogCopilotEnabled || copilot.restoring" placeholder="询问当前商品与适用资料…"></textarea><button v-if="outstanding" type="button" class="btn-secondary tactile" :disabled="currentRun?.cancelControl === 'requesting' || currentRun?.cancelControl === 'accepted'" @click="cancelCatalogRun">{{ currentRun?.displayFrozen ? '等待确认' : '停止回答' }}</button><button v-else type="submit" class="btn-primary tactile" :disabled="!catalogCopilotEnabled || copilot.busy || copilot.restoring || !!copilot.pending || !copilot.draft.trim() || catalogContext.state.stale">{{ copilot.busy ? '提交中…' : '发送' }}</button></div><div class="composer-foot"><span>{{ currentRun?.displayFrozen ? '已冻结输出，等待服务端确认' : '仅使用已登记规格与当前发布资料' }}</span></div></form>
+      <div v-if="catalogCopilotEnabled || copilot.sessionId || copilot.pending || !atBottom" class="quick-prompts"><button v-if="!atBottom" type="button" class="quick-chip tactile" @click="scrollBottom">回到底部 ↓</button><button v-if="copilot.sessionId" type="button" class="quick-chip tactile" :disabled="copilot.busy || copilot.restoring" @click="restoreCatalogThread()">重新读取状态</button><button v-if="copilot.pending" type="button" class="quick-chip tactile" :disabled="copilot.busy" @click="sendCatalogQuestion(true)">使用原请求重试</button><button v-if="pendingThread && pendingThread !== copilot.sessionId" type="button" class="quick-chip tactile" :disabled="copilot.restoring" @click="restoreCatalogThread({ sessionId: pendingThread })">返回待核对咨询</button><button v-else type="button" class="quick-chip tactile" :disabled="copilot.busy || copilot.restoring || outstanding || !!copilot.pending" @click="newCatalogThread">新建独立咨询</button></div>
+      <form class="composer" @submit.prevent="sendCatalogQuestion()"><div class="composer-box"><label for="catalog-question" class="sr-only">询问商品与适用资料</label><textarea id="catalog-question" v-model="copilot.draft" maxlength="32000" rows="2" :disabled="!catalogCopilotEnabled || copilot.historyOnly || copilot.restoring" placeholder="询问当前商品与适用资料…"></textarea><button v-if="outstanding" type="button" class="btn-secondary tactile" :disabled="currentRun?.cancelControl === 'requesting' || currentRun?.cancelControl === 'accepted'" @click="cancelCatalogRun">{{ currentRun?.displayFrozen ? '等待确认' : '停止回答' }}</button><button v-else type="submit" class="btn-primary tactile" :disabled="!catalogCopilotEnabled || copilot.historyOnly || copilot.busy || copilot.restoring || !!copilot.pending || !copilot.draft.trim() || catalogContext.state.stale">{{ copilot.busy ? '提交中…' : '发送' }}</button></div><div class="composer-foot"><span>{{ currentRun?.displayFrozen ? '已冻结输出，等待服务端确认' : '仅使用已登记规格与当前发布资料' }}</span></div></form>
     </div>
   </div>
 </template>

@@ -6,6 +6,9 @@ from typing import Any
 
 from sqlalchemy import and_, case, exists, func, or_, select, update
 from sqlalchemy.dialects.mysql import insert
+from sqlalchemy.orm import aliased
+from zhanggui.knowledge.visibility import readable_ids, resolve_document_visibility
+from zhanggui.knowledge.ingestion.models import KnowledgeVisibility
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from zhanggui.core.errors import PlatformError
@@ -187,6 +190,8 @@ class Repository:
             )
             await session.execute(statement.on_duplicate_key_update(id=KnowledgeDocument.id))
             document = await session.get(KnowledgeDocument, content_hash, with_for_update=True)
+            if await session.get(KnowledgeVisibility, content_hash, with_for_update=True) is None:
+                session.add(KnowledgeVisibility(document_id=content_hash, visibility="private", version=1))
             revision = insert(KnowledgeRevision).values(
                 id=revision_id, document_id=content_hash, pipeline_version=pipeline_version,
                 collection_name=collection_name, embedding_model=embedding_model,
@@ -423,7 +428,7 @@ class Repository:
             return await session.scalar(select(KnowledgeDocument).where(KnowledgeDocument.sha256 == sha256))
 
     async def list_active_supplements(
-        self, target_doc_ids: list[str], *, collection_name: str, embedding_model: str,
+        self, target_doc_ids: list[str], *, owner_id: str, collection_name: str, embedding_model: str,
     ) -> list[SupplementLink]:
         if not target_doc_ids:
             return []
@@ -432,7 +437,8 @@ class Repository:
             relation.relation_type, relation.priority, relation.effective_scope).join_from(
             relation, KnowledgeDocument, relation.source_doc_id == KnowledgeDocument.id).join(
             KnowledgeRevision, KnowledgeDocument.published_revision_id == KnowledgeRevision.id).where(
-            relation.target_doc_id.in_(set(target_doc_ids)), relation.status == "active",
+            relation.target_doc_id.in_(set(target_doc_ids)),
+            relation.target_doc_id.in_(readable_ids(owner_id)), relation.source_doc_id.in_(readable_ids(owner_id)), relation.status == "active",
             relation.relation_type.in_(("supplements", "errata")), KnowledgeRevision.document_id == relation.source_doc_id,
             KnowledgeRevision.status == "published", KnowledgeRevision.collection_name == collection_name,
             KnowledgeRevision.embedding_model == embedding_model,
@@ -475,17 +481,21 @@ class Repository:
         *,
         collection_name: str,
         embedding_model: str,
+        owner_id: str,
         primary_only: bool = False,
         exclude_restricted: bool = False,
     ) -> list[dict[str, str]]:
         statement = select(
             KnowledgeDocument.id.label("document_id"), KnowledgeDocument.title,
+            func.coalesce(select(KnowledgeVisibility.visibility).where(
+                KnowledgeVisibility.document_id == KnowledgeDocument.id).scalar_subquery(), "private").label("visibility"),
             KnowledgeRevision.id.label("revision_id"),
         ).join(KnowledgeRevision, KnowledgeDocument.published_revision_id == KnowledgeRevision.id).where(
             KnowledgeRevision.status == "published", KnowledgeRevision.document_id == KnowledgeDocument.id,
             KnowledgeRevision.collection_name == collection_name, KnowledgeRevision.embedding_model == embedding_model,
             exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id),
         ).order_by(KnowledgeDocument.id)
+        statement = statement.where(KnowledgeDocument.id.in_(readable_ids(owner_id)))
         if primary_only:
             statement = statement.where(~exists().where(KnowledgeDocumentRelation.source_doc_id == KnowledgeDocument.id,
                 KnowledgeDocumentRelation.relation_type.in_(("errata", "supplements"))))
@@ -501,8 +511,10 @@ class Repository:
                         """
                         SELECT l.document_id, l.sku_id, l.access_scope, sk.model_code
                         FROM catalog_document_links l
-                        LEFT JOIN catalog_skus sk ON sk.id = l.sku_id
-                        WHERE l.confirmed = 1 AND l.document_id IS NOT NULL
+                        JOIN catalog_skus sk ON sk.id = l.sku_id
+                        JOIN knowledge_ingest_documents d ON d.id = l.document_id AND d.published_revision_id = l.revision_id
+                        WHERE l.confirmed = 1 AND l.access_scope IN ('public_catalog', 'owner_scoped')
+                          AND (l.source_document_sha256 IS NULL OR l.source_document_sha256 = d.sha256)
                         """
                     )
                 )
@@ -535,12 +547,10 @@ class Repository:
                     doc["model_code"] = " ".join(sorted(info["models"]))
                     doc["sku_ids"] = ",".join(sorted(info["skus"]))
                     doc["access_scope"] = eff_scope
-                    doc["visibility"] = "public" if eff_scope == "public_catalog" else "private"
                 else:
                     doc["model_code"] = ""
                     doc["sku_ids"] = ""
                     doc["access_scope"] = "unlinked_private"
-                    doc["visibility"] = "private"
                 enriched.append(doc)
             return enriched
 
@@ -561,25 +571,73 @@ class Repository:
         async with self._sessions() as session:
             return list(await session.scalars(statement.order_by(KnowledgeRevision.id)))
 
-    async def list_documents(self, limit: int = 20, offset: int = 0, status: str | None = None) -> dict[str, Any]:
+    @staticmethod
+    def _published(document: KnowledgeDocument, revision: KnowledgeRevision) -> dict[str, Any]:
+        return {"id": document.id, "name": document.title, "title": document.title,
+                "revision_id": revision.id, "published_revision_id": revision.id, "status": revision.status,
+                "page_count": revision.page_count, "published_at": _iso(revision.published_at)}
+
+    async def list_documents(self, limit: int = 20, offset: int = 0, status: str | None = None,
+                             *, q: str | None = None, reader: str | None = None, managing: bool = False) -> dict[str, Any]:
         if not 1 <= limit <= 200 or offset < 0 or (status is not None and status not in STATUSES):
             raise ValueError("文档分页或状态参数无效")
-        statement = select(KnowledgeDocument, KnowledgeRevision).join(
-            KnowledgeRevision, KnowledgeDocument.latest_revision_id == KnowledgeRevision.id,
-        )
+        # 内部入库调用沿用最新修订。普通 HTTP 读取显式传入 reader。
+        target = KnowledgeDocument.latest_revision_id if reader is None else KnowledgeDocument.published_revision_id
+        published = aliased(KnowledgeRevision)
+        statement = select(KnowledgeDocument, KnowledgeRevision, published.status).join(
+            KnowledgeRevision, and_(target == KnowledgeRevision.id, KnowledgeRevision.document_id == KnowledgeDocument.id),
+        ).outerjoin(published, and_(KnowledgeDocument.published_revision_id == published.id,
+                                    published.document_id == KnowledgeDocument.id))
+        if reader is not None:
+            statement = statement.where(KnowledgeDocument.id.in_(readable_ids(reader, managing=managing)))
+        keyword = (q or "").strip()
+        order = (KnowledgeDocument.updated_at.desc(), KnowledgeDocument.id)
+        if keyword:
+            # 先匹配精确编号和标题，再匹配标题前缀，同级按更新时间和编号稳定排序。
+            relevance = case(
+                (func.lower(KnowledgeDocument.id) == keyword.lower(), 0),
+                (func.lower(KnowledgeDocument.title) == keyword.lower(), 1),
+                (KnowledgeDocument.title.istartswith(keyword, autoescape=True), 2),
+                (KnowledgeDocument.title.icontains(keyword, autoescape=True), 3),
+                else_=4,
+            )
+            order = (relevance, *order)
+            statement = statement.where(or_(KnowledgeDocument.title.icontains(keyword, autoescape=True),
+                                            KnowledgeDocument.id.icontains(keyword, autoescape=True)))
         if status is not None:
             statement = statement.where(KnowledgeRevision.status == status)
         async with self._sessions() as session:
             total = await session.scalar(select(func.count()).select_from(statement.subquery()))
-            rows = (await session.execute(statement.order_by(
-                KnowledgeDocument.updated_at.desc(), KnowledgeDocument.id,
-            ).limit(limit).offset(offset))).all()
-            source_counts = await self._source_counts(session, [document.id for document, _ in rows])
-            items = [self._document(document, revision, source_counts.get(document.id, (0, 0))) for document, revision in rows]
+            if reader is None and managing:
+                # 只在管理列表投影独立可见性，缺少记录时与详情一样按私有处理。
+                statement = statement.outerjoin(
+                    KnowledgeVisibility, KnowledgeVisibility.document_id == KnowledgeDocument.id,
+                ).add_columns(func.coalesce(KnowledgeVisibility.visibility, "private").label("visibility"))
+            rows = (await session.execute(statement.order_by(*order).limit(limit).offset(offset))).all()
+            if reader is None:
+                counts = await self._source_counts(session, [row[0].id for row in rows])
+                items = []
+                for row in rows:
+                    doc, rev, pub = row[:3]
+                    item = dict(self._document(doc, rev, counts.get(doc.id, (0, 0))), published_status=pub)
+                    if managing:
+                        item["visibility"] = row.visibility
+                    items.append(item)
+            else:
+                items = [self._published(doc, rev) for doc, rev, _ in rows]
         return {"items": items, "total": total, "limit": limit, "offset": offset}
 
-    async def get_document(self, document_id: str) -> dict[str, Any]:
+    async def get_document(self, document_id: str, *, reader: str | None = None, managing: bool = False,
+                           include_visibility: bool = False) -> dict[str, Any]:
         async with self._sessions() as session:
+            if reader is not None:
+                pair = (await session.execute(select(KnowledgeDocument, KnowledgeRevision).join(
+                    KnowledgeRevision, KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
+                ).where(KnowledgeDocument.id == document_id,
+                        KnowledgeDocument.id.in_(readable_ids(reader, managing=managing))))).one_or_none()
+                if pair is None:
+                    raise PlatformError("RESOURCE_NOT_FOUND", "未找到该文档。", 404)
+                return self._published(*pair)
             document = await session.get(KnowledgeDocument, document_id)
             if document is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该文档。", 404)
@@ -598,6 +656,9 @@ class Repository:
                 "ready": source.ready, "error": _error(source.error_code),
             } for source in sources]
             item["revisions"] = [self._revision(record) for record in revisions]
+            item["published_status"] = next((r.status for r in revisions if r.id == document.published_revision_id), None)
+            if include_visibility:
+                item["visibility"], item["version"] = await resolve_document_visibility(session, document_id)
             return item
 
     async def summary(self) -> dict[str, Any]:
@@ -661,7 +722,7 @@ class Repository:
         return {
             **cls._revision(revision), "id": document.id, "name": document.title, "title": document.title,
             "sha256": document.sha256, "size_bytes": document.size_bytes,
-            "published_revision_id": document.published_revision_id,
+            "published_revision_id": document.published_revision_id, "latest_revision_id": document.latest_revision_id,
             "sources_count": counts[0], "source_missing": counts[1] == 0,
         }
 

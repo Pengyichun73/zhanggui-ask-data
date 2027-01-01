@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, useSlots, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import TopNavigation from '../components/workspace/TopNavigation.vue'
 import GlobalSelectionDock from '../components/workspace/GlobalSelectionDock.vue'
@@ -35,6 +35,7 @@ const emit = defineEmits<{
 const slots = useSlots()
 const root = ref<HTMLElement>()
 const main = ref<HTMLElement>()
+provide('administrationSidebarVisible', computed(() => props.variant === 'admin'))
 const administrationPath = ref(window.location.hash.slice(1).split('?')[0])
 const administrationPage = computed(() => administrationNavigation.find(item => item.path === administrationPath.value))
 function syncAdministrationPath() { administrationPath.value = window.location.hash.slice(1).split('?')[0] }
@@ -331,6 +332,11 @@ defineExpose({
   height: 100dvh;
   overflow: hidden;
 }
+.app-shell-unified.reference-docked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--layout-reference-docked);
+  grid-template-rows: minmax(0, 1fr);
+}
 
 .app-shell-main-column {
   display: flex;
@@ -363,6 +369,14 @@ defineExpose({
   min-height: 0;
   overflow: hidden;
 }
+.workspace-primary-column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
 .workspace-primary-column > main { min-height: 0; }
 .app-shell-unified .mobile-scrim.is-open {
   inset: 0;
@@ -386,6 +400,8 @@ defineExpose({
 .administration-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .administration-canvas { flex: 1; min-width: 0; overflow: auto; background: var(--color-canvas); }
 .administration-breadcrumb {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -397,13 +413,12 @@ defineExpose({
   background: var(--color-surface);
   color: var(--color-secondary);
   font-size: 12.5px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
 }
 .crumb-root { font-weight: 500; }
 .crumb-sep { color: var(--color-muted); }
 .crumb-group { color: var(--color-secondary); }
 .crumb-current { color: var(--color-primary); font-weight: 600; }
-.administration-canvas :deep(.admin-subnav) { display: none; }
 .administration-canvas :deep(.catalog-management-form) { max-width: 960px; }
 @media (max-width: 1023px) { .administration-layout { flex-direction: column; } }
 </style>

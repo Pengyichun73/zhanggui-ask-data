@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { copy, state } from '../platform'
+import { copy } from '../platform'
 import type { Block, Citation } from '../types'
 import { citationKey } from '../services/citations'
 import { normalizeResultBlocks } from '../services/result-contract'
@@ -78,7 +78,11 @@ const keyedBlocks = computed(() => {
       key: identities[index] && counts.get(identities[index]!) === 1 ? identities[index]! : `position:${block.type}:${index}` }
   })
 })
-function copyAnswer(blocks: Block[]) {
+const canCopy = computed(() => displayBlocks.value.some(block =>
+  (block.type === 'text' && block.text) || block.type === 'table' || block.type === 'citation'
+  || (block.type === 'figure_gallery' && block.figures.length)))
+async function copyAnswer() {
+  const blocks = displayBlocks.value
   const content = blocks.map(block => {
     if (block.type === 'text') return block.text
     if (block.type === 'table') return [block.columns.map(column => column.label).join('\t'), ...block.rows.map(row => block.columns.map(column => row[column.key] ?? '').join('\t'))].join('\n')
@@ -86,7 +90,9 @@ function copyAnswer(blocks: Block[]) {
     if (block.type === 'figure_gallery') return block.figures.map(figure => `[图示 · P.${figure.page}] ${figure.caption}`).join('\n')
     return ''
   }).filter(Boolean).join('\n\n')
-  void copy(content)
+  if (!content) return
+  copied.value = false
+  if (!await copy(content) || blocks !== displayBlocks.value) return
   copied.value = true
   if (copyTimer) window.clearTimeout(copyTimer)
   copyTimer = window.setTimeout(() => { copied.value = false }, 1800)
@@ -116,7 +122,6 @@ function copyAnswer(blocks: Block[]) {
       @citation="showCitation"
       @preview="showPreview"
     />
-    <button v-if="displayBlocks.some(block => !['options', 'metric', 'chart', 'unsupported'].includes(block.type))" type="button" :class="['text-button', 'copy-answer', { 'is-copied': copied }]" @click="copyAnswer(displayBlocks)"><Icon :name="copied ? 'check' : 'file-text'" :size="15" /><span>{{ copied ? '已复制回答' : '复制完整回答' }}</span></button>
-    <span v-if="state.notice" class="sr-only" aria-live="polite">{{ state.notice }}</span>
+    <button v-if="canCopy" type="button" :class="['text-button', 'copy-answer', { 'is-copied': copied }]" @click="copyAnswer"><Icon :name="copied ? 'check' : 'file-text'" :size="15" /><span>{{ copied ? '已复制回答' : '复制回答' }}</span></button>
   </div>
 </template>

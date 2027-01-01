@@ -85,8 +85,16 @@ export function parseRunStatus(value: string): RunStatus {
   return value as RunStatus
 }
 
+export function hasRunBaseline(snapshot: RunSnapshot) {
+  const blocks = eventRecord(snapshot.result)?.blocks
+  return ['completed', 'waiting_input'].includes(snapshot.status)
+    && Array.isArray(blocks) && blocks.length > 0
+    && Number.isSafeInteger(snapshot.last_event_sequence) && Number(snapshot.last_event_sequence) >= 0
+}
+
 export function createEventRun(reference: RunReference, mode: Mode): Run {
-  const result = eventRecord((reference as RunSnapshot).result)
+  const baseline = hasRunBaseline(reference)
+  const result = baseline ? eventRecord((reference as RunSnapshot).result) : null
   const delivery = eventRecord(result?.delivery)
   const scheduling = eventRecord(reference.scheduling)
   return { id: reference.run_id, backendRunId: reference.run_id, title: '', mode,
@@ -97,7 +105,7 @@ export function createEventRun(reference: RunReference, mode: Mode): Run {
     decisionSummary: ['completed', 'waiting_input'].includes(reference.status) ? readDecisionSummary(result?.decision_summary) : undefined,
     evidenceAssessment: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessment(result?.evidence_assessment, result) : undefined,
     evidenceAssessments: ['completed', 'waiting_input'].includes(reference.status) ? readEvidenceAssessments(result?.evidence_assessments) : undefined,
-    lastEventSequence: reference.last_event_sequence ?? 0, deliveryAttempt: reference.attempt ?? 0,
+    lastEventSequence: baseline ? reference.last_event_sequence : 0, deliveryAttempt: reference.attempt ?? 0,
     deliveryVersions: eventRecord(delivery?.versions) as Record<string, number> | undefined }
 }
 
@@ -107,7 +115,12 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
   }
   if ((snapshot.attempt ?? 0) < (current.deliveryAttempt ?? 0)
     || (snapshot.last_event_sequence !== undefined && snapshot.last_event_sequence < (current.lastEventSequence ?? 0))) return current
-  const result = eventRecord(snapshot.result)
+  const baseline = hasRunBaseline(snapshot)
+  const changed = (snapshot.attempt ?? 0) > (current.deliveryAttempt ?? 0)
+  if (changed) current = { ...current, blocks: [], steps: [], deliveryVersions: {},
+    decisionSummary: undefined, evidenceAssessment: undefined, evidenceAssessments: undefined,
+    lastEventSequence: 0, contentResetSequence: snapshot.last_event_sequence }
+  const result = baseline ? eventRecord(snapshot.result) : null
   const error = eventRecord(snapshot.error)
   const delivery = eventRecord(result?.delivery)
   const scheduling = eventRecord(snapshot.scheduling)
@@ -119,10 +132,10 @@ export function reduceRunSnapshot(current: Run, snapshot: RunSnapshot): Run {
     decisionSummary: ['completed', 'waiting_input'].includes(snapshot.status) ? readDecisionSummary(result?.decision_summary) : undefined,
     evidenceAssessment: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessment(result?.evidence_assessment, result) : undefined,
     evidenceAssessments: ['completed', 'waiting_input'].includes(snapshot.status) ? readEvidenceAssessments(result?.evidence_assessments) : undefined,
-    lastEventSequence: snapshot.last_event_sequence ?? current.lastEventSequence,
+    lastEventSequence: baseline ? snapshot.last_event_sequence : current.lastEventSequence,
     deliveryAttempt: snapshot.attempt ?? current.deliveryAttempt,
-    deliveryVersions: (eventRecord(delivery?.versions) ?? {}) as Record<string, number>,
-    blocks: ['cancelled', 'interrupted'].includes(snapshot.status) ? [] : Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
+    deliveryVersions: baseline ? (eventRecord(delivery?.versions) ?? {}) as Record<string, number> : current.deliveryVersions,
+    blocks: ['failed', 'cancelled', 'interrupted'].includes(snapshot.status) ? [] : Array.isArray(result?.blocks) ? readResultBlocks(result) : current.blocks,
     steps: snapshot.status === 'failed'
       ? current.steps.map(step => step.status === 'running' ? { ...step, status: 'failed' } : step) : current.steps,
     error: typeof error?.message === 'string' ? error.message

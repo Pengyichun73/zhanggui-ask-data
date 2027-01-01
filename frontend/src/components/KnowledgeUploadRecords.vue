@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { PlatformApi, PlatformApiError } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
+import { onAccessInvalidated } from '../services/access-context'
 import { receiptLabels, type Receipt } from '../services/knowledge-management'
-import { knowledgeClient, knowledgeStatusLabel, type KnowledgeDocumentDetail } from '../services/knowledge'
+import { knowledgeClient, knowledgeStatusLabel, type KnowledgeDocumentDetail, KnowledgeClientError } from '../services/knowledge'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ jobId?: string; linkedSkuId?: string; filename?: string }>()
@@ -40,6 +41,7 @@ async function refresh() {
   clearTimeout(timer)
   request = new AbortController()
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
+  const processing = new Set(items.value.filter(item => !terminal(item.status)).map(item => item.job_id))
   busy.value = true
   error.value = ''
   try {
@@ -47,26 +49,40 @@ async function refresh() {
     if (!access.can_manage) { items.value = []; revisions.value = {}; throw new Error('没有上传记录的读取权限。') }
     if (props.jobId) {
       const receipt = await api.knowledgeReceipt(props.jobId, signal)
+      if (receipt.job_id !== props.jobId) throw new Error('回执与原上传任务不匹配。')
       let filename = props.filename
       if (!filename) {
         try { filename = (await api.knowledgeReceipts(signal)).items.find(item => item.job_id === receipt.job_id)?.filename }
-        catch (reason) { if (signal.aborted || (reason instanceof PlatformApiError && [401, 403].includes(reason.status))) throw reason }
+        catch (reason) { if (signal.aborted || ((reason instanceof PlatformApiError || reason instanceof KnowledgeClientError) && [401, 403].includes(reason.status ?? 0))) throw reason }
       }
+      signal.throwIfAborted()
       items.value = [{ ...receipt, filename }]
-    } else items.value = (await api.knowledgeReceipts(signal)).items
+    } else {
+      const recent = await api.knowledgeReceipts(signal)
+      signal.throwIfAborted()
+      items.value = recent.items
+    }
+    signal.throwIfAborted()
+    revisions.value = {}
     loaded.value = true
+    if (items.value.some(item => processing.has(item.job_id) && item.status === 'published'))
+      window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
     for (const item of items.value) {
       if (item.result_doc_id) {
-        try { revisions.value[item.job_id] = await knowledgeClient.getDocument(item.result_doc_id, signal) }
+        try {
+          const doc = await knowledgeClient.getDocument(item.result_doc_id, signal, 'admin')
+          signal.throwIfAborted()
+          if (doc.id === item.result_doc_id && doc.latest_revision_id === doc.revision_id) revisions.value[item.job_id] = doc
+        }
         catch (reason) {
-          if (signal.aborted || (reason instanceof PlatformApiError && [401, 403].includes(reason.status))) throw reason
+          if (signal.aborted || ((reason instanceof PlatformApiError || reason instanceof KnowledgeClientError) && [401, 403].includes(reason.status ?? 0))) throw reason
           delete revisions.value[item.job_id]
         }
       }
     }
   } catch (reason) {
     if (!request.signal.aborted && !disposed) {
-      if (reason instanceof PlatformApiError && [401, 403].includes(reason.status)) { items.value = []; revisions.value = {} }
+      if ((reason instanceof PlatformApiError || reason instanceof KnowledgeClientError) && [401, 403, 404].includes(reason.status ?? 0)) { items.value = []; revisions.value = {} }
       error.value = reason instanceof Error ? reason.message : '记录读取失败，已保留上次状态。'
     }
   } finally {
@@ -79,16 +95,23 @@ async function refresh() {
 }
 function visibility() {
   clearTimeout(timer)
-  if (document.hidden) request?.abort()
+  if (document.hidden) { request?.abort(); items.value = []; revisions.value = {}; loaded.value = false }
   else void refresh()
 }
 onMounted(() => { document.addEventListener('visibilitychange', visibility); void refresh() })
-onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); document.removeEventListener('visibilitychange', visibility) })
+const unsubscribe = onAccessInvalidated(() => {
+  disposed = true
+  request?.abort()
+  clearTimeout(timer)
+  items.value = []
+  revisions.value = {}
+})
+onBeforeUnmount(() => { unsubscribe(); disposed = true; clearTimeout(timer); request?.abort(); document.removeEventListener('visibilitychange', visibility) })
 </script>
 
 <template>
-  <section class="ur-root" aria-label="我的最近上传">
-    <div class="ur-stats">
+  <section class="ur-root" :aria-label="jobId ? '本次处理记录' : '我的最近上传'">
+    <div v-if="loaded && items.length && !error" class="ur-stats">
       <div class="ur-stat-card"><span>当前记录</span><strong class="mono">{{ stats.total }}</strong></div>
       <div class="ur-stat-card is-ok"><span>已完成 / 复用</span><strong class="mono">{{ stats.ok }}</strong></div>
       <div class="ur-stat-card is-info"><span>处理中</span><strong class="mono">{{ stats.running }}</strong></div>
@@ -105,12 +128,12 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); 
 
     <p v-if="error" class="ur-alert" role="alert">{{ error }}</p>
     <p v-if="!loaded && busy" class="ur-note" role="status">正在读取上传记录…</p>
-    <div v-else-if="loaded && !items.length" class="ur-empty">
+    <div v-else-if="loaded && !error && !items.length && !busy" class="ur-empty">
       <Icon name="download" :size="24" />
-      <p>暂无最近上传记录。</p>
-      <a class="ur-btn-primary" href="#/admin/knowledge/uploads?new=1">+ 上传资料</a>
+      <p>{{ jobId ? '本次记录暂不可读，请刷新核对。' : '暂无最近上传记录。' }}</p>
     </div>
 
+    <p v-if="error && items.length" class="ur-note">下方保留上次读取的记录，请刷新核对最新状态。</p>
     <article v-for="item in items" :key="item.job_id" :class="['ur-card', tone(item.status)]">
       <div class="ur-card-head">
         <h3>{{ item.filename || '资料处理记录（文件名未取得）' }}</h3>
@@ -124,7 +147,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); 
         </div>
         <span class="ur-arrow" aria-hidden="true">→</span>
         <div class="ur-stage">
-          <span class="ur-stage-label">② 知识修订</span>
+          <span class="ur-stage-label">② 结果文档的最新修订</span>
           <span :class="['ur-badge', revisions[item.job_id] ? tone(revisions[item.job_id]!.status) : 'is-neutral']">
             {{ revisions[item.job_id] ? knowledgeStatusLabel(revisions[item.job_id]!.status) : '未取得修订状态' }}
           </span>
@@ -134,7 +157,9 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); 
       <p v-if="item.error_code" class="ur-alert" role="alert">处理未完成：{{ item.error_code }}。请保留记录并联系维护者核对。</p>
 
       <div class="ur-actions">
-        <a v-if="item.result_doc_id" class="ur-btn" :href="`#/knowledge/documents/${encodeURIComponent(item.result_doc_id)}`">查看文档 ↗</a>
+        <button v-if="item.error_code || (item.result_doc_id && !revisions[item.job_id])"
+          class="ur-btn" type="button" :disabled="busy" @click="refresh">重读处理状态</button>
+        <a v-if="item.result_doc_id && revisions[item.job_id]" class="ur-btn" :href="`#/knowledge/documents/${encodeURIComponent(item.result_doc_id)}?view=admin`">查看文档 ↗</a>
         <a v-if="jobId && linkedSkuId && ['published', 'deduplicated'].includes(item.status)" class="ur-btn" :href="`#/catalog/sku/${encodeURIComponent(linkedSkuId)}`">查看商品与资料关联</a>
       </div>
 
@@ -148,8 +173,8 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); 
 </template>
 
 <style scoped>
-.ur-root { display: grid; gap: 16px; }
-.ur-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.ur-root { container: receipts / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 16px; }
+.ur-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 12px; }
 .ur-stat-card {
   padding: 14px 16px;
   border: 1px solid var(--color-border);
@@ -157,13 +182,13 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); 
   background: var(--color-surface);
   display: grid;
   gap: 4px;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-card);
 }
-.ur-stat-card span { font-size: 12px; color: var(--color-secondary); }
+.ur-stat-card span { font-size: 13px; color: var(--color-secondary); }
 .ur-stat-card strong { font-size: 22px; color: var(--color-text); }
-.ur-stat-card.is-ok strong { color: #059669; }
+.ur-stat-card.is-ok strong { color: var(--color-success); }
 .ur-stat-card.is-info strong { color: var(--color-link); }
-.ur-stat-card.is-danger strong { color: #dc2626; }
+.ur-stat-card.is-danger strong { color: var(--color-danger); }
 .ur-head {
   display: flex;
   flex-wrap: wrap;
@@ -183,46 +208,54 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(timer); request?.abort(); 
   border-left: 3px solid var(--color-border);
   border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-card);
   display: grid;
   gap: 12px;
 }
-.ur-card.is-ok { border-left-color: #059669; }
+.ur-card.is-ok { border-left-color: var(--color-success); }
 .ur-card.is-info { border-left-color: var(--color-link); }
-.ur-card.is-danger { border-left-color: #dc2626; }
+.ur-card.is-danger { border-left-color: var(--color-danger); }
 .ur-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .ur-card-head h3 { margin: 0; font-size: 15px; color: var(--color-text); }
-.ur-job-id { font-size: 11.5px; color: var(--color-secondary); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 6px; padding: 2px 7px; }
+.ur-job-id { font-size: 13px; color: var(--color-secondary); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: 6px; padding: 2px 7px; }
 .ur-pipeline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
-.ur-stage { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.ur-stage { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .ur-stage-label { color: var(--color-secondary); font-weight: 500; }
 .ur-arrow { color: var(--color-muted); }
-.ur-badge { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
-.ur-badge.is-ok { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+.ur-badge { font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+.ur-badge.is-ok { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
 .ur-badge.is-info { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
-.ur-badge.is-danger { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+.ur-badge.is-danger { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
 .ur-badge.is-neutral { background: var(--color-surface); color: var(--color-secondary); border: 1px solid var(--color-border); }
 .ur-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ur-btn, .ur-btn-primary {
+.ur-btn {
   display: inline-flex;
   align-items: center;
   height: 34px;
   padding: 0 13px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
 }
 .ur-btn { border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); }
 .ur-btn:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-selected); }
-.ur-btn-primary { border: 0; color: #fff; background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%); }
-.ur-alert { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: 13px; }
+.ur-alert { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--color-danger-bg); border: 1px solid var(--color-danger-border); color: var(--color-danger); font-size: 13px; }
 .ur-note { margin: 0; font-size: 13px; color: var(--color-secondary); }
 .ur-empty { display: grid; justify-items: center; gap: 10px; padding: 36px 16px; border: 1px dashed var(--color-border-strong); border-radius: 12px; color: var(--color-secondary); }
 .ur-empty p { margin: 0; }
-.ur-details { border-top: 1px solid var(--color-border); padding-top: 10px; font-size: 12.5px; color: var(--color-secondary); }
+.ur-details { border-top: 1px solid var(--color-border); padding-top: 10px; font-size: 13px; color: var(--color-secondary); }
 .ur-details summary { cursor: pointer; font-weight: 600; }
 .ur-details p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+@container receipts (max-width: 620px) {
+  .ur-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ur-card, .ur-stat-card { padding: 12px; }
+  .ur-pipeline { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .ur-stage { flex-wrap: wrap; gap: 4px; }
+  .ur-arrow { display: none; }
+  .ur-head { flex-wrap: wrap; }
+  .ur-btn, .ur-details summary { min-height: 44px; height: auto; white-space: normal; }
+}
 </style>

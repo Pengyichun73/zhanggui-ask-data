@@ -1,8 +1,8 @@
 import type { Block, Mode, RunStatus, Step } from '../types'
-import { PlatformApi, PlatformApiError, type RunReference, type StreamEvent } from './api'
-import { createEventRun, eventRecord, isSettledRun, reduceRunEvent, reduceRunSnapshot, RunEventError } from './run-events'
+import { PlatformApi, type RunReference, type StreamEvent } from './api'
+import { eventRecord } from './run-events'
 import type { ReferenceOptions } from './session-references'
-import { reconnectDelay } from './reconnect'
+import { observeRun, submitIntent } from './run-recovery'
 
 export interface AnalyticsRunResult {
   decisionSummary?: import('./decision-summary').DecisionSummary
@@ -49,12 +49,12 @@ export class AnalyticsClient {
     signal.throwIfAborted()
     const sessionId = await this.ensureSession(mode)
     signal.throwIfAborted()
-    const reference = await this.api.createRun(sessionId, {
+    const reference = await submitIntent(['run', sessionId, mode, query], key => this.api.createRun(sessionId, {
       query,
       mode,
       artifact_ids: [],
-      idempotency_key: crypto.randomUUID(),
-    })
+      idempotency_key: key,
+    }))
     this.references.onReference?.(sessionId, reference.run_id)
     signal.throwIfAborted()
     return this.follow(reference, onEvent, signal, mode)
@@ -63,7 +63,9 @@ export class AnalyticsClient {
   async resume(interactionId: string, version: number, text: string, onEvent: (event: StreamEvent) => void, signal: AbortSignal, mode: Mode = 'analytics') {
     if (!this.sessionId) throw new Error('当前知识会话尚未建立。')
     signal.throwIfAborted()
-    const reference = await this.api.submitInput(this.sessionId, interactionId, version, text, crypto.randomUUID())
+    const sessionId = this.sessionId
+    const reference = await submitIntent(['input', sessionId, interactionId, version, text],
+      key => this.api.submitInput(sessionId, interactionId, version, text, key))
     this.references.onReference?.(this.sessionId, reference.run_id)
     signal.throwIfAborted()
     return this.follow(reference, onEvent, signal, mode)
@@ -79,38 +81,17 @@ export class AnalyticsClient {
   }
 
   private async follow(reference: RunReference, onEvent: (event: StreamEvent) => void, signal: AbortSignal, mode: Mode): Promise<AnalyticsRunResult> {
-    let current = createEventRun(reference, mode)
-    let interaction: AnalyticsRunResult['interaction']
-    for (let reconnect = 0; reconnect < 3; reconnect++) {
-      if (reconnect) await reconnectDelay(reconnect - 1, signal)
-      let callbackFailed = false
-      let renewable = false
-      try {
-        const stream = await this.api.readEvents(reference.run_id, current.lastEventSequence ?? 0, event => {
-          current = reduceRunEvent(current, event)
-          try { onEvent(event) } catch (error) { callbackFailed = true; throw error }
-        }, signal)
-        renewable = stream.renewable
-      } catch (error) {
-        if (callbackFailed || signal.aborted || (error instanceof PlatformApiError && error.status < 500)) throw error
-      }
-      const snapshot = await this.api.getRun(reference.run_id, signal)
-      current = reduceRunSnapshot(current, snapshot)
-      const result = eventRecord(snapshot.result)
-      const value = eventRecord(result?.interaction)
-      interaction = value && typeof value.interaction_id === 'string' && typeof value.interaction_version === 'number'
-        && typeof value.question === 'string' ? value as AnalyticsRunResult['interaction'] : undefined
-      if (isSettledRun(current.status)) {
-        return { runId: reference.run_id, status: current.status, blocks: current.blocks,
-          decisionSummary: current.decisionSummary,
-          evidenceAssessment: current.evidenceAssessment,
-          evidenceAssessments: current.evidenceAssessments,
-          schemaVersion: typeof result?.schema_version === 'string' ? result.schema_version : undefined,
-          steps: current.steps, error: current.error, interaction: current.status === 'waiting_input' ? interaction : undefined }
-      }
-      if (renewable) reconnect = -1
-    }
-    throw new RunEventError(`任务 ${reference.run_id} 仍在执行，未重复提交，请读取任务快照核对。`, 'RUN_STILL_ACTIVE')
+    const { run: current, snapshot } = await observeRun(this.api, reference, mode,
+      { signal, onEvent, parent: this.sessionId ?? undefined })
+    const result = eventRecord(snapshot.result)
+    const value = eventRecord(result?.interaction)
+    const interaction = value && typeof value.interaction_id === 'string' && typeof value.interaction_version === 'number'
+      && typeof value.question === 'string' ? value as AnalyticsRunResult['interaction'] : undefined
+    return { runId: reference.run_id, status: current.status, blocks: current.blocks,
+      decisionSummary: current.decisionSummary, evidenceAssessment: current.evidenceAssessment,
+      evidenceAssessments: current.evidenceAssessments,
+      schemaVersion: typeof result?.schema_version === 'string' ? result.schema_version : undefined,
+      steps: current.steps, error: current.error, interaction: current.status === 'waiting_input' ? interaction : undefined }
   }
 
   async cancel(runId: string): Promise<void> {

@@ -1,16 +1,30 @@
+import { nextTick } from 'vue'
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 export type ViewTransitionKind = 'nav-forward' | 'nav-back' | 'nav-lateral'
 
 type DocumentWithViewTransition = Document & {
   startViewTransition?: (callback: () => void | Promise<void>) => {
     ready?: Promise<void>
     finished: Promise<void>
+    skipTransition?: () => void
   }
 }
 
 let transitionSequence = 0
+let activeTransition: ReturnType<NonNullable<DocumentWithViewTransition['startViewTransition']>> | undefined
 
 function routeDepth(hashRoute: string): number {
-  const path = hashRoute.split('?')[0] ?? '/'
+  const [path = '/', search] = hashRoute.split('?')
+  const params = new URLSearchParams(search)
+  if ((path === '/catalog/selection' && params.has('plan'))
+    || (path === '/admin/knowledge/uploads' && params.get('new') === '1')) return 3
+  if (path === '/orders' && params.has('order')) return 2
   if (path.startsWith('/catalog/sku/') || path.startsWith('/knowledge/documents/') || path.startsWith('/tasks/') || path.startsWith('/sessions/')) {
     return 2
   }
@@ -28,35 +42,68 @@ export function classifyRouteTransition(previousRoute: string, nextRoute: string
   return 'nav-lateral'
 }
 
-export function runViewTransition(previousRoute: string, nextRoute: string, update: () => void): void {
-  if (previousRoute === nextRoute) {
-    update()
-    return
-  }
-  const doc = document as DocumentWithViewTransition
-  const reducedMotion = typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const privatePaths = new Set(['/mcp', '/account', '/admin/accounts', '/login'])
 
-  if (reducedMotion || typeof doc.startViewTransition !== 'function') {
-    update()
-    return
-  }
+function privateView(route: string) {
+  return privatePaths.has(route.split('?')[0] ?? '')
+}
 
-  const kind = classifyRouteTransition(previousRoute, nextRoute)
-  const root = document.documentElement
+export function skipActiveTransition() {
+  activeTransition?.skipTransition?.()
+}
+
+function snapshotBlocked() {
+  return privateView(window.location.hash.slice(1)) || !!document.querySelector('[data-private-view]')
+}
+
+// 路由和商品共享图共用一个快照入口。跳过动画也要使旧回调失效。
+function runSnapshot(update: () => void, skip: boolean, kind?: ViewTransitionKind): Promise<void> {
   const sequence = ++transitionSequence
-  const cleanup = () => {
-    if (sequence === transitionSequence) delete root.dataset.vt
+  skipActiveTransition()
+  activeTransition = undefined
+  const root = document.documentElement
+  delete root.dataset.vt
+  const doc = document as DocumentWithViewTransition
+  if (skip || snapshotBlocked() || prefersReducedMotion() || typeof doc.startViewTransition !== 'function') {
+    update()
+    return nextTick()
   }
-  root.dataset.vt = kind
+
+  const cleanup = () => {
+    if (sequence !== transitionSequence) return
+    delete root.dataset.vt
+    activeTransition = undefined
+  }
+  if (kind) root.dataset.vt = kind
   try {
-    const transition = doc.startViewTransition(() => {
+    const transition = doc.startViewTransition(async () => {
+      if (sequence !== transitionSequence) return
       update()
+      await nextTick()
+      if (sequence === transitionSequence && snapshotBlocked()) skipActiveTransition()
     })
+    activeTransition = transition
     void transition.ready?.catch(() => {})
-    void transition.finished.then(cleanup, cleanup)
+    return transition.finished.then(cleanup, cleanup)
   } catch {
     cleanup()
     update()
+    return nextTick()
   }
+}
+
+export function runSharedElementTransition(update: () => void): Promise<void> {
+  // 不让即将离开的商品页打断尚未落地的路由。
+  if (document.documentElement.dataset.vt) {
+    update()
+    return nextTick()
+  }
+  return runSnapshot(update, false)
+}
+
+export function runViewTransition(previousRoute: string, nextRoute: string, update: () => void): void {
+  const samePage = previousRoute.split('?')[0] === nextRoute.split('?')[0]
+    && routeDepth(previousRoute) === routeDepth(nextRoute)
+  void runSnapshot(update, samePage || privateView(previousRoute) || privateView(nextRoute),
+    classifyRouteTransition(previousRoute, nextRoute))
 }

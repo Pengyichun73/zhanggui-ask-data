@@ -11,6 +11,7 @@ import {
   type TooltipComponentOption,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { compareMagnitude, magnitude } from './analytics-order'
 import { prefersReducedMotion } from './motion'
 import type { AnalyticsDataset, Block } from '../types'
 
@@ -32,19 +33,6 @@ interface ChartView {
   select: (index: number) => void
 }
 
-function magnitude(raw: string) {
-  const [coefficient, exponent] = raw.replace(/^-/, '').split(/[eE]/)
-  const [whole, fraction = ''] = coefficient!.split('.')
-  const digits = whole! + fraction
-  const significant = digits.replace(/^0+/, '')
-  const sign = significant ? (raw.startsWith('-') ? -1 : 1) : 0
-  return {
-    sign,
-    power: sign ? whole!.length - digits.length + significant.length + Number(exponent ?? 0) : 0,
-    digits: significant.replace(/0+$/, ''),
-  }
-}
-
 export function createChart(element: HTMLElement, dataset: AnalyticsDataset, block: Extract<Block, { type: 'chart' }>, view: ChartView) {
   const series = block.series[0]
   const column = dataset.columns.find(col => col.key === series?.columnKey)
@@ -54,12 +42,11 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
   const horizontal = mode === 'horizontal_bar'
   const style = getComputedStyle(element)
   const color = (name: string) => style.getPropertyValue(name).trim()
-  const primary = color('--color-primary') || '#1c1917'
-  const primaryHover = color('--color-primary-hover') || '#292524'
-  const isDark = document.documentElement.getAttribute('data-theme') === 'dark' || document.documentElement.getAttribute('data-theme') === 'emerald'
-  const palette = isDark
-    ? ['#f5f2ec', '#52b788', '#e07a5f', '#e9c46a', '#7aa2d4', '#a8a29e']
-    : ['#1c1917', '#2d6a4f', '#b54132', '#a4661b', '#2a5c8f', '#78716c']
+  const primary = color('--color-primary')
+  const primaryHover = color('--color-primary-hover')
+  const palette = ['primary', 'info', 'warning', 'success', 'danger', 'secondary']
+    .map(name => color(`--color-${name}`))
+  const animate = !prefersReducedMotion()
 
   const rows = dataset.rows.map((row, index) => {
     const raw = row[series.columnKey]
@@ -70,8 +57,7 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
       const first = left.value
       const second = right.value
       if (!first || !second) return Number(!first) - Number(!second)
-      const digits = first.digits === second.digits ? 0 : first.digits < second.digits ? -1 : 1
-      const difference = first.sign - second.sign || first.sign * (first.power - second.power || digits)
+      const difference = compareMagnitude(first, second)
       return view.order === 'asc' ? difference : -difference
     })
   }
@@ -88,8 +74,8 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
       .map(item => ({ name: plain(item.row[block.xKey] ?? '未命名'), value: item.raw == null ? NaN : Number(item.raw), raw: item.raw, rowIndex: item.index }))
       .filter(item => Number.isFinite(item.value) && item.value > 0)
     option = {
-      animation: !prefersReducedMotion(),
-      animationDuration: 420,
+      animation: animate,
+      animationDuration: animate ? 320 : 0,
       color: palette,
       textStyle: { fontFamily: color('--font-sans'), color: color('--color-secondary') },
       aria: { enabled: true, label: { description: `${column.label}，环形占比图；精确原值请切换明细表读取。` } },
@@ -114,7 +100,7 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
         type: 'pie',
         radius: ['42%', '70%'],
         center: ['50%', '44%'],
-        itemStyle: { borderColor: color('--color-surface') || '#ffffff', borderWidth: 2, borderRadius: 4 },
+        itemStyle: { borderColor: color('--color-surface'), borderWidth: 2, borderRadius: 4 },
         label: { show: view.labels, formatter: '{b}: {d}%', color: color('--color-text'), fontSize: 11 },
         data: pieData,
       }],
@@ -134,10 +120,10 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
       splitLine: { lineStyle: { type: 'dashed' as const, width: 1, color: color('--color-border-strong') } },
     }
     option = {
-      animation: !prefersReducedMotion(),
-      animationDuration: 480,
+      animation: animate,
+      animationDuration: animate ? 320 : 0,
       animationEasing: 'cubicOut',
-      animationDelay: (idx: number) => Math.min(idx * 40, 360),
+      animationDelay: animate ? (idx: number) => Math.min(idx * 30, 150) : 0,
       textStyle: { fontFamily: color('--font-sans'), color: color('--color-secondary') },
       aria: { enabled: true, label: { description: `${column.label}，${mode === 'line' ? '趋势折线图' : '柱状图'}；精确原值与缺失值请切换明细表读取。` } },
       grid: { left: 20, right: 20, top: 32, bottom: 24, containLabel: true },
@@ -166,7 +152,7 @@ export function createChart(element: HTMLElement, dataset: AnalyticsDataset, blo
               name: column.label,
               type: 'line',
               data: values,
-              smooth: true,
+              smooth: false,
               connectNulls: false,
               symbolSize: 7,
               lineStyle: { color: primary, width: 2.5 },

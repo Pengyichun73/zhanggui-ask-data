@@ -49,13 +49,17 @@ def apply_delivery(result: dict[str, Any] | None, events: list[tuple[str, dict[s
         prior = {}
     versions = dict(prior.get("versions") or {})
     blocks = {block["id"]: dict(block) for block in value.get("blocks", []) if isinstance(block, dict) and isinstance(block.get("id"), str)}
+    evidence = prior.get("_evidence", [])
     for event_type, payload in events:
         if event_type == "blocks.reset":
+            evidence = []
             blocks.clear()
             versions.clear()
             continue
         if event_type == "progress":
             continue
+        if payload.get("_evidence"):
+            evidence = payload["_evidence"]
         identifier, version = payload.get("block_id"), payload.get("version")
         if not isinstance(identifier, str) or not isinstance(version, int) or version <= versions.get(identifier, 0):
             continue
@@ -76,6 +80,8 @@ def apply_delivery(result: dict[str, Any] | None, events: list[tuple[str, dict[s
         versions[identifier] = version
     value["blocks"] = sorted(blocks.values(), key=lambda block: (block.get("order", 0), block["id"]))
     value["delivery"] = {"protocol": "run-content.v1", "attempt": attempt, "versions": versions}
+    if evidence:
+        value["delivery"]["_evidence"] = evidence
     return value
 
 
@@ -177,7 +183,8 @@ class EventBuffer:
 
 
 class TextDelivery:
-    def __init__(self, identifier: str, guard: Guard, enabled: bool, order: int = 0) -> None:
+    def __init__(self, identifier: str, guard: Guard, enabled: bool, order: int = 0, *, evidence=None) -> None:
+        self.evidence = evidence
         self.identifier, self.guard, self.enabled, self.order = identifier, guard, enabled, order
         self.text = ""
         self.offset = self.version = 0
@@ -206,7 +213,8 @@ class TextDelivery:
             if self.enabled and self.offset < len(self.text):
                 end = min(len(self.text), self.offset + 4096)
                 self.version += 1
-                await publish("content.delta", {"block_id": self.identifier, "version": self.version, "order": self.order,
+                await publish("content.delta", {**({"_evidence": self.evidence} if self.evidence else {}),
+                                               "block_id": self.identifier, "version": self.version, "order": self.order,
                                                "offset": self.offset, "offset_unit": "codepoint", "text": self.text[self.offset:end]}, self.guard)
                 self.offset = end
                 self.last_flush = time.monotonic()

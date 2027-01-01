@@ -1,66 +1,45 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { cancelRun, cancelLabel, modeLabels, navigate, selectSession, sessionPath, runStatusClass, runStatusLabel, send, state } from '../platform'
-import { copilot, restoreCatalogThread, stopCatalogObservation } from '../features/catalog/copilot-store'
+import { computed, ref, watch } from 'vue'
+import { cancelRun, cancelLabel, modeLabels, navigate, selectSession, sessionPath, runStatusClass, runStatusLabel, state } from '../platform'
+import { useRunHistory } from '../composables/useRunHistory'
 import type { Citation, Run } from '../types'
 import Icon from '../components/Icon.vue'
 import ResultBlocks from '../components/ResultBlocks.vue'
 import RunSteps from '../components/RunSteps.vue'
 import WorkbenchEmptyState from '../components/workspace/WorkbenchEmptyState.vue'
-import MetricRibbon from '../components/ui/MetricRibbon.vue'
 import RunDecisionSummary from '../components/RunDecisionSummary.vue'
-import { PAGE_SIZE } from '../services/pagination'
 
 const props = defineProps<{ runId?: string; selectedCitationId?: string; selectedCitationKey?: string }>()
-defineEmits<{ citation: [citation: Citation, run?: import('../types').Run] }>()
+defineEmits<{ citation: [citation: Citation, run?: Run]; preview: [citation: Citation] }>()
 
-const category = ref('all')
-const statusTab = ref<'all' | 'active' | 'completed' | 'attention'>('all')
-const keyword = ref('')
-const offset = ref(0)
-
-const catalogRuns = computed(() => Object.values(copilot.runs))
-const allRuns = computed(() => {
-  const known = new Set(state.runs.map(item => item.id))
-  return [...state.runs, ...catalogRuns.value.filter(item => !known.has(item.id))]
-})
-
-const volumeStats = computed(() => ({
-  total: allRuns.value.length,
-  active: allRuns.value.filter(r => ['queued', 'running', 'waiting_input', 'cancelling'].includes(r.status)).length,
-  completed: allRuns.value.filter(r => r.status === 'completed').length,
-  attention: allRuns.value.filter(r => ['failed', 'interrupted', 'cancelled'].includes(r.status)).length,
-}))
-
-const categoryCounts = computed(() => ({
-  all: allRuns.value.length,
-  conversations: allRuns.value.filter(r => r.mode !== 'document').length,
-  documents: allRuns.value.filter(r => r.mode === 'document').length,
-}))
-
-const hasActiveFilter = computed(() => category.value !== 'all' || statusTab.value !== 'all' || Boolean(keyword.value.trim()))
-
-const runs = computed(() => allRuns.value.filter(run => {
-  const catOk = category.value === 'all' || (category.value === 'documents' ? run.mode === 'document' : run.mode !== 'document')
-  const stOk = statusTab.value === 'all'
-    || (statusTab.value === 'active' && ['queued', 'running', 'waiting_input', 'cancelling'].includes(run.status))
-    || (statusTab.value === 'completed' && run.status === 'completed')
-    || (statusTab.value === 'attention' && ['failed', 'interrupted', 'cancelled'].includes(run.status))
-  const kwOk = !keyword.value.trim() || run.title.toLowerCase().includes(keyword.value.trim().toLowerCase())
-  return catOk && stOk && kwOk
-}))
-
-const run = computed(() => allRuns.value.find(item => item.id === props.runId))
-const pagedRuns = computed(() => runs.value.slice(offset.value, offset.value + PAGE_SIZE))
-watch([category, statusTab, keyword], () => { offset.value = 0 })
-watch(() => runs.value.length, length => { if (offset.value >= length) offset.value = Math.max(0, Math.ceil(length / PAGE_SIZE) - 1) * PAGE_SIZE })
-
-function resetFilters() {
-  category.value = 'all'
-  statusTab.value = 'all'
-  keyword.value = ''
+const demo = ref(false)
+const { filters, page, detail, origin, loading, error, refresh, number, previous, next, cancel, cancelling } = useRunHistory(() => props.runId)
+const demos = computed(() => state.runs.filter(item => item.source === 'demo'))
+const runs = computed<Run[]>(() => demo.value ? demos.value : (page.value?.items ?? []).map(row => ({
+  id: row.run_id, backendRunId: row.run_id, sessionId: row.session_id, title: row.title, source: 'backend' as const,
+  createdAt: row.created_at, mode: row.mode, status: row.status, blocks: [], steps: [],
+})))
+watch(() => props.runId, id => { if (id) demo.value = id.startsWith('local/') }, { immediate: true })
+const run = computed(() => props.runId?.startsWith('local/')
+  ? demos.value.find(item => 'local/' + item.id === props.runId) : detail.value)
+function path(item: Run) { return '/tasks/' + (item.source === 'demo' ? 'local/' : '') + item.id }
+function related(item: Run) {
+  if (!item.sessionId) return
+  if (item.source === 'demo') return selectSession(item.sessionId)
+  navigate(sessionPath(item.sessionId) + (origin.value === 'catalog' ? '&run_id=' + encodeURIComponent(item.id) : ''))
 }
+const statuses = { queued: '排队中', running: '执行中', waiting_input: '待补充', cancelling: '取消中',
+  completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
 
+const hasFilters = computed(() => !!(filters.q || filters.status || filters.mode || filters.origin))
+function resultLabel(item: Run) {
+  if (item.readDenied) return '不可读取'
+  if (item.displayFrozen) return '显示已暂停'
+  if (item.blocks.length) return `${item.blocks.length} 块`
+  if (item.status === 'queued' || item.status === 'running') return '尚未返回'
+  if (item.status === 'cancelling') return '等待确认'
+  return '无可展示结果'
+}
 function sourceLabel(source: string | undefined, detail = false): string {
   if (source === 'demo') return detail ? '演示内容' : '演示记录'
   if (source === 'backend') return detail ? '后端执行' : '后端任务'
@@ -76,90 +55,46 @@ function statusBadgeTone(item: Run): string {
   return 'neutral'
 }
 
-onMounted(() => { void restoreCatalogThread() })
-onBeforeUnmount(stopCatalogObservation)
+
 </script>
 
 <template>
   <section class="page-view tasks-shell" data-no-tap-feedback>
     <div v-if="!runId" class="list-stack">
-      <header class="page-heading">
-        <div>
-          <h1>任务记录</h1>
-          <p>查看当前浏览器已记录的任务与结果，来源以各条记录标识为准。</p>
-        </div>
-        <span class="task-badge neutral">本地会话记录</span>
-      </header>
-
-      <MetricRibbon
-        aria-label="任务总量概览"
-        :items="[
-          { id: 'all', label: '全部任务', value: volumeStats.total, sub: '当前浏览器已留存', active: statusTab === 'all', clickable: true },
-          { id: 'active', label: '处理中 / 待补充', value: volumeStats.active, sub: '排队、运行或等待输入', tone: 'info', active: statusTab === 'active', clickable: true },
-          { id: 'completed', label: '已完成', value: volumeStats.completed, sub: '可查看完整结果与依据', tone: 'success', active: statusTab === 'completed', clickable: true },
-          { id: 'attention', label: '异常 / 已取消', value: volumeStats.attention, sub: '失败、中断或人工取消', tone: volumeStats.attention > 0 ? 'warning' : 'default', active: statusTab === 'attention', clickable: true },
-        ]"
-        @select="id => statusTab = id as 'all' | 'active' | 'completed' | 'attention'"
-      />
-
-      <div class="v2-filter-bar">
-        <div class="tabs" role="tablist" aria-label="任务类型筛选">
-          <button
-            v-for="item in [
-              { id: 'all', label: '全部类型', count: categoryCounts.all },
-              { id: 'conversations', label: '对话任务', count: categoryCounts.conversations },
-              { id: 'documents', label: '文档处理', count: categoryCounts.documents },
-            ]"
-            :key="item.id"
-            type="button"
-            role="tab"
-            :aria-selected="category === item.id"
-            :class="{ selected: category === item.id }"
-            @click="category = item.id"
-          >
-            <span>{{ item.label }}</span>
-            <span class="tab-count">{{ item.count }}</span>
-          </button>
-        </div>
-        <div class="filter-right">
-          <div class="input-box">
-            <Icon name="search" :size="15" class="search-icon" />
-            <input v-model="keyword" type="search" placeholder="按任务标题筛选…" aria-label="按任务标题筛选" />
-            <button
-              v-if="keyword"
-              type="button"
-              class="input-clear"
-              aria-label="清空标题筛选"
-              @click="keyword = ''"
-            >
-              <Icon name="x" :size="12" />
-            </button>
-          </div>
-          <button v-if="hasActiveFilter" type="button" class="task-btn task-btn-sm" @click="resetFilters">重置筛选</button>
-        </div>
+      <header class="page-heading"><h1>任务记录</h1></header>
+      <div class="inline-actions">
+        <button class="task-btn" :aria-pressed="!demo" @click="demo = false">我的任务{{ page ? ' · ' + page.total : '' }}</button>
+        <button class="task-btn" :aria-pressed="demo" @click="demo = true">本机演示 · {{ demos.length }}</button>
       </div>
-
-      <div v-if="runs.length" class="task-panel table-card">
-        <div class="table-scroll" tabindex="0" role="region" aria-label="本地任务记录表格，可横向滚动">
+      <div v-if="!demo" class="history-filters task-panel">
+        <input v-model="filters.q" type="search" aria-label="搜索任务" placeholder="搜索提问或任务 ID" />
+        <select v-model="filters.mode" aria-label="任务模式"><option value="">全部模式</option><option v-for="(label, key) in modeLabels" :key="key" :value="key">{{ label }}</option></select>
+        <select v-model="filters.status" aria-label="任务状态"><option value="">全部状态</option><option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option></select>
+        <select v-model="filters.origin" aria-label="任务来源"><option value="">全部来源</option><option value="workspace">工作台</option><option value="catalog">商品咨询</option></select>
+        <button class="task-btn" :disabled="loading" @click="refresh">刷新</button>
+      </div>
+      <p v-if="!demo && (loading || error)" role="status">{{ error || '正在读取任务…' }}</p>
+      <div v-if="runs.length" class="task-panel table-card" :aria-busy="!demo && loading">
+        <div class="table-scroll" tabindex="0" role="region" aria-label="任务记录">
           <table class="task-table">
             <thead>
               <tr>
-                <th>任务名称</th>
-                <th>类型</th>
-                <th>状态</th>
-                <th>创建时间</th>
-                <th>操作</th>
+                <th scope="col">任务名称</th>
+                <th scope="col">类型</th>
+                <th scope="col">状态</th>
+                <th scope="col">创建时间</th>
+                <th scope="col">操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in pagedRuns" :key="item.id">
+              <tr v-for="item in runs" :key="item.id">
                 <td>
-                  <button type="button" class="task-title-btn" @click="navigate(`/tasks/${item.id}`)">
+                  <button type="button" class="task-title-btn" @click="navigate(path(item))">
                     {{ item.title }}
                   </button>
                   <div class="stage-meta">
                     <span :class="['source-chip', item.source === 'backend' ? 'is-backend' : '']">
-                      {{ sourceLabel(item.source) }}
+                      {{ demo ? '本机演示' : page?.items.find(row => row.run_id === item.id)?.origin === 'catalog' ? '商品咨询' : '工作台' }}
                     </span>
                     <span v-if="!item.sessionId && item.source === 'demo'" class="stage-label">
                       {{ item.mode === 'document' ? '独立文档任务' : '状态展示示例' }}
@@ -175,9 +110,9 @@ onBeforeUnmount(stopCatalogObservation)
                     <span>{{ runStatusLabel(item) }}</span>
                   </span>
                 </td>
-                <td class="mono muted-cell">{{ item.createdAt }}</td>
+                <td class="mono muted-cell"><time>{{ item.createdAt }}</time></td>
                 <td>
-                  <button type="button" class="action-pill" @click="navigate(`/tasks/${item.id}`)">
+                  <button type="button" class="action-pill" @click="navigate(path(item))">
                     {{ item.status === 'interrupted' ? '核对指引 →' : '查看详情 →' }}
                   </button>
                 </td>
@@ -187,19 +122,15 @@ onBeforeUnmount(stopCatalogObservation)
         </div>
       </div>
 
-      <div v-else class="task-panel empty-panel">
-        <WorkbenchEmptyState
-          icon="list-checks"
-          :title="hasActiveFilter ? '当前筛选条件下没有匹配的任务' : '当前分类还没有任务记录'"
-          description="任务记录来自当前浏览器会话。完成一次知识问答、智能问数或客服只读查询后，结果会出现在这里。"
-          action-label="回到工作台"
-          action-href="#/workspace"
-        />
-        <button v-if="hasActiveFilter" type="button" class="task-btn task-btn-sm" @click="resetFilters">清空筛选条件</button>
+      <div v-else-if="demo || (!loading && !error)" class="task-panel empty-panel">
+        <WorkbenchEmptyState icon="list-checks" :title="demo ? '本机暂无演示记录' : hasFilters ? '没有匹配的任务' : '暂无任务记录'"
+          :description="!demo && hasFilters ? '试试更换关键词或放宽筛选条件。' : '可以回到工作台发起查询。'" action-label="回到工作台" action-href="#/workspace" />
       </div>
-
-      <nav v-if="runs.length" class="inline-actions" aria-label="任务记录分页"><button class="button secondary" :disabled="offset === 0" @click="offset = Math.max(0, offset - PAGE_SIZE)">上一页</button><span>第 {{ Math.floor(offset / PAGE_SIZE) + 1 }} 页 · 每页 {{ PAGE_SIZE }} 条已加载记录</span><button class="button secondary" :disabled="offset + PAGE_SIZE >= runs.length" @click="offset += PAGE_SIZE">下一页</button></nav>
-      <p class="muted-small">本页不是全量服务端审计记录。业务结果不确定时先核对，不提供通用重跑；演示记录不代表真实业务执行。</p>
+      <nav v-if="!demo && page" class="inline-actions" aria-label="任务记录分页">
+        <button class="task-btn" :disabled="loading || number === 1" @click="previous">上一页</button>
+        <span>第 {{ number }} 页 · 共 {{ page.total }} 条</span>
+        <button class="task-btn" :disabled="loading || !page.next_cursor" @click="next">下一页</button>
+      </nav>
     </div>
 
     <div v-else-if="run" class="detail-stack">
@@ -228,7 +159,7 @@ onBeforeUnmount(stopCatalogObservation)
         <div class="detail-meta-strip">
           <div class="meta-cell">
             <span>执行来源</span>
-            <strong>{{ sourceLabel(run.source, true) }}</strong>
+            <strong>{{ demo ? '本机演示' : origin === 'catalog' ? '商品咨询' : origin === 'workspace' ? '工作台' : sourceLabel(run.source, true) }}</strong>
           </div>
           <div class="meta-cell">
             <span>执行模式</span>
@@ -236,40 +167,23 @@ onBeforeUnmount(stopCatalogObservation)
           </div>
           <div class="meta-cell">
             <span>执行步骤</span>
-            <strong>{{ run.steps.length }} 步</strong>
+            <strong>{{ run.steps.length ? run.steps.length + ' 步' : '进度未知' }}</strong>
           </div>
           <div class="meta-cell">
             <span>输出结果块</span>
-            <strong>{{ run.blocks.length }} 块</strong>
+            <strong>{{ resultLabel(run) }}</strong>
           </div>
         </div>
 
-        <div
-          v-if="run.sessionId || ['queued', 'running', 'cancelling'].includes(run.status) || (run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode))"
-          class="inline-actions"
-        >
-          <button v-if="run.sessionId" type="button" class="task-btn" @click="copilot.runs[run.id] ? navigate(sessionPath(run.sessionId)) : selectSession(run.sessionId)">
-            <span>查看关联会话</span>
-            <Icon name="chevron-right" :size="14" />
+        <div class="inline-actions">
+          <button v-if="run.sessionId" type="button" class="task-btn" @click="related(run)">
+            {{ run.status === 'waiting_input' ? '前往补充' : '查看关联会话' }}
           </button>
-          <button
-            v-if="['queued', 'running', 'cancelling'].includes(run.status)"
-            type="button"
-            class="task-btn task-btn-danger"
-            :disabled="['requesting', 'accepted'].includes(run.cancelControl ?? '')"
-            @click="cancelRun(run)"
-          >
-            {{ cancelLabel(run) }}
-          </button>
-          <button
-            v-if="run.status === 'failed' && ['analytics', 'knowledge', 'auto'].includes(run.mode)"
-            type="button"
-            class="task-btn task-btn-primary"
-            @click="send(run.title, run.mode === 'document' ? 'auto' : run.mode)"
-          >
-            重新提交只读查询
-          </button>
+          <button v-if="['queued', 'running'].includes(run.status)" type="button" class="task-btn task-btn-danger"
+            :disabled="cancelling || run.displayFrozen" @click="demo ? cancelRun(run) : cancel()">{{ cancelLabel(run) }}</button>
+          <button v-if="!demo" type="button" class="task-btn" @click="refresh">重新读取</button>
         </div>
+        <p v-if="error" role="alert">{{ error }}</p>
       </section>
 
       <div v-if="run.note && run.status !== 'interrupted'" class="note-banner" role="status">
@@ -286,7 +200,7 @@ onBeforeUnmount(stopCatalogObservation)
       </p>
 
       <div v-if="run.error" class="alert-panel danger" role="alert">
-        <h2>未取得结果</h2>
+        <h2>{{ run.blocks.length ? '任务返回错误' : '未取得结果' }}</h2>
         <p>{{ run.error }}</p>
       </div>
 
@@ -301,6 +215,10 @@ onBeforeUnmount(stopCatalogObservation)
         <p>{{ run.source === 'demo' ? '取消发生在模拟步骤边界；没有真实外部操作被执行或回滚。' : '取消的是平台任务，不代表业务操作已撤销或回滚；业务结果以实际返回为准。' }}</p>
       </div>
 
+      <section v-if="run.steps.length || run.source === 'backend'" class="steps-wrap">
+        <RunSteps :run="run" :expanded="run.status === 'failed' || run.status === 'interrupted'" />
+      </section>
+
       <section v-if="run.blocks.length" class="task-panel result-panel">
         <div class="section-head">
           <h2>执行结果与依据</h2>
@@ -313,56 +231,32 @@ onBeforeUnmount(stopCatalogObservation)
           :selected-citation-key="selectedCitationKey"
           :streaming="run.status === 'running'"
           :display-frozen="!!run.displayFrozen || !!run.readDenied || run.status === 'cancelling'"
+          @preview="!run.displayFrozen && !run.readDenied && run.status !== 'cancelling' && $emit('preview', $event)"
           @citation="$emit('citation', $event, run)"
         />
       </section>
 
-      <section v-if="run.steps.length || run.source === 'backend'" class="steps-wrap">
-        <RunSteps :run="run" :expanded="run.status === 'failed' || run.status === 'interrupted'" />
-      </section>
     </div>
 
     <div v-else class="task-panel empty-panel">
       <div class="empty-icon" aria-hidden="true"><Icon name="list-checks" :size="20" /></div>
-      <h2>没有找到这个任务</h2>
-      <p>请从任务记录重新选择。</p>
+      <h2 role="status">{{ loading ? '正在读取任务…' : error || '任务不可访问' }}</h2>
+      <button v-if="error" class="task-btn" @click="refresh">重新读取</button>
       <button type="button" class="task-btn" @click="navigate('/tasks')">返回任务记录</button>
     </div>
   </section>
 </template>
 
 <style scoped>
-/* Localized tactile feedback without global wave ripple */
-.v2-volume-card {
-  position: relative;
-  overflow: hidden;
-  transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
-}
-.v2-volume-card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 3px;
-  background: var(--color-primary);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 180ms ease;
-}
-.v2-volume-card.active::before {
-  transform: scaleX(1);
-}
-.v2-volume-card:active {
-  transform: scale(0.99);
-}
-.action-pill {
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
-}
-.action-pill:hover {
-  transform: translateX(2px);
-}
+.history-filters { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px; }
+.history-filters :is(input, select) { min-width: 0; max-width: 100%; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border-strong); border-radius: 8px; padding: 8px; }
+.history-filters input { flex: 1 1 14rem; }
+.task-btn[aria-pressed="true"] { font-weight: 700; box-shadow: inset 0 -2px currentColor; }
+
 .tasks-shell {
+  container: tasks / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   max-width: 1200px;
   width: 100%;
   margin: 0 auto;
@@ -372,6 +266,7 @@ onBeforeUnmount(stopCatalogObservation)
 
 .list-stack,
 .detail-stack {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 16px;
 }
@@ -501,9 +396,8 @@ onBeforeUnmount(stopCatalogObservation)
 }
 .page-heading h1 {
   margin: 4px 0 4px;
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 26px;
+  font-weight: 650;
   color: var(--color-text);
 }
 .page-heading p {
@@ -512,171 +406,10 @@ onBeforeUnmount(stopCatalogObservation)
   color: var(--color-secondary);
 }
 
-/* 4 栏总量卡片 */
-.v2-volume-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.v2-volume-card {
-  text-align: left;
-  padding: 15px 17px;
-  border-radius: var(--radius-panel, 12px);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  display: grid;
-  gap: 4px;
-  cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
-}
-.v2-volume-card:hover {
-  border-color: var(--color-primary-border);
-  box-shadow: var(--shadow-card-hover);
-}
-.v2-volume-card.active {
-  border-color: var(--color-primary);
-  background: var(--color-surface-subtle);
-}
-.vol-label {
-  font-size: 12px;
-  color: var(--color-muted);
-  font-weight: 500;
-}
-.v2-volume-card.active .vol-label {
-  color: var(--color-primary);
-  font-weight: 600;
-}
-.v2-volume-card strong {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-.v2-volume-card strong.is-info { color: var(--color-primary); }
-.v2-volume-card strong.is-success { color: var(--color-success); }
-.v2-volume-card strong.is-warn { color: var(--color-warning); }
-.vol-sub {
-  font-size: 11.5px;
-  color: var(--color-secondary);
-}
-
-/* 筛选条 */
-.v2-filter-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  background: var(--color-surface-subtle);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control, 8px);
-}
-.tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--color-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 5px 12px;
-  border-radius: var(--radius-chip, 6px);
-  cursor: pointer;
-  transition: background-color var(--duration-release) var(--ease-tactile), color var(--duration-release) var(--ease-tactile), transform var(--duration-release) var(--ease-tactile);
-}
-.tabs button:hover {
-  color: var(--color-text);
-}
-.tabs button.selected {
-  background: var(--color-surface);
-  color: var(--color-primary);
-  border-color: var(--color-border);
-  font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-shadow) 5%, transparent);
-}
-.tab-count {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill, 999px);
-  background: color-mix(in srgb, var(--color-shadow) 6%, transparent);
-  color: var(--color-muted);
-}
-.tabs button.selected .tab-count {
-  background: var(--color-selected);
-  color: var(--color-primary);
-}
-
-.filter-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.input-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-control, 8px);
-  padding: 0 10px;
-  min-width: 260px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-.input-box:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
-}
-.search-icon {
-  color: var(--color-secondary);
-  flex-shrink: 0;
-}
-.input-box input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-  font-size: 13px;
-  color: var(--color-text);
-  padding: 7px 0;
-}
-.input-box input:focus,
-.input-box input:focus-visible {
-  border: 0;
-  outline: none;
-  box-shadow: none;
-}
-.input-clear {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-surface-subtle);
-  color: var(--color-muted);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.input-clear:hover {
-  color: var(--color-text);
-}
-
 /* 表格 */
 .table-card {
   overflow: hidden;
-  min-height: 360px;
+  min-width: 0;
 }
 .table-scroll {
   width: 100%;
@@ -688,6 +421,7 @@ onBeforeUnmount(stopCatalogObservation)
   min-width: 700px;
   font-size: 13.5px;
 }
+.table-scroll:focus-visible { outline-offset: -3px; }
 .task-table thead th {
   text-align: left;
   padding: 11px 16px;
@@ -924,6 +658,7 @@ onBeforeUnmount(stopCatalogObservation)
 }
 
 .result-panel {
+  grid-template-columns: minmax(0, 1fr);
   padding: 18px 20px;
   min-width: 0;
   display: grid;
@@ -992,18 +727,49 @@ onBeforeUnmount(stopCatalogObservation)
   margin: 0;
 }
 
-@media (max-width: 900px) {
-  .v2-volume-grid,
-  .detail-meta-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@container tasks (max-width: 900px) {
+  .detail-meta-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 720px) {
-  .input-box {
-    min-width: 100%;
+@container tasks (max-width: 720px) {
+  .page-heading h1 { font-size: 22px; }
+  .detail-heading-copy { flex-basis: 100%; }
+  .history-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    gap: 8px;
   }
-  .filter-right {
-    width: 100%;
+  .history-filters input { grid-column: 1 / -1; font-size: 16px; }
+  .history-filters :is(input, select), .task-btn, .action-pill { min-height: 44px; }
+  .table-scroll .task-table { display: block; min-width: 0; }
+  .task-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
+  .task-table tbody { display: block; }
+  .task-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    height: auto;
+    padding: 14px;
+    border-bottom: 1px solid var(--color-border);
+    align-items: center;
+  }
+  .task-table tbody tr:last-child { border-bottom: 0; }
+  .task-table tbody td { min-width: 0; padding: 0; border: 0; }
+  .task-table td:first-child { grid-column: 1 / -1; }
+  .task-title-btn { font-size: 15px; overflow-wrap: anywhere; }
+  .task-table td:nth-child(3), .task-table td:last-child { justify-self: end; }
+  .task-table .muted-cell { white-space: normal; }
+  .detail-hero, .result-panel, .empty-panel { padding: 14px; }
+}
+@container tasks (max-width: 360px) {
+  .history-filters, .detail-meta-strip { grid-template-columns: minmax(0, 1fr); }
+  .inline-actions { gap: 6px; }
+  .task-btn { white-space: normal; height: auto; padding: 8px; }
 }
 </style>

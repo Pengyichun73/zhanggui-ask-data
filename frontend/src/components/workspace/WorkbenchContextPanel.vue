@@ -1,20 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Citation } from '../../types'
-import { isArchivedDocumentId, knowledgeClient, type IngestedDocument } from '../../services/knowledge'
+import { isArchivedDocumentId, knowledgeClient, type PublishedDocument } from '../../services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from '../../services/citations'
 import { prefersReducedMotion } from '../../services/motion'
 import { formatTokenCount, type SessionTokenBudget } from '../../services/token-budget'
 import { externalMcpApi, useExternalMcp, type ExternalMcpServerItem } from '../../services/external-mcp'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
-import { createSession, currentServiceContext, modeLabels, navigate, prepare, session, state } from '../../platform'
+import { activeRun, caseSessionReadOnly, createSession, currentServiceContext, modeLabels, navigate, pendingInput, prepare, runStatusLabel, runStatusClass, session, state } from '../../platform'
+import { onAccessInvalidated } from '../../services/access-context'
 import { loginCheck } from '../../services/auth'
 import OriginalAccess from '../OriginalAccess.vue'
 import VisualEvidenceViewer from './VisualEvidenceViewer.vue'
 import Icon from '../Icon.vue'
 
 type InspectorTab = 'evidence' | 'docs' | 'mcp' | 'context'
+const tabs = [
+  { key: 'evidence', label: '溯源' },
+  { key: 'docs', label: '资料' },
+  { key: 'mcp', label: 'MCP' },
+  { key: 'context', label: '会话' },
+] as const
 
 const props = defineProps<{
   selectedCitation?: Citation
@@ -27,11 +34,25 @@ const emit = defineEmits<{
   selectCitation: [citation: Citation]
   preview: [citation: Citation]
   openMcpImport: []
+  focusComposer: []
   collapse: []
 }>()
 
 const tab = ref<InspectorTab>(props.sessionCitations.length || props.selectedCitation ? 'evidence' : 'docs')
-const documents = ref<IngestedDocument[]>([])
+function moveTab(event: KeyboardEvent) {
+  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return
+  const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+  const index = controls.indexOf(event.target as HTMLButtonElement)
+  if (index < 0) return
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1
+    : event.key === 'ArrowLeft' ? (index + controls.length - 1) % controls.length
+    : event.key === 'ArrowRight' ? (index + 1) % controls.length : -1
+  if (next < 0) return
+  event.preventDefault()
+  // 方向键仅移动焦点，确认后才读取对应分组。
+  controls[next]?.focus()
+}
+const documents = ref<PublishedDocument[]>([])
 const docSearch = ref('')
 const loadingDocs = ref(true)
 const docsError = ref('')
@@ -39,6 +60,7 @@ const canManageKnowledge = ref(false)
 const evidenceScrollRef = ref<HTMLElement>()
 const focusPulsing = ref(false)
 let focusPulseTimer: number | undefined
+let focusFrame = 0
 const mcp = useExternalMcp()
 const mcpBusyId = ref('')
 const mcpNotice = ref('')
@@ -55,7 +77,9 @@ function handleSelectCitation(item: Citation) {
   })
   focusPulsing.value = false
   window.clearTimeout(focusPulseTimer)
-  requestAnimationFrame(() => {
+  cancelAnimationFrame(focusFrame)
+  if (prefersReducedMotion()) return
+  focusFrame = requestAnimationFrame(() => {
     focusPulsing.value = true
     focusPulseTimer = window.setTimeout(() => { focusPulsing.value = false }, 1250)
   })
@@ -81,12 +105,35 @@ function stepSessionCitation(delta: -1 | 1) {
   const target = props.sessionCitations[(base + delta + total) % total]
   if (target) handleSelectCitation(target)
 }
-const recentRuns = computed(() => state.runs.slice(0, 6))
-
-const filteredDocs = computed(() => {
-  const kw = docSearch.value.trim().toLowerCase()
-  if (!kw) return documents.value
-  return documents.value.filter(doc => doc.title.toLowerCase().includes(kw))
+const recentRuns = computed(() => state.runs.filter(run => run.sessionId === session.value.id
+  && run.source === 'backend' && !!run.backendRunId && !run.readDenied).slice(0, 6))
+const filteredDocs = computed(() => documents.value)
+const docTotal = ref(0)
+const docOffset = ref(0)
+const docLimit = 12
+let debounce: number | undefined
+function clearDocs() {
+  window.clearTimeout(debounce)
+  controller?.abort()
+  requestId++
+  docTotal.value = 0
+  docOffset.value = 0
+  documents.value = []
+  docsError.value = ''
+  canManageKnowledge.value = false
+  loadingDocs.value = false
+}
+const releaseAccess = onAccessInvalidated(clearDocs)
+watch(docSearch, () => {
+  clearDocs()
+  if (tab.value !== 'docs' || loginCheck.refreshing) return
+  loadingDocs.value = true
+  debounce = window.setTimeout(() => void refreshDocs(), 220)
+}, { flush: 'sync' })
+watch(tab, next => {
+  clearDocs()
+  if (next === 'docs') void refreshDocs()
+  if (next === 'mcp' && !mcp.loaded.value) void mcp.refreshAll()
 })
 
 const userTokenPercent = computed(() =>
@@ -102,9 +149,11 @@ const draftTokenPercent = computed(() =>
   ),
 )
 
+const canFillDraft = computed(() => !pendingInput.value && !activeRun.value && !caseSessionReadOnly.value)
 function fillCurrentDraft(question: string) {
+  if (!canFillDraft.value) return
   session.value.draft = session.value.draft ? `${session.value.draft.trim()}\n${question}` : question
-  document.getElementById('task-input')?.focus()
+  emit('focusComposer')
 }
 
 function carryToWorkspace(mode: 'knowledge' | 'service', question: string) {
@@ -113,7 +162,9 @@ function carryToWorkspace(mode: 'knowledge' | 'service', question: string) {
   navigate('/workspace')
 }
 
-async function refreshDocs() {
+async function refreshDocs(offset = 0) {
+  if (tab.value !== 'docs' || loginCheck.refreshing) return
+  window.clearTimeout(debounce)
   controller?.abort()
   documents.value = []
   canManageKnowledge.value = false
@@ -124,16 +175,15 @@ async function refreshDocs() {
   docsError.value = ''
   try {
     const api = new PlatformApi(resolveBaseUrl())
-    const access = await api.knowledgeAccess(signal)
-    if (signal.aborted || currentRequest !== requestId) return
-    if (!access.can_manage) {
-      docsError.value = '个人资料库暂未开放，请从有权访问的会话引用查看资料。'
-      return
-    }
-    const page = await knowledgeClient.listDocuments({ status: 'published', limit: 12, offset: 0 }, signal)
+    const [page, access] = await Promise.all([
+      knowledgeClient.listDocuments({ q: docSearch.value.trim(), status: 'published', limit: docLimit, offset }, signal),
+      api.knowledgeAccess(signal).catch(() => null),
+    ])
     if (signal.aborted || currentRequest !== requestId) return
     documents.value = page.items
-    canManageKnowledge.value = access.can_manage === true
+    docOffset.value = page.offset
+    docTotal.value = page.total
+    canManageKnowledge.value = access?.can_manage === true
   } catch (reason) {
     if (!signal.aborted && currentRequest === requestId) {
       docsError.value = reason instanceof Error ? reason.message : '知识资料暂不可读。'
@@ -185,19 +235,22 @@ function insertToolCall(toolName: string, serverName: string) {
 }
 
 watch(() => loginCheck.refreshing, checking => {
-  if (checking) {
-    controller?.abort()
-    documents.value = []
-    canManageKnowledge.value = false
-  } else void refreshDocs()
+  clearDocs()
+  if (!checking && tab.value === 'docs') void refreshDocs()
 })
+function reloadVisibleDocs() {
+  clearDocs()
+  if (tab.value === 'docs') void refreshDocs()
+}
 onMounted(() => {
-  void refreshDocs()
-  void mcp.refreshAll()
+  window.addEventListener('zhanggui:knowledge-changed', reloadVisibleDocs)
+  if (tab.value === 'docs') void refreshDocs()
 })
 onBeforeUnmount(() => {
-  requestId += 1
-  controller?.abort()
+  cancelAnimationFrame(focusFrame)
+  window.removeEventListener('zhanggui:knowledge-changed', reloadVisibleDocs)
+  releaseAccess()
+  clearDocs()
   window.clearTimeout(focusPulseTimer)
 })
 </script>
@@ -213,6 +266,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="inspector-icon-btn"
+          v-if="tab === 'docs' || tab === 'mcp'"
           aria-label="刷新检查器数据"
           title="刷新"
           :disabled="loadingDocs || mcp.loading.value"
@@ -232,47 +286,22 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="inspector-tabs" role="tablist" aria-label="检查器分组">
+    <div class="inspector-tabs" role="tablist" aria-label="检查器分组" @keydown="moveTab">
       <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'evidence'"
-        :class="['inspector-tab', { 'is-active': tab === 'evidence' }]"
-        @click="tab = 'evidence'"
+        v-for="item in tabs" :id="`inspector-tab-${item.key}`" :key="item.key"
+        type="button" role="tab" aria-controls="inspector-active-panel"
+        :tabindex="tab === item.key ? 0 : -1"
+        :aria-selected="tab === item.key"
+        :class="['inspector-tab', { 'is-active': tab === item.key }]"
+        @click="tab = item.key"
       >
-        <span>溯源</span>
-        <em v-if="sessionCitations.length" class="tab-count mono">{{ sessionCitations.length }}</em>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'docs'"
-        :class="['inspector-tab', { 'is-active': tab === 'docs' }]"
-        @click="tab = 'docs'"
-      >
-        <span>资料</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'mcp'"
-        :class="['inspector-tab', { 'is-active': tab === 'mcp' }]"
-        @click="tab = 'mcp'"
-      >
-        <span>MCP</span>
-        <em v-if="mcp.servers.value.length" class="tab-count mono">{{ mcp.servers.value.length }}</em>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'context'"
-        :class="['inspector-tab', { 'is-active': tab === 'context' }]"
-        @click="tab = 'context'"
-      >
-        <span>会话</span>
+        <span>{{ item.label }}</span>
+        <em v-if="item.key === 'evidence' && sessionCitations.length" class="tab-count mono">{{ sessionCitations.length }}</em>
+        <em v-if="item.key === 'mcp' && mcp.servers.value.length" class="tab-count mono">{{ mcp.servers.value.length }}</em>
       </button>
     </div>
 
+    <div id="inspector-active-panel" role="tabpanel" :aria-labelledby="`inspector-tab-${tab}`" class="inspector-body">
     <!-- Tab 1: Evidence & Reranked Citations -->
     <div v-if="tab === 'evidence'" ref="evidenceScrollRef" class="inspector-scroll">
       <template v-if="activeCitation">
@@ -358,17 +387,25 @@ onBeforeUnmount(() => {
     <div v-else-if="tab === 'docs'" class="inspector-scroll">
       <div class="inspector-search">
         <Icon name="search" :size="13" />
-        <input v-model="docSearch" type="text" placeholder="筛选已发布资料…" autocomplete="off" />
+        <input v-model="docSearch" type="search" aria-label="按标题或编号查找已发布资料" placeholder="查标题或文档编号" autocomplete="off" @keydown.enter="!$event.isComposing && $event.keyCode !== 229 && refreshDocs()" />
       </div>
 
       <p v-if="loadingDocs" class="context-note" role="status">正在读取已发布资料…</p>
       <p v-else-if="docsError" class="context-note is-error" role="status">{{ docsError }}</p>
-      <p v-else-if="!filteredDocs.length" class="context-note">没有匹配的已发布资料。</p>
+      <p v-else-if="!filteredDocs.length" class="context-note" role="status">
+        {{ docOffset ? '本页已无资料。' : docSearch.trim() ? '没有匹配的已发布资料。' : '当前没有可读的已发布资料。' }}
+        <button v-if="docOffset" type="button" class="link-action" @click="refreshDocs()">返回首页</button>
+      </p>
       <template v-else>
+        <nav v-if="docTotal > docLimit" class="sub-list-head" aria-label="工作台资料分页">
+          <button type="button" class="link-action" :disabled="!docOffset" @click="refreshDocs(Math.max(0, docOffset - docLimit))">上一页</button>
+          <span aria-live="polite">{{ docOffset + 1 }}–{{ docOffset + filteredDocs.length }} / {{ docTotal }}</span>
+          <button type="button" class="link-action" :disabled="docOffset + filteredDocs.length >= docTotal" @click="refreshDocs(docOffset + docLimit)">下一页</button>
+        </nav>
         <article v-for="document in filteredDocs" :key="document.id" class="inspector-card">
           <div class="inspector-card-top">
             <a
-              :href="`#/knowledge/documents/${encodeURIComponent(document.id)}`"
+              :href="`#/knowledge/documents/${encodeURIComponent(document.id)}?revision_id=${document.revision_id}`"
               class="doc-link"
             >
               <Icon name="file-text" :size="14" />
@@ -377,10 +414,11 @@ onBeforeUnmount(() => {
             <span class="badge info">已发布</span>
           </div>
           <div class="inspector-card-foot">
-            <span class="mono">{{ document.page_count ? `${document.page_count} 页` : '归档文档' }}</span>
+            <span class="mono">{{ document.page_count ? `${document.page_count} 页` : '页数未提供' }}</span>
             <button
               type="button"
               class="link-action"
+              :disabled="!canFillDraft"
               @click="fillCurrentDraft(`请基于《${document.title}》回答：`)"
             >
               填入提问 →
@@ -388,6 +426,7 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </template>
+      <a href="#/knowledge/library" class="link-action panel-footer-link">查看全部可用资料 →</a>
       <a v-if="canManageKnowledge" class="link-action panel-footer-link" href="#/knowledge/governance">
         打开资料关系与恢复管理 →
       </a>
@@ -411,6 +450,7 @@ onBeforeUnmount(() => {
       <div v-if="mcpNotice" class="context-note is-success" role="status">{{ mcpNotice }}</div>
 
       <p v-if="mcp.loading.value && !mcp.servers.value.length" class="context-note" role="status">正在读取个人 MCP 服务…</p>
+      <p v-else-if="mcp.error.value && !mcp.servers.value.length" class="context-note is-error" role="alert">个人 MCP 服务读取失败，请刷新检查器。</p>
       <div v-else-if="!mcp.servers.value.length" class="inspector-empty">
         <Icon name="layout-dashboard" :size="22" />
         <strong>尚未添加个人 HTTP MCP</strong>
@@ -508,18 +548,14 @@ onBeforeUnmount(() => {
 
       <div class="sub-list-section">
         <div class="sub-list-head">
-          <span>最近后台任务</span>
+          <span>本会话已载入任务</span>
           <a class="link-action" href="#/tasks">全部 →</a>
         </div>
-        <p v-if="!recentRuns.length" class="context-note">暂无后台任务记录。</p>
+        <p v-if="!recentRuns.length" class="context-note">当前会话尚未载入任务。</p>
         <article v-for="run in recentRuns" :key="run.id" class="inspector-card">
           <div class="inspector-card-top">
-            <button type="button" class="run-title-btn" @click="navigate(`/tasks/${run.id}`)">
-              <span>{{ run.title }}</span>
-            </button>
-            <span :class="['badge', run.status === 'completed' ? 'success' : run.status === 'failed' ? 'danger' : 'info']">
-              {{ run.status === 'completed' ? '已完成' : run.status === 'running' ? '执行中' : run.status }}
-            </span>
+            <a class="run-title-btn" :href="'#/tasks/' + encodeURIComponent(run.backendRunId!)">{{ run.title }}</a>
+            <span :class="['badge', runStatusClass(run)]">{{ runStatusLabel(run) }}</span>
           </div>
           <div class="inspector-card-foot">
             <span>{{ run.mode === 'document' ? '文档处理' : modeLabels[run.mode] }}</span>
@@ -527,6 +563,7 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </div>
+    </div>
     </div>
   </aside>
 </template>
@@ -609,6 +646,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .inspector-tab {
+  min-height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -639,7 +677,16 @@ onBeforeUnmount(() => {
   color: var(--color-primary);
 }
 
+.inspector-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
 .inspector-scroll {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -896,6 +943,7 @@ onBeforeUnmount(() => {
   color: var(--color-primary);
 }
 .inspector-card-foot {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1120,4 +1168,9 @@ onBeforeUnmount(() => {
 .link-action:disabled { opacity: 0.45; cursor: not-allowed; }
 .panel-footer-link { margin-top: 2px; padding: 4px 2px; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .inspector-tab, .inspector-btn, .inspector-icon-btn, .step-mini-btn, .inspector-search { min-height: 44px; }
+  .inspector-icon-btn, .step-mini-btn { min-width: 44px; }
+  .inspector-search input { font-size: 16px; }
+}
 </style>

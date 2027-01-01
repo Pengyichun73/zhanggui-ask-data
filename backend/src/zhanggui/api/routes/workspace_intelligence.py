@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, or_, select
+from sqlalchemy import case, delete, func, or_, select
 
 from zhanggui.admin.authorization import request_access
 from zhanggui.api.dependencies import get_owner_id
@@ -282,6 +282,7 @@ _NAVIGATION = (
     ("/catalog/compare", "规格对比", None),
     ("/catalog/selection", "选型清单", None),
     ("/tasks", "任务记录", None),
+    ("/knowledge/library", "可用资料", None),
     ("/mcp", "MCP 接入", None),
     ("/orders", "我的订单", None),
     ("/account", "个人资料", None),
@@ -376,13 +377,25 @@ async def _search_group(request: Request, owner: str, group: str, keyword: str, 
         return [{"session_id": item["session_id"], "title": item["title"], "mode": item["mode"],
                  "subtitle": item["updated_at"]} for item in page["items"]], "ok"
     if group == "products":
+        relevance = case(
+            (func.lower(Sku.id) == keyword.lower(), 0),
+            (func.lower(Sku.model_code) == keyword.lower(), 1),
+            (func.lower(Product.name) == keyword.lower(), 2),
+            (Sku.model_code.istartswith(keyword, autoescape=True), 3),
+            (Product.name.istartswith(keyword, autoescape=True), 4),
+            (func.lower(Product.brand) == keyword.lower(), 5),
+            (Sku.model_code.icontains(keyword, autoescape=True), 6),
+            (Product.name.icontains(keyword, autoescape=True), 7),
+            (Product.brand.icontains(keyword, autoescape=True), 8),
+            else_=9,
+        )
         statement = (
             select(Sku.id, Product.name, Product.brand, Sku.model_code, Category.name.label("category"))
             .join(Product, Product.id == Sku.product_id)
             .join(Category, Category.id == Product.category_id)
-            .where(or_(*(field.icontains(keyword, autoescape=True)
+            .where(or_(func.lower(Sku.id) == keyword.lower(), *(field.icontains(keyword, autoescape=True)
                          for field in (Product.name, Product.brand, Sku.model_code, Product.description))))
-            .order_by(Sku.catalog_version.desc(), Sku.id).limit(limit)
+            .order_by(relevance, Sku.catalog_version.desc(), Sku.id).limit(limit)
         )
         async with _session_factory(request)() as session:
             rows = (await session.execute(statement)).all()
@@ -390,7 +403,14 @@ async def _search_group(request: Request, owner: str, group: str, keyword: str, 
                  "subtitle": f"{row.brand} · {row.model_code} · {row.category}"} for row in rows], "ok"
     if group == "orders":
         return await _search_orders(request, owner, keyword, limit)
-    # C2、C6 分别提供指定任务和发布修订定位的授权读取。
+    if group == "documents":
+        from zhanggui.api.routes.knowledge import documents
+        page = await documents(request, limit=limit, offset=0, status="published", owner_id=owner, q=keyword, view="user")
+        return [{"document_id": item["id"], "revision_id": item["revision_id"],
+                 "title": item["title"], "subtitle": "已发布资料"} for item in page["items"]], "ok"
+    if group == "runs":
+        page = await request.app.state.repository.list_runs(owner, limit, None, q=keyword)
+        return [dict(item, subtitle=item["created_at"]) for item in page["items"]], "ok"
     return [], "unavailable"
 
 

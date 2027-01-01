@@ -7,8 +7,8 @@ from zhanggui.core.errors import PlatformError
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 
 
-async def validate_result(session, snapshot: dict, result: dict) -> None:
-    await validate_snapshot(session, snapshot)
+async def validate_result(session, snapshot: dict, result: dict, *, owner_id: str) -> None:
+    await validate_snapshot(session, snapshot, owner_id=owner_id)
     if result.get("catalog_context") != snapshot["request"] or result.get("catalog_snapshot_fingerprint") != snapshot["fingerprint"]:
         raise PlatformError("CATALOG_RESULT_INVALID", "商品结果与提交时上下文不一致。", 500)
     items = {item["sku_id"]: item for item in snapshot["items"]}
@@ -71,7 +71,7 @@ async def validate_result(session, snapshot: dict, result: dict) -> None:
         raise PlatformError("CATALOG_RESULT_INVALID", "商品事实、引用或界面建议未通过快照复核。", 500) from None
     if citations:
         from zhanggui.knowledge.governance import validate_relations
-        await validate_relations(session, [block['citation'] for block in blocks if block['type'] == 'citation'], lock=True)
+        await validate_relations(session, [block['citation'] for block in blocks if block['type'] == 'citation'], lock=True, owner_id=owner_id)
         rows = (await session.execute(select(KnowledgeDocument.id, KnowledgeRevision.id).join(
             KnowledgeRevision, KnowledgeRevision.id == KnowledgeDocument.published_revision_id,
         ).where(tuple_(KnowledgeDocument.id, KnowledgeRevision.id).in_(sorted(citations)),

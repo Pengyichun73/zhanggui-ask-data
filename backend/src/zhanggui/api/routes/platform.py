@@ -3,6 +3,7 @@ import json
 import time
 import logging
 from collections.abc import AsyncIterator
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
@@ -139,7 +140,7 @@ async def get_session(
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
     value = await _repository(request).get_session_detail(owner_id, session_id)
-    await _hydrate(request, value['messages'])
+    await _hydrate(request, value['messages'], owner_id)
     return value
 
 
@@ -152,13 +153,13 @@ async def list_session_messages(
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
     value = await _repository(request).list_messages(owner_id, session_id, limit, cursor)
-    await _hydrate(request, value['items'])
+    await _hydrate(request, value['items'], owner_id)
     return value
 
 
-async def _hydrate(request, messages):
+async def _hydrate(request, messages, owner_id):
     from zhanggui.knowledge.media_resolver import MediaResolverService
-    await MediaResolverService(request.app.state.session_factory, request.app.state.settings).rehydrate(messages)
+    await MediaResolverService(request.app.state.session_factory, request.app.state.settings).rehydrate(messages, owner_id)
 
 
 async def _hydrate_runs(request, runs, owner_id: str):
@@ -176,7 +177,7 @@ async def _hydrate_runs(request, runs, owner_id: str):
             result['blocks'] = [live_event({'block': block, 'version': block.get('deliveryVersion')}, run['run_id'])['block'] for block in result['blocks']]
         else:
             pairs.append((result, {'blocks': result['blocks'], 'run_id': run['run_id']}))
-    await _hydrate(request, [message for _, message in pairs])
+    await _hydrate(request, [message for _, message in pairs], owner_id)
     for result, message in pairs:
         result['blocks'] = message['blocks']
 
@@ -224,11 +225,14 @@ async def list_runs(
     limit: int = Query(20, ge=1, le=100),
     cursor: str | None = None,
     session_id: str | None = None,
+    q: str | None = None,
+    mode: Literal["auto", "analytics", "service", "knowledge"] | None = None,
+    status: Literal["queued", "running", "cancelling", "completed", "waiting_input", "cancelled", "failed", "interrupted"] | None = None,
+    origin: Literal["workspace", "catalog"] | None = None,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    value = await _repository(request).list_runs(owner_id, limit, cursor, session_id)
-    await _hydrate_runs(request, value['items'], owner_id)
-    return value
+    return await _repository(request).list_runs(owner_id, limit, cursor, session_id,
+                                                q=q, mode=mode, status=status, origin=origin)
 
 
 @router.get("/runs/{run_id}")
@@ -237,7 +241,8 @@ async def get_run(
     request: Request,
     owner_id: str = Depends(get_owner_id),
 ) -> dict[str, object]:
-    value = encode_run(await _repository(request).get_run(owner_id, run_id))
+    run, title, origin = await _repository(request).get_run_detail(owner_id, run_id)
+    value = dict(encode_run(run), title=title, origin=origin)
     await _hydrate_runs(request, [value], owner_id)
     return value
 
@@ -261,20 +266,16 @@ async def stream_run_events(
 ) -> StreamingResponse:
     repository = _repository(request)
     after_sequence = 0
-    if last_event_id:
-        try:
-            after_sequence = int(last_event_id)
-            if after_sequence < 0:
-                raise ValueError
-        except ValueError:
-            raise PlatformError("INVALID_CURSOR", "事件游标格式无效。", 400) from None
+    if last_event_id is not None:
+        if not last_event_id.isascii() or not last_event_id.isdecimal() or len(last_event_id) > 19:
+            raise PlatformError("INVALID_CURSOR", "事件游标格式无效。", 400)
+        after_sequence = int(last_event_id)
     await repository.get_run_and_events(owner_id, run_id, after_sequence)
 
     async def events() -> AsyncIterator[str]:
         nonlocal after_sequence
-        next_auth_check = 0.0
         while not await request.is_disconnected():
-            if request.app.state.settings.app_auth_enabled and time.monotonic() >= next_auth_check:
+            if request.app.state.settings.app_auth_enabled:
                 from zhanggui.auth.middleware import COOKIE
                 from zhanggui.auth.service import AuthService
                 try:
@@ -283,7 +284,6 @@ async def stream_run_events(
                         break
                 except PlatformError:
                     break
-                next_auth_check = time.monotonic() + 1
             try:
                 record, rows = await repository.get_run_and_events(owner_id, run_id, after_sequence)
             except PlatformError as error:
@@ -298,11 +298,11 @@ async def stream_run_events(
                         "sequence": event.sequence,
                         "type": event.event_type,
                         "step_id": event.step_id,
-                        "payload": event.payload_json,
+                        "payload": {k: v for k, v in event.payload_json.items() if k != "_evidence"},
                     }
                     if event.event_type == 'block.upsert':
                         from zhanggui.knowledge.media_resolver import live_event
-                        packet['payload'] = live_event(event.payload_json, run_id)
+                        packet['payload'] = live_event(packet['payload'], run_id)
                     elif event.event_type == 'run.completed':
                         terminal = {'run_id': run_id, 'result': packet['payload'].get('result')}
                         await _hydrate_runs(request, [terminal], owner_id)
@@ -325,7 +325,7 @@ async def stream_run_events(
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "private, no-store", "X-Accel-Buffering": "no"},
     )
 
 

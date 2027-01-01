@@ -38,7 +38,7 @@ async def proxy(request, version, lookup, reader, gate, content_type, cache):
 async def figure(figure_id: str, request: Request, v: str = Query(pattern=r'^[a-f0-9]{8}$'),
                  run_id: str = Query(pattern=r'^[A-Za-z0-9_-]{1,128}$'), owner: str = Depends(get_owner_id)):
     return await proxy(request, v, lambda: allowed_figure(request, owner, run_id, figure_id, live=True), read_asset,
-                       request.app.state.original_gate, None, 'private, no-cache, must-revalidate')
+                       request.app.state.original_gate, None, 'private, no-store')
 
 
 @router.get('/catalog/skus/{sku_id}/cover')

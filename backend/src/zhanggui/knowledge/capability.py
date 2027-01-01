@@ -52,28 +52,44 @@ def _strip_gateway_meta_preamble(text: str) -> str:
 
 
 def _truncate_context(chunks: list[KnowledgeChunk], max_chars: int) -> list[KnowledgeChunk]:
-    """按顺序累加，超预算即停止，保证进入模型的上下文可预期。"""
-    selected: list[KnowledgeChunk] = []
-    used = 0
-    if any(chunk.relation_type for chunk in chunks):
-        reserved = [chunk for chunk in chunks if chunk.relation_type][:2]
-        ordinary = [chunk for chunk in chunks if chunk not in reserved]
-        budget = max_chars // (len(reserved) + int(bool(ordinary)))
-        for chunk in reserved:
-            content = chunk.content[:max(0, budget - 2)]
-            if content:
-                selected.append(replace(chunk, content=content, evidence_excerpt=chunk.evidence_excerpt if chunk.evidence_excerpt in content else ''))
-                used += len(content) + 2
-        chunks = ordinary
-    for chunk in chunks:
-        cost = len(chunk.content) + 2
-        if selected and used + cost > max_chars:
-            if used < max_chars - 2 and all(item.relation_type for item in selected) and not chunk.relation_type:
-                content = chunk.content[:max_chars - used - 2]
-                selected.append(replace(chunk, content=content, evidence_excerpt=chunk.evidence_excerpt if chunk.evidence_excerpt in content else ''))
+    """在正文预算内预留勘误及补充说明，再按检索顺序组装，避免抢占首条。"""
+    if not chunks or max_chars <= 2:
+        return []
+    reserved = [index for index, chunk in enumerate(chunks) if chunk.relation_type][:2]
+    primary = next((i for i, chunk in enumerate(chunks) if not chunk.relation_type), None)
+    if primary is not None:
+        reserved.append(primary)
+    remaining = max_chars
+    lengths = {}
+    for position, index in enumerate(sorted(reserved)):
+        share = remaining // (len(reserved) - position)
+        length = min(len(chunks[index].content), max(0, share - 2))
+        if length:
+            lengths[index] = length
+            remaining -= length + 2
+    # 将未使用的空间优先交给前排正文，同一片段只计算一次分隔开销。
+    for index, chunk in enumerate(chunks):
+        length = lengths.get(index, 0)
+        capacity = remaining if length else remaining - 2
+        added = min(len(chunk.content) - length, capacity)
+        if added > 0:
+            lengths[index] = length + added
+            remaining -= added + (0 if length else 2)
+        if remaining <= 0:
             break
-        selected.append(chunk)
-        used += cost
+    selected = []
+    for index in sorted(lengths):
+        chunk = chunks[index]
+        length = lengths[index]
+        if length == len(chunk.content):
+            selected.append(chunk)
+            continue
+        # 长片段围绕精排命中窗口截取，避免前缀截断丢掉真正命中的内容。
+        offset = chunk.content.find(chunk.evidence_excerpt) if chunk.evidence_excerpt else 0
+        start = max(0, min(offset, len(chunk.content) - length))
+        content = chunk.content[start:start + length]
+        selected.append(replace(chunk, content=content,
+                                evidence_excerpt=chunk.evidence_excerpt if chunk.evidence_excerpt in content else ""))
     return selected
 
 
@@ -236,9 +252,12 @@ class KnowledgeExecutor:
                 rows = (await session.execute(text(f"""
                     SELECT l.document_id, l.sku_id, COUNT(a.id) AS anchor_count
                     FROM catalog_document_links l
+                    JOIN knowledge_ingest_documents d ON d.id = l.document_id AND d.published_revision_id = l.revision_id
                     LEFT JOIN catalog_spec_evidence_anchors a
                       ON a.sku_id = l.sku_id AND a.document_sha256 = l.source_document_sha256
                     WHERE l.document_id IN ({placeholders}) AND l.confirmed = 1
+                      AND l.access_scope IN ('public_catalog', 'owner_scoped')
+                      AND (l.source_document_sha256 IS NULL OR l.source_document_sha256 = d.sha256)
                     GROUP BY l.document_id, l.sku_id
                     ORDER BY anchor_count DESC, l.sku_id ASC
                 """), params)).fetchall()
@@ -257,7 +276,7 @@ class KnowledgeExecutor:
     async def execute(self, payload: dict[str, Any], context: Any) -> dict[str, Any]:
         query = str(payload.get("query") or "").strip()
         await publish_progress({"step_id": "knowledge_catalog", "step": "读取已发布资料目录", "status": "running"})
-        catalog = await self.catalog()
+        catalog = await self.catalog(context.owner_id)
         await publish_progress({"step_id": "knowledge_catalog", "step": "读取已发布资料目录", "status": "success"})
         pending = payload.get("pending_action") or {}
         if pending.get("kind") == "knowledge_scope" and not pending.get("options"):
@@ -309,7 +328,7 @@ class KnowledgeExecutor:
                     "interaction": {"interaction_id": identifier, "question": question, "source": "knowledge", "kind": "select_document"},
                     "pending_action": {"kind": "knowledge_scope", "query": query, "options": options}}
         await publish_progress({"step_id": "knowledge_retrieval", "step": "检索适用资料", "status": "running"})
-        selected = await self.retrieve(query, revision_ids=scope.revision_ids if scope.status == "specific" else None, catalog=catalog)
+        selected = await self.retrieve(query, owner_id=context.owner_id, revision_ids=scope.revision_ids if scope.status == "specific" else None, catalog=catalog)
         await publish_progress({"step_id": "knowledge_retrieval", "step": "检索适用资料", "status": "success"})
         if not selected:
             return {"blocks": to_blocks("", []), "evidence_status": "insufficient"}
@@ -325,10 +344,10 @@ class KnowledgeExecutor:
             answer_query = "本轮检索限定的已发布资料：" + "；".join(document["title"] for document in scope.documents) + "。文档标题仅说明本轮检索范围，不扩大原文支持的参数、接口或功能。\n原始问题：" + query
         async def validate_publication() -> None:
             if versioned or scope.status == "specific":
-                current = await self.catalog()
+                current = await self.catalog(context.owner_id)
                 if (versioned and not evidence_targets_in_scope(versioned, current)) or any(document not in current for document in scope.documents):
                     raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "资料或处理版本关联已变化，本次答复未发布。", 409)
-                await self.check_relations(selected)
+                await self.check_relations(selected, context.owner_id)
 
         versioned_scope = bool(versioned) and len(versioned) == len(selected)
         await publish_progress({"step_id": "knowledge_answer", "step": "依据资料生成答复", "status": "running"})
@@ -422,22 +441,23 @@ class KnowledgeExecutor:
             "status": scope.status, "revision_ids": scope.revision_ids,
         }}
 
-    async def catalog(self) -> list[dict[str, str]]:
+    async def catalog(self, owner_id: str) -> list[dict[str, str]]:
         if self._platform_sessions is None:
             return []
         from zhanggui.knowledge.ingestion.repository import IngestionRepository
 
         return await IngestionRepository(self._platform_sessions).published_catalog(
+            owner_id=owner_id,
             collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model,
             **({'primary_only': True} if self._settings.knowledge_governance_read_enabled else {}),
         )
 
-    async def check_relations(self, chunks):
+    async def check_relations(self, chunks, owner_id):
         citations = [{'documentId': chunk.document_id, 'revisionId': chunk.revision_id, **relation_fields(chunk)}
                      for chunk in chunks if chunk.relation_type]
         if citations:
             async with self._platform_sessions() as session:
-                await validate_relations(session, citations)
+                await validate_relations(session, citations, owner_id=owner_id)
 
     async def with_figures(self, chunks, context, *, query: str = "", entity_tokens: set[str] | None = None):
         if not (self._settings.knowledge_governance_read_enabled and self._settings.knowledge_figures_enabled and self._settings.knowledge_figures_access_key and self._settings.knowledge_figures_secret_key):
@@ -517,7 +537,9 @@ class KnowledgeExecutor:
 
                 started = time.monotonic()
                 first = True
-                async with TextDelivery("knowledge:0", check, enabled, order) as delivery, aclosing(
+                evidence = [{"documentId": chunk.document_id, "revisionId": chunk.revision_id,
+                             **relation_fields(chunk)} for chunk in selected]
+                async with TextDelivery("knowledge:0", check, enabled, order, evidence=evidence) as delivery, aclosing(
                     llm.astream(prompt, config=invocation_config(version=prompt_version([prompts.ANSWER])))
                 ) as stream, asyncio.timeout(first_text_timeout or None) as deadline:
                     async for chunk in stream:
@@ -631,12 +653,20 @@ class KnowledgeExecutor:
                 excerpts.append(f"{index}. {chunk.title or '资料'}{scope_label}\n{original[:800]}{suffix} [{index}]")
             return "回答生成暂不可用。以下仅为已发布资料的原文摘录，不是完整排查结论；请核对底部来源，不据此推断未给出的参数或业务资格。\n\n" + "\n\n".join(excerpts), True
 
-    async def retrieve(self, query: str, *, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None, _split_goals: bool = True, _goal_anchor_query: str | None = None) -> list[KnowledgeChunk]:
+    async def retrieve(self, query: str, *, owner_id: str, revision_ids: list[str] | None = None, model_code: str = "", catalog: list[dict[str, str]] | None = None, _split_goals: bool = True, _goal_anchor_query: str | None = None) -> list[KnowledgeChunk]:
         if not query:
             raise PlatformError("QUERY_EMPTY", "查询内容不能为空。", 400)
         if revision_ids == []:
             return []
-        catalog = await self.catalog() if catalog is None else catalog
+        # 调用方指定的型号和修订只能缩小本次读取范围。
+        current = await self.catalog(owner_id)
+        if catalog is None:
+            catalog = current
+        else:
+            allowed = {(doc["document_id"], doc["revision_id"]) for doc in current}
+            catalog = [doc for doc in catalog if (doc["document_id"], doc["revision_id"]) in allowed]
+        if not catalog:
+            return []
         if model_code and revision_ids is not None:
             catalog = scoped_catalog(catalog, [document for document in catalog if document["revision_id"] in revision_ids], model_code)
         scope = resolve_scope(query, catalog)
@@ -655,7 +685,7 @@ class KnowledgeExecutor:
         goals = retrieval_goals(query, scope, catalog) if _split_goals and self._settings.knowledge_hybrid_retrieval_enabled else []
         if goals and all(set(revisions) <= set(revision_ids or []) for _, revisions in goals):
             async def retrieve_goal(question, revisions):
-                return await self.retrieve(question, revision_ids=revisions, model_code=model_code, catalog=catalog,
+                return await self.retrieve(question, owner_id=owner_id, revision_ids=revisions, model_code=model_code, catalog=catalog,
                                             _split_goals=False, _goal_anchor_query=question)
             try:
                 async with asyncio.timeout(self._settings.inference_timeout_seconds):
@@ -676,12 +706,11 @@ class KnowledgeExecutor:
         if not self._settings.siliconflow_key:
             raise PlatformError("CONFIGURATION_REQUIRED", "缺少 SILICONFLOW_API_KEY 配置。", 503)
 
-        store = KnowledgeVectorStore(self._settings)
         ingested = KnowledgeVectorStore(self._settings, ingestion=True)
         native = KnowledgeVectorStore(self._settings, ingestion=True) if self._settings.knowledge_native_bm25_enabled else None
         try:
             revisions = sorted({document["revision_id"] for document in catalog})
-            if self._settings.knowledge_governance_read_enabled and not revisions:
+            if not revisions:
                 return []
             if revision_ids is not None:
                 revisions = [revision for revision in revisions if revision in revision_ids]
@@ -693,13 +722,12 @@ class KnowledgeExecutor:
             with measurement("knowledge_preparation_ms"):
                 try:
                     async with asyncio.TaskGroup() as group:
-                        legacy_ready = group.create_task(available(store, revision_ids is None and not self._settings.knowledge_governance_read_enabled))
                         ingested_ready = group.create_task(available(ingested, bool(revisions)))
                         embedding = group.create_task(self._embed(search_query))
                 except* PlatformError as errors:
                     raise errors.exceptions[0]
-            has_legacy, has_ingested = legacy_ready.result(), ingested_ready.result()
-            if not has_legacy and not has_ingested:
+            has_ingested = ingested_ready.result()
+            if not has_ingested:
                 raise PlatformError(
                     "KNOWLEDGE_UNAVAILABLE", "知识库集合尚未建立，请先完成文档导入。", 503
                 )
@@ -729,12 +757,10 @@ class KnowledgeExecutor:
 
             try:
                 async with asyncio.TaskGroup() as group:
-                    legacy_hits = group.create_task(search(store, has_legacy))
                     published_hits = group.create_task(search(ingested, has_ingested, revision_ids=revisions))
                     sparse_hits = group.create_task(sparse_search())
             except* PlatformError as errors:
                 raise errors.exceptions[0]
-            candidates.extend(legacy_hits.result())
             if has_ingested:
                 hits = published_hits.result()
                 documents = [document for document in catalog if document["revision_id"] in revisions]
@@ -804,7 +830,7 @@ class KnowledgeExecutor:
                 })
             if self._settings.knowledge_governance_read_enabled and self._settings.knowledge_relations_enabled and candidates:
                 parents = {chunk.document_id: chunk.revision_id for chunk in candidates}
-                links = await IngestionRepository(self._platform_sessions).list_active_supplements(list(parents),
+                links = await IngestionRepository(self._platform_sessions).list_active_supplements(list(parents), owner_id=owner_id,
                     collection_name=self._settings.knowledge_ingest_collection, embedding_model=self._settings.knowledge_embedding_model)
                 if links:
                     hits = await search(ingested, True, revision_ids=sorted({link.revision_id for link in links}))
@@ -851,7 +877,10 @@ class KnowledgeExecutor:
                         ), fparams)).fetchall()
                     doc_title_map = {d["document_id"]: d["title"] for d in catalog}
                     existing_pages = {(c.document_id, c.page_start) for c in candidates}
+                    allowed_pairs = {(doc["document_id"], doc["revision_id"]) for doc in catalog}
                     for fid, fdoc, frev, fpage, fcap, fw, fh in fig_rows:
+                        if (fdoc, frev) not in allowed_pairs:
+                            continue
                         if not candidates or (str(fdoc), int(fpage)) not in existing_pages:
                             dtitle = doc_title_map.get(str(fdoc), "")
                             candidates.append(KnowledgeChunk(
@@ -874,10 +903,15 @@ class KnowledgeExecutor:
                             dparams = {f"d{i}": d for i, d in enumerate(doc_ids)}
                             async with self._platform_sessions() as adb:
                                 arows = (await adb.execute(sa_text(
-                                    f"SELECT document_sha256, page_number, matched_text "
-                                    f"FROM catalog_spec_evidence_anchors "
-                                    f"WHERE document_sha256 IN ({dph}) AND matched_text IS NOT NULL "
-                                    f"ORDER BY page_number LIMIT 40"
+                                    f"SELECT a.document_sha256, a.page_number, a.matched_text "
+                                    f"FROM catalog_spec_evidence_anchors a "
+                                    f"JOIN knowledge_ingest_documents d ON d.id = a.document_sha256 "
+                                    f"WHERE a.document_sha256 IN ({dph}) AND a.matched_text IS NOT NULL "
+                                    f"AND (a.revision_id IS NULL OR a.revision_id = d.published_revision_id) "
+                                    f"AND EXISTS (SELECT 1 FROM catalog_document_links l WHERE l.sku_id = a.sku_id "
+                                    f"AND l.document_id = d.id AND l.revision_id = d.published_revision_id AND l.confirmed = 1 "
+                                    f"AND l.access_scope IN ('public_catalog', 'owner_scoped') AND l.source_document_sha256 = d.sha256) "
+                                    f"ORDER BY a.page_number LIMIT 40"
                                 ), dparams)).fetchall()
                             by_page: dict[tuple[str, int], list[str]] = {}
                             for adoc, apage, atext in arows:
@@ -902,12 +936,14 @@ class KnowledgeExecutor:
                                 ))
                 except Exception:
                     logger.debug("knowledge.figure_fallback.skipped", exc_info=True)
+            rank_trace: dict[str, str] = {}
             filtered = await self._rerank(
                 search_query,
                 candidates,
                 fallback_chunks=dense_fallback_candidates if fused else None,
                 sparse_fallback_chunks=lexical_candidates if fused else None,
                 sparse_anchor=sparse_anchor,
+                trace=rank_trace,
             )
             filtered = prefer_goal_evidence(filtered, lexical_candidates, _goal_anchor_query, self._settings.knowledge_top_k)
             self.last_retrieval_trace = {
@@ -921,7 +957,8 @@ class KnowledgeExecutor:
                 "rrf_k": profile.rrf_k,
                 "weights": {"dense": profile.dense_weight, "sparse": profile.sparse_weight},
                 "degraded_reason": degraded_reason,
-                "reranker_status": "applied" if filtered else "empty",
+                "reranker_status": rank_trace.get("status", "empty"),
+                "reranker_fallback": rank_trace.get("fallback"),
                 "final_evidence_count": len(filtered),
                 "elapsed_ms": int((time.monotonic() - retrieval_started) * 1000),
             }
@@ -941,22 +978,21 @@ class KnowledgeExecutor:
                 max_page_distance=2 if is_procedural else 1,
                 max_per_anchor=2 if (is_procedural or has_short_chunks) else 1,
             )
-            if is_procedural and len(filtered) > 1:
+            if is_procedural and len(filtered) > pre_expand_count:
                 step_re = re.compile(r"(?:^|\n)\s*[1-3][\.\、\s]+[^\n]{6,}")
-                filtered = sorted(
-                    filtered,
+                filtered[pre_expand_count:] = sorted(
+                    filtered[pre_expand_count:],
                     key=lambda c: (0 if step_re.search(c.content or "") else 1),
                 )
             self.last_retrieval_trace["parent_child_expanded_count"] = max(0, len(filtered) - pre_expand_count)
-            self.last_retrieval_trace["final_evidence_count"] = len(filtered)
             selected = _truncate_context(filtered, self._settings.knowledge_max_context_chars)
+            self.last_retrieval_trace["final_evidence_count"] = len(selected)
             logger.info("knowledge.context.selected", extra={
                 "candidate_count": len(candidates), "selected_count": len(selected),
                 "context_chars": len(build_context(selected)),
             })
             return selected
         finally:
-            await blocking_io(store.close)
             await blocking_io(ingested.close)
             if native is not None:
                 await blocking_io(native.close)
@@ -993,6 +1029,7 @@ class KnowledgeExecutor:
         fallback_chunks: list[KnowledgeChunk] | None = None,
         sparse_fallback_chunks: list[KnowledgeChunk] | None = None,
         sparse_anchor: KnowledgeChunk | None = None,
+        trace: dict[str, str] | None = None,
     ) -> list[KnowledgeChunk]:
         """交叉编码器精排；融合失败时保留 dense 基线和一个 sparse 锚点。"""
         if self._settings.knowledge_rerank_budget_enabled:
@@ -1003,9 +1040,9 @@ class KnowledgeExecutor:
             if len(bounded) < len(chunks):
                 logger.info("knowledge.rerank.candidates_bounded", extra={"input_count": len(chunks), "candidate_count": len(bounded)})
             chunks = bounded
-        if not chunks:
-            return []
-        if len(chunks) == 1:
+        if len(chunks) <= 1:
+            if trace is not None:
+                trace["status"] = "single" if chunks else "empty"
             return chunks
         try:
             if self._settings.knowledge_rerank_budget_enabled:
@@ -1013,19 +1050,27 @@ class KnowledgeExecutor:
                     ranked = await self._rank_chunks(query, chunks)
             else:
                 ranked = await self._rank_chunks(query, chunks)
-            if sparse_anchor is not None and ranked and chunk_key(sparse_anchor) in {chunk_key(chunk) for chunk in chunks}:
-                anchor = next((chunk for chunk in ranked if chunk_key(chunk) == chunk_key(sparse_anchor)), sparse_anchor)
-                ranked = [anchor, *[chunk for chunk in ranked if chunk_key(chunk) != chunk_key(anchor)]][:self._settings.knowledge_top_k]
+            if trace is not None:
+                trace["status"] = "applied" if ranked else "empty"
             return ranked
         except (PlatformError, TimeoutError) as error:
             fallback = "dense_baseline" if fallback_chunks is not None else "retrieval_order" if retrieval_order else "vector_score"
             if fallback_chunks is not None and sparse_fallback_chunks and self._settings.knowledge_hybrid_sparse_additions:
                 fallback = "dense_plus_sparse_anchor"
+            if trace is not None:
+                trace.update(status="fallback", fallback=fallback)
             logger.warning("knowledge.rerank.fallback", extra={
                 "error_code": error.code if isinstance(error, PlatformError) else "RERANK_BUDGET_EXCEEDED",
                 "fallback": fallback, "candidate_count": len(chunks),
             })
-            fallback_candidates = fallback_chunks if fallback_chunks is not None else chunks
+            # 已被目录页、低信息页过滤或预算裁掉的证据不能在降级时重新进入。
+            admitted = {chunk_key(chunk) for chunk in chunks}
+            fallback_candidates = ([chunk for chunk in fallback_chunks if chunk_key(chunk) in admitted]
+                                   if fallback_chunks is not None else chunks)
+            if not fallback_candidates:
+                if trace is not None:
+                    trace["fallback"] = "retrieval_order"
+                return self.select_ranked(chunks, [(len(chunks) - i) / len(chunks) for i in range(len(chunks))])
             scores = (
                 [chunk.score for chunk in fallback_candidates]
                 if fallback_chunks is not None or not retrieval_order
@@ -1034,7 +1079,6 @@ class KnowledgeExecutor:
             )
             ranked_fallback = self.select_ranked(fallback_candidates, scores)
             if sparse_fallback_chunks and fallback_chunks is not None and self._settings.knowledge_hybrid_sparse_additions:
-                admitted = {chunk_key(chunk) for chunk in chunks}
                 sparse_candidates = []
                 seen = set()
                 for candidate in sparse_fallback_chunks:
@@ -1056,22 +1100,25 @@ class KnowledgeExecutor:
                         return ranked_fallback
                     reserved = sparse_candidates[:sparse_limit]
                     reserved_keys = {chunk_key(chunk) for chunk in reserved}
-                    return (reserved + [chunk for chunk in ranked_fallback if chunk_key(chunk) not in reserved_keys])[:self._settings.knowledge_top_k]
+                    # 预留一个词法位置，同时保留向量基线的首条结果。
+                    if reserved_keys.intersection(chunk_key(chunk) for chunk in ranked_fallback):
+                        return ranked_fallback
+                    return ranked_fallback[:self._settings.knowledge_top_k - sparse_limit] + reserved
             return ranked_fallback
 
     def select_ranked(self, chunks, scores):
         boosts = {'errata': .18, 'supplements': .12}
         ordered = sorted(zip(chunks, scores, strict=True), key=lambda pair: -(pair[1] + boosts.get(pair[0].relation_type, 0)))
-        ranked = [chunk for chunk, _ in ordered]
+        # 先按分数和原始顺序排好，再预留补充资料席位，预留不改变入选项的相对名次。
+        ranked = []
+        seen = set()
+        for chunk, _ in ordered:
+            key = chunk_key(chunk)
+            if key not in seen:
+                ranked.append(chunk)
+                seen.add(key)
         limit = self._settings.knowledge_top_k
-        supplements = [chunk for chunk in ranked if chunk.relation_type]
-        if not supplements:
-            return ranked[:limit]
-        primaries = [chunk for chunk in ranked if not chunk.relation_type]
-        reserved = supplements[:min(2, max(1, limit - int(bool(primaries))))]
-        if primaries and len(reserved) < limit:
-            reserved.append(primaries[0])
-        return (reserved + [chunk for chunk in ranked if chunk not in reserved])[:limit]
+        return bounded_candidates(ranked, limit) if limit > 1 else ranked[:limit]
 
     async def _rank_chunks(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
         if self._settings.knowledge_rerank_budget_enabled:

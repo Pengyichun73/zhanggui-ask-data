@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import type { CatalogDocument } from '../types'
+import { documentHref } from '../../../services/citations'
+import type { CatalogDocument, CatalogSpecification } from '../types'
 
-defineProps<{ documents: CatalogDocument[] }>()
+defineProps<{ documents: CatalogDocument[]; specifications: CatalogSpecification[] }>()
 const emit = defineEmits<{ previewDocument: [doc: CatalogDocument] }>()
 
 function archiveLabel(doc: CatalogDocument) {
-  if (doc.archive_state === 'archived_public') return '公开目录手册 · 可直接预览'
-  if (doc.archive_state === 'archived_authorized') return '已授权原件 · 可直接预览'
-  if (doc.archive_state === 'restricted_or_unlinked') return '受控摘录 · 原件未开放'
+  if (doc.archive_state === 'archived_public') return '公开目录手册 · 打开时核对权限'
+  if (doc.archive_state === 'archived_authorized') return '关联手册 · 打开时核对权限'
+  if (doc.archive_state === 'restricted_or_unlinked') return '原件未开放'
   if (doc.archive_state === 'unlinked') return '未关联平台归档'
   return '已登记关联 · 访问待核对'
 }
@@ -41,8 +42,11 @@ function shortSha(doc: CatalogDocument) {
           <span v-if="document.page_count" class="doc-meta-chip">共 {{ document.page_count }} 页</span>
         </div>
         <div class="doc-card-actions">
-          <button type="button" class="doc-preview-btn" @click="emit('previewDocument', document)">
-            {{ document.original_available ? '打开知识库原件预览' : '查看摘录与指纹' }}
+          <a v-if="document.document_id && document.revision_id" class="doc-ext-link"
+            :href="'#' + documentHref(document.document_id, document.revision_id)">查看发布资料</a>
+          <button v-if="document.confirmed && document.original_available && specifications.some(spec =>
+            spec.quality === 'known' && spec.evidence_origin === 'published_document' && spec.evidence_link_id === document.id)" type="button" class="doc-preview-btn" @click="emit('previewDocument', document)">
+            打开手册预览
           </button>
           <a
             v-if="document.source_url"

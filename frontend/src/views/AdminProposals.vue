@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import type { ProposalTarget } from '../services/navigation'
 import AdminModuleNavigation from '../components/workspace/AdminModuleNavigation.vue'
 import Icon from '../components/Icon.vue'
 import AnimatedGraphic from '../components/ui/AnimatedGraphic.vue'
@@ -23,19 +24,9 @@ import {
   type Proposal,
 } from '../services/admin-proposals'
 
-function parseProposalHashParams(): { tab: 'label' | 'document-bind'; doc: string } {
-  const hash = typeof window !== 'undefined' ? window.location.hash : ''
-  const qIndex = hash.indexOf('?')
-  if (qIndex < 0) return { tab: 'document-bind', doc: '' }
-  const params = new URLSearchParams(hash.slice(qIndex + 1))
-  const tab = params.get('tab') === 'label' ? 'label' : 'document-bind'
-  const doc = (params.get('doc') ?? '').trim()
-  return { tab, doc: /^[a-f0-9]{64}$/.test(doc) ? doc : '' }
-}
-
-const initialHash = parseProposalHashParams()
-const activeTab = ref<'document-bind' | 'label'>(initialHash.tab)
-const selectedDocIds = ref<string[]>(initialHash.doc ? [initialHash.doc] : [])
+const props = defineProps<{ target: ProposalTarget }>()
+const activeTab = ref(props.target.tab)
+const selectedDocIds = ref<string[]>([])
 const docSearch = ref('')
 
 const access = useCatalogRead(readAdminAccess, () => 'admin-proposals-access', { cache: 'no-store' })
@@ -104,7 +95,7 @@ const confirmationHint = computed(() => {
   if (!canConfirmCurrent.value) {
     return isDocBindProposal.value ? '此文档绑定提案仅限超级管理员审批确认。' : '当前身份没有确认此提案的权限。'
   }
-  if (!reviewed.value) return '请先核对下方全部目标与依据，再勾选确认。'
+  if (!reviewed.value) return '请先核对全部目标与依据，再勾选确认。'
   return isDocBindProposal.value ? '已勾选核对；点击确认才会将推荐绑定正式写入目录。' : '已勾选核对；点击确认才会提交整批变更。'
 })
 const statuses: Record<Proposal['status'], string> = {
@@ -130,12 +121,33 @@ const flowSteps = [
   '指定目标',
   'AI 生成预览，不修改数据',
   '人工核对依据与差异',
-  '审批确认并记入审计',
+  '查看处理回执',
 ]
 let active = true
 const clock = window.setInterval(() => { now.value = Date.now() }, 1000)
 onBeforeUnmount(() => { active = false; window.clearInterval(clock) })
 loadPendingProposal()
+
+// 地址只提供定位，预选和提交都以当前获准读取的未绑定列表为准。
+const availableIds = computed(() => new Set(unboundDocs.data.value?.map(doc => doc.document_id)))
+const canDraftBinding = computed(() => !busy.value && !pendingProposal.value && selectedDocIds.value.length > 0
+  && selectedDocIds.value.every(id => availableIds.value.has(id)))
+let preselect = props.target.doc
+function reconcileSelection() {
+  if (!unboundDocs.data.value) return
+  selectedDocIds.value = selectedDocIds.value.filter(id => availableIds.value.has(id))
+  if (preselect && availableIds.value.has(preselect)) selectedDocIds.value = [preselect]
+  preselect = undefined
+}
+watch(unboundDocs.data, reconcileSelection)
+watch(() => props.target, target => {
+  activeTab.value = target.tab
+  docSearch.value = ''
+  selectedDocIds.value = []
+  preselect = target.doc
+  reconcileSelection()
+  if (!busy.value && !pendingProposal.value && current.value?.status !== 'pending') reset()
+})
 
 function toggleDocSelection(docId: string) {
   if (busy.value || pendingProposal.value) return
@@ -187,7 +199,7 @@ function draft() {
   void apply(() => createProposal(values, label.value.trim()))
 }
 function draftDocumentBinding() {
-  if (!selectedDocIds.value.length || selectedDocIds.value.length > 20) {
+  if (!canDraftBinding.value || selectedDocIds.value.length > 20) {
     message.value = '请至少选择 1 篇（最多 20 篇）已发布文档。'; return
   }
   void apply(() => createDocumentBindingProposal(selectedDocIds.value))
@@ -220,7 +232,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 
     <header class="view-header">
       <div>
-        <h1 class="atelier-serif">AI 商品提案</h1>
+        <h1>AI 商品提案</h1>
         <p>先整理、再核对；确认前只保存提案，不修改商品。任一目标版本变化，整批不执行。</p>
       </div>
       <button class="prop-btn" type="button" :disabled="busy" @click="access.refresh(); capability.refresh(); current = null">
@@ -265,9 +277,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         </li>
       </ol>
 
-      <p class="muted-small">支持「AI 文档绑定提案（超管审批，30 分钟有效）」与「批量型号标签提案（5 分钟有效）」。确认前只保存提案，任一商品版本或文档修订变化，整批不执行。</p>
+    <p class="muted-small">文档绑定提案由超级管理员审批，30 分钟有效。批量型号标签提案 5 分钟有效。</p>
 
-      <div v-if="message" class="prop-alert danger" role="alert">
+      <div v-if="message && !current" class="prop-alert danger" role="alert">
         <span>{{ message }}</span>
         <button type="button" class="alert-close" aria-label="关闭提示" @click="message = ''">
           <Icon name="x" :size="13" />
@@ -285,11 +297,10 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         <p v-if="pendingProposal.createKey" class="muted-small">停止等待只放弃本页追踪；迟到提案不会自动执行，并在到期后自动失效。</p>
       </section>
 
-      <div v-if="!current" class="prop-tabs" role="tablist" aria-label="提案类型">
+      <div v-if="!current" class="prop-tabs" role="group" aria-label="提案类型">
         <button
           type="button"
-          role="tab"
-          :aria-selected="activeTab === 'document-bind'"
+          :aria-pressed="activeTab === 'document-bind'"
           :class="['prop-tab', { active: activeTab === 'document-bind' }]"
           @click="activeTab = 'document-bind'"
         >
@@ -299,8 +310,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         </button>
         <button
           type="button"
-          role="tab"
-          :aria-selected="activeTab === 'label'"
+          :aria-pressed="activeTab === 'label'"
           :class="['prop-tab', { active: activeTab === 'label' }]"
           @click="activeTab = 'label'"
         >
@@ -333,6 +343,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           </div>
         </div>
 
+        <p v-if="target.doc && unboundDocs.data.value && !availableIds.has(target.doc)" class="muted-small" role="status">
+          指定文档不在当前可选列表中，请核对发布状态、绑定关系和访问权限。
+        </p>
         <div v-if="unboundDocs.loading.value" class="sk-table" role="status" aria-label="正在读取未绑定的已发布知识文档">
           <div v-for="n in 4" :key="n" class="sk-row">
             <span class="sk-line sk-w42"></span>
@@ -344,7 +357,6 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         <p v-else-if="unboundDocs.error.value" class="prop-alert danger" role="alert">{{ unboundDocs.error.value.message }}</p>
         <div v-else-if="!(unboundDocs.data.value?.length)" class="empty-bind-box">
           <strong>当前没有待绑定的已发布文档</strong>
-          <p class="muted-small">所有已发布知识文档均已有正式商品绑定；您也可以前往知识库上传新文档后再回来发起 AI 绑定提案。</p>
         </div>
         <div v-else-if="!filteredUnboundDocs.length" class="empty-bind-box">
           <strong>没有匹配“{{ docSearch }}”的未绑定文档</strong>
@@ -368,7 +380,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                 :class="['selectable-row', { 'proposal-changed': selectedDocIds.includes(doc.document_id) }]"
                 @click="toggleDocSelection(doc.document_id)"
               >
-                <td @click.stop>
+                <td data-label="选择文档" @click.stop>
                   <input
                     type="checkbox"
                     class="row-checkbox"
@@ -390,9 +402,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                   </div>
                   <small class="sku-sub">{{ doc.document_id.slice(0, 16) }}…</small>
                 </th>
-                <td class="mono">{{ doc.published_revision_id.slice(0, 12) }}</td>
-                <td class="mono">{{ doc.chunk_count }}</td>
-                <td class="mono muted-small">{{ new Date(doc.updated_at).toLocaleString('zh-CN', { hour12: false }) }}</td>
+                <td data-label="当前发布修订" class="mono">{{ doc.published_revision_id }}</td>
+                <td data-label="切片数" class="mono">{{ doc.chunk_count }}</td>
+                <td data-label="更新时间" class="mono muted-small">{{ new Date(doc.updated_at).toLocaleString('zh-CN', { hour12: false }) }}</td>
               </tr>
             </tbody>
           </table>
@@ -402,13 +414,13 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
           <button
             type="button"
             class="prop-btn prop-btn-primary"
-            :disabled="busy || !!pendingProposal || !selectedDocIds.length"
+            :disabled="!canDraftBinding"
             @click="draftDocumentBinding"
           >
             {{ proposalWriting ? '正在初筛并调用大模型识别…' : 'AI 智能识别候选商品' }}
           </button>
-          <button type="button" class="prop-btn" :disabled="busy || !filteredUnboundDocs.length" @click="selectAllUnbound">全选前 20 篇</button>
-          <button type="button" class="prop-btn" :disabled="busy || !selectedDocIds.length" @click="clearDocSelection">清空已选</button>
+          <button type="button" class="prop-btn" :disabled="busy || !!pendingProposal || !filteredUnboundDocs.length" @click="selectAllUnbound">全选前 20 篇</button>
+          <button type="button" class="prop-btn" :disabled="busy || !!pendingProposal || !selectedDocIds.length" @click="clearDocSelection">清空已选</button>
         </div>
       </section>
 
@@ -496,9 +508,9 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                   <div class="sku-title-row">
                     <a class="sku-link" :href="`#/knowledge/documents/${encodeURIComponent(change.document_id)}`">{{ change.document_title }}</a>
                   </div>
-                  <small class="sku-sub">修订 {{ change.revision_id.slice(0, 12) }}</small>
+                  <small class="sku-sub">修订 {{ change.revision_id }}</small>
                 </th>
-                <td>
+                <td data-label="推荐商品">
                   <template v-if="change.sku_id">
                     <div class="sku-title-row">
                       <a class="sku-link" :href="`#/catalog/sku/${encodeURIComponent(change.sku_id)}`">{{ change.brand }} {{ change.model_code }}</a>
@@ -508,14 +520,14 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                   </template>
                   <span v-else class="muted-small">未找到可靠型号（跳过）</span>
                 </td>
-                <td>
+                <td data-label="置信度">
                   <span :class="['prop-badge', confidenceTones[change.confidence]]">{{ confidenceLabels[change.confidence] }}</span>
                 </td>
-                <td>
+                <td data-label="原文依据与匹配理由">
                   <blockquote class="evidence-quote">{{ change.evidence_excerpt }}</blockquote>
                   <p class="muted-small">{{ change.reason }}</p>
                 </td>
-                <td class="mono">{{ change.expected_version !== null ? `v${change.expected_version}` : '—' }}</td>
+                <td data-label="预期版本" class="mono">{{ change.expected_version !== null ? `v${change.expected_version}` : '—' }}</td>
               </tr>
             </tbody>
           </table>
@@ -543,13 +555,13 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
                   </div>
                   <small class="sku-sub">{{ change.sku_id }}</small>
                 </th>
-                <td>
+                <td data-label="提案时标签">
                   <span :class="change.before !== change.after ? 'diff-before-pill' : 'muted-small'">{{ change.before ?? '未设置' }}</span>
                 </td>
-                <td class="after-cell">
+                <td data-label="拟变更为" class="after-cell">
                   <span :class="change.before !== change.after ? 'diff-after-pill' : ''">{{ change.after }}</span>
                 </td>
-                <td class="mono">v{{ change.expected_version }}</td>
+                <td data-label="预期版本" class="mono">v{{ change.expected_version }}</td>
               </tr>
             </tbody>
           </table>
@@ -560,18 +572,28 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
         <div v-if="current.status === 'pending'" :class="['review-check-box', { 'is-checked': reviewed }]">
           <label class="checkbox-label">
             <input v-model="reviewed" type="checkbox" :disabled="busy || expired || !!pendingProposal || !canConfirmCurrent" />
-            <span>{{ isDocBindProposal ? '我已逐条核对文档原文摘录与推荐型号对应关系，确认写入正式绑定' : '我已核对全部目标与前后差异' }}</span>
+            <span>{{ isDocBindProposal ? '我已逐条核对文档原文摘录与推荐型号的对应关系' : '我已核对全部目标与前后差异' }}</span>
           </label>
           <p class="muted-small" role="status">{{ confirmationHint }}</p>
         </div>
 
-        <div v-if="current.status === 'confirmed'" class="confirmed-receipt">
+        <p v-if="message" class="prop-alert danger" role="alert">{{ message }}</p>
+        <div v-if="current.status === 'confirmed'" class="confirmed-receipt" role="status">
           <AnimatedGraphic name="check-success" :size="28" />
-          <strong v-if="isDocBindProposal">
-            已完成审批落库：新增正式资料绑定 {{ current.result?.bound_count ?? 0 }} 条，跳过 {{ current.result?.skipped_count ?? 0 }} 条；涉及 {{ current.result?.changed.length ?? 0 }} 个商品并已自动刷新目录与知识缓存。
-          </strong>
-          <strong v-else>已变更 {{ current.result?.changed.length ?? 0 }} 个型号；商品事实已提交，无向量或搜索投影更新。</strong>
+          <div>
+            <strong>服务端已确认整批审批</strong>
+            <p v-if="!current.result">未返回变更明细，可取回最新状态核对。</p>
+            <template v-else>
+              <p v-if="isDocBindProposal">
+                新增绑定 {{ current.result.bound_count ?? '未返回' }} · 跳过 {{ current.result.skipped_count ?? '未返回' }}
+              </p>
+              <p>变更商品数 {{ current.result.changed.length }}</p>
+            </template>
+          </div>
         </div>
+        <p v-else-if="current.status !== 'pending'" class="review-check-box" role="status">
+          {{ statuses[current.status] }}
+        </p>
 
         <div class="inline-actions">
           <button
@@ -602,6 +624,10 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 
 <style scoped>
 .proposals-page {
+  container: proposals / inline-size;
+  padding: 16px 20px 32px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   max-width: 1220px;
   width: 100%;
   margin: 0 auto;
@@ -664,7 +690,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .prop-btn-sm {
   height: 29px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 13px;
   border-radius: var(--radius-chip, 6px);
 }
 
@@ -706,7 +732,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 }
 .tab-count {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   padding: 0 6px;
   border-radius: 999px;
   background: var(--color-selected);
@@ -719,7 +745,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   gap: 5px;
   padding: 3px 10px;
   border-radius: var(--radius-pill, 999px);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
   border: 1px solid transparent;
@@ -744,19 +770,11 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   gap: 16px;
   flex-wrap: wrap;
 }
-.prop-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-primary);
-}
 .view-header h1 {
   margin: 4px 0 4px;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: var(--font-heading);
+  line-height: var(--line-heading);
+  font-weight: 650;
   color: var(--color-text);
 }
 .view-header p {
@@ -802,7 +820,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   border: 1px solid var(--color-border-strong);
   background: var(--color-canvas);
   color: var(--color-secondary);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -864,6 +882,8 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 }
 
 .section-card {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   padding: 20px 22px;
   display: grid;
   gap: 15px;
@@ -872,6 +892,8 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   border-top: 3px solid var(--color-primary);
 }
 .draft-fieldset {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   border: 0;
   padding: 0;
   margin: 0;
@@ -1013,7 +1035,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   gap: 3px;
 }
 .meta-kpi span {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 .meta-kpi strong {
@@ -1025,7 +1047,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .meta-kpi strong.is-warn { color: var(--color-warning); }
 .meta-kpi strong.is-danger { color: var(--color-danger); }
 .meta-kpi small {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 
@@ -1048,7 +1070,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   background: var(--color-canvas);
   color: var(--color-secondary);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
   border-bottom: 1px solid var(--color-border);
 }
 .proposal-diff-table tbody th,
@@ -1104,7 +1126,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
 .sku-sub {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 13px;
   font-family: var(--font-mono);
   color: var(--color-muted);
   font-weight: 400;
@@ -1115,7 +1137,7 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   background: var(--color-canvas);
   border-left: 3px solid var(--color-primary);
   border-radius: 0 6px 6px 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-secondary);
   line-height: 1.5;
 }
@@ -1195,17 +1217,17 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
   flex-wrap: wrap;
 }
 .muted-small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
   margin: 0;
 }
 .mono {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 900px) {
+@container proposals (max-width: 900px) {
   .proposal-flow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1213,9 +1235,24 @@ function reset() { if (!busy.value && !pendingProposal.value) { current.value = 
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 720px) {
+@container proposals (max-width: 720px) {
   .proposal-flow {
     grid-template-columns: 1fr;
   }
+}
+@container proposals (max-width: 800px) {
+  .proposal-diff-table { display: block; min-width: 0; font-size: 14px; }
+  .proposal-diff-table thead { display: none; }
+  .proposal-diff-table tbody, .proposal-diff-table tr { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .proposal-diff-table tr + tr { border-top: 1px solid var(--color-border-strong); }
+  .proposal-diff-table tbody th { background: var(--color-table-header); }
+  .proposal-diff-table tbody td { padding: 8px 12px; border: 0; }
+  .proposal-diff-table td::before { content: attr(data-label); display: block; margin-bottom: 4px; color: var(--color-text-muted); font: 13px/20px var(--font-sans); }
+  .prop-btn, .prop-tab { min-height: 44px; height: auto; white-space: normal; }
+  .prop-tabs, .prop-tab { width: 100%; }
+  .section-card { padding: 14px; min-width: 0; }
+  .inline-actions { flex-wrap: wrap; }
+  .inline-actions .prop-btn { flex: 1 1 180px; }
+  .input-box input, .input-box textarea { font-size: 16px; }
 }
 </style>

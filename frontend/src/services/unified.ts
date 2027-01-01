@@ -1,10 +1,10 @@
 import { scopedStorageKey } from './storage-scope'
 import type { Block, RunStatus } from '../types'
-import { reconnectDelay } from './reconnect'
+import { observeRun, readRunState, submitIntent } from './run-recovery'
 import { readResultBlocks } from './result-contract'
-import { PlatformApi, PlatformApiError, type RunReference, type StreamEvent } from './api'
+import { PlatformApi, type RunReference, type StreamEvent } from './api'
 import { resolveBaseUrl } from './analytics'
-import { createEventRun, eventRecord, isSettledRun, reduceRunEvent, reduceRunSnapshot } from './run-events'
+import { eventRecord } from './run-events'
 import { listSessionReferences, type ReferenceOptions } from './session-references'
 import { readServiceContext, type ServiceContext } from './service-context'
 
@@ -91,7 +91,9 @@ export class UnifiedClient {
     options.signal?.throwIfAborted()
     if (session.session_id !== current.session_id || session.mode !== 'auto' || session.catalog_thread
       || session.case_id !== current.case_id) throw new Error('无法核对原客服会话。')
-    const snapshot = session.latest_run ? await this.api.getRun(session.latest_run.run_id, options.signal) : null
+    const runId = session.pending_input?.target_run_id ?? session.latest_run?.run_id
+    const snapshot = runId ? await readRunState(this.api, runId, options.signal ?? new AbortController().signal, session.session_id) : null
+    if (snapshot && snapshot.mode !== 'auto') throw new Error('原客服任务模式不一致。')
     options.signal?.throwIfAborted()
     const localId = savedLocalId ?? 'case-' + current.case_id
     this.sessions.set(localId, { sessionId: current.session_id, caseId: current.case_id, createKey: crypto.randomUUID() })
@@ -128,13 +130,15 @@ export class UnifiedClient {
     }
     if (['resolved', 'closed'].includes(current.status)) throw new Error('当前服务问题已结束，请新建会话提出新问题。')
     options.signal?.throwIfAborted()
-    const reference = await this.api.createRun(binding.sessionId, {
-      query, mode: 'auto', artifact_ids: [], idempotency_key: crypto.randomUUID(),
+    const sessionId = binding.sessionId
+    const reference = await submitIntent(['run', sessionId, current.case_id, current.version, query],
+      key => this.api.createRun(sessionId, {
+      query, mode: 'auto', artifact_ids: [], idempotency_key: key,
       case_id: current.case_id, expected_case_version: current.version,
-    })
+    }))
     options.onReference?.(binding.sessionId, reference.run_id, current.case_id)
     options.signal?.throwIfAborted()
-    return this.follow(reference, current.case_id, onEvent, options.signal)
+    return this.follow(reference, current.case_id, onEvent, options.signal, current.session_id)
   }
 
   async input(current: ServiceCase, interactionId: string, version: number, text: string, onEvent: (event: StreamEvent) => void, options: ReferenceOptions = {}) {
@@ -143,13 +147,14 @@ export class UnifiedClient {
       || current.pending_input.id !== interactionId || current.pending_input.version !== version) {
       throw new Error('当前澄清问题已变化，请重新读取状态，不重放旧选择。')
     }
-    const reference = await this.api.submitCaseInput(current.session_id, {
-      interaction_id: interactionId, interaction_version: version, text, idempotency_key: crypto.randomUUID(),
+    const reference = await submitIntent(['input', current.session_id, current.case_id, current.version, interactionId, version, text],
+      key => this.api.submitCaseInput(current.session_id, {
+      interaction_id: interactionId, interaction_version: version, text, idempotency_key: key,
       case_id: current.case_id, expected_case_version: current.version,
-    })
+    }))
     options.onReference?.(current.session_id, reference.run_id, current.case_id)
     options.signal?.throwIfAborted()
-    return this.follow(reference, current.case_id, onEvent, options.signal)
+    return this.follow(reference, current.case_id, onEvent, options.signal, current.session_id)
   }
 
   async command(current: ServiceCase, operation: 'confirm-resolution' | 'close', signal?: AbortSignal): Promise<ServiceCase> {
@@ -181,40 +186,20 @@ export class UnifiedClient {
     return this.follow(reference, caseId, onEvent, signal)
   }
 
-  private async follow(reference: RunReference, caseId: string, onEvent: (event: StreamEvent) => void, signal?: AbortSignal) {
-    let run = createEventRun(reference, 'auto')
-    for (let reconnect = 0; reconnect < 3; reconnect++) {
-      if (reconnect) await reconnectDelay(reconnect - 1, signal)
-      let callbackFailed = false
-      let renewable = false
-      try { const stream = await this.api.readEvents(reference.run_id, run.lastEventSequence ?? 0, event => {
-        run = reduceRunEvent(run, event)
-        try { onEvent(event) } catch (error) { callbackFailed = true; throw error }
-      }, signal); renewable = stream.renewable } catch (error) {
-        if (callbackFailed || signal?.aborted || (error instanceof PlatformApiError && error.status < 500)) throw error
-      }
-      const [snapshot, current] = await Promise.all([
-        this.api.getRun(reference.run_id, signal),
-        isSettledRun(run.status) ? this.api.getCase(caseId, signal) : Promise.resolve(null),
-      ])
-      run = reduceRunSnapshot(run, snapshot)
-      if (isSettledRun(run.status)) {
-        const serviceCase = readServiceCase(current ?? await this.api.getCase(caseId, signal), caseId, snapshot.session_id)
-        const result = (snapshot.result ?? {}) as Partial<UnifiedResult>
-        const failure = snapshot.error as { message?: string } | null
-        const interaction = run.status === 'waiting_input' ? readCaseInteraction(snapshot.result, serviceCase, reference.run_id) : undefined
-        if (serviceCase.status === 'waiting_input' && !interaction) {
-          throw new Error('澄清任务与当前服务问题不一致，请重新读取状态。')
-        }
-        return { blocks: Array.isArray(result.blocks) ? readResultBlocks(result) : (run.blocks.length ? run.blocks : [{ type: 'text' as const, text: failure?.message ?? '本次执行已结束。' }]),
-          interaction, service_case: serviceCase, decisionSummary: run.decisionSummary,
-          evidenceAssessment: run.evidenceAssessment, evidenceAssessments: run.evidenceAssessments,
-          service_context: run.status === 'completed' ? readServiceContext(snapshot.result, serviceCase, reference.run_id) : undefined,
-          runId: reference.run_id, status: run.status }
-      }
-      if (renewable) reconnect = -1
+  private async follow(reference: RunReference, caseId: string, onEvent: (event: StreamEvent) => void, signal?: AbortSignal, parent?: string) {
+    const { run, snapshot } = await observeRun(this.api, reference, 'auto', { signal, onEvent, parent })
+    const serviceCase = readServiceCase(await this.api.getCase(caseId, signal), caseId, snapshot.session_id)
+    const result = (snapshot.result ?? {}) as Partial<UnifiedResult>
+    const failure = snapshot.error as { message?: string } | null
+    const interaction = run.status === 'waiting_input' ? readCaseInteraction(snapshot.result, serviceCase, reference.run_id) : undefined
+    if (serviceCase.status === 'waiting_input' && !interaction) {
+      throw new Error('澄清任务与当前服务问题不一致，请重新读取状态。')
     }
-    throw new Error(`执行仍在进行，未重复提交。请通过任务 ${reference.run_id} 核对状态。`)
+    return { blocks: Array.isArray(result.blocks) ? readResultBlocks(result) : (run.blocks.length ? run.blocks : [{ type: 'text' as const, text: failure?.message ?? '本次执行已结束。' }]),
+      interaction, service_case: serviceCase, decisionSummary: run.decisionSummary,
+      evidenceAssessment: run.evidenceAssessment, evidenceAssessments: run.evidenceAssessments,
+      service_context: run.status === 'completed' ? readServiceContext(snapshot.result, serviceCase, reference.run_id) : undefined,
+      runId: reference.run_id, status: run.status }
   }
 }
 

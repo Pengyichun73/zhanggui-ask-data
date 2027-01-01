@@ -81,28 +81,28 @@ async function submit() {
               :options="[{ value: '', label: '请选择', disabled: true }, { value: 'true', label: '是' }, { value: 'false', label: '否' }]"
             />
             <div v-else class="input-box">
-              <input v-model="input" required maxlength="255" :pattern="spec.value_type === 'number' ? '-?[0-9]{1,16}(\\.[0-9]{1,8})?' : undefined" />
+              <input v-model="input" :aria-label="`核对后的值 ${spec.canonical_unit ?? ''}`" required maxlength="255" :pattern="spec.value_type === 'number' ? '-?[0-9]{1,16}(\\.[0-9]{1,8})?' : undefined" />
             </div>
           </div>
 
           <div class="field">
-            <label>PDF 物理页码</label>
-            <div class="input-box"><input v-model.number="page" type="number" required min="1" max="100000" /></div>
+            <label for="spec-page">PDF 物理页码</label>
+            <div class="input-box"><input id="spec-page" v-model.number="page" type="number" required min="1" max="100000" /></div>
           </div>
 
           <div class="field">
-            <label>厂商资料标题</label>
-            <div class="input-box"><input v-model="source" required maxlength="255" /></div>
+            <label for="spec-source">厂商资料标题</label>
+            <div class="input-box"><input id="spec-source" v-model="source" required maxlength="255" /></div>
           </div>
 
           <div class="field">
-            <label>厂商 HTTPS 出处</label>
-            <div class="input-box"><input v-model="url" type="url" required /></div>
+            <label for="spec-url">厂商 HTTPS 出处</label>
+            <div class="input-box"><input id="spec-url" v-model="url" type="url" required /></div>
           </div>
 
           <div class="field full-span">
-            <label>支持该值的原文</label>
-            <div class="input-box"><textarea v-model="excerpt" rows="2" required maxlength="2048" /></div>
+            <label for="spec-excerpt">支持该值的原文</label>
+            <div class="input-box"><textarea id="spec-excerpt" v-model="excerpt" rows="2" required maxlength="2048" /></div>
           </div>
 
           <p v-if="review" class="review-banner full-span" role="status">
@@ -150,6 +150,7 @@ async function submit() {
   margin-top: 14px;
 }
 .spec-form-grid {
+  min-width: 0;
   border: 0;
   padding: 0;
   margin: 0;
@@ -241,7 +242,11 @@ async function submit() {
   color: var(--color-danger);
   font-size: 12.5px;
 }
-@media (max-width: 720px) {
+@container maintenance (max-width: 720px) {
+  .spec-review-card { padding: 14px; }
+  .spec-review-summary { min-height: 44px; flex-wrap: wrap; }
+  .spec-btn-primary { min-height: 44px; height: auto; white-space: normal; width: 100%; }
+  .input-box input, .input-box textarea { font-size: 16px; }
   .spec-form-grid {
     grid-template-columns: 1fr;
   }

@@ -9,6 +9,7 @@ import { isPromptPinned, loadWorkspaceHub, togglePinPromptTemplate, workspaceHub
 const emit = defineEmits<{ openMcpImport: [] }>()
 const mcp = useExternalMcp()
 const showMcpMenu = ref(false)
+const mcpTrigger = ref<HTMLButtonElement>()
 const inputFocused = ref(false)
 const tokenBudget = computed(() => estimateSessionTokenBudget(session.value))
 const tokenOverLimit = computed(() => tokenBudget.value.level === 'exceeded')
@@ -22,8 +23,18 @@ function insertMcpPrompt(toolName: string, serverName: string) {
 }
 
 function toggleMcpMenu() {
-  showMcpMenu.value = !showMcpMenu.value
-  if (showMcpMenu.value && !mcp.loaded.value) void mcp.refreshAll()
+  if (showMcpMenu.value) return closeMcpMenu()
+  showTemplates.value = false
+  showMcpMenu.value = true
+  if (!mcp.loaded.value && !mcp.loading.value) void mcp.refreshAll()
+  void nextTick(() => {
+    if (showMcpMenu.value) document.getElementById('composer-mcp-popover')?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus()
+  })
+}
+function closeMcpMenu(restoreFocus = true) {
+  if (!showMcpMenu.value) return
+  showMcpMenu.value = false
+  if (restoreFocus) mcpTrigger.value?.focus({ preventScroll: true })
 }
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
@@ -46,6 +57,7 @@ import {
 import { PlatformApi } from '../services/api'
 import { resolveBaseUrl } from '../services/analytics'
 import type { Mode } from '../types'
+import { promptsForMode } from '../services/workspace-prompts'
 import Icon from './Icon.vue'
 import AppSelect from './AppSelect.vue'
 
@@ -56,25 +68,28 @@ const picker = ref<HTMLInputElement>()
 const showTemplates = ref(false)
 const templateTrigger = ref<HTMLButtonElement>()
 async function toggleTemplates() {
+  closeMcpMenu(false)
   showTemplates.value = !showTemplates.value
   if (!showTemplates.value) return
   await nextTick()
   templateTrigger.value?.closest('.composer-inner')?.querySelector<HTMLElement>('.template-item')?.focus()
 }
-function closeTemplates(event: KeyboardEvent) {
-  if (!showTemplates.value || event.defaultPrevented || event.isComposing) return
+function dismissMenu(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || isComposingText.value) return
+  if (!showTemplates.value && !showMcpMenu.value) return
+  event.preventDefault()
   event.stopPropagation()
+  if (showMcpMenu.value) return closeMcpMenu()
   showTemplates.value = false
   templateTrigger.value?.focus({ preventScroll: true })
 }
+
+function leaveMcpMenu(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && !(event.currentTarget as HTMLElement).contains(event.relatedTarget)) closeMcpMenu(false)
+}
 const modes = Object.keys(modeLabels) as Mode[]
 
-const defaultQuickPrompts = [
-  '统计近 30 天各地区销售总额',
-  '对比热门工控型号核心规格',
-  '查询本人最近订单的物流状态',
-]
-
+const templatePrompts = computed(() => promptsForMode(session.value.mode))
 const ghostPrompt = ref('')
 const dynamicFollowUps = ref<string[]>([])
 const typingCompletion = ref('')
@@ -84,34 +99,35 @@ let pollAbort: AbortController | undefined
 let autoTimer: number | undefined
 let autoAbort: AbortController | undefined
 
-const currentCompletedRunId = computed(() => {
-  const run = latestCompletedBackendRun.value
-  return run ? (run.backendRunId ?? run.id) : null
+const locked = computed(
+  () =>
+    caseSessionReadOnly.value ||
+    !!caseCommandPending[session.value.id] ||
+    (!!serviceCases[session.value.id] && ['loading', 'error'].includes(sessionRecovery[session.value.id]?.status ?? '')),
+)
+
+const canSubmit = computed(() => !locked.value && !activeRun.value && !tokenOverLimit.value
+  && !(serviceCases[session.value.id] && caseActionsLocked.value) && !!session.value.draft.trim())
+function submitDraft() {
+  if (canSubmit.value && !isComposingText.value) void send()
+}
+const suggestionEnabled = computed(() => !locked.value && !activeRun.value && !pendingInput.value
+  && !['loading', 'error'].includes(sessionRecovery[session.value.id]?.status ?? ''))
+watch(() => session.value.id, () => {
+  closeMcpMenu(false)
+  showTemplates.value = false
 })
-
-const quickPrompts = computed(() =>
-  dynamicFollowUps.value.length ? dynamicFollowUps.value : defaultQuickPrompts,
+watch(suggestionEnabled, enabled => {
+  if (!enabled) showTemplates.value = false
+})
+const currentCompletedRunId = computed(() =>
+  suggestionEnabled.value ? latestCompletedBackendRun.value?.backendRunId ?? null : null,
 )
 
-const showIdleGhost = computed(
-  () =>
-    !session.value.draft &&
-    !activeRun.value &&
-    !locked.value &&
-    !caseSessionReadOnly.value &&
-    !pendingInput.value &&
-    !!ghostPrompt.value,
-)
-
-const showTypingGhost = computed(
-  () =>
-    !!session.value.draft &&
-    !session.value.draft.includes('\n') &&
-    !activeRun.value &&
-    !locked.value &&
-    !isComposingText.value &&
-    !!typingCompletion.value,
-)
+const canShowGhost = computed(() => suggestionEnabled.value && inputFocused.value && !isComposingText.value)
+const showIdleGhost = computed(() => canShowGhost.value && !session.value.draft && !!ghostPrompt.value)
+const showTypingGhost = computed(() => canShowGhost.value && !!session.value.draft
+  && !session.value.draft.includes('\n') && !!typingCompletion.value)
 
 function stopSuggestionPoll() {
   if (pollTimer !== undefined) {
@@ -137,10 +153,11 @@ async function fetchTurnSuggestions(runId: string, attempt = 0) {
   pollAbort = controller
   try {
     const res = await suggestionApi.getRunSuggestions(runId, controller.signal)
-    if (controller.signal.aborted || currentCompletedRunId.value !== runId) return
+    if (controller.signal.aborted || currentCompletedRunId.value !== runId || res.run_id !== runId) return
     if (res.status === 'ready') {
-      ghostPrompt.value = (res.ghost_prompt ?? res.follow_ups?.[0] ?? '').trim()
-      dynamicFollowUps.value = Array.isArray(res.follow_ups) ? res.follow_ups.slice(0, 3) : []
+      const values = Array.isArray(res.follow_ups) ? res.follow_ups : []
+      dynamicFollowUps.value = [...new Set(values.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean))].slice(0, 3)
+      ghostPrompt.value = (typeof res.ghost_prompt === 'string' && res.ghost_prompt.trim()) || dynamicFollowUps.value[0] || ''
       return
     }
     if (res.status === 'pending' && attempt < 4) {
@@ -168,32 +185,30 @@ watch(
 )
 
 watch(
-  () => session.value.draft,
-  draft => {
+  [() => session.value.id, () => session.value.mode, () => session.value.draft, canShowGhost,
+    currentCompletedRunId, () => serverSessionId(session.value.id)],
+  ([localId, mode, draft, enabled, runId, sessionId], _, cleanup) => {
     typingCompletion.value = ''
     stopAutocomplete()
-    if (isComposingText.value || locked.value || activeRun.value) return
     const trimmed = draft.trim()
-    if (trimmed.length < 2 || draft.includes('\n') || trimmed.length > 180) return
-    const mode = (['auto', 'knowledge', 'analytics', 'service'].includes(session.value.mode)
-      ? session.value.mode
-      : 'auto') as 'auto' | 'knowledge' | 'analytics' | 'service'
-    const runId = currentCompletedRunId.value
+    if (!enabled || trimmed.length < 2 || draft.includes('\n') || trimmed.length > 180) return
+    cleanup(stopAutocomplete)
     autoTimer = window.setTimeout(async () => {
       const controller = new AbortController()
       autoAbort = controller
       try {
         const res = await suggestionApi.autocompleteWorkspaceInput(
-          { session_id: serverSessionId(session.value.id), last_run_id: runId, mode, prefix: draft },
-          controller.signal,
+          { session_id: sessionId, last_run_id: runId, mode, prefix: draft }, controller.signal,
         )
-        if (controller.signal.aborted || session.value.draft !== draft) return
-        typingCompletion.value = (res.completion ?? '').trim()
+        if (controller.signal.aborted || session.value.id !== localId || session.value.draft !== draft
+          || !canShowGhost.value || currentCompletedRunId.value !== runId) return
+        typingCompletion.value = typeof res.completion === 'string' ? res.completion.trimEnd() : ''
       } catch {
-        // Silent best-effort autocomplete
+        // 补全失败不影响输入与发送。
       }
     }, 180)
   },
+  { flush: 'sync' },
 )
 
 function lastUserPrompt(): string {
@@ -234,23 +249,9 @@ function reportTelemetry(eventType: 'accept_ghost_tab' | 'accept_typing_tab' | '
     .catch(() => {})
 }
 
-const templatePrompts = [
-  { tag: '知识溯源', text: '根据设备操作手册，列出冷启动前必须检查的供电与网络规范' },
-  { tag: '经营问数', text: '统计本季度各大区出货量与退货率趋势，并标注异常区域' },
-  { tag: '智能选型', text: '对比 2 款高并发双屏收银机的接口、功耗与质保政策差异' },
-  { tag: '订单售后', text: '查询本人最近订单的签收时间，并核验是否符合 15 天换新条件' },
-]
-
-const locked = computed(
-  () =>
-    caseSessionReadOnly.value ||
-    !!caseCommandPending[session.value.id] ||
-    (!!serviceCases[session.value.id] && ['loading', 'error'].includes(sessionRecovery[session.value.id]?.status ?? '')),
-)
-
 function applyQuickPrompt(text: string, isDynamic = false) {
-  if (locked.value || activeRun.value) return
-  session.value.draft = text
+  if (!suggestionEnabled.value) return
+  session.value.draft = session.value.draft.trim() ? session.value.draft.trimEnd() + '\n' + text : text
   typingCompletion.value = ''
   showTemplates.value = false
   if (isDynamic) reportTelemetry('click_followup')
@@ -275,9 +276,9 @@ function onFiles(event: Event) {
   ;(event.target as HTMLInputElement).value = ''
 }
 function onInputKeydown(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return
+  if (event.isComposing || isComposingText.value || event.keyCode === 229) return
   if (
-    event.key === 'ArrowUp' &&
+    event.key === 'ArrowUp' && suggestionEnabled.value &&
     !session.value.draft &&
     !event.shiftKey &&
     !event.ctrlKey &&
@@ -299,19 +300,17 @@ function onInputKeydown(event: KeyboardEvent) {
     return
   }
   if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    if (acceptGhostPrefill()) {
+    const field = event.currentTarget as HTMLTextAreaElement
+    if (field.selectionStart === field.selectionEnd && field.selectionEnd === field.value.length && acceptGhostPrefill()) {
       event.preventDefault()
     }
     return
   }
   if (event.key === 'Escape') {
-    if (showTemplates.value || showMcpMenu.value) {
+    if (showTemplates.value || showMcpMenu.value) return dismissMenu(event)
+    if (ghostPrompt.value || typingCompletion.value) {
       event.stopPropagation()
-      showTemplates.value = false
-      showMcpMenu.value = false
-      return
-    }
-    if (typingCompletion.value) {
+      ghostPrompt.value = ''
       typingCompletion.value = ''
       stopAutocomplete()
       return
@@ -327,20 +326,20 @@ function onInputKeydown(event: KeyboardEvent) {
     return
   }
   event.preventDefault()
-  void send()
+  submitDraft()
 }
 </script>
 
 <template>
   <div class="composer-dock">
-    <div class="composer-inner" @keydown.esc="closeTemplates($event); showMcpMenu = false">
+    <div class="composer-inner" @keydown.esc="dismissMenu">
       <div v-if="tokenOverLimit" class="token-limit-banner" role="alert">
         <span>当前会话已达到 {{ formatTokenCount(tokenBudget.totalTokens) }} / 36K Token 上限，请精简输入或新建会话继续。</span>
         <button type="button" class="token-reset-btn" @click="createSession()">新建会话</button>
       </div>
-      <div v-if="!session.draft && !activeRun && !locked" class="quick-pills" aria-label="快捷追问">
+      <div v-if="!session.draft && suggestionEnabled && dynamicFollowUps.length" class="quick-pills" aria-label="快捷追问">
         <button
-          v-for="prompt in quickPrompts"
+          v-for="prompt in dynamicFollowUps"
           :key="prompt"
           type="button"
           class="quick-pill"
@@ -401,7 +400,7 @@ function onInputKeydown(event: KeyboardEvent) {
         </div>
       </MotionPopover>
 
-      <form class="composer-box relative" @submit.prevent="send()">
+      <form class="composer-box relative" @submit.prevent="submitDraft">
         <BorderBeam :active="!!activeRun || inputFocused" :duration="activeRun ? 4.5 : 9" :border-width="1.5" />
         <div v-if="session.attachments.length" class="attachments">
           <span v-for="file in session.attachments" :key="file.id" class="attachment">
@@ -442,7 +441,7 @@ function onInputKeydown(event: KeyboardEvent) {
             "
             @focus="inputFocused = true"
             @blur="inputFocused = false"
-            @compositionstart="isComposingText = true; typingCompletion = ''"
+            @compositionstart="isComposingText = true"
             @compositionend="isComposingText = false"
             @keydown="onInputKeydown"
           ></textarea>
@@ -460,7 +459,7 @@ function onInputKeydown(event: KeyboardEvent) {
               :class="{ 'is-active': showTemplates }"
               ref="templateTrigger"
               :aria-expanded="showTemplates && !locked && !activeRun"
-              :disabled="locked || !!activeRun"
+              :disabled="!suggestionEnabled"
               @click="toggleTemplates"
             >
               <Icon name="list-checks" :size="14" />
@@ -475,24 +474,30 @@ function onInputKeydown(event: KeyboardEvent) {
               :options="modes.map(mode => ({ value: mode, label: modeLabels[mode] }))"
             />
             <span v-else class="route-pill">自动路由</span>
-            <div class="mcp-tool-wrap">
+            <div class="mcp-tool-wrap" @focusout="leaveMcpMenu">
               <button
                 class="tool-btn"
                 type="button"
+                ref="mcpTrigger"
                 :class="{ 'is-active': showMcpMenu }"
                 :aria-expanded="showMcpMenu"
+                aria-controls="composer-mcp-popover"
                 @click="toggleMcpMenu"
               >
                 <span class="mcp-mini-dot" :class="{ 'is-live': mcp.approvedToolCount.value > 0 }" aria-hidden="true"></span>
                 <span>个人 MCP{{ mcp.approvedToolCount.value ? ` · ${mcp.approvedToolCount.value}` : '' }}</span>
               </button>
-              <MotionPopover origin="bottom" :open="showMcpMenu" class="mcp-popover" role="region" aria-label="个人 HTTP MCP 工具">
+              <MotionPopover id="composer-mcp-popover" origin="bottom" :open="showMcpMenu" class="mcp-popover" role="region" aria-label="个人 HTTP MCP 工具">
                 <div class="mcp-pop-head">
                   <strong>个人 HTTP MCP</strong>
                   <span class="mcp-pop-lock">密钥已加密</span>
                 </div>
-                <p v-if="!mcp.visibleTools.value.length" class="mcp-pop-empty">
-                  暂无已启用的个人工具，可导入 HTTP JSON 或前往资源库管理。
+                <p v-if="mcp.loading.value" class="mcp-pop-empty" role="status">正在读取个人工具…</p>
+                <p v-else-if="mcp.error.value" class="mcp-pop-empty" role="alert">
+                  个人工具读取失败。<button type="button" class="mcp-pop-link" @click="mcp.refreshAll()">重新读取</button>
+                </p>
+                <p v-else-if="!mcp.visibleTools.value.length" class="mcp-pop-empty">
+                  暂无可显示的工具，可导入 HTTP JSON 或前往资源库管理。
                 </p>
                 <button
                   v-for="tool in mcp.visibleTools.value.slice(0, 8)"
@@ -505,8 +510,8 @@ function onInputKeydown(event: KeyboardEvent) {
                   <span class="mcp-pop-server">{{ tool.server }}</span>
                 </button>
                 <div class="mcp-pop-actions">
-                  <button type="button" class="mcp-pop-link" @click="showMcpMenu = false; emit('openMcpImport')">＋ 添加 HTTP MCP</button>
-                  <a class="mcp-pop-link" href="#/mcp?tab=external" @click="showMcpMenu = false">资源库 ↗</a>
+                  <button type="button" class="mcp-pop-link" @click="closeMcpMenu(); emit('openMcpImport')">＋ 添加 HTTP MCP</button>
+                  <a class="mcp-pop-link" href="#/mcp?tab=external" @click="closeMcpMenu(false)">资源库 ↗</a>
                 </div>
               </MotionPopover>
             </div>
@@ -536,7 +541,7 @@ function onInputKeydown(event: KeyboardEvent) {
               v-else
               class="button primary composer-send-btn"
               type="submit"
-              :disabled="locked || tokenOverLimit || (!!serviceCases[session.id] && caseActionsLocked) || !session.draft.trim()"
+              :disabled="!canSubmit"
             >
               <span>发送</span>
               <Icon name="arrow-up" :size="14" />
@@ -547,7 +552,7 @@ function onInputKeydown(event: KeyboardEvent) {
 
       <input ref="picker" class="sr-only" type="file" multiple accept=".pdf,.md,.txt,.docx,.xlsx,.xls" @change="onFiles" />
       <p id="composer-note" class="composer-foot">
-        <template v-if="showIdleGhost || showTypingGhost">Tab 采纳预选 · </template><template v-else-if="!session.draft && session.messages.length">↑ 回填上条提问 · </template>Enter 发送 · Shift + Enter 换行 · 仅基于已授权资料与只读业务数据作答
+        <template v-if="showIdleGhost || showTypingGhost">Tab 采纳预选 · </template><template v-else-if="!session.draft && session.messages.length && suggestionEnabled">↑ 回填上条提问 · </template>Enter 发送 · Shift + Enter 换行 · 仅基于已授权资料与只读业务数据作答
       </p>
       <p v-if="activeRun?.displayFrozen" class="composer-foot" role="status">
         {{ activeRun.note ?? '已停止本地显示，正在确认后端停止状态。' }}
@@ -565,6 +570,8 @@ function onInputKeydown(event: KeyboardEvent) {
   pointer-events: none;
 }
 .composer-inner {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   max-width: min(100%, 940px);
   margin: 0 auto;
@@ -652,7 +659,11 @@ function onInputKeydown(event: KeyboardEvent) {
   left: 0;
   z-index: 30;
   width: 280px;
-  max-width: 82vw;
+  max-width: calc(100cqi - 32px);
+  max-height: min(400px, 48dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   padding: 10px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-surface) 95%, transparent);
@@ -718,11 +729,14 @@ function onInputKeydown(event: KeyboardEvent) {
 .mcp-pop-link:hover { text-decoration: underline; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .quick-pills {
+  max-height: 16dvh;
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 .quick-pill {
+  overflow-wrap: anywhere;
   padding: 4px 11px;
   border-radius: var(--radius-pill, 999px);
   border: 1px solid var(--color-border-strong);
@@ -785,6 +799,9 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 .composer-inner :deep(.template-drawer) {
+  max-height: 30dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
@@ -851,6 +868,7 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 .composer-box {
+  grid-template-columns: minmax(0, 1fr);
   background: color-mix(in srgb, var(--color-surface) 88%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -870,11 +888,15 @@ function onInputKeydown(event: KeyboardEvent) {
   box-shadow: var(--shadow-floating), 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 .attachments {
+  max-height: 18dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 .attachment {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -914,6 +936,7 @@ function onInputKeydown(event: KeyboardEvent) {
 
 .composer-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -976,9 +999,31 @@ function onInputKeydown(event: KeyboardEvent) {
   text-align: center;
 }
 
+@container (max-width: 680px) {
+  .composer-right-actions { margin-left: auto; flex-wrap: wrap; max-width: 100%; }
+  .composer-box textarea, .ghost-overlay { font-size: 16px; }
+  .mcp-tool-wrap { position: static; }
+  .mcp-tool-wrap :deep(.mcp-popover) {
+    bottom: calc(100% + 4px);
+    left: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 38dvh;
+  }
+}
+@container (max-height: 500px) {
+  .mcp-tool-wrap :deep(.mcp-popover) {
+    position: static;
+    width: 100%;
+    max-height: 45cqh;
+    margin-top: 4px;
+  }
+  .mcp-tool-wrap:has(.mcp-popover) { width: 100%; }
+  .composer-inner :deep(.template-drawer) { max-height: 35cqh; }
+}
 @media (max-width: 720px) {
   .composer-dock {
-    padding: 8px 14px 14px;
+    padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   }
   .composer-inner :deep(.template-drawer) {
     grid-template-columns: 1fr;

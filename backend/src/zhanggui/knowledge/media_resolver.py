@@ -9,6 +9,7 @@ from sqlalchemy import exists, select
 from zhanggui.catalog.media_models import CatalogGallery, CatalogImage
 from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource, KnowledgeFigureAsset
 from zhanggui.orchestration.delivery import publish
+from zhanggui.knowledge.visibility import readable_ids
 
 
 def figure_url(identifier, digest, run_id):
@@ -65,13 +66,14 @@ class MediaResolverService:
     def __init__(self, sessions, settings):
         self.sessions, self.settings = sessions, settings
 
-    async def resolve_batch(self, figure_ids, sku_ids):
+    async def resolve_batch(self, figure_ids, sku_ids, owner_id):
         figures, covers = {}, {}
         async with self.sessions() as session:
-            if figure_ids and self.settings.knowledge_governance_read_enabled and self.settings.knowledge_figures_enabled:
+            if owner_id and figure_ids and self.settings.knowledge_governance_read_enabled and self.settings.knowledge_figures_enabled:
                 asset = KnowledgeFigureAsset
                 rows = await session.scalars(select(asset).join(KnowledgeDocument, KnowledgeDocument.id == asset.document_id)
                     .join(KnowledgeRevision, KnowledgeRevision.id == asset.revision_id).where(asset.id.in_(figure_ids), asset.status == 'active',
+                    KnowledgeDocument.id.in_(readable_ids(owner_id)),
                     KnowledgeDocument.published_revision_id == asset.revision_id, KnowledgeRevision.document_id == asset.document_id,
                     KnowledgeRevision.status == 'published', asset.page_number <= KnowledgeRevision.page_count,
                     exists().where(KnowledgeSource.published_sha256 == asset.document_id)))
@@ -82,7 +84,7 @@ class MediaResolverService:
                 covers = dict(rows.all())
         return figures, covers
 
-    async def rehydrate(self, messages):
+    async def rehydrate(self, messages, owner_id=None):
         figure_ids, skus = set(), set()
         for message in messages:
             for block in message.get('blocks', []):
@@ -92,7 +94,7 @@ class MediaResolverService:
                     skus.update(item['skuId'] for item in block['items'])
         if not figure_ids and not skus:
             return
-        figures, covers = await self.resolve_with_timeout(figure_ids, skus)
+        figures, covers = await self.resolve_with_timeout(figure_ids, skus, owner_id)
         for message in messages:
             blocks = strip_transient_media(message.get('blocks', []))
             message['blocks'] = blocks
@@ -109,9 +111,9 @@ class MediaResolverService:
                         item.update(url=url, mediaStatus='ready' if url else 'fallback')
                     block['status'] = 'ready' if any(item['url'] for item in block['figures']) else 'fallback'
 
-    async def resolve_with_timeout(self, figure_ids, sku_ids, timeout_s=1.5):
+    async def resolve_with_timeout(self, figure_ids, sku_ids, owner_id, timeout_s=1.5):
         try:
-            return await asyncio.wait_for(self.resolve_batch(figure_ids, sku_ids), timeout_s)
+            return await asyncio.wait_for(self.resolve_batch(figure_ids, sku_ids, owner_id), timeout_s)
         except Exception:
             logging.getLogger(__name__).warning('media.metadata.unavailable')
             return {}, {}

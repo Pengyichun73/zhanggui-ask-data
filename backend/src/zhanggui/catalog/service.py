@@ -14,8 +14,8 @@ from zhanggui.core.errors import PlatformError
 
 
 class CatalogService:
-    def __init__(self, session: AsyncSession, media_enabled: bool = False):
-        self.repository = CatalogRepository(session)
+    def __init__(self, session: AsyncSession, media_enabled: bool = False, *, owner_id: str = ""):
+        self.repository = CatalogRepository(session, owner_id)
         self.media_enabled = media_enabled
 
     async def images(self, identifiers):
@@ -99,7 +99,7 @@ class CatalogService:
                 ))
                 or (value.source_url and linked_urls and value.source_url not in linked_urls)
             )
-            if value.quality == "known" and not (link or has_source_url or is_description_excerpt):
+            if source_conflict or (value.quality == "known" and not (link or has_source_url or is_description_excerpt)):
                 missing = CatalogService.specification(attribute, None)
                 if source_conflict:
                     missing.update({
@@ -235,13 +235,16 @@ class CatalogService:
         from sqlalchemy import select
         from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeDocumentRelation, KnowledgeSource
 
+        from zhanggui.knowledge.visibility import readable_ids
+
         targets = {link.document_id for link in links if link.document_id}
         session = self.repository.session
         related = defaultdict(list)
         ids = set(targets)
         if targets and governance_enabled:
             edges = (await session.scalars(select(KnowledgeDocumentRelation).where(
-                KnowledgeDocumentRelation.target_doc_id.in_(targets), KnowledgeDocumentRelation.status == 'active'
+                KnowledgeDocumentRelation.target_doc_id.in_(targets),
+                KnowledgeDocumentRelation.source_doc_id.in_(readable_ids(self.repository.owner_id)), KnowledgeDocumentRelation.status == 'active'
             ).order_by(KnowledgeDocumentRelation.id))).all()
             for edge in edges:
                 ids.add(edge.source_doc_id)

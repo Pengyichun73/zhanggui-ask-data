@@ -11,6 +11,7 @@ from zhanggui.analytics.providers import SiliconFlowEmbeddings
 from zhanggui.core.config import Settings, load_settings
 from zhanggui.knowledge.ingestion.artifacts import Artifacts, file_hash, read_source
 from zhanggui.knowledge.ingestion.chunking import chunk_pages
+from zhanggui.knowledge.ingestion.embedding_reuse import PreviousEmbeddings
 from zhanggui.knowledge.ingestion.errors import IngestionError
 from zhanggui.knowledge.ingestion.ocr import LocalOcrParser
 from zhanggui.knowledge.ingestion.parser import PARSER_VERSION, parse_pdf
@@ -110,6 +111,7 @@ class Pipeline:
         raise IngestionError(error)
 
     async def process(self, lease: Lease, *, source: Source | None = None, original: Path | None = None,
+                      previous_document: str | None = None,
                       publish: Callable[[Lease, Source, int, Callable[[], Awaitable[str]]], Awaitable[None]] | None = None) -> None:
         document = await self.repository.get_document(lease.document_id)
         if document["revision_id"] != lease.revision_id:
@@ -117,6 +119,8 @@ class Pipeline:
         await self.repository.advance(lease, "parsing", page_count=0, chunk_count=0, embedded_chunks=0, indexed_chunks=0)
         if source is None:
             source = await self._snapshot(lease)
+            previous_document = next((item.get("published_sha256") for item in document.get("sources", [])
+                                      if item["relative_path"] == source.relative_path), None)
         if original is None:
             original = self.artifacts.original(lease.document_id)
         parsed = await self._read(lease, "parsed.json")
@@ -143,27 +147,47 @@ class Pipeline:
             await self._write(lease, "chunks.json", chunks)
         await self.repository.advance(lease, "embedding", chunk_count=len(chunks))
         await asyncio.to_thread(self.writer.ensure_collection)
+        previous = None
+        reused = embedded = 0
         for start in range(0, len(chunks), self.batch_size):
             batch = chunks[start:start + self.batch_size]
             chunk_ids = [chunk["chunk_id"] for chunk in batch]
             name = f"vectors/{start // self.batch_size:08d}.json"
             cached = await self._read(lease, name)
-            if (not isinstance(cached, dict) or cached.get("chunk_ids") != chunk_ids
+            if (not isinstance(cached, dict) or cached.get("vector_mode") != "dense-only"
+                    or cached.get("chunk_ids") != chunk_ids
                     or not valid_vectors(cached.get("dense_vectors"), len(batch))):
                 await self.repository.advance(lease, "embedding")
-                try:
-                    vectors = await self.embeddings.embed([chunk["content"] for chunk in batch])
-                except Exception:
-                    raise IngestionError("EMBEDDING_FAILED") from None
-                if not valid_vectors(vectors, len(batch)):
-                    raise IngestionError("EMBEDDING_FAILED")
+                if (previous is None and previous_document and previous_document != lease.document_id
+                        and re.fullmatch(r"[0-9a-f]{64}", previous_document)):
+                    previous = await asyncio.to_thread(
+                        PreviousEmbeddings, self.artifacts, previous_document, self.revision_id(previous_document),
+                        version=self.version, batch_size=self.batch_size,
+                    )
+                texts = list(dict.fromkeys(chunk["content"] for chunk in batch))
+                available = await asyncio.to_thread(previous.lookup, texts) if previous else {}
+                missing = [text for text in texts if text not in available]
+                reused += len(available)
+                if missing:
+                    try:
+                        fresh = await self.embeddings.embed(missing)
+                    except Exception:
+                        raise IngestionError("EMBEDDING_FAILED") from None
+                    if not valid_vectors(fresh, len(missing)):
+                        raise IngestionError("EMBEDDING_FAILED")
+                    embedded += len(missing)
+                    available.update(zip(missing, fresh, strict=True))
+                vectors = [available[chunk["content"]] for chunk in batch]
                 cached = {"chunk_ids": chunk_ids, "dense_vectors": vectors, "vector_mode": "dense-only"}
                 await self._write(lease, name, cached)
             completed = start + len(batch)
             await self.repository.advance(lease, "indexing", embedded_chunks=completed)
             await asyncio.to_thread(self.writer.upsert, batch, cached["dense_vectors"])
             await self.repository.advance(lease, "indexing", indexed_chunks=completed)
-        await asyncio.to_thread(self.writer.finish, lease.revision_id, [chunk["chunk_id"] for chunk in chunks])
+        await asyncio.to_thread(
+            self.writer.finish, lease.revision_id, [chunk["chunk_id"] for chunk in chunks],
+            expected_chunks={chunk["chunk_id"]: chunk for chunk in chunks},
+        )
         if await asyncio.to_thread(file_hash, original) != lease.document_id:
             raise IngestionError("CACHE_INVALID")
         manifest = {
@@ -172,6 +196,7 @@ class Pipeline:
             "embedding_model": self.settings.knowledge_embedding_model, "vector_mode": "dense-only",
             "page_count": parsed["page_count"], "chunk_count": len(chunks),
             "chunk_ids": [chunk["chunk_id"] for chunk in chunks],
+            "embedding_work": {"reused_texts": reused, "embedded_texts": embedded},
             "ocr_summary": {
                 "accepted_pages": sum(page.get("ocr_status") == "accepted" for page in parsed["pages"]),
                 "skipped_pages": [page["page_number"] for page in parsed["pages"]

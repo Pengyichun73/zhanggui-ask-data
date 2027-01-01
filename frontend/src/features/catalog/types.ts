@@ -103,7 +103,7 @@ export interface CatalogDocument {
   id: string; title: string; source_url: string | null; basis: string
   archive_state: 'archived_public' | 'archived_authorized' | 'linked_unchecked' | 'unlinked' | 'restricted_or_unlinked'
   original_available: boolean; confirmed: boolean
-  document_id?: string | null; sha256?: string | null
+  document_id?: string | null; revision_id?: string | null; sha256?: string | null
   document_sha256?: string | null; page_count?: number | null
 }
 export interface SpecFilter { attribute_id: string; operator: 'eq' | 'gte' | 'lte'; value: string | boolean; unit: string | null }

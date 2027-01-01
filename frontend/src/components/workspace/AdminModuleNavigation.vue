@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { useAdministrationLinks } from '../../composables/useNavigationAccess'
 import { useSlidingIndicator } from '../../services/sliding-indicator'
 const props = withDefaults(defineProps<{ permissions: string[]; current: string; canManageCatalog?: boolean }>(), { canManageCatalog: false })
+const sidebarVisible = inject('administrationSidebarVisible', computed(() => false))
 const links = useAdministrationLinks()
 const navRef = ref<HTMLElement>()
 const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => props.current, links])
 </script>
 <template>
-  <nav ref="navRef" class="admin-subnav has-sliding-indicator" aria-label="管理后台模块导航">
+  <nav v-if="!sidebarVisible && links.length" ref="navRef" class="admin-subnav has-sliding-indicator" aria-label="管理后台模块导航">
     <span
       class="sliding-indicator subnav-indicator"
       :class="{ 'is-animated': indicator.animated.value }"
@@ -38,10 +39,7 @@ const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => p
   border: 1px solid var(--color-border);
   border-radius: 12px;
   overflow-x: auto;
-  scrollbar-width: none;
-}
-.admin-subnav::-webkit-scrollbar {
-  display: none;
+  min-width: 0;
 }
 .subnav-link {
   position: relative;
@@ -70,10 +68,11 @@ const indicator = useSlidingIndicator(navRef, 'a[aria-current="page"]', [() => p
 }
 .subnav-link {
   gap: 6px;
+  min-height: 44px;
 }
 .subnav-link small {
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 .subnav-indicator {
   border-radius: 8px;

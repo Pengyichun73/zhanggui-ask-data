@@ -2,7 +2,15 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { blueprintLabel, getSchematicSvg, resolveBlueprintKey } from '../blueprints'
 import { catalogMediaUrl } from '../../../services/catalog'
-const props = defineProps<{ path: string | null; name: string; categoryId?: string; categoryName?: string; detail?: boolean }>()
+const props = defineProps<{
+  path: string | null
+  name: string
+  categoryId?: string
+  categoryName?: string
+  detail?: boolean
+  transitionImage?: boolean
+  transitionImageSrc?: string
+}>()
 const ready = ref(false)
 const failed = ref(false)
 const imgRef = ref<HTMLImageElement | null>(null)
@@ -11,6 +19,15 @@ const svg = computed(() => getSchematicSvg(key.value))
 const label = computed(() => blueprintLabel(key.value))
 const path = computed(() => props.path ? catalogMediaUrl(props.path) : '')
 const visualKey = computed(() => `${path.value}|${props.categoryId ?? ''}|${props.categoryName ?? ''}`)
+const canShareImage = computed(() => Boolean(
+  props.transitionImage
+  && path.value
+  && ready.value
+  && (!props.transitionImageSrc || props.transitionImageSrc === path.value),
+))
+const imageTransitionStyle = computed(() => canShareImage.value
+  ? { viewTransitionName: 'catalog-product-image' }
+  : undefined)
 
 function syncCachedImage() {
   const el = imgRef.value
@@ -38,7 +55,7 @@ function imageFailed() {
 <template>
   <div :class="[detail ? 'detail-blueprint' : 'card-visual', { 'has-photo': path && !failed, 'is-photo-loading': path && !failed && !ready, 'is-blueprint': !path || failed }]" :data-blueprint="key" :aria-label="!path || failed ? `${label ?? '通用设备'}品类示意，非实拍` : undefined">
     <span v-if="path && !failed" class="visual-placeholder" :class="{ 'is-hidden': ready }" aria-hidden="true"></span>
-    <img v-if="path && !failed" ref="imgRef" :key="path" :src="path" :alt="name" :class="['card-photo', { 'is-loading': !ready, 'is-ready': ready }]" width="640" height="360" loading="lazy" decoding="async" @load="ready = true" @error="imageFailed" />
+    <img v-if="path && !failed" ref="imgRef" :key="path" :src="path" :alt="name" :class="['card-photo', { 'is-loading': !ready, 'is-ready': ready }]" :style="imageTransitionStyle" width="640" height="360" loading="lazy" decoding="async" @load="ready = true" @error="imageFailed" />
     <template v-if="!path || failed"><span class="blueprint-art" aria-hidden="true" v-html="svg"></span><span class="blueprint-caption">{{ label }} · 品类示意，非实拍</span><template v-if="failed"><button type="button" class="image-retry tactile" @click="failed = false; ready = false">图片暂不可用 · 重试</button></template></template>
     <slot />
   </div>
@@ -156,5 +173,16 @@ function imageFailed() {
   .card-photo.is-ready {
     transform: none;
   }
+}
+
+:global(::view-transition-group(catalog-product-image)) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(.16, 1, .3, 1);
+}
+
+:global(::view-transition-old(catalog-product-image)),
+:global(::view-transition-new(catalog-product-image)) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 </style>

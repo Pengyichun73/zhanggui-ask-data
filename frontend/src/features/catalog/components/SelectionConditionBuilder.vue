@@ -518,7 +518,7 @@ onBeforeUnmount(() => aiController?.abort())
                 max="5"
                 step="1"
                 :value="item.weight ?? 1"
-                aria-label="偏好权重 1 到 5"
+                :aria-label="item.text + '，偏好权重 1 到 5'"
                 @input="updateWeight(globalIndex, Number(($event.target as HTMLInputElement).value))"
               />
             </label>

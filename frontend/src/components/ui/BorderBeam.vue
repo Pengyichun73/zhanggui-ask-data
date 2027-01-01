@@ -16,8 +16,8 @@ const props = withDefaults(
     class: '',
     duration: 8,
     borderWidth: 1.5,
-    colorFrom: '#A4661B',
-    colorTo: '#2A5C8F',
+    colorFrom: 'var(--color-warning)',
+    colorTo: 'var(--color-info)',
     delay: 0,
     active: true,
   },
@@ -47,20 +47,23 @@ const beamStyle = computed(() => ({
   background: conic-gradient(
     from var(--beam-angle, 0deg),
     transparent 0deg 260deg,
-    var(--beam-from, #a4661b) 300deg,
-    var(--beam-to, #2a5c8f) 338deg,
+    var(--beam-from, var(--color-warning)) 300deg,
+    var(--beam-to, var(--color-info)) 338deg,
     transparent 360deg
   );
   -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
+    linear-gradient(currentColor 0 0) content-box,
+    linear-gradient(currentColor 0 0);
   -webkit-mask-composite: xor;
   mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
+    linear-gradient(currentColor 0 0) content-box,
+    linear-gradient(currentColor 0 0);
   mask-composite: exclude;
   animation: atelier-border-beam var(--beam-duration, 8s) linear var(--beam-delay, 0s) infinite;
   opacity: 0.9;
   z-index: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .atelier-border-beam { display: none; }
 }
 </style>

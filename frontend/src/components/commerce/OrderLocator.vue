@@ -52,7 +52,7 @@ onScopeDispose(() => window.removeEventListener('zhanggui:commerce-changed', ref
 </script>
 
 <template>
-  <main class="order-locator">
+  <section class="order-locator" aria-label="订单定位">
     <a href="#/orders">返回我的订单</a>
     <h1>订单核对</h1>
     <SandboxOrderDetail v-if="interactiveTarget" :target="interactiveTarget" />
@@ -95,11 +95,11 @@ onScopeDispose(() => window.removeEventListener('zhanggui:commerce-changed', ref
       </a>
     </template>
     </template>
-  </main>
+  </section>
 </template>
 
 <style scoped>
-.order-locator { display: grid; align-content: start; gap: 16px; width: min(100%, 840px); margin-inline: auto; padding: 20px; overflow-wrap: anywhere; }
+.order-locator { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; width: min(100%, 840px); margin-inline: auto; overflow-wrap: anywhere; }
 .order-locator article, .order-locator > a { border-radius: 12px; border: 1px solid var(--color-border); padding: 16px; }
 .order-locator a { color: inherit; min-height: 44px; }
 </style>

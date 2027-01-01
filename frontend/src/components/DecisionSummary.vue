@@ -289,7 +289,7 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
   overflow: hidden;
 }
 .evidence-verify-strip.has-conflict {
-  border-color: var(--color-danger-border, #fecaca);
+  border-color: var(--color-danger-border);
 }
 .verify-strip-bar {
   width: 100%;
@@ -327,19 +327,19 @@ function duration(value: number) { return `${(value / 1000).toFixed(2)} 秒` }
   font-variant-numeric: tabular-nums;
 }
 .verify-pill.tone-success {
-  background: var(--color-success-bg, #ecfdf5);
-  border-color: var(--color-success-border, #a7f3d0);
-  color: var(--color-success, #059669);
+  background: var(--color-success-bg);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
 }
 .verify-pill.tone-warning {
-  background: var(--color-warning-bg, #fffbeb);
-  border-color: var(--color-warning-border, #fde68a);
-  color: var(--color-warning, #b45309);
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
 }
 .verify-pill.tone-danger {
-  background: var(--color-danger-bg, #fef2f2);
-  border-color: var(--color-danger-border, #fecaca);
-  color: var(--color-danger, #dc2626);
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
 }
 .verify-pill.tone-info {
   background: var(--color-selected, var(--color-selected));
@@ -594,7 +594,7 @@ ul { margin: 0; padding-inline-start: 18px; font-size: 12px; color: var(--color-
 }
 .coverage-ref-pill.is-interactive:hover {
   background: var(--color-primary);
-  color: var(--color-on-primary, #ffffff);
+  color: var(--color-on-primary);
   border-color: var(--color-primary);
 }
 @media (max-width: 720px) {

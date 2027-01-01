@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watchPostEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watchPostEffect } from 'vue'
 import { AnimatePresence, m } from 'motion-v'
 import { drawerMotion, modalBackdropMotion, modalPanelMotion } from '../../services/motion'
 
@@ -13,27 +13,66 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: []; closed: [] }>()
 const dialog = ref<HTMLDialogElement>()
-const panel = computed(() => props.side ? drawerMotion(props.side) : modalPanelMotion)
+const opener = ref<HTMLElement>()
+const panel = computed(() => props.side ? drawerMotion(props.side) : modalPanelMotion())
+const backdrop = computed(() => modalBackdropMotion())
 watchPostEffect(() => {
-  if (props.open && !dialog.value?.open) dialog.value?.showModal()
+  if (!props.open || dialog.value?.open) return
+  const active = document.activeElement
+  if (active instanceof HTMLElement && !dialog.value?.contains(active)) opener.value = active
+  dialog.value?.showModal()
+  void nextTick(focusInitial)
 })
 function finishExit() {
   if (!props.open && dialog.value?.open) {
     dialog.value.close()
     emit('closed')
+    void nextTick(restoreFocus)
   }
 }
 onBeforeUnmount(() => dialog.value?.close())
 function dismiss() {
   if (!props.busy && props.open) emit('close')
 }
+function focusable() {
+  return Array.from(dialog.value?.querySelectorAll<HTMLElement>(
+    '[autofocus], button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+  ) ?? []).filter(element => element.getClientRects().length > 0 && !element.closest('[inert]'))
+}
+function focusInitial() {
+  const current = document.activeElement
+  if (current instanceof HTMLElement && dialog.value?.contains(current)) return
+  const target = focusable()[0] ?? dialog.value
+  if (!target) return
+  if (target === dialog.value) target.tabIndex = -1
+  target.focus({ preventScroll: true })
+}
+function restoreFocus() {
+  const target = opener.value
+  opener.value = undefined
+  if (target?.isConnected && target.getClientRects().length && !target.closest('[inert]')) target.focus({ preventScroll: true })
+}
+function keepFocusInside(event: KeyboardEvent) {
+  if (event.key !== 'Tab' || event.defaultPrevented) return
+  const controls = focusable()
+  const first = controls[0]
+  const last = controls.at(-1)
+  if (!first || !last) return
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus({ preventScroll: true })
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus({ preventScroll: true })
+  }
+}
 </script>
 
 <template>
-  <dialog ref="dialog" class="motion-window" :class="{ wide: wide || size === 'wide', preview: size === 'preview', checkout: size === 'checkout' }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss">
+  <dialog ref="dialog" class="motion-window" :class="{ wide: wide || size === 'wide', preview: size === 'preview', checkout: size === 'checkout' }" :aria-labelledby="labelledBy" @cancel.prevent="dismiss" @keydown="keepFocusInside">
     <div class="motion-stage" :inert="!open">
       <AnimatePresence @exit-complete="finishExit">
-        <m.div v-if="open" key="scrim" class="motion-scrim" :class="side" v-bind="modalBackdropMotion" @click.self="dismiss">
+        <m.div v-if="open" key="scrim" class="motion-scrim" :class="side" v-bind="backdrop" @click.self="dismiss">
           <m.div class="motion-content" :class="{ 'is-wide': wide || size === 'wide', 'is-preview': size === 'preview', 'is-checkout': size === 'checkout' }" v-bind="panel">
             <div class="motion-sheet-handle" aria-hidden="true"></div>
             <slot />

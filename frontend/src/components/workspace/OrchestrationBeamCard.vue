@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
 import AnimatedBeam from '../ui/AnimatedBeam.vue'
 import BorderBeam from '../ui/BorderBeam.vue'
+import { prefersReducedMotion } from '../../services/motion'
 
 const emit = defineEmits<{ choose: [question: string] }>()
 
@@ -15,9 +16,14 @@ const orderNodeRef = ref<HTMLElement | null>(null)
 const mcpNodeRef = ref<HTMLElement | null>(null)
 
 const mounted = ref(false)
+const beamActive = ref(false)
 onMounted(() => {
   mounted.value = true
 })
+
+function setBeamActive(active: boolean) {
+  beamActive.value = active && !prefersReducedMotion()
+}
 
 const targets = [
   {
@@ -25,7 +31,7 @@ const targets = [
     title: '知识库溯源',
     desc: '原厂手册与 BBox 框选定位',
     icon: 'book-open' as const,
-    accent: '#2A5C8F',
+    accent: 'var(--color-info)',
     question: 'Tenda AC8 V5.0 有几个 WAN/LAN 网口，速率规格分别是什么？',
   },
   {
@@ -33,7 +39,7 @@ const targets = [
     title: '经营问数 BI',
     desc: '只读 SQL 校验与图表联动',
     icon: 'chart-column' as const,
-    accent: '#2D6A4F',
+    accent: 'var(--color-success)',
     question: '统计近 30 天各地区订单总额与销量排行，并按金额降序展示',
   },
   {
@@ -41,7 +47,7 @@ const targets = [
     title: '订单与履约',
     desc: '授权隔离查询与售后边界核验',
     icon: 'headset' as const,
-    accent: '#A4661B',
+    accent: 'var(--color-warning)',
     question: '查询我最近一笔订单的物流进度，并核对当前是否满足售后资格',
   },
   {
@@ -49,7 +55,7 @@ const targets = [
     title: '个人 MCP 工具',
     desc: 'HTTP-Only 加密挂载与动态扩展',
     icon: 'layout-dashboard' as const,
-    accent: '#B54132',
+    accent: 'var(--color-danger)',
     question: '对比两款主流千兆双频路由器的核心网口与无线规格，给出选型建议',
   },
 ] as const
@@ -68,10 +74,14 @@ function setTargetRef(key: string, el: unknown) {
     ref="containerRef"
     class="relative overflow-hidden rounded-2xl border border-border bg-surface/95 p-5 shadow-sm transition-colors sm:p-6"
     aria-label="多源协同路由拓扑"
+    @pointerenter="setBeamActive(true)"
+    @pointerleave="setBeamActive(false)"
+    @focusin="setBeamActive(true)"
+    @focusout="setBeamActive(false)"
   >
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h3 class="font-serif text-[15px] font-semibold tracking-tight text-text">多源智能路由与证据协同</h3>
+        <h3 class="font-sans text-[15px] font-semibold text-text">多源智能路由与证据协同</h3>
         <p class="mt-0.5 text-xs text-secondary">点击右侧任意能力节点，直接发起对应场景提问并实时溯源</p>
       </div>
       <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-secondary">
@@ -103,10 +113,10 @@ function setTargetRef(key: string, el: unknown) {
           ref="hubNodeRef"
           class="relative flex items-center gap-3 rounded-2xl border border-border-strong bg-surface px-4 py-3.5 shadow-md"
         >
-          <BorderBeam :duration="6.5" :border-width="1.5" color-from="#2E5A88" color-to="#5C6F82" />
+          <BorderBeam :active="beamActive" :duration="6.5" :border-width="1.5" color-from="var(--color-primary)" color-to="var(--color-border-strong)" />
           <img src="/zhanggui-icon.png" width="32" height="32" alt="" class="h-8 w-8 shrink-0 rounded-lg" />
           <div class="min-w-0">
-            <strong class="block font-serif text-sm font-semibold text-text">掌柜智元中枢</strong>
+            <strong class="block font-sans text-sm font-semibold text-text">掌柜智元中枢</strong>
             <span class="block text-[11px] text-secondary">检索 · 校验 · 协同编排</span>
           </div>
         </div>
@@ -137,14 +147,14 @@ function setTargetRef(key: string, el: unknown) {
     </div>
 
     <!-- Animated SVG Beams (Desktop / Tablet >= 640px) -->
-    <div v-if="mounted" class="pointer-events-none hidden sm:block">
+    <div v-if="mounted && beamActive" class="pointer-events-none hidden sm:block">
       <AnimatedBeam
         :container-ref="containerRef"
         :from-ref="userNodeRef"
         :to-ref="hubNodeRef"
         :duration="3.2"
-        gradient-start-color="#1F2429"
-        gradient-stop-color="#2E5A88"
+        gradient-start-color="var(--color-text)"
+        gradient-stop-color="var(--color-primary)"
       />
       <AnimatedBeam
         :container-ref="containerRef"
@@ -153,8 +163,8 @@ function setTargetRef(key: string, el: unknown) {
         :curvature="-28"
         :duration="3.6"
         :delay="0.2"
-        gradient-start-color="#2E5A88"
-        gradient-stop-color="#2A5C8F"
+        gradient-start-color="var(--color-primary)"
+        gradient-stop-color="var(--color-info)"
       />
       <AnimatedBeam
         :container-ref="containerRef"
@@ -163,8 +173,8 @@ function setTargetRef(key: string, el: unknown) {
         :curvature="-10"
         :duration="3.8"
         :delay="0.55"
-        gradient-start-color="#2E5A88"
-        gradient-stop-color="#2D6A4F"
+        gradient-start-color="var(--color-primary)"
+        gradient-stop-color="var(--color-success)"
       />
       <AnimatedBeam
         :container-ref="containerRef"
@@ -173,8 +183,8 @@ function setTargetRef(key: string, el: unknown) {
         :curvature="10"
         :duration="4.0"
         :delay="0.9"
-        gradient-start-color="#2A5C8F"
-        gradient-stop-color="#A4661B"
+        gradient-start-color="var(--color-info)"
+        gradient-stop-color="var(--color-warning)"
       />
       <AnimatedBeam
         :container-ref="containerRef"
@@ -183,8 +193,8 @@ function setTargetRef(key: string, el: unknown) {
         :curvature="28"
         :duration="4.2"
         :delay="1.25"
-        gradient-start-color="#2D6A4F"
-        gradient-stop-color="#B54132"
+        gradient-start-color="var(--color-success)"
+        gradient-stop-color="var(--color-danger)"
       />
     </div>
   </section>

@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import re
 import time
 from pathlib import Path
 from typing import Literal
@@ -10,10 +11,11 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from zhanggui.api.dependencies import get_owner_id
+from zhanggui.admin.authorization import require_transaction_permission
 from zhanggui.api.routes.knowledge_uploads import can_manage_knowledge
 from zhanggui.core.errors import PlatformError
 from zhanggui.core.cache_invalidation import invalidate_catalog_knowledge_cache
-from zhanggui.knowledge.ingestion.artifacts import Artifacts, source_path
+from zhanggui.knowledge.ingestion.artifacts import Artifacts, file_hash, source_path
 from zhanggui.knowledge.ingestion.models import KnowledgeSource
 from zhanggui.knowledge.visual_evidence import (
     CitationPreviewRequest,
@@ -21,14 +23,13 @@ from zhanggui.knowledge.visual_evidence import (
     read_knowledge_page_content,
 )
 from zhanggui.knowledge.originals import ORIGINAL_HEADERS, OriginalResponse, authorize_original, byte_range, open_original
-from zhanggui.knowledge.originals import authorize_evidence
+from zhanggui.knowledge.originals import authorize_evidence, check_original_permission
 from zhanggui.knowledge.figures import read_asset, signature as figure_signature, ticket, unavailable
 from zhanggui.knowledge.ingestion.models import KnowledgeFigureAsset
 from zhanggui.core.async_io import blocking_io
 
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
-_DOCS_CACHE_EPOCH = 0
 
 
 async def allowed_figure(request, owner, run_id, figure_id, *, live=False):
@@ -82,27 +83,24 @@ async def documents(
     offset: int = Query(0, ge=0),
     status: Literal["queued", "parsing", "chunking", "embedding", "indexing", "published", "failed", "needs_ocr"] | None = None,
     owner_id: str = Depends(get_owner_id),
+    q: str | None = None,
+    view: Literal["user", "admin"] = "user",
 ):
-    cache = getattr(request.app.state, "cache", None)
-    if cache is not None:
-        return await cache.get_or_set(
-            f"kb:docs:e{_DOCS_CACHE_EPOCH}:{status or 'all'}:{limit}:{offset}", 120,
-            lambda: _repository(request).list_documents(limit=limit, offset=offset, status=status),
-        )
-    return await _repository(request).list_documents(limit=limit, offset=offset, status=status)
+    managing = view == "admin" and await can_manage_knowledge(request, owner_id)
+    if view == "admin" and not managing:
+        raise PlatformError("FORBIDDEN", "需要知识管理权限。", 403)
+    return await _repository(request).list_documents(limit=limit, offset=offset, status=status, q=q,
+        reader=owner_id if view == "user" else None, managing=managing)
 
 
 @router.get("/documents/{document_id}")
-async def document_detail(document_id: str, request: Request, owner_id: str = Depends(get_owner_id)):
-    async def load():
-        document = await _repository(request).get_document(document_id)
-        if document is None:
-            raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
-        return document
-    cache = getattr(request.app.state, "cache", None)
-    if cache is not None:
-        return await cache.get_or_set(f"kb:doc:{document_id}", 120, load)
-    return await load()
+async def document_detail(document_id: str, request: Request, owner_id: str = Depends(get_owner_id),
+                          view: Literal["user", "admin"] = "user"):
+    managing = view == "admin" and await can_manage_knowledge(request, owner_id)
+    if view == "admin" and not managing:
+        raise PlatformError("FORBIDDEN", "需要知识管理权限。", 403)
+    return await _repository(request).get_document(document_id, reader=owner_id if view == "user" else None,
+                                                   managing=managing, include_visibility=view == "admin")
 
 
 @router.api_route("/documents/{document_id}/original", methods=["GET", "HEAD"])
@@ -192,14 +190,20 @@ async def document_admin_content(
     if not await can_manage_knowledge(request, owner_id):
         raise PlatformError("FORBIDDEN", "仅知识管理员或超级管理员可查看原件内容。", 403)
     settings = request.app.state.settings
+    if not re.fullmatch(r"[0-9a-f]{64}", document_id):
+        raise PlatformError("RESOURCE_NOT_FOUND", "未找到该文档。", 404)
     document = await _repository(request).get_document(document_id)
     if document is None:
         raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
 
     async def _resolve_original():
+        try:
+            check_original_permission(settings, owner_id)
+        except PlatformError:
+            return None, None
         orig_dir = Path(settings.knowledge_original_dir)
         pdf_candidate = Artifacts(orig_dir).original(document_id)
-        if pdf_candidate.is_file():
+        if pdf_candidate.is_file() and await blocking_io(file_hash, pdf_candidate) == document_id:
             return pdf_candidate, "application/pdf"
         if request.app.state.session_factory is not None:
             async with request.app.state.session_factory() as session:
@@ -212,6 +216,8 @@ async def document_admin_content(
             for src in sources:
                 try:
                     resolved = source_path(src_root, src.relative_path)
+                    if await blocking_io(file_hash, resolved) != document_id:
+                        continue
                     suffix = resolved.suffix.lower()
                     if suffix == ".pdf":
                         return resolved, "application/pdf"
@@ -291,6 +297,10 @@ async def document_admin_original(
     if not await can_manage_knowledge(request, owner_id):
         raise PlatformError("FORBIDDEN", "仅知识管理员或超级管理员可查看原件。", 403)
     settings = request.app.state.settings
+    check_original_permission(settings, owner_id)
+    if not re.fullmatch(r"[0-9a-f]{64}", document_id):
+        raise PlatformError("RESOURCE_NOT_FOUND", "未找到该文档。", 404)
+    await _repository(request).get_document(document_id)
     target_path: Path | None = None
     media_type = "application/pdf"
     pdf_candidate = Artifacts(Path(settings.knowledge_original_dir)).original(document_id)
@@ -318,7 +328,7 @@ async def document_admin_original(
                     break
             except Exception:
                 continue
-    if target_path is None:
+    if target_path is None or not target_path.is_file() or await blocking_io(file_hash, target_path) != document_id:
         raise PlatformError("ORIGINAL_UNAVAILABLE", "当前文档原件文件未在本机持久化。", 404)
     return FileResponse(
         target_path,
@@ -369,36 +379,36 @@ async def update_document_visibility(
 ):
     if not await can_manage_knowledge(request, owner_id):
         raise PlatformError("FORBIDDEN", "仅知识管理员或超级管理员可调整文档公开/私有属性。", 403)
-    vis = str(payload.get("visibility") or "").strip().lower()
-    if vis not in {"public", "private"}:
-        raise PlatformError("INVALID_INPUT", "visibility 必须为 public 或 private。", 422)
+    if set(payload) != {"visibility", "expected_version"}:
+        raise PlatformError("INVALID_INPUT", "请仅提供可见范围和当前版本。", 422)
+    vis, expected = payload.get("visibility"), payload.get("expected_version")
+    if vis not in ("public", "private") or type(expected) is not int or expected < 1:
+        raise PlatformError("INVALID_INPUT", "请提供目标可见范围和当前版本。", 422)
     factory = request.app.state.session_factory
     if factory is None:
         raise PlatformError("DEPENDENCY_UNAVAILABLE", "需要平台数据库连接。", 503)
     from zhanggui.knowledge.visibility import set_document_visibility
 
     async with factory() as session, session.begin():
-        effective_vis, scope, updated = await set_document_visibility(session, document_id, vis)
-    global _DOCS_CACHE_EPOCH
-    _DOCS_CACHE_EPOCH += 1
-    await invalidate_catalog_knowledge_cache(getattr(request.app.state, "cache", None))
-    return {
-        "document_id": document_id,
-        "visibility": effective_vis,
-        "access_scope": scope,
-        "updated_links": updated,
-    }
+        await require_transaction_permission(session, request.app.state.settings, owner_id, "knowledge.manage")
+        effective_vis, version = await set_document_visibility(session, document_id, vis, expected)
+    if version != expected:
+        await invalidate_catalog_knowledge_cache(getattr(request.app.state, "cache", None))
+    return {"document_id": document_id, "visibility": effective_vis, "version": version}
 
 
 @router.get("/ingestion")
 async def ingestion_summary(request: Request, owner_id: str = Depends(get_owner_id)):
+    if not await can_manage_knowledge(request, owner_id):
+        page = await _repository(request).list_documents(limit=1, reader=owner_id)
+        return {"total_documents": page["total"]}
     summary = await _repository(request).summary()
     return {
         **summary,
         "enabled": request.app.state.settings.knowledge_ingest_enabled,
         "scan_interval_seconds": request.app.state.settings.knowledge_scan_interval_seconds,
-        "parser": "pypdf_text",
+        "parser": None,
         "embedding_model": request.app.state.settings.knowledge_embedding_model,
-        "retrieval_mode": "dense",
+        "retrieval_mode": None,
         "source_mode": "read_only_directory",
     }

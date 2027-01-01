@@ -18,8 +18,34 @@
 .catalog-live-copilot .copilot-messages { overscroll-behavior: contain; overflow-y: auto; }
 .catalog-live-copilot .copilot-messages > * { flex-shrink: 0; }
 .catalog-live-copilot .source-reader .reset-link { align-self: flex-start; min-height: 40px; }
-.catalog-live-copilot .composer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
-.catalog-live-copilot .composer-box textarea { font-size: 16px; }
+.catalog-live-copilot .composer {
+  flex: none;
+  padding: 10px var(--space-copilot-inset) calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--color-surface);
+}
+.catalog-live-copilot .composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+}
+.catalog-live-copilot .composer-box textarea {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  max-height: 88px;
+  padding: 0;
+  border: 0;
+  resize: none;
+  background: transparent;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.catalog-live-copilot .composer-foot { margin-top: 6px; color: var(--color-text-muted); }
 .catalog-live-copilot .composer-box:focus-within { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); box-shadow: none; }
 @media (pointer: coarse) {
   .catalog-live-copilot :is(.ctx-btn, .quick-chip, .icon-btn, .btn-primary, .btn-secondary) { min-height: 44px; min-width: 44px; }
@@ -51,8 +77,6 @@
 .copilot-controls { flex-shrink: 0; padding-inline: var(--space-16); max-height: 140px; overflow: auto; }
 .copilot-controls p { margin-block: var(--space-8); overflow-wrap: anywhere; font-size: var(--font-auxiliary); }
 .copilot-error { color: var(--color-danger); overflow-wrap: anywhere; }
-.copilot-composer { margin-top: var(--space-12); }
-.copilot-composer textarea { max-height: 160px; overflow: auto; color: var(--color-text); }
 .catalog-spec-highlight { background: var(--color-selected); outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .catalog-copilot .catalog-copilot-content { padding-inline: var(--space-copilot-inset); }
 .catalog-copilot .copilot-message :is(p, .answer-text) { font-size: var(--font-fluid-copilot); line-height: var(--line-table); }

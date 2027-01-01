@@ -3,25 +3,52 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createSession, navigate, prepare } from '../platform'
 import { knowledgeClient, knowledgePipelineStages, knowledgeStatusDescription, knowledgeStatusLabel, type AdminDocumentContent } from '../services/knowledge'
 import { useKnowledgeDocument } from '../composables/useKnowledge'
+import { useAdministrationLinks } from '../composables/useNavigationAccess'
+import { documentProposalHref, proposalRoute } from '../services/navigation'
 import Icon from '../components/Icon.vue'
 import KnowledgeManagement from '../components/KnowledgeManagement.vue'
-import { auth } from '../services/auth'
-import { recordRecentEntity } from '../services/workspace-hub'
+import { PlatformApi } from '../services/api'
+import { resolveBaseUrl } from '../services/analytics'
+import { onAccessInvalidated } from '../services/access-context'
 
 const props = defineProps<{ documentId: string; page?: number; citation?: import('../types').Citation }>()
 const read = useKnowledgeDocument(() => props.documentId)
 const doc = computed(() => read.data.value)
-watch(doc, value => {
-  if (!value) return
-  recordRecentEntity({
-    kind: 'document',
-    id: value.id,
-    label: value.title,
-    path: `/knowledge/documents/${encodeURIComponent(value.id)}`,
-    subtitle: value.page_count ? `${value.page_count} 页 · ${knowledgeStatusLabel(value.status)}` : knowledgeStatusLabel(value.status),
-  })
+const canManage = computed(() => Boolean(doc.value))
+const adminLinks = useAdministrationLinks()
+const proposalHref = computed(() => doc.value?.status === 'published' && adminLinks.value.some(link => link.path === proposalRoute)
+  ? documentProposalHref(doc.value.id) : undefined)
+const selectedVisibility = ref<'public' | 'private'>()
+const visibilityBusy = ref(false)
+const visibilityNotice = ref('')
+const api = new PlatformApi(resolveBaseUrl())
+const lifetime = new AbortController()
+const unsubscribe = onAccessInvalidated(() => {
+  lifetime.abort()
+  adminAbort?.abort()
+  adminContent.value = null
+  selectedVisibility.value = undefined
 })
-const canManage = computed(() => Boolean(auth.user?.permissions.includes('knowledge.manage')))
+onBeforeUnmount(() => { lifetime.abort(); unsubscribe() })
+async function changeVisibility() {
+  const current = doc.value, target = selectedVisibility.value
+  if (!current?.version || !current.visibility || !target || target === current.visibility || visibilityBusy.value) return
+  visibilityBusy.value = true
+  visibilityNotice.value = ''
+  try {
+    const saved = await api.setDocumentVisibility(current.id, target, current.version, lifetime.signal)
+    if (saved.document_id !== current.id || saved.visibility !== target || saved.version !== current.version + 1)
+      throw new Error('回执不匹配')
+    selectedVisibility.value = undefined
+    visibilityNotice.value = '可见范围已更新。'
+    window.dispatchEvent(new Event('zhanggui:knowledge-changed'))
+  } catch {
+    visibilityNotice.value = '变更结果待核对，请对照重新读取的当前值和原选择。'
+  } finally {
+    if (!lifetime.signal.aborted) await read.refresh()
+    visibilityBusy.value = false
+  }
+}
 const libraryRoute = computed(() => canManage.value ? '/admin/knowledge' : '/catalog')
 
 const adminViewMode = ref<'text' | 'original'>('text')
@@ -35,18 +62,22 @@ let adminAbort: AbortController | undefined
 async function loadAdminContent(targetPage = adminPage.value) {
   if (!canManage.value || !props.documentId || props.documentId.length !== 64) return
   adminAbort?.abort()
-  adminAbort = new AbortController()
+  const request = adminAbort = new AbortController()
+  adminContent.value = null
   adminLoading.value = true
   adminError.value = ''
   try {
-    const data = await knowledgeClient.getAdminContent(props.documentId, targetPage, adminAbort.signal)
+    const data = await knowledgeClient.getAdminContent(props.documentId, targetPage, request.signal)
+    if (request.signal.aborted || !doc.value) return
+    if (data.document_id !== doc.value.id || data.revision_id !== (doc.value.published_revision_id ?? doc.value.revision_id))
+      throw new Error('资料修订已变化，请重新读取。')
     adminContent.value = data
     adminPage.value = data.current_page
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') return
+    if (request.signal.aborted) return
     adminError.value = err instanceof Error ? err.message : '原件内容读取失败。'
   } finally {
-    adminLoading.value = false
+    if (adminAbort === request) adminLoading.value = false
   }
 }
 
@@ -66,15 +97,16 @@ function copyPageText() {
 }
 
 watch(
-  () => [props.documentId, props.page, canManage.value] as const,
+  () => [props.documentId, props.page, doc.value?.published_revision_id ?? doc.value?.revision_id] as const,
   ([, pageVal, manage]) => {
-    if (pageVal && pageVal > 0) adminPage.value = pageVal
+    adminPage.value = pageVal && pageVal > 0 ? pageVal : 1
     if (manage) void loadAdminContent(adminPage.value)
+    else { adminAbort?.abort(); adminContent.value = null; adminError.value = '' }
   },
   { immediate: true },
 )
 
-const copiedTarget = ref<'citation' | 'sha' | ''>('')
+const copiedTarget = ref<'citation' | 'page' | 'sha' | ''>('')
 const shellRef = ref<HTMLElement | null>(null)
 const hitRef = ref<HTMLElement | null>(null)
 const readProgress = ref(0)
@@ -93,7 +125,7 @@ const outlineSections = computed(() => {
   if (canManage.value) items.push({ id: 'doc-original', label: '原件内容预览', badge: `${adminPage.value}/${adminContent.value?.page_count ?? doc.value.page_count}` })
   items.push({ id: 'doc-revisions', label: '处理版本记录', badge: String(doc.value.revisions.length) })
   items.push({ id: 'doc-sources', label: '来源引用摘要', badge: String(doc.value.sources.length) })
-  items.push({ id: canManage.value ? 'doc-upload' : 'doc-advanced', label: canManage.value ? '上传与版本治理' : '关联与维护' })
+  if (canManage.value) items.push({ id: 'doc-upload', label: '上传与版本治理' })
   return items
 })
 
@@ -197,7 +229,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', scheduleReadingUpdate)
 })
 
-function copyText(value: string, target: 'citation' | 'sha') {
+function copyText(value: string, target: 'citation' | 'page' | 'sha') {
   const markCopied = () => {
     copiedTarget.value = target
     if (copyTimer !== undefined) window.clearTimeout(copyTimer)
@@ -218,16 +250,15 @@ function fallbackCopy(value: string, onDone: () => void) {
   document.body.appendChild(ta)
   ta.select()
   try {
-    document.execCommand('copy')
-    onDone()
+    if (document.execCommand('copy')) onDone()
   } finally {
     document.body.removeChild(ta)
   }
 }
 
-function copyCitationLink() {
-  const suffix = props.page ? `?page=${props.page}` : ''
-  copyText(`#/knowledge/documents/${props.documentId}${suffix}`, 'citation')
+function copyCitationLink(targetPage = props.page, target: 'citation' | 'page' = 'citation') {
+  const suffix = '?view=admin' + (targetPage ? `&page=${targetPage}` : '')
+  copyText(`#/knowledge/documents/${props.documentId}${suffix}`, target)
 }
 
 function copySha() {
@@ -332,7 +363,7 @@ const progressPercent = computed(() => {
       </div>
       <div class="breadcrumb-right">
         <span v-if="doc" class="muted-note">最近更新：{{ formatTime(doc.updated_at) }}</span>
-        <button v-if="doc" type="button" :class="['doc-btn', 'doc-btn-sm', { 'is-copied': copiedTarget === 'citation' }]" @click="copyCitationLink">
+        <button v-if="doc" type="button" :class="['doc-btn', 'doc-btn-sm', { 'is-copied': copiedTarget === 'citation' }]" @click="copyCitationLink()">
           <Icon :name="copiedTarget === 'citation' ? 'check' : 'file-text'" :size="12" />
           <span>{{ copiedTarget === 'citation' ? '已复制链接' : '复制文档定位' }}</span>
         </button>
@@ -398,18 +429,25 @@ const progressPercent = computed(() => {
             <mark>{{ citation.text }}</mark>
             <small v-if="citation.revisionId !== doc?.published_revision_id">引用版本与当前发布版本需核对</small>
           </blockquote>
-          <span class="doc-page-hit-desc">由 AI 问答引用溯源进入，请结合下方已发布版本与内容指纹核对条款原文。</span>
+          <span class="doc-page-hit-desc">请按来源页码、资料修订和内容指纹核对原文。</span>
         </div>
-        <button type="button" :class="['doc-btn', 'doc-btn-sm', { 'is-copied': copiedTarget === 'citation' }]" @click="copyCitationLink">
-          <Icon :name="copiedTarget === 'citation' ? 'check' : 'file-text'" :size="12" />
-          <span>{{ copiedTarget === 'citation' ? '已复制定位' : '复制溯源定位' }}</span>
-        </button>
       </div>
 
+      <section v-if="canManage" class="doc-panel">
+        <h2>文档可见范围</h2>
+        <p>当前{{ doc.visibility === 'public' ? '公开' : doc.visibility === 'private' ? '私有' : '未知' }}。公开后可从可用资料检索已发布版本，商品关联和原件权限各自保留。</p>
+        <div v-if="doc.visibility && doc.version" class="inline-actions">
+          <select v-model="selectedVisibility" aria-label="目标可见范围" :disabled="visibilityBusy">
+            <option :value="undefined" disabled>选择目标范围</option><option value="private">私有</option><option value="public">公开</option>
+          </select>
+          <button class="doc-btn doc-btn-primary" :disabled="visibilityBusy || !selectedVisibility || selectedVisibility === doc.visibility" @click="changeVisibility">确认更改</button>
+        </div>
+        <p role="status">{{ visibilityNotice }}</p>
+      </section>
       <section id="doc-overview" :class="['doc-panel', 'doc-header-panel', `accent-${statusBadgeTone(doc.status)}`]">
         <div class="doc-header-top">
           <div class="doc-header-info">
-            <h1 class="doc-title atelier-serif">{{ doc.title || doc.name }}</h1>
+            <h1 class="doc-title">{{ doc.title || doc.name }}</h1>
             <p v-if="doc.name && doc.title && doc.name !== doc.title" class="doc-filename">{{ doc.name }}</p>
             <p class="doc-desc">{{ knowledgeStatusDescription(doc) }}</p>
           </div>
@@ -435,13 +473,6 @@ const progressPercent = computed(() => {
             >
               <span>上传 / 补充文档</span>
             </button>
-            <a
-              v-if="canManage"
-              class="doc-btn"
-              href="#/admin/knowledge"
-            >
-              知识上传管理
-            </a>
             <button
               v-if="doc.status === 'published'"
               class="doc-btn doc-btn-primary"
@@ -452,9 +483,9 @@ const progressPercent = computed(() => {
               <span>带入工作台提问</span>
             </button>
             <a
-              v-if="doc.status === 'published'"
+              v-if="proposalHref"
               class="doc-btn"
-              :href="`#/admin/proposals?tab=document-bind&doc=${encodeURIComponent(doc.id)}`"
+              :href="proposalHref"
             >
               AI 绑定提案
             </a>
@@ -600,7 +631,7 @@ const progressPercent = computed(() => {
               <dt>已发布版本</dt>
               <dd>
                 <span class="mono-text">{{ doc.published_revision_id ? shortHash(doc.published_revision_id) : '尚未发布' }}</span>
-                <span v-if="doc.published_revision_id" class="doc-badge published">生效中</span>
+                <span v-if="doc.published_revision_id && doc.published_status === 'published'" class="doc-badge published">生效中</span>
               </dd>
             </div>
             <div class="meta-item">
@@ -620,12 +651,12 @@ const progressPercent = computed(() => {
             <div class="doc-section-heading doc-original-head">
               <h2>
                 <span>原件内容与分页阅读（超管）</span>
-                <span class="count-pill">{{ adminContent?.original_available ? '原件可用' : '仅解析产物' }}</span>
+                <span v-if="adminContent" class="count-pill">{{ adminContent.original_available ? '原件可用' : '仅解析产物' }}</span>
               </h2>
               <div class="doc-original-controls">
                 <div class="doc-view-switch" role="group" aria-label="原件查看模式">
-                  <button type="button" :class="{ active: adminViewMode === 'text' }" @click="adminViewMode = 'text'">分页原文与切片</button>
-                  <button type="button" :class="{ active: adminViewMode === 'original' }" @click="adminViewMode = 'original'">原件文件预览</button>
+                  <button type="button" :aria-pressed="adminViewMode === 'text'" :class="{ active: adminViewMode === 'text' }" @click="adminViewMode = 'text'">分页原文与切片</button>
+                  <button type="button" :aria-pressed="adminViewMode === 'original'" :class="{ active: adminViewMode === 'original' }" @click="adminViewMode = 'original'">原件文件预览</button>
                 </div>
                 <div class="doc-pager-mini">
                   <button type="button" class="doc-btn doc-btn-sm" :disabled="adminLoading || adminPage <= 1" @click="goAdminPage(adminPage - 1)">上一页</button>
@@ -645,8 +676,17 @@ const progressPercent = computed(() => {
             </div>
 
             <div v-if="adminLoading" class="doc-admin-state" role="status">正在读取第 {{ adminPage }} 页原件内容…</div>
-            <div v-else-if="adminError" class="doc-admin-state is-error" role="alert">{{ adminError }}</div>
+            <div v-else-if="adminError" class="doc-admin-state is-error" role="alert">
+                {{ adminError }}
+                <button type="button" class="doc-btn" @click="loadAdminContent()">重读第 {{ adminPage }} 页</button>
+              </div>
             <template v-else-if="adminContent">
+                <div class="doc-sub-head">
+                  <span>当前修订 {{ adminContent.revision_id }} · 第 {{ adminContent.current_page }} 页</span>
+                  <button class="doc-btn doc-btn-sm" type="button" @click="copyCitationLink(adminContent.current_page, 'page')">
+                    {{ copiedTarget === 'page' ? '已复制本页定位' : '复制本页定位' }}
+                  </button>
+                </div>
               <div v-if="adminViewMode === 'original'" class="doc-original-viewer">
                 <iframe
                   v-if="adminContent.original_available && adminContent.original_mime === 'application/pdf'"
@@ -774,12 +814,11 @@ const progressPercent = computed(() => {
               <h2>
                 <span>文档上传、补充与版本治理（超管）</span>
               </h2>
-              <a class="doc-btn doc-btn-sm" href="#/admin/knowledge">打开完整上传队列 →</a>
+              <a v-if="adminLinks.some(link => link.path === '/admin/knowledge/uploads')" class="doc-btn doc-btn-sm" href="#/admin/knowledge/uploads">打开完整上传队列 →</a>
             </div>
             <p class="muted-note">支持在此直接上传补充说明、勘误文档、替代新版本或绑定关联商品；提交后将进入预检与入库队列。</p>
             <KnowledgeManagement :key="documentId" :document-id="documentId" />
           </section>
-          <details v-else id="doc-advanced" class="document-advanced"><summary>关联及适用范围 / 高级维护</summary><p>日常阅读无需使用维护工具。资料补充、勘误、替代与恢复保留原有预览及确认步骤。</p><KnowledgeManagement :key="documentId" :document-id="documentId" /></details>
         </div>
       </div>
     </template>
@@ -809,6 +848,10 @@ const progressPercent = computed(() => {
 
 <style scoped>
 .doc-shell {
+  container: document-reader / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
@@ -840,7 +883,8 @@ const progressPercent = computed(() => {
 #doc-overview,
 #doc-revisions,
 #doc-sources,
-#doc-advanced {
+#doc-original,
+#doc-upload {
   scroll-margin-top: 20px;
 }
 
@@ -1120,21 +1164,12 @@ const progressPercent = computed(() => {
   display: grid;
   gap: 5px;
 }
-.doc-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-primary);
-}
 .doc-title {
   margin: 0;
-  font-size: 21px;
-  font-weight: 700;
+  font-size: var(--font-heading);
+  font-weight: 650;
   color: var(--color-text);
-  letter-spacing: -0.02em;
-  line-height: 1.3;
+  line-height: var(--line-heading);
   word-break: break-word;
 }
 .doc-filename {
@@ -1153,7 +1188,7 @@ const progressPercent = computed(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .doc-kpi-row {
@@ -1459,8 +1494,11 @@ const progressPercent = computed(() => {
 }
 
 /* 右侧记录表 */
-.doc-detail-main {
+.doc-detail-main, .doc-table-card, .doc-text-and-chunks, .doc-sub-block {
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.doc-detail-main {
   display: grid;
   gap: 16px;
 }
@@ -1514,9 +1552,7 @@ const progressPercent = computed(() => {
   z-index: 1;
   text-align: left;
   padding: 10px 12px;
-  background: var(--color-table-header-glass);
-  backdrop-filter: blur(var(--blur-overlay));
-  -webkit-backdrop-filter: blur(var(--blur-overlay));
+  background: var(--color-table-header);
   box-shadow: inset 0 -1px 0 var(--color-border), var(--rim-light);
   color: var(--color-secondary);
   font-weight: 600;
@@ -1599,9 +1635,9 @@ const progressPercent = computed(() => {
   justify-content: center;
 }
 
-@media (max-width: 980px) {
+@container document-reader (max-width: 980px) {
   .doc-detail-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .doc-meta-sidebar {
     position: static;
@@ -1610,7 +1646,14 @@ const progressPercent = computed(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 560px) {
+@container document-reader (max-width: 720px) {
+  .doc-header-top, .doc-pager-mini, .doc-view-switch, .doc-sub-head, .doc-chunk-meta, .breadcrumb-row, .breadcrumb-left, .breadcrumb-right { flex-wrap: wrap; }
+  .doc-btn, .doc-view-switch button, select { min-height: 44px; height: auto; white-space: normal; }
+  .doc-panel { min-width: 0; padding: 14px; }
+  .doc-page-text-box { padding: 12px; font-size: 14px; }
+  .doc-section-heading h2, .doc-meta-list dd { flex-wrap: wrap; }
+}
+@container document-reader (max-width: 560px) {
   .doc-kpi-row {
     grid-template-columns: 1fr;
   }

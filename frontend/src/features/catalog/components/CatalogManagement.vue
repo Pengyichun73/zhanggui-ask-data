@@ -31,7 +31,16 @@ const SpecReview = defineAsyncComponent(() => import('./SpecReview.vue'))
 const ManagedDocuments = defineAsyncComponent(() => import('./ManagedDocuments.vue'))
 const ManagedGallery = defineAsyncComponent(() => import('./ManagedGallery.vue'))
 const visited = ref(new Set<string>())
-watch(section, current => visited.value.add(current), { immediate: true })
+watch(section, current => {
+  visited.value.add(current)
+  void nextTick(() => {
+    const nav = sectionNav.value
+    const activeButton = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    if (nav && activeButton && nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft = activeButton.offsetLeft - (nav.clientWidth - activeButton.offsetWidth) / 2
+    }
+  })
+}, { immediate: true })
 const metadata = useCatalogRead(
   signal => catalogClient.metadata(null, signal),
   () => (access.data.value?.can_manage ? 'admin-categories' : null),
@@ -64,6 +73,9 @@ const empty = () => ({
   category_id: '',
 })
 const form = ref(empty())
+const originalForm = ref(empty())
+const dirtyBasic = computed(() => (Object.keys(form.value) as (keyof typeof form.value)[])
+  .some(key => form.value[key] !== originalForm.value[key]))
 const expectedVersion = ref(0)
 const gallery = ref<CatalogGallery | null>(null)
 const ordered = ref<string[]>([])
@@ -72,6 +84,7 @@ const review = ref<Record<string, unknown> | null>(null)
 const error = ref('')
 const notice = ref('')
 const queued = ref<{ file: File; status: string; message: string }[]>([])
+const hasQueuedUploads = computed(() => queued.value.some(item => item.status === '待上传'))
 const imageNote = ref('')
 const imageLicense = ref('')
 const imageSource = ref('')
@@ -150,13 +163,13 @@ function selectBlueprint(categoryId: string, label: string) {
 async function focusGallery() {
   section.value = 'gallery'
   await nextTick()
-  document.getElementById('product-gallery-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById('product-gallery-section')?.scrollIntoView({ block: 'start' })
 }
 
 const dirtyGallery = computed(
   () =>
     gallery.value &&
-    (defaultId.value !== gallery.value.images.find(image => image.isDefault)?.id ||
+    (defaultId.value !== (gallery.value.images.find(image => image.isDefault)?.id ?? '') ||
       ordered.value.join(',') !== gallery.value.images.map(image => image.id).join(',')),
 )
 
@@ -177,6 +190,7 @@ watch(
       source_note: item.source_note,
       category_id: item.category_id,
     }
+    originalForm.value = { ...form.value }
     expectedVersion.value = item.catalog_version
     setGallery(value.gallery)
     review.value = null
@@ -187,6 +201,7 @@ watch(
   () => props.skuId,
   () => {
     form.value = empty()
+    originalForm.value = empty()
     review.value = null
     gallery.value = null
     queued.value = []
@@ -224,6 +239,7 @@ function failedImage(event: Event) {
   if (event.target instanceof HTMLImageElement) event.target.classList.add('failed')
 }
 
+const reviewBox = ref<HTMLElement>()
 function prepare() {
   error.value = ''
   const { category_id, ...fields } = form.value
@@ -234,6 +250,7 @@ function prepare() {
     source_url: fields.source_url || null,
     ...(props.skuId ? { expected_version: expectedVersion.value } : { category_id }),
   }
+  void nextTick(() => reviewBox.value?.focus())
 }
 
 async function saved(value: { sku_id: string; catalog_version: number }) {
@@ -424,8 +441,9 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else-if="access.error.value || !access.data.value?.can_manage" class="cm-panel state-panel">
-      <span class="cm-badge neutral">权限受限</span>
-      <h2>商品管理未开放或没有权限</h2>
+      <span class="cm-badge neutral">{{ access.error.value ? '读取失败' : '权限受限' }}</span>
+      <h2>{{ access.error.value ? '商品管理权限暂不可读' : '商品管理未开放或没有权限' }}</h2>
+      <p v-if="access.error.value" role="alert">{{ access.error.value.message }}</p>
       <p>普通选型用户不显示商品写入入口。页面不以本地开关替代服务端权限。</p>
       <div class="inline-actions">
         <button type="button" class="cm-btn" @click="access.refresh">重新读取权限</button>
@@ -449,7 +467,8 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <h1>{{ skuId ? (read.data.value?.detail.name ?? '维护商品') : creating ? '新建商品' : '商品管理' }}</h1>
-          <p>{{ skuId ? '完善信息后上传关联资料，发布结果可从商品前台核对。' : '选择一个商品进行维护，或创建新的目录商品。' }}</p>
+          <p v-if="skuId" class="mono">SKU {{ skuId }} <span v-if="read.data.value">· 目录版本 v{{ expectedVersion }}</span></p>
+          <p v-else>{{ creating ? '请先核对基础资料和厂商出处。' : '选择一个商品进行维护，或创建新的目录商品。' }}</p>
         </div>
 
         <div class="header-actions">
@@ -485,6 +504,11 @@ onBeforeUnmount(() => {
         ></span>
         <button v-for="item in [{id: 'basic', label: '基础信息'}, {id: 'specs', label: '规格与证据'}, {id: 'gallery', label: '商品图库'}, {id: 'documents', label: '关联资料'}]" :key="item.id" type="button" class="button secondary" :aria-pressed="section === item.id" @click="section = item.id">{{ item.label }}</button>
       </nav>
+      <div v-if="dirtyBasic || review || dirtyGallery || hasQueuedUploads" class="draft-status" role="status">
+        <span v-if="review || dirtyBasic">{{ review ? '基础信息待确认保存' : '基础信息尚未保存' }}</span>
+        <span v-if="dirtyGallery">图库顺序或默认图尚未保存</span>
+        <span v-if="hasQueuedUploads">图库有待上传文件</span>
+      </div>
       <SpecReview v-if="read.data.value && visited.has('specs')" v-show="section === 'specs'" :detail="read.data.value.detail" :blocked="blocked" @saved="saved" />
       <ManagedDocuments v-if="skuId && visited.has('documents')" v-show="section === 'documents'" :key="skuId" :sku-id="skuId" :active="section === 'documents'" />
 
@@ -510,7 +534,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div v-if="notice" class="cm-alert success" role="status">
+      <div v-if="notice && !error && !pendingCatalogCommand" class="cm-alert success" role="status">
         <p>{{ notice }}</p>
         <button type="button" class="alert-close" aria-label="关闭状态提示" @click="notice = ''">
           <Icon name="x" :size="14" />
@@ -845,7 +869,7 @@ onBeforeUnmount(() => {
             </div>
           </fieldset>
 
-          <section v-if="review" class="review-box" aria-live="polite">
+          <section v-if="review" class="review-box" aria-live="polite" tabindex="-1" ref="reviewBox">
             <div class="review-head">
               <Icon name="file-text" :size="16" />
               <h3>确认目录变更（提交前核对）</h3>
@@ -874,14 +898,19 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .catalog-admin {
+  container: maintenance / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  padding: 16px 20px 32px;
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
   display: grid;
   gap: 16px;
 }
-.maintenance-sections { position: relative; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-subtle); width: fit-content; max-width: 100%; }
-.maintenance-sections button { position: relative; z-index: 1; border-color: transparent; background: transparent; box-shadow: none; min-height: 34px; padding: 0 12px; }
+.draft-status { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 14px; color: var(--color-warning); }
+.maintenance-sections { position: relative; display: flex; min-width: 0; overflow-x: auto; scroll-padding-inline: 6px; gap: 4px; padding: 4px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-subtle); width: fit-content; max-width: 100%; }
+.maintenance-sections button { flex: none; white-space: nowrap; position: relative; z-index: 1; border-color: transparent; background: transparent; box-shadow: none; min-height: 34px; padding: 0 12px; }
 .maintenance-sections button[aria-pressed="true"] { color: var(--color-primary-hover); border-color: transparent; background: transparent; box-shadow: none; font-weight: 600; }
 .maintenance-indicator { border-radius: var(--radius-small); background: var(--color-surface); border: 1px solid var(--color-primary-border); box-shadow: var(--shadow-card), var(--rim-light); }
 
@@ -936,7 +965,7 @@ onBeforeUnmount(() => {
 .cm-btn-sm {
   height: 29px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 13px;
   border-radius: var(--radius-chip, 6px);
 }
 .cm-btn-text {
@@ -945,7 +974,7 @@ onBeforeUnmount(() => {
   color: var(--color-primary);
   padding: 0 7px;
   height: 26px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .cm-btn-text:hover:not(:disabled) {
   background: var(--color-selected);
@@ -967,7 +996,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 2px 9px;
   border-radius: var(--radius-pill, 999px);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.45;
   border: 1px solid transparent;
@@ -1014,7 +1043,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-primary);
   letter-spacing: 0.04em;
@@ -1167,7 +1196,7 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   background: var(--color-selected);
   color: var(--color-primary);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 .form-section h3 {
@@ -1192,7 +1221,7 @@ onBeforeUnmount(() => {
 }
 .field label,
 .field > span {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--color-secondary);
 }
@@ -1272,7 +1301,7 @@ onBeforeUnmount(() => {
 }
 .upload-dropzone p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 .dropzone-trigger {
@@ -1285,7 +1314,7 @@ onBeforeUnmount(() => {
   list-style: none;
   display: grid;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .queued-list li {
   display: grid;
@@ -1306,9 +1335,7 @@ onBeforeUnmount(() => {
 .queued-name {
   font-weight: 500;
   color: var(--color-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .queued-file-status {
   display: inline-flex;
@@ -1334,7 +1361,7 @@ onBeforeUnmount(() => {
 }
 .queued-msg {
   grid-column: 1 / -1;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-danger);
 }
 
@@ -1402,7 +1429,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .blueprint-opt small {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 
@@ -1442,7 +1469,7 @@ onBeforeUnmount(() => {
 }
 .blueprint-preview p {
   margin: 4px 0 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
 }
 
@@ -1490,7 +1517,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .review-dl dt {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--color-muted);
 }
 .review-dl dd {
@@ -1505,7 +1532,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-secondary);
   cursor: pointer;
 }
@@ -1520,7 +1547,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .muted-small {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--color-muted);
   margin: 0;
 }
@@ -1558,7 +1585,7 @@ onBeforeUnmount(() => {
 .skeleton-bar.w-lg { width: 320px; max-width: 100%; }
 
 
-@media (max-width: 1020px) {
+@container maintenance (max-width: 1020px) {
   .admin-layout {
     grid-template-columns: 1fr;
   }
@@ -1566,11 +1593,18 @@ onBeforeUnmount(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 720px) {
+@container maintenance (max-width: 720px) {
   .admin-form-grid,
   .blueprint-picker,
   .review-dl {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .section-card { padding: 14px; }
+  .header-actions, .cm-alert, .inline-actions, .form-footer, .queued-file-meta { flex-wrap: wrap; }
+  .cm-btn, .maintenance-sections button, .queued-remove-btn { min-height: 44px; height: auto; }
+  .cm-btn { white-space: normal; }
+  .queued-remove-btn { min-width: 44px; }
+  .input-box input, .input-box textarea { font-size: 16px; }
+  .queued-list li { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

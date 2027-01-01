@@ -6,6 +6,13 @@ from zhanggui.knowledge.ingestion.errors import IngestionError
 from zhanggui.knowledge.ingestion.vector_writer import FIELDS, VectorWriter, sparse_row, valid_vectors
 
 
+class IndexMismatch(IngestionError):
+    """已读到的索引与批准内容不一致，区别于暂时无法读取。"""
+
+    def __init__(self):
+        super().__init__('INDEXING_FAILED')
+
+
 def normalized_row(row):
     value = {name: row[name] for name in FIELDS if name != 'dense_vector'}
     value['dense_vector'] = [struct.pack('!f', float(item)).hex() for item in row['dense_vector']]
@@ -19,6 +26,7 @@ class RecoveryVectorWriter(VectorWriter):
         self.sparse_collection = settings.knowledge_native_bm25_collection if settings.knowledge_native_bm25_enabled else None
         self._prepared = False
         self._expected = {}
+        self._written = set()
 
     def prepare(self):
         from pymilvus import DataType, FunctionType
@@ -74,20 +82,57 @@ class RecoveryVectorWriter(VectorWriter):
     def collections(self):
         return [self.collection, *([self.sparse_collection] if self.sparse_collection else [])]
 
-    def upsert(self, chunks, vectors):
+    def expect(self, chunks, vectors):
+        """仅建立本地比对依据，继续发布时不写向量库。"""
         if not self._prepared:
             raise IngestionError('COLLECTION_INCOMPATIBLE')
         if not valid_vectors(vectors, len(chunks)):
             raise IngestionError('EMBEDDING_FAILED')
-        rows = [{**chunk, 'dense_vector': vector} for chunk, vector in zip(chunks, vectors, strict=True)]
+        # 与常规入库一致，页内定位信息只保留在产物中。
+        rows = [{**{key: chunk[key] for key in FIELDS if key != 'dense_vector'}, 'dense_vector': vector}
+                for chunk, vector in zip(chunks, vectors, strict=True)]
         try:
-            if any(row['chunk_id'] in self._expected for row in rows):
+            expected = {row['chunk_id']: normalized_row(row) for row in rows}
+            if len(expected) != len(rows) or self._expected.keys() & expected.keys():
                 raise IngestionError('INDEXING_FAILED')
-            sparse_rows = [sparse_row(row) for row in rows]
-            self.client.upsert(collection_name=self.collection, data=rows, timeout=self.timeout)
-            if self.sparse_collection:
-                self.client.upsert(collection_name=self.sparse_collection, data=sparse_rows, timeout=self.timeout)
-            self._expected.update({row['chunk_id']: normalized_row(row) for row in rows})
+            self._expected.update(expected)
+            return rows
+        except IngestionError:
+            raise
+        except Exception:
+            raise IngestionError('INDEXING_FAILED') from None
+
+    def _read(self, collection, identifiers):
+        output = [*FIELDS, *(['bm25_text'] if collection == self.sparse_collection else [])]
+        rows = self.client.get(collection_name=collection, ids=identifiers, output_fields=output,
+                               consistency_level='Strong', timeout=self.timeout)
+        existing = {row['chunk_id']: row for row in rows}
+        if len(existing) != len(rows) or not existing.keys() <= set(identifiers):
+            raise IndexMismatch()
+        return existing
+
+    def _matches(self, collection, row):
+        return (normalized_row(row) == self._expected[row['chunk_id']]
+                and (collection != self.sparse_collection or row['bm25_text'] == sparse_row(row)['bm25_text']))
+
+    def upsert(self, chunks, vectors):
+        rows = self.expect(chunks, vectors)
+        try:
+            # 修订行锁下复核实际切片，跨命令和中断重试共用同一份已写入结果。
+            for collection in self.collections:
+                existing = self._read(collection, [row['chunk_id'] for row in rows])
+                pending = []
+                for row in rows:
+                    prior = existing.get(row['chunk_id'])
+                    if prior is not None:
+                        if prior['revision_id'] != row['revision_id'] or prior['document_id'] != row['document_id']:
+                            raise IndexMismatch()
+                        if self._matches(collection, prior):
+                            continue
+                    pending.append(sparse_row(row) if collection == self.sparse_collection else row)
+                if pending:
+                    self.client.upsert(collection_name=collection, data=pending, timeout=self.timeout)
+                    self._written.add(collection)
         except IngestionError:
             raise
         except Exception:
@@ -98,25 +143,20 @@ class RecoveryVectorWriter(VectorWriter):
             if not self._prepared or not chunk_ids or len(set(chunk_ids)) != len(chunk_ids) or set(chunk_ids) != set(self._expected):
                 raise IngestionError('INDEXING_FAILED')
             for collection in self.collections:
-                self.client.flush(collection_name=collection, timeout=self.timeout)
+                if collection in self._written:
+                    self.client.flush(collection_name=collection, timeout=self.timeout)
                 counts = self.client.query(collection_name=collection,
                     filter='revision_id == ' + json.dumps(revision_id), output_fields=['count(*)'],
                     consistency_level='Strong', timeout=self.timeout)
                 if len(counts) != 1 or counts[0].get('count(*)') != len(chunk_ids):
-                    raise IngestionError('INDEXING_FAILED')
+                    raise IndexMismatch()
                 for start in range(0, len(chunk_ids), 128):
                     identifiers = chunk_ids[start:start + 128]
-                    output = [*FIELDS, *(['bm25_text'] if collection == self.sparse_collection else [])]
-                    rows = self.client.get(collection_name=collection, ids=identifiers, output_fields=output,
-                        consistency_level='Strong', timeout=self.timeout)
-                    if len(rows) != len(identifiers) or {row['chunk_id'] for row in rows} != set(identifiers):
-                        raise IngestionError('INDEXING_FAILED')
-                    for row in rows:
-                        if row['revision_id'] != revision_id or normalized_row(row) != self._expected[row['chunk_id']]:
-                            raise IngestionError('INDEXING_FAILED')
-                        if collection == self.sparse_collection and row['bm25_text'] != '\n'.join(
-                                row[name] for name in ('title', 'parent_title', 'item_name', 'content')):
-                            raise IngestionError('INDEXING_FAILED')
+                    rows = self._read(collection, identifiers)
+                    if len(rows) != len(identifiers) or any(
+                            row['revision_id'] != revision_id or not self._matches(collection, row)
+                            for row in rows.values()):
+                        raise IndexMismatch()
         except IngestionError:
             raise
         except Exception:

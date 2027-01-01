@@ -79,11 +79,13 @@ export function useWorkspaceSearch(query: Ref<string>, open: Ref<boolean>, links
   }
   watch(term, refresh, { flush: 'sync' })
   const release = onAccessInvalidated(clear)
+  window.addEventListener('zhanggui:knowledge-changed', refresh)
   window.addEventListener('zhanggui:history-changed', refresh)
   window.addEventListener('zhanggui:session-hidden', refresh)
   onScopeDispose(() => {
     clear()
     release()
+    window.removeEventListener('zhanggui:knowledge-changed', refresh)
     window.removeEventListener('zhanggui:history-changed', refresh)
     window.removeEventListener('zhanggui:session-hidden', refresh)
   })

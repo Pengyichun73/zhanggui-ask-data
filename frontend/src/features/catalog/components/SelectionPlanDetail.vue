@@ -139,7 +139,7 @@ const priorityLabel: Record<string, string> = {
     <template v-if="plan">
       <header class="plan-hero">
         <div>
-          <span class="plan-eyebrow">SAVED SELECTION SNAPSHOT · LOCAL ARCHIVE</span>
+          <span class="plan-eyebrow">保存时的选型快照</span>
           <h1>{{ plan.purpose }}</h1>
           <p class="plan-date">保存于本机 · {{ new Date(plan.date).toLocaleString() }}</p>
         </div>
@@ -317,7 +317,7 @@ const priorityLabel: Record<string, string> = {
 </template>
 
 <style scoped>
-.plan-page { max-width: 1040px; width: 100%; margin: 0 auto; display: grid; gap: 16px; padding-bottom: 32px; }
+.plan-page { max-width: 1040px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 16px; padding-bottom: 32px; }
 .plan-topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 .plan-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .back-link, .parent-link { font-size: 13px; font-weight: 600; color: var(--color-primary); text-decoration: none; }
@@ -336,11 +336,11 @@ const priorityLabel: Record<string, string> = {
   border: 1px solid var(--color-border);
   background: linear-gradient(180deg, var(--color-surface) 0%, var(--color-surface-subtle) 100%);
 }
-.plan-eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--color-primary); margin-bottom: 4px; }
-.plan-hero h1 { margin: 0 0 4px; font-size: 22px; color: var(--color-text); }
+.plan-eyebrow { display: block; font-size: var(--font-auxiliary); font-weight: 600; color: var(--color-primary); margin-bottom: 4px; }
+.plan-hero h1 { margin: 0 0 4px; font-size: var(--font-heading); line-height: var(--line-heading); color: var(--color-text); }
 .plan-date { margin: 0; font-size: 12.5px; color: var(--color-secondary); font-variant-numeric: tabular-nums; }
 
-.plan-card { padding: 20px 22px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; display: grid; gap: 16px; }
+.plan-card { padding: 20px 22px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .card-head h2 { margin: 0 0 4px; font-size: 16.5px; font-weight: 700; color: var(--color-text); }
 .card-sub { margin: 0; font-size: 12.5px; color: var(--color-secondary); line-height: 1.55; }
@@ -368,7 +368,7 @@ const priorityLabel: Record<string, string> = {
 .snapshot-accordion summary span { color: var(--color-secondary); font-variant-numeric: tabular-nums; }
 .snapshot-body { padding: 12px 14px; display: grid; gap: 8px; }
 .snapshot-note { margin: 0; font-size: 12.5px; color: var(--color-secondary); }
-.fact-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.fact-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 6px; }
 .fact-list li { padding: 6px 10px; border-radius: 8px; background: var(--color-surface-subtle); font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
 .fact-list span { color: var(--color-secondary); }
 .fact-list strong { color: var(--color-text); }
@@ -401,4 +401,10 @@ const priorityLabel: Record<string, string> = {
 .loading-note { margin: 0; font-size: 13px; color: var(--color-primary); }
 .hint-warn { margin: 0; font-size: 12.5px; color: var(--color-warning); }
 .hint-muted { margin: 0; font-size: 12.5px; color: var(--color-secondary); }
+@container catalog-canvas (max-width: 640px) {
+  .plan-hero, .plan-card { padding: 14px; min-width: 0; }
+  .plan-hero-actions, .revise-actions { width: 100%; flex-wrap: wrap; }
+  .btn-outline { min-height: 44px; height: auto; white-space: normal; }
+  .fact-list li { flex-wrap: wrap; font-size: var(--font-auxiliary); }
+}
 </style>

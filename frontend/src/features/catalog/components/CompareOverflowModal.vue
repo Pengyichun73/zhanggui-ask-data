@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MotionModal from '../../../components/ui/MotionModal.vue'
 import { catalogClient, catalogMediaUrl } from '../../../services/catalog'
 import {
@@ -12,6 +12,7 @@ import type { CatalogDetail } from '../types'
 
 const details = ref<Record<string, CatalogDetail>>({})
 const loading = ref(false)
+let detailController: AbortController | undefined
 
 function handleRemoveCard(skuId: string) {
   removeComparison(skuId)
@@ -36,6 +37,8 @@ const canConfirm = computed(() =>
 watch(
   () => selection.compareOverflow.open,
   async open => {
+    detailController?.abort()
+    detailController = undefined
     if (!open) return
     const ids = [...selection.compareIds]
     if (selection.compareOverflow.pendingSkuId && !ids.includes(selection.compareOverflow.pendingSkuId)) {
@@ -44,7 +47,7 @@ watch(
     const missing = ids.filter(id => !details.value[id])
     if (!missing.length) return
     loading.value = true
-    const controller = new AbortController()
+    const controller = detailController = new AbortController()
     try {
       const results = await Promise.allSettled(
         missing.map(id => catalogClient.detail(id, controller.signal)),
@@ -55,10 +58,14 @@ watch(
       })
       details.value = next
     } finally {
-      loading.value = false
+      if (detailController === controller) {
+        detailController = undefined
+        loading.value = false
+      }
     }
   },
 )
+onBeforeUnmount(() => detailController?.abort())
 </script>
 
 <template>
@@ -182,8 +189,8 @@ watch(
 .co-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .co-title-row h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--color-text); }
 .co-cap-badge { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
-.co-cap-badge.is-full { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
-.co-cap-badge.is-ready { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+.co-cap-badge.is-full { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
+.co-cap-badge.is-ready { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
 .co-sub { margin: 5px 0 0; font-size: 13px; color: var(--color-secondary); }
 .co-close-btn {
   width: 32px;
@@ -208,7 +215,7 @@ watch(
 .co-pending-tag {
   font-size: 11px;
   font-weight: 700;
-  color: #fff;
+  color: var(--color-on-primary);
   background: var(--color-primary);
   border-radius: 999px;
   padding: 2px 8px;
@@ -255,7 +262,7 @@ watch(
   border: 1px solid var(--color-border);
   border-radius: 14px;
   background: var(--color-surface);
-  box-shadow: 0 3px 12px -4px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 3px 12px -4px color-mix(in srgb, var(--color-shadow) 8%, transparent);
   transition: transform 0.28s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 .co-card:hover {
@@ -270,9 +277,9 @@ watch(
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #dc2626;
+  border: 1px solid var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
   font-size: 16px;
   line-height: 1;
   font-weight: 700;
@@ -282,7 +289,7 @@ watch(
   pointer-events: auto;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
-.co-remove-btn:hover { background: #dc2626; color: #fff; border-color: #dc2626; transform: scale(1.08); }
+.co-remove-btn:hover { color: var(--color-danger); border-color: var(--color-danger); background: var(--color-danger-bg); }
 .co-remove-btn:active { transform: scale(0.92); }
 .co-thumb {
   width: 78px;
@@ -352,14 +359,17 @@ watch(
 }
 .co-btn-primary {
   border: 0;
-  color: #fff;
-  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
+  color: var(--color-on-primary);
+  background: var(--color-primary);
 }
 .co-btn-primary:disabled, .co-btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
 .co-btn-secondary { border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 @media (max-width: 680px) {
-  .co-count-4, .co-count-3, .co-count-2 { grid-template-columns: 1fr; }
+  .co-count-4, .co-count-3, .co-count-2 { grid-template-columns: minmax(0, 1fr); }
+  .co-footer-btns { width: 100%; }
+  .co-footer-btns button { min-height: 44px; height: auto; flex: 1 1 140px; white-space: normal; }
+  .co-pending-bar, .co-card { overflow-wrap: anywhere; }
   .co-count-3 .co-card:nth-child(3) { grid-column: auto; width: 100%; }
 }
 </style>

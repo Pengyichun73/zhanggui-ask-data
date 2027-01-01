@@ -53,7 +53,7 @@ function confirmPurgeAll() {
 <template>
   <div class="key-list">
     <div class="kl-toolbar">
-      <div class="kl-tabs" role="tablist" aria-label="密钥状态筛选">
+      <div class="kl-tabs" role="group" aria-label="密钥状态筛选">
         <button
           v-for="tab in ([
             { value: 'all', label: '全部', count: counts.all },
@@ -63,8 +63,7 @@ function confirmPurgeAll() {
           ] as const)"
           :key="tab.value"
           type="button"
-          role="tab"
-          :aria-selected="statusFilter === tab.value"
+          :aria-pressed="statusFilter === tab.value"
           :class="['kl-tab', { 'is-active': statusFilter === tab.value }]"
           @click="emit('update:statusFilter', tab.value)"
         >
@@ -114,8 +113,7 @@ function confirmPurgeAll() {
             <code>{{ key.key_prefix }}…</code> · 到期（UTC）：<time class="mono">{{ key.expires_at }}</time>
           </p>
           <div class="scope-tags">
-            <span v-for="scope in key.scopes.slice(0, 4)" :key="scope" class="badge">{{ scope }}</span>
-            <span v-if="key.scopes.length > 4" class="badge">+{{ key.scopes.length - 4 }}</span>
+            <span v-for="scope in key.scopes" :key="scope" class="badge">{{ scope }}</span>
           </div>
         </div>
         <div class="key-row-actions">
@@ -185,7 +183,7 @@ function confirmPurgeAll() {
 </template>
 
 <style scoped>
-.key-list { display: grid; gap: 12px; }
+.key-list { container: key-list / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 12px; }
 .kl-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .kl-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 9px; background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
 .kl-tab {
@@ -195,20 +193,20 @@ function confirmPurgeAll() {
   border: 0;
   background: transparent;
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   padding: 5px 9px;
   border-radius: 6px;
   cursor: pointer;
 }
-.kl-tab.is-active { background: var(--color-surface); color: var(--color-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
-.kl-count { font-size: 11px; opacity: 0.78; }
+.kl-tab.is-active { background: var(--color-surface); color: var(--color-primary); font-weight: 600; box-shadow: var(--shadow-card); }
+.kl-count { font-size: 13px; opacity: 0.78; }
 .kl-actions-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .kl-search {
   height: 30px;
   width: 148px;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: 13px;
   border-radius: 7px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-surface);
@@ -219,10 +217,10 @@ function confirmPurgeAll() {
   height: 30px;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #dc2626;
-  font-size: 12px;
+  border: 1px solid var(--color-danger-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -241,7 +239,7 @@ function confirmPurgeAll() {
 .key-item.is-revoked { opacity: 0.78; }
 .key-meta { display: grid; gap: 4px; min-width: 0; }
 .key-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.key-prefix { margin: 0; font-size: 12px; color: var(--color-secondary); }
+.key-prefix { margin: 0; font-size: 13px; color: var(--color-secondary); }
 .scope-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .key-row-actions { flex-shrink: 0; }
 .kl-pager {
@@ -253,8 +251,16 @@ function confirmPurgeAll() {
   padding-top: 10px;
   border-top: 1px solid var(--color-border);
 }
-.kl-pager-info { font-size: 12px; color: var(--color-secondary); }
+.kl-pager-info { font-size: 13px; color: var(--color-secondary); }
 .kl-pager-btns { display: flex; gap: 6px; }
 .empty-hint-box { padding: 24px 14px; text-align: center; border: 1px dashed var(--color-border-strong); border-radius: 10px; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+@container key-list (max-width: 560px) {
+  .key-item { flex-direction: column; align-items: stretch; }
+  .kl-actions-right, .kl-search { width: 100%; min-width: 0; }
+  .kl-search { font-size: 16px; }
+  .kl-pager-btns, .scope-tags { flex-wrap: wrap; }
+  .scope-tags .badge { white-space: normal; }
+  .kl-search, .kl-tab, .kl-purge-btn, .button { height: auto; min-height: 44px; white-space: normal; }
+}
 </style>

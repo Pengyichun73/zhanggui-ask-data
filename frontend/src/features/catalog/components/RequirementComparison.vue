@@ -27,7 +27,7 @@ const requirements = computed(() => {
       <p v-if="row.target">{{ row.target }}</p>
       <div v-if="row.values.length" class="requirement-models"><div v-for="cell in row.values" :key="cell.model.sku_id">
         <strong>{{ cell.model.model_code }}</strong><p><span :class="['badge', cell.verdict === '待核对' ? 'warning' : (cell.verdict === '满足') !== (row.item.priority === 'excluded') ? 'success' : 'danger']">{{ row.item.priority === 'excluded' && cell.verdict !== '待核对' ? (cell.verdict === '满足' ? '命中排除条件' : '未命中排除条件') : cell.verdict }}</span> · {{ cell.spec ? specLabel(cell.spec) : '暂无登记值' }}</p>
-        <details v-if="cell.spec?.source_title && cell.spec.evidence_status === 'verified' && cell.spec.evidence_origin === 'published_document'" class="excerpt-details"><summary>资料依据</summary><p>{{ cell.spec.source_title }}<template v-if="cell.spec.page_start"> · PDF 第 {{ cell.spec.page_start }} 页</template></p><blockquote>{{ cell.spec.source_excerpt }}</blockquote><a v-if="cell.spec.source_url" :href="cell.spec.source_url" target="_blank" rel="noopener noreferrer">查看厂商出处 ↗</a></details>
+        <details v-if="cell.spec?.source_title && cell.spec.evidence_status === 'verified' && cell.spec.evidence_origin === 'published_document'" class="excerpt-details"><summary>资料依据</summary><p>{{ cell.spec.source_title }}<template v-if="cell.spec.page_start"> · PDF 第 {{ cell.spec.page_start }} 页</template></p><blockquote>{{ cell.spec.source_excerpt || '暂无可展示摘录。' }}</blockquote><a v-if="cell.spec.source_url" :href="cell.spec.source_url" target="_blank" rel="noopener noreferrer">查看厂商出处 ↗</a></details>
       </div></div><p v-else>此项保留为待核对要求。</p>
     </article>
   </section>

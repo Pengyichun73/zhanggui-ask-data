@@ -6,7 +6,15 @@ import { selection } from '../selection-store'
 import ProductGallery from './ProductGallery.vue'
 import SelectionButtons from './SelectionButtons.vue'
 
-const props = defineProps<{ sku: CatalogSku; search: string; priority?: CatalogAttribute[] }>()
+const props = defineProps<{
+  sku: CatalogSku
+  search: string
+  priority?: CatalogAttribute[]
+  previewImageTransition?: boolean
+  previewImageSrc?: string
+  entranceIndex?: number
+  animateEntrance?: boolean
+}>()
 const compared = computed(() => selection.compareIds.includes(props.sku.sku_id))
 const detailHref = computed(() => `#/catalog/sku/${encodeURIComponent(props.sku.sku_id)}${props.search ? '?' + props.search : ''}`)
 
@@ -40,7 +48,12 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string, target: HTMLElement
 </script>
 
 <template>
-  <article class="sku-card" :class="{ 'is-compared': compared }" :data-sku="sku.sku_id">
+  <article
+    class="sku-card"
+    :class="{ 'is-compared': compared, 'is-staggered': animateEntrance }"
+    :style="animateEntrance ? { '--card-index': Math.min(entranceIndex ?? 0, 5) } : undefined"
+    :data-sku="sku.sku_id"
+  >
     <div class="card-stage">
       <ProductGallery
         :path="sku.image_path"
@@ -48,6 +61,8 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string, target: HTMLElement
         :name="sku.name"
         :category-id="sku.category_id"
         :category-name="sku.category_name"
+        :transition-image="previewImageTransition"
+        :transition-image-src="previewImageSrc"
       />
       <span class="quick-preview-pill" aria-hidden="true">快速预览</span>
       <button
@@ -126,6 +141,11 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string, target: HTMLElement
 }
 .sku-card:hover, .sku-card:focus-within { border-color: var(--color-border-strong); }
 .sku-card.is-compared { border-color: var(--color-primary-border); }
+.sku-card.is-staggered { animation: catalog-card-enter 340ms var(--ease-panel) both; animation-delay: calc(min(var(--card-index, 0), 5) * 50ms); }
+@keyframes catalog-card-enter {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .sku-card .card-stage {
   position: relative;
   height: auto;
@@ -177,5 +197,8 @@ defineEmits<{ ask: [skuId: string]; preview: [skuId: string, target: HTMLElement
 .card-detail-link { display: inline-grid; place-items: center; min-height: 40px; min-width: 44px; font-size: 14px; }
 @media (pointer: coarse) {
   .card-detail-link, .archive-info button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sku-card.is-staggered { animation: none; }
 }
 </style>

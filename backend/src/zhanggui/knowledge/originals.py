@@ -31,12 +31,16 @@ ORIGINAL_HEADERS = {
 
 async def authorize_original(settings: Any, sessions: Any, customer_sessions: Any, owner_id: str,
                              document_id: str, revision_id: str, run_id: str) -> None:
+    check_original_permission(settings, owner_id)
+    await authorize_evidence(settings, sessions, customer_sessions, owner_id, document_id, revision_id, run_id)
+
+
+def check_original_permission(settings, owner_id):
     if not settings.knowledge_original_enabled:
         raise PlatformError("ORIGINAL_DISABLED", "原件预览未开放，请联系维护者。", 503)
     owners = {value.strip() for value in settings.knowledge_original_allowed_owners.split(",") if value.strip()}
     if not settings.knowledge_original_allow_authenticated and owner_id not in owners:
         raise PlatformError("ORIGINAL_FORBIDDEN", "当前身份没有原件读取权限。", 403)
-    await authorize_evidence(settings, sessions, customer_sessions, owner_id, document_id, revision_id, run_id)
 
 
 async def authorize_evidence(settings, sessions, customer_sessions, owner_id, document_id, revision_id, run_id, *, figure=None, live=False):
@@ -65,7 +69,7 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
         if not citations:
             raise PlatformError("RESOURCE_NOT_FOUND", "当前任务没有可读取的原件引用。", 404)
         from zhanggui.knowledge.governance import validate_relations
-        await validate_relations(session, citations)
+        await validate_relations(session, citations, owner_id=owner_id)
         applicable = {(item.get('targetDocumentId', document_id), item.get('targetRevisionId', revision_id)) for item in citations}
         published = await session.scalar(select(KnowledgeRevision.id).select_from(KnowledgeRevision).join(
             KnowledgeDocument, KnowledgeDocument.id == KnowledgeRevision.document_id,
@@ -82,14 +86,25 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
         from zhanggui.catalog.validation import validate_result
 
         async with sessions() as session, session.begin():
+            from zhanggui.catalog.quality import readable_links
+            from zhanggui.catalog.models import DocumentLink
+            sku_ids = [item["sku_id"] for item in run.input_json["catalog_snapshot"]["items"]]
+            links = await session.scalars(readable_links(owner_id).where(DocumentLink.sku_id.in_(sku_ids)))
+            if not applicable.issubset({(link.document_id, link.revision_id) for link in links}):
+                raise PlatformError("RESOURCE_NOT_FOUND", "原手册关联已失效。", 404)
             if live and figure is not None and run.status == 'running':
                 from zhanggui.catalog.context import validate_snapshot
                 snapshot = run.input_json['catalog_snapshot']
-                await validate_snapshot(session, snapshot)
+                await validate_snapshot(session, snapshot, owner_id=owner_id)
                 if not applicable.issubset({(link['document_id'], link['revision_id']) for item in snapshot['items'] for link in item['documents'] if link['confirmed']}):
                     raise PlatformError('RESOURCE_NOT_FOUND', '当前商品未绑定该资料。', 404)
                 return
-            await validate_result(session, run.input_json["catalog_snapshot"], value)
+            await validate_result(session, run.input_json["catalog_snapshot"], value, owner_id=owner_id)
+        return
+    if not run.input_json.get("case_id"):
+        # 独立工作台知识问答没有订单绑定，不能据此放开订单客服引用。
+        if any(item.get("goal") == "service" for item in value.get("outcomes", [])):
+            raise PlatformError("ORIGINAL_FORBIDDEN", "缺少可核对的客服业务范围。", 403)
         return
     expected_result = next((result.get('data') for result in value.get('capability_results', [])
         if result.get('capability_id') == 'knowledge.retrieve' and result.get('status') == 'succeeded'
@@ -104,7 +119,7 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
         if record is None or record.context_json.get('catalog_sku_hint') != catalog_sku_id:
             raise PlatformError('ORIGINAL_FORBIDDEN', '当前服务问题与型号范围不一致。', 403)
         current = await ScopeRepository(sessions).catalog_knowledge_scope(
-            catalog_sku_id, settings.knowledge_ingest_collection, settings.knowledge_embedding_model,
+            catalog_sku_id, settings.knowledge_ingest_collection, settings.knowledge_embedding_model, owner_id=owner_id,
         )
         if current != expected_result.get('knowledge_scope') or not applicable.issubset({
             (document['document_id'], document['revision_id']) for document in current['documents']
@@ -126,7 +141,7 @@ async def authorize_evidence(settings, sessions, customer_sessions, owner_id, do
     expected = next((result.get("data", {}).get("knowledge_scope") for result in value.get("capability_results", [])
                      if result.get("capability_id") == "knowledge.retrieve" and result.get("status") == "succeeded"
                      and result.get("data")), None)
-    current = await scopes.knowledge_scope(line["sku_id"], settings.knowledge_ingest_collection, settings.knowledge_embedding_model)
+    current = await scopes.knowledge_scope(line["sku_id"], settings.knowledge_ingest_collection, settings.knowledge_embedding_model, owner_id=owner_id)
     if expected is None or current != expected or not applicable.issubset({(doc['document_id'], doc['revision_id']) for doc in current['documents']}):
         raise PlatformError("ORIGINAL_REVISION_CHANGED", "商品与资料适用关系已变化，请重新查询。", 409)
 

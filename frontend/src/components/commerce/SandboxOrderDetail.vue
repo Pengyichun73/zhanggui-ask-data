@@ -100,7 +100,7 @@ async function run(command: 'pay' | 'cancel') {
 </script>
 
 <template>
-  <main class="sandbox-order-detail">
+  <section class="sandbox-order-detail" aria-label="沙箱订单详情">
     <a href="#/orders">返回我的订单</a>
     <OperationRecovery :scope="'mine'" :round="target.round_id" :order-id="target.order_id" @changed="refresh" @expired="refresh" />
     <p v-if="loading" role="status">正在读取订单详情…</p>
@@ -151,13 +151,13 @@ async function run(command: 'pay' | 'cancel') {
       <OrderFulfillment :key="order.order_id" :order="order" scope="mine" />
       <p v-if="message" role="status">{{ message }}</p>
     </article>
-  </main>
+  </section>
 </template>
 
 <style scoped>
-.sandbox-order-detail { display: grid; align-content: start; gap: 16px; width: min(100%, 840px); margin-inline: auto; padding: 20px; overflow-wrap: anywhere; }
+.sandbox-order-detail { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
 .sandbox-order-detail article, .sandbox-order-detail > a, .confirm-panel { border: 1px solid var(--color-border); border-radius: 12px; padding: 16px; }
-.sandbox-order-detail article { display: grid; gap: 14px; }
+.sandbox-order-detail article { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; background: var(--color-surface); }
 .sandbox-order-detail header, .actions, .summary > div, .lines li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .sandbox-order-detail h1, .sandbox-order-detail p { margin: 0; }
 .eyebrow { color: var(--color-primary); font-size: 12px; font-weight: 650; }
@@ -172,5 +172,8 @@ async function run(command: 'pay' | 'cancel') {
 .confirm-panel { display: grid; gap: 10px; background: var(--color-surface-subtle); }
 .confirm-panel p { margin: 0; }
 .actions .button { min-height: 44px; }
-@media (max-width: 560px) { .summary { grid-template-columns: 1fr; } }
+@container catalog-canvas (max-width: 560px) {
+  .summary, .confirm-panel { grid-template-columns: minmax(0, 1fr); }
+  .actions .button, .confirm-panel .button { width: 100%; white-space: normal; min-height: 44px; height: auto; }
+}
 </style>

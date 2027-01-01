@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { FigureAsset, FigureGalleryBlock } from '../../types'
+import { documentHref } from '../../services/citations'
 import { navigate } from '../../platform'
 import { PlatformApi } from '../../services/api'
 import { resolveBaseUrl } from '../../services/analytics'
@@ -12,6 +13,7 @@ interface FigureState {
   key: string; figure: FigureAsset; sourceUrl: string; sourceExpiry?: string
   status: FigureLoadStatus; hasRetried: boolean; version: number
 }
+import { onAccessInvalidated } from '../../services/access-context'
 const api = new PlatformApi(resolveBaseUrl())
 const figures = ref<FigureState[]>([])
 const selectedKey = ref<string>()
@@ -19,10 +21,18 @@ const selected = computed(() => figures.value.find(item => item.key === selected
 const controllers = new Map<string, AbortController>()
 let disposed = false
 
-watch(() => props.block.figures, values => {
+function clearFigures() {
+  for (const controller of controllers.values()) controller.abort()
+  controllers.clear()
+  selectedKey.value = undefined
+  figures.value = []
+}
+const unsubscribe = onAccessInvalidated(clearFigures)
+window.addEventListener('zhanggui:knowledge-changed', clearFigures)
+watch(() => [props.block.figures, props.originRunId] as const, ([values]) => {
   const counts = new Map<string, number>()
   figures.value = values.map(figure => {
-    const identity = `${figure.documentId}:${figure.figureId}`
+    const identity = `${props.originRunId}:${figure.documentId}:${figure.revisionId}:${figure.figureId}`
     const occurrence = counts.get(identity) ?? 0
     counts.set(identity, occurrence + 1)
     const key = `${identity}:${occurrence}`
@@ -45,7 +55,7 @@ watch(() => props.block.figures, values => {
 async function resign(item: FigureState) {
   if (disposed || controllers.has(item.key)) return
   if (!item.sourceUrl || item.sourceUrl.startsWith('/media/')) {
-    if (item.sourceUrl) { item.version++; item.status = 'loading' }
+    if (item.sourceUrl) { item.figure.url = item.sourceUrl; item.version++; item.status = 'loading' }
     return
   }
   item.hasRetried = true
@@ -53,7 +63,7 @@ async function resign(item: FigureState) {
   const controller = new AbortController()
   controllers.set(item.key, controller)
   try {
-    const runId = props.originRunId || new URL(item.sourceUrl, window.location.origin).searchParams.get('run_id')
+    const runId = props.originRunId
     if (!runId) throw new Error('图示缺少关联任务')
     const signature = readFigureSignature(await api.presignKnowledgeFigure(item.figure.figureId, runId, controller.signal))
     if (disposed || controller.signal.aborted || controllers.get(item.key) !== controller) return
@@ -61,7 +71,12 @@ async function resign(item: FigureState) {
     item.version += 1
     item.status = 'loading'
   } catch {
-    if (!disposed && !controller.signal.aborted && controllers.get(item.key) === controller) item.status = 'failed'
+    if (!disposed && !controller.signal.aborted && controllers.get(item.key) === controller) {
+      item.status = 'failed'
+      item.sourceUrl = ''
+      item.figure.url = ''
+      if (selectedKey.value === item.key) close()
+    }
   } finally {
     if (controllers.get(item.key) === controller) controllers.delete(item.key)
   }
@@ -69,7 +84,11 @@ async function resign(item: FigureState) {
 function imageError(item: FigureState, version: number) {
   if (item.version !== version || item.status === 'resigning' || item.status === 'failed') return
   if (!item.hasRetried && !item.sourceUrl.startsWith('/media/')) void resign(item)
-  else item.status = 'failed'
+  else {
+    item.status = 'failed'
+    item.figure.url = ''
+    if (selectedKey.value === item.key) close()
+  }
 }
 function imageReady(item: FigureState, version: number) {
   if (item.version === version && item.status === 'loading') item.status = 'ready'
@@ -79,13 +98,22 @@ function open(item: FigureState) {
   selectedKey.value = item.key
   if (figureExpired(item.figure) && !item.hasRetried) void resign(item)
 }
-function locate(figure: Pick<FigureAsset, 'documentId' | 'page'>) {
+function locationFor(figure: FigureAsset) {
+  if (!figure.revisionId || !props.originRunId) return ''
+  const path = documentHref(figure.documentId, figure.revisionId, figure.page)
+  return path && path + '&run_id=' + encodeURIComponent(props.originRunId)
+}
+function locate(figure: FigureAsset) {
+  const path = locationFor(figure)
+  if (!path) return
   selectedKey.value = undefined
-  navigate(`/knowledge/documents/${encodeURIComponent(figure.documentId)}?page=${figure.page}`)
+  navigate(path)
 }
 function close() { selectedKey.value = undefined }
 window.addEventListener('hashchange', close)
 onBeforeUnmount(() => {
+  unsubscribe()
+  window.removeEventListener('zhanggui:knowledge-changed', clearFigures)
   disposed = true
   for (const controller of controllers.values()) controller.abort()
   controllers.clear()
@@ -94,7 +122,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="!figures.length && (block.status === 'loading' || block.status === 'fallback')" class="figure-thumbnail media-placeholder" role="status">{{ block.status === 'loading' ? '正在查找手册图示…' : '图示暂不可读取，请查看回答来源。' }}<button v-if="block.status === 'fallback' && block.sourcePage" @click="locate(block.sourcePage)">定位原手册</button></div>
+  <div v-if="!figures.length && (block.status === 'loading' || block.status === 'fallback')" class="figure-thumbnail media-placeholder" role="status">{{ block.status === 'loading' ? '正在查找手册图示…' : '图示暂不可读取，请查看回答来源。' }}</div>
   <section v-else-if="figures.length" class="figure-evidence" aria-label="原手册图示证据">
     <header class="figure-heading"><strong>手册图示</strong><span>{{ figures.length }} 张 · 点击放大</span></header>
     <div :class="['figure-grid', { single: figures.length === 1 }]">
@@ -104,10 +132,10 @@ onBeforeUnmount(() => {
             <img v-if="item.figure.url && item.status !== 'resigning'" :key="item.version" :data-version="item.version" :src="item.figure.url" :alt="item.figure.caption" referrerpolicy="no-referrer" :class="{ pending: item.status === 'loading' }" @load="imageReady(item, imageVersion($event))" @error="imageError(item, imageVersion($event))" />
             <span v-if="item.status !== 'ready'" class="figure-loading" role="status">{{ item.status === 'resigning' ? '正在续签图示…' : '正在加载图示…' }}</span>
           </button>
-          <div v-else class="figure-fallback" role="status"><span>图示暂不可读取</span><button v-if="item.sourceUrl" type="button" @click="resign(item)">重新读取</button><button type="button" @click="locate(item.figure)">定位原手册</button></div>
+          <div v-else class="figure-fallback" role="status"><span>图示暂不可读取</span><button v-if="item.sourceUrl" type="button" @click="resign(item)">重新读取</button><button v-if="locationFor(item.figure)" type="button" @click="locate(item.figure)">定位原手册</button></div>
           <span class="figure-badge">图 {{ (numberOffset ?? 0) + figures.indexOf(item) + 1 }} · P.{{ item.figure.page }}</span>
         </div>
-        <div class="figure-info"><strong :title="item.figure.caption">{{ item.figure.caption }}</strong><div class="figure-actions"><button type="button" :disabled="!item.figure.url" @click="open(item)">查看原图</button><button type="button" @click="locate(item.figure)">定位手册</button></div></div>
+        <div class="figure-info"><strong :title="item.figure.caption">{{ item.figure.caption }}</strong><div class="figure-actions"><button type="button" :disabled="!item.figure.url" @click="open(item)">查看原图</button><button v-if="locationFor(item.figure)" type="button" @click="locate(item.figure)">定位手册</button></div></div>
       </article>
     </div>
     <FigureLightboxModal :open="!!selected" :figure="selected?.figure ?? null" :status="selected?.status ?? 'ready'" :version="selected?.version ?? 0" @close="close" @locate="selected && locate(selected.figure)" @retry="selected && resign(selected)" @loaded="selected && imageReady(selected, $event)" @failed="selected && imageError(selected, $event)" />

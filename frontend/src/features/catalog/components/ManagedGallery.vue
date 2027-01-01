@@ -23,7 +23,8 @@ const emit = defineEmits<{ move: [index: number, step: number]; save: []; remove
         </span>
       </div>
       <div class="img-card-body">
-        <p>{{ image.sourceNote }}</p>
+        <p>来源说明 · {{ image.sourceNote || '未登记' }}</p>
+        <p v-if="image.alt">{{ image.alt }}</p>
         <label class="checkbox-label">
           <input
             v-model="defaultId"
@@ -78,9 +79,10 @@ const emit = defineEmits<{ move: [index: number, step: number]; save: []; remove
     </button>
   </div>
 
-  <section v-if="deleting" class="cm-alert warning">
+  <section v-if="deleting" class="cm-alert warning" role="alert">
     <div class="alert-body">
-      <strong>确认移除此图片？</strong>
+      <strong>确认移除图片？</strong>
+      <p>{{ images.find(image => image.id === deleting)?.alt || deleting }}</p>
       <p>从图库移除后，该图片入口失效；删除默认图时使用剩余第一张。</p>
     </div>
     <div class="inline-actions">
@@ -131,7 +133,7 @@ const emit = defineEmits<{ move: [index: number, step: number]; save: []; remove
 .img-thumb-box img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 .img-thumb-box img.failed {
@@ -145,7 +147,7 @@ const emit = defineEmits<{ move: [index: number, step: number]; save: []; remove
   border-radius: 4px;
   background: var(--color-media-overlay);
   color: var(--color-media-ink);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -157,7 +159,7 @@ const emit = defineEmits<{ move: [index: number, step: number]; save: []; remove
   border-radius: 4px;
   background: var(--color-primary);
   color: var(--color-on-primary);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 .img-card-body {
@@ -193,4 +195,12 @@ const emit = defineEmits<{ move: [index: number, step: number]; save: []; remove
 }
 .checkbox-label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .cm-alert { padding: 12px; border: 1px solid var(--color-warning-border); background: var(--color-warning-bg); border-radius: 8px; }
+.img-card-actions button, .checkbox-label, .gallery-footer button { min-height: 44px; }
+@container maintenance (max-width: 540px) {
+  .admin-img-card { grid-template-columns: minmax(0, 1fr); }
+  .img-thumb-box { width: 100%; height: 148px; }
+  .img-thumb-box img { min-height: 0; max-height: 146px; }
+  .img-card-actions, .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .gallery-footer button { width: 100%; white-space: normal; height: auto; }
+}
 </style>

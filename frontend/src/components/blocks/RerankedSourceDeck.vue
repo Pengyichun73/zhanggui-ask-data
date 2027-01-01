@@ -185,9 +185,9 @@ function scorePct(score?: number) {
   border: 1px solid var(--color-border);
 }
 .rank-badge.is-top {
-  background: #ecfdf5;
-  color: #059669;
-  border-color: #a7f3d0;
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border-color: var(--color-success-border);
 }
 .deck-doc-title {
   flex: 1;
@@ -200,7 +200,7 @@ function scorePct(score?: number) {
 }
 .channel-chip {
   font-size: 11px;
-  color: #1e3a8a;
+  color: var(--color-primary);
   background: var(--color-selected);
   border: 1px solid var(--color-primary-border);
   border-radius: 999px;
@@ -210,9 +210,9 @@ function scorePct(score?: number) {
 .page-chip {
   font-size: 11px;
   font-weight: 600;
-  color: #92400e;
-  background: #fef3c7;
-  border: 1px solid #fde68a;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning-border);
   border-radius: 4px;
   padding: 1px 6px;
   white-space: nowrap;
@@ -277,7 +277,7 @@ function scorePct(score?: number) {
 .deck-btn.primary {
   background: var(--color-primary);
   border-color: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 .deck-btn.primary:hover {
   filter: brightness(0.95);

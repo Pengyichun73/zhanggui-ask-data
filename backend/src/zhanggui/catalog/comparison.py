@@ -204,6 +204,7 @@ async def load_and_compare_skus(
     *,
     governance_enabled: bool = False,
     media_enabled: bool = False,
+    owner_id: str = "",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     details = []
     for sku_id in sku_ids:
@@ -212,7 +213,7 @@ async def load_and_compare_skus(
             "get_sku",
             sku_id,
             governance_enabled,
-            media_enabled=media_enabled,
+            media_enabled=media_enabled, owner_id=owner_id,
         )
         details.append(detail)
     return details, compare_sku_details(details)

@@ -8,6 +8,7 @@ from zhanggui.api.dependencies import get_owner_id
 from zhanggui.api.routes.catalog_management import check_admin_origin
 from zhanggui.admin.authorization import management_allowed
 from zhanggui.core.errors import PlatformError
+from zhanggui.core.cache_invalidation import invalidate_catalog_knowledge_cache
 from zhanggui.knowledge.recovery import RecoveryService
 
 router = APIRouter(prefix='/admin/knowledge/recovery', tags=['knowledge-recovery'])
@@ -76,4 +77,7 @@ async def receipt(key: Annotated[str, Path(pattern=r'^[A-Za-z0-9_-]{1,128}$')], 
 @router.post('/commands/{key}/execute')
 async def execute(key: Annotated[str, Path(pattern=r'^[A-Za-z0-9_-]{1,128}$')], request: Request,
                   owner: str = Depends(administrator)):
-    return await operation(service(request, owner).execute(key))
+    result = await operation(service(request, owner).execute(key))
+    if result['status'] == 'published':
+        await invalidate_catalog_knowledge_cache(getattr(request.app.state, 'cache', None))
+    return result

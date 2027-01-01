@@ -3,19 +3,17 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion-v'
 import CitationPager from './components/CitationPager.vue'
 import type { Citation, Message, Run } from './types'
-import { catalogClient } from './services/catalog'
-import type { CatalogSpecification } from './features/catalog/types'
-const EvidencePreviewModal = defineAsyncComponent(() => import('./features/catalog/components/EvidencePreviewModal.vue'))
+import VisualEvidenceViewer from './components/workspace/VisualEvidenceViewer.vue'
 import { loadSessionDrafts, dismissNotice, openServerSession, serverSessionId, sessionPath, forgetServerSession, sessionRevision, notify, activeRun, copy, createSession, currentServiceContext, modeLabels, navigate, restoreSession, selectSession, serviceCases, session, sessionRecovery, state, stopSessionRead } from './platform'
-import { motionSprings } from './services/motion'
+import { motionSprings, prefersReducedMotion } from './services/motion'
 import { isArchivedDocumentId } from './services/knowledge'
 import { citationDocumentHref, citationKey, citationPages } from './services/citations'
-import { runViewTransition } from './services/view-transition'
+import { runViewTransition, skipActiveTransition } from './services/view-transition'
 import { provideNavigationAccess } from './composables/useNavigationAccess'
 import { useSessionHistory } from './composables/useSessionHistory'
 import { PlatformApiError, type SessionSummary, type SessionDetail } from './services/api'
-import { legacyCandidates } from './services/session-references'
-import { captureAccess, isCurrentAccess } from './services/access-context'
+import { legacyCandidates, legacySessionId, sessionIdentifier } from './services/session-references'
+import { accessSignal, captureAccess, isCurrentAccess } from './services/access-context'
 import { loginCheck } from './services/auth'
 import { estimateSessionTokenBudget, formatTokenCount } from './services/token-budget'
 import { externalMcpApi, SAMPLE_HTTP_MCP_JSON, useExternalMcp, validateHttpMcpJson } from './services/external-mcp'
@@ -53,12 +51,15 @@ const drawer = ref<HTMLElement>()
 const overlayQuery = window.matchMedia('(max-width: 1280px)')
 const overlayMode = ref(overlayQuery.matches)
 let sourceTrigger: HTMLElement | undefined
+let contextCitationTrigger: HTMLElement | undefined
 const drawerOverlay = Symbol('source-drawer')
 const updateOverlayMode = () => { overlayMode.value = overlayQuery.matches }
 overlayQuery.addEventListener('change', updateOverlayMode)
 
 // 3-Pane Resizable Workspace Rails
 const {
+  shell: workspaceShell,
+  rightFloating,
   isNarrow,
   leftWidth,
   rightWidth,
@@ -73,9 +74,46 @@ const {
   nudgeWidth,
   startDrag,
 } = useDualWorkspaceRails()
+const leftTrigger = ref<HTMLButtonElement>()
+const rightTrigger = ref<HTMLButtonElement>()
+const missingSession = computed(() => locating.value || !!locationNotice.value || choices.value.length > 0)
+const inspectorVisible = computed(() => rightRailOpen.value && !missingSession.value && !panelOpen.value)
+const floatingRail = computed(() => {
+  if (!workspaceShell.value || panelOpen.value) return
+  if (isNarrow.value && leftRailOpen.value) return 'left'
+  if (rightFloating.value && inspectorVisible.value) return 'right'
+})
+let railTrigger: HTMLElement | undefined
+function closeFloatingRail() {
+  if (floatingRail.value === 'left') setLeftOpen(false)
+  else if (floatingRail.value === 'right') setRightOpen(false)
+}
+function focusComposer() {
+  closeFloatingRail()
+  void nextTick(() => document.getElementById('task-input')?.focus({ preventScroll: true }))
+}
+watch(floatingRail, (side, previous) => {
+  if (side && !previous && document.activeElement instanceof HTMLElement) railTrigger = document.activeElement
+  void nextTick(() => {
+    const shell = workspaceShell.value
+    if (!shell || floatingRail.value !== side || panelOpen.value) return
+    if (side) {
+      const selector = side === 'left' ? '.ws-session-rail .ws-rail-icon-btn' : '#workbench-context-panel .inspector-tab[aria-selected="true"]'
+      shell.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
+    } else if (previous) {
+      const trigger = railTrigger
+      railTrigger = undefined
+      if (document.activeElement?.id === 'task-input') return
+      const fallback = previous === 'left' ? leftTrigger.value : rightTrigger.value
+      const target = trigger && shell.contains(trigger) && !trigger.closest('[inert]') ? trigger : fallback
+      ;(target ?? document.getElementById('main-content'))?.focus({ preventScroll: true })
+    }
+  })
+})
 const sessionSearch = ref('')
-const inWorkspace = computed(() => /^\/(workspace|sessions|service|analytics|knowledge)(?:\?|$)/.test(route.value)
-  || route.value.startsWith('/sessions/'))
+const legacyId = computed(() => legacySessionId(route.value))
+const inWorkspace = computed(() => /^\/(workspace|service|analytics|knowledge)(?:\?|$)/.test(route.value)
+  || !!legacyId.value)
 const historyRead = useSessionHistory(sessionSearch, inWorkspace)
 const historyItems = historyRead.items
 const locationNotice = ref('')
@@ -95,6 +133,9 @@ const selectedHistory = computed(() => {
 const historyEntry = (key: string) => historyItems.value.find(item => historyKey(item.session_id) === key)
 watch(() => sessionRevision.value, () => { void historyRead.load() })
 const openActionMenuId = ref('')
+watch(leftRailOpen, open => {
+  if (!open) openActionMenuId.value = ''
+})
 const menuTarget = ref<SessionSummary>()
 function openActions(key: string) {
   if (modifying.value) return
@@ -204,8 +245,10 @@ async function exportSessionMarkdown() {
     }
     lines.push('')
   }
-  await copy(lines.join('\n').trim())
-  exportCopied.value = true
+  const exporting = state.sessionId
+  const copied = await copy(lines.join('\n').trim())
+  if (disposed || exporting !== state.sessionId) return
+  exportCopied.value = copied
   window.clearTimeout(exportTimer)
   exportTimer = window.setTimeout(() => { exportCopied.value = false }, 2000)
 }
@@ -220,6 +263,7 @@ const mcpImportError = ref('')
 const mcpImportNotice = ref('')
 
 function openMcpImport() {
+  skipActiveTransition()
   mcpImportError.value = ''
   mcpImportNotice.value = ''
   mcpImportOpen.value = true
@@ -293,49 +337,16 @@ function openHistory(key: string) {
 const sourceRun = ref<Run>()
 const documentCitation = ref<Citation>()
 const sourceMessage = ref<Message>()
-const chatPreview = ref<{ open: boolean; skuId: string; spec: CatalogSpecification | null; allSpecs: CatalogSpecification[] }>({
-  open: false,
-  skuId: '',
-  spec: null,
-  allSpecs: [],
-})
-
-let previewRequest: AbortController | undefined
-function clearPreview() {
-  previewRequest?.abort()
-  chatPreview.value = { open: false, skuId: '', spec: null, allSpecs: [] }
-}
+const previewCitation = ref<Citation>()
+function clearPreview() { previewCitation.value = undefined }
 watch([route, () => state.sessionId], clearPreview, { flush: 'sync' })
-onBeforeUnmount(clearPreview)
-async function openEvidencePreview(citation: Citation) {
-  clearPreview()
-  if (!citation.skuId) {
-    showSource(citation)
+function openEvidencePreview(citation: Citation) {
+  if (!citation.originRunId || !citation.revisionId) {
+    notify('缺少原任务或修订，无法定位此次引用。')
     return
   }
-  const controller = previewRequest = new AbortController()
-  try {
-    const detail = await catalogClient.detail(citation.skuId, controller.signal)
-    if (controller.signal.aborted) return
-    const specs = detail.specifications ?? []
-    const matched =
-      specs.find(s => s.quality === 'known' && citation.pageStart && s.page_start === citation.pageStart) ??
-      specs.find(s => s.quality === 'known') ??
-      specs[0] ??
-      null
-    if (!matched) {
-      showSource(citation)
-      return
-    }
-    chatPreview.value = { open: true, skuId: citation.skuId, spec: matched, allSpecs: specs }
-  } catch {
-    if (!controller.signal.aborted) showSource(citation)
-  }
-}
-
-function selectPreviewSpec(attributeId: string) {
-  const next = chatPreview.value.allSpecs.find(s => s.id === attributeId)
-  if (next) chatPreview.value = { ...chatPreview.value, spec: next }
+  showSource(citation)
+  previewCitation.value = citation
 }
 const sourceBlocks = computed(() => {
   const run = sourceRun.value
@@ -466,6 +477,18 @@ function reviewBlockers() {
 }
 
 function closeSource(restoreFocus = true) {
+  if (restoreFocus && contextOpen.value && source.value) {
+    source.value = undefined
+    const trigger = contextCitationTrigger
+    contextCitationTrigger = undefined
+    void nextTick(() => {
+      if (!contextOpen.value || source.value) return
+      const target = trigger?.isConnected ? trigger : drawer.value?.querySelector('button')
+      target?.focus({ preventScroll: true })
+    })
+    return
+  }
+  contextCitationTrigger = undefined
   source.value = undefined
   contextOpen.value = false
   releaseOverlay(drawerOverlay)
@@ -476,16 +499,14 @@ function closeSource(restoreFocus = true) {
 }
 
 function onSourceKey(event: KeyboardEvent) {
-  if (document.querySelector('dialog[open]')) return
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector('dialog[open]')) return
   if (!event.defaultPrevented && !event.repeat && !event.isComposing && !event.altKey && !event.metaKey && !event.ctrlKey
     && !panelOpen.value && !catalogMode.value && active.value === '/workspace'
     && !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="combobox"], [role="textbox"], [role="menu"]')))) {
-    if (event.key === '[') { leftRailOpen.value = !leftRailOpen.value; if (isNarrow.value) rightRailOpen.value = false }
-    else if (event.key === ']') { rightRailOpen.value = !rightRailOpen.value; if (isNarrow.value) leftRailOpen.value = false }
-    else if (event.key === '/') {
-      if (isNarrow.value) leftRailOpen.value = rightRailOpen.value = false
-      void nextTick(() => document.getElementById('task-input')?.focus())
-    } else return handleDrawerKey(event)
+    if (event.key === '[') toggleLeft()
+    else if (event.key === ']' && !missingSession.value) toggleRight()
+    else if (event.key === '/') focusComposer()
+    else return handleDrawerKey(event)
     event.preventDefault()
     return
   }
@@ -493,23 +514,28 @@ function onSourceKey(event: KeyboardEvent) {
 }
 function handleDrawerKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
-    if (isNarrow.value && !panelOpen.value && !openActionMenuId.value) {
-      leftRailOpen.value = false
-      rightRailOpen.value = false
-    }
+    if (panelOpen.value) { event.preventDefault(); closeSource(); return }
     if (openActionMenuId.value) {
       document.querySelector<HTMLElement>('.ws-more-btn[aria-expanded="true"]')?.focus({ preventScroll: true })
       openActionMenuId.value = ''
       return
     }
-    if (renamingId.value) { renamingId.value = ''; return }
-    if (panelOpen.value) { event.preventDefault(); closeSource(); return }
+    if (renamingId.value && leftRailOpen.value && floatingRail.value !== 'right') {
+      if (!modifying.value) renamingId.value = ''
+      return
+    }
+    closeFloatingRail()
   }
-  if (!panelOpen.value || event.key !== 'Tab' || !overlayMode.value || !drawer.value) return
-  const controls = Array.from(drawer.value.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex="0"]'))
+  if (event.key !== 'Tab') return
+  const layer = floatingRail.value
+    ? workspaceShell.value?.querySelector<HTMLElement>(floatingRail.value === 'left' ? '.ws-session-rail' : '#workbench-context-panel')
+    : panelOpen.value && overlayMode.value ? drawer.value : undefined
+  if (!layer) return
+  const controls = Array.from(layer.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]'))
+    .filter(item => item.tabIndex >= 0 && item.getClientRects().length && !item.closest('[inert]'))
   const first = controls[0]
   const last = controls.at(-1)
-  if (event.shiftKey && (document.activeElement === first || document.activeElement === drawer.value)) {
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === layer)) {
     event.preventDefault(); last?.focus()
   } else if (!event.shiftKey && document.activeElement === last) {
     event.preventDefault(); first?.focus()
@@ -524,6 +550,7 @@ const onRoute = () => {
   const previous = route.value
   const next = readRoute()
   runViewTransition(previous, next, () => {
+    if (disposed || next !== readRoute()) return
     if (next !== (source.value && citationDocumentHref(source.value).slice(1))) documentCitation.value = undefined
     else documentCitation.value = source.value
     route.value = next
@@ -531,13 +558,14 @@ const onRoute = () => {
     source.value = undefined
     contextOpen.value = false
     releaseOverlay(drawerOverlay)
+    if (hadSource) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
   })
-  if (hadSource) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
 }
 window.addEventListener('hashchange', onRoute)
 
 onBeforeUnmount(() => {
   disposed = true
+  skipActiveTransition()
   stopSessionRead()
   window.removeEventListener('hashchange', onRoute)
   window.removeEventListener('keydown', onSourceKey)
@@ -551,10 +579,10 @@ const knownRoute = computed(() => {
   const path = routePath.value
   return catalogPreview.value || path === '/login'
     || path === '/workspace' || path === '/knowledge' || path === '/analytics' || path === '/service'
-    || /^\/sessions\/[A-Za-z0-9_-]{1,128}$/.test(path)
+    || !!legacyId.value
     || path === '/tasks' || path.startsWith('/tasks/')
     || path === '/mcp'
-    || path === '/knowledge/governance' || path.startsWith('/knowledge/documents/')
+    || path === '/knowledge/library' || path === '/knowledge/governance' || /^\/knowledge\/documents\/[^/]+$/.test(path)
     || path === '/catalog' || path === '/catalog/compare' || path === '/catalog/selection'
     || path === '/catalog/manage' || path === '/account' || path === '/orders'
     || path.startsWith('/catalog/sku/')
@@ -562,7 +590,7 @@ const knownRoute = computed(() => {
 })
 const active = computed(() => {
   if (routePath.value.startsWith('/knowledge/documents/')) return '/document'
-  if (routePath.value === '/knowledge/governance') return '/knowledge-governance'
+  if (routePath.value === '/knowledge/library') return '/knowledge/library'
   if (routePath.value === '/tasks' || routePath.value.startsWith('/tasks/')) return '/tasks'
   if (routePath.value === '/mcp') return '/mcp'
   return '/workspace'
@@ -576,13 +604,15 @@ function applyLegacyMode(path: string) {
 }
 
 const documentId = computed(() => route.value.split('?')[0]?.split('/')[3] ?? '')
+const documentParams = computed(() => new URLSearchParams(route.value.split('?')[1] ?? ''))
+const adminDocument = computed(() => documentParams.value.getAll('view').length === 1 && documentParams.value.get('view') === 'admin'
+  && !documentParams.value.has('revision_id') && !documentParams.value.has('run_id'))
 const documentPage = computed(() => {
   const page = Number(new URLSearchParams(route.value.split('?')[1] ?? '').get('page'))
   return Number.isSafeInteger(page) && page > 0 ? page : undefined
 })
-const runId = computed(() => route.value.startsWith('/tasks/') ? route.value.split('/')[2] : undefined)
-const missingSession = computed(() => locating.value || !!locationNotice.value || choices.value.length > 0)
-watch([route, retryLocation], async ([path], _, cleanup) => {
+const runId = computed(() => routePath.value.startsWith('/tasks/') ? routePath.value.slice(7) || 'invalid/' : undefined)
+watch([route, retryLocation, () => loginCheck.refreshing], async ([path, , checking], _, cleanup) => {
   locationNotice.value = ''
   inspectorCitation.value = undefined
   choices.value = []
@@ -591,15 +621,16 @@ watch([route, retryLocation], async ([path], _, cleanup) => {
   const base = separator < 0 ? path : path.slice(0, separator)
   const query = separator < 0 ? '' : path.slice(separator + 1)
   const params = new URLSearchParams(query)
-  const legacy = base?.match(/^\/sessions\/([A-Za-z0-9_-]{1,128})$/)?.[1]
-  if (base === '/workspace' && params.get('history') === '1' && !params.has('session')) {
+  const legacy = legacyId.value
+  if (checking) return
+  if (base === '/workspace' && params.size === 1 && params.get('history') === '1') {
     locationNotice.value = '请选择历史会话或新建会话。'
     setLeftOpen(true)
     return
   }
-  if (!legacy && (base !== '/workspace' || !params.has('session'))) return
+  if (!legacy && (base !== '/workspace' || (!params.has('session') && !params.has('run_id')))) return
   const controller = new AbortController()
-  const signal = controller.signal
+  const signal = accessSignal(controller.signal)
   cleanup(() => controller.abort())
   locating.value = true
   try {
@@ -609,23 +640,31 @@ watch([route, retryLocation], async ([path], _, cleanup) => {
       for (const candidate of candidates) {
         try {
           const detail = await historyRead.api.getSession(candidate.sessionId, signal)
-          if (detail.session_id === candidate.sessionId && detail.mode === candidate.mode) matches.set(detail.session_id, detail)
+          signal.throwIfAborted()
+          if (detail.session_id !== candidate.sessionId) throw new Error('会话信息不匹配。')
+          if (detail.mode === candidate.mode) matches.set(detail.session_id, detail)
         } catch (failure) {
           if (!(failure instanceof PlatformApiError && failure.status === 404)) throw failure
         }
       }
-      if (signal.aborted) return
+      if (signal.aborted || path !== readRoute()) return
       const valid = [...matches.values()]
-      if (!valid.length) locationNotice.value = '此设备无法定位原会话，请从历史选择。'
-      else if (valid.length === 1) {
+      if (!valid.length) {
+        locationNotice.value = '此设备无法定位原会话，请从历史选择。'
+        setLeftOpen(true)
+      } else if (valid.length === 1) {
         locationNotice.value = '正在定位会话…'
         window.location.replace('#' + sessionPath(valid[0]!.session_id))
       }
       else choices.value = valid
     } else {
       const ids = params.getAll('session')
-      if (ids.length !== 1 || !ids[0]) throw new Error('会话地址无效。')
-      await openServerSession(ids[0], signal)
+      if (ids.length !== 1 || !ids[0] || !sessionIdentifier.test(ids[0])
+        || query.includes('?') || query.split('&').length !== params.size
+        || [...params.keys()].some(key => key !== 'session' && key !== 'run_id')) throw new Error('会话地址无效。')
+      const targets = params.getAll('run_id')
+      if (targets.length > 1 || (targets.length && !/^[A-Za-z0-9_-]{1,128}$/.test(targets[0]!))) throw new Error('任务地址无效。')
+      await openServerSession(ids[0], signal, targets[0])
     }
   } catch (error) {
     if (signal.aborted) return
@@ -655,9 +694,16 @@ onMounted(() => {
 })
 
 watch(() => loginCheck.refreshing, (checking, previous) => {
+  if (checking) {
+    closeSource(false)
+    clearPreview()
+    inspectorCitation.value = documentCitation.value = undefined
+  }
   if (!checking && previous && inWorkspace.value) {
     void historyRead.load()
-    retryLocation.value++
+    const params = new URLSearchParams(route.value.split('?')[1])
+    if (!legacyId.value && !params.has('session') && !params.has('run_id') && !params.has('history')
+      && serverSessionId(session.value.id)) void restoreSession(session.value.id, true)
   }
 })
 watch(catalogMode, value => {
@@ -665,14 +711,29 @@ watch(catalogMode, value => {
 })
 watch(() => state.sessionId, () => {
   const hadPanel = panelOpen.value
+  exportCopied.value = false
   source.value = undefined
   contextOpen.value = false
   releaseOverlay(drawerOverlay)
   if (hadPanel) void nextTick(() => document.getElementById('main-content')?.focus({ preventScroll: true }))
 })
 
+function knowledgeChanged() {
+  clearPreview()
+  closeSource(false)
+  inspectorCitation.value = documentCitation.value = undefined
+  if (serverSessionId(session.value.id) && !legacyId.value && !missingSession.value) {
+    stopSessionRead(session.value.id)
+    void restoreSession(session.value.id, true)
+  }
+}
+onMounted(() => window.addEventListener('zhanggui:knowledge-changed', knowledgeChanged))
+onBeforeUnmount(() => window.removeEventListener('zhanggui:knowledge-changed', knowledgeChanged))
+
 function showSource(citation: Citation, run?: Run, message?: Message) {
   if (run?.readDenied || run?.displayFrozen) return
+  if (contextOpen.value) closeSource(false)
+  if (!citation.originRunId && run?.backendRunId) citation = { ...citation, originRunId: run.backendRunId }
   sourceRun.value = run
   sourceMessage.value = message
   if (active.value === '/workspace') {
@@ -687,7 +748,24 @@ function showSource(citation: Citation, run?: Run, message?: Message) {
   void nextTick(() => drawer.value?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }))
 }
 
+const preserveInspector = ref(false)
+function showContextCitation(citation: Citation) {
+  if (!contextOpen.value || !currentServiceContext.value || citation.originRunId !== currentServiceContext.value.run_id) return
+  const trigger = document.activeElement
+  contextCitationTrigger = trigger instanceof HTMLElement && drawer.value?.contains(trigger) ? trigger : undefined
+  sourceRun.value = undefined
+  sourceMessage.value = undefined
+  source.value = citation
+  void nextTick(() => drawer.value?.querySelector('button')?.focus({ preventScroll: true }))
+}
+watch(currentServiceContext, snapshot => {
+  if (contextOpen.value && source.value && snapshot?.run_id !== source.value.originRunId) closeSource()
+})
+watch(panelOpen, open => {
+  preserveInspector.value = open && rightRailOpen.value && !rightFloating.value
+})
 function showContext() {
+  closeFloatingRail()
   if (document.activeElement instanceof HTMLElement && !drawer.value?.contains(document.activeElement)) sourceTrigger = document.activeElement
   claimOverlay(drawerOverlay, () => closeSource(false))
   source.value = undefined
@@ -728,7 +806,7 @@ function showContext() {
           v-if="active === '/workspace' && !missingSession && serviceCases[session.id]"
           class="button secondary context-trigger"
           :aria-expanded="contextOpen"
-          aria-controls="service-context-panel"
+          aria-controls="source-preview"
           @click="showContext"
         >
           服务上下文
@@ -736,19 +814,21 @@ function showContext() {
       </template>
 
       <main id="main-content" tabindex="-1">
-        <section v-if="active === '/workspace'" :class="['ws-shell', { 'is-resizing': isResizing }]">
+        <section v-if="active === '/workspace'" ref="workspaceShell" :class="['ws-shell', { 'is-resizing': isResizing }]">
           <!-- Narrow Screen Backdrop -->
           <div
-            v-if="isNarrow && (leftRailOpen || rightRailOpen)"
+            v-if="floatingRail"
             class="ws-scrim"
-            @click="setLeftOpen(false); setRightOpen(false)"
+            @click="closeFloatingRail"
           ></div>
 
           <!-- Left Resizable & Collapsible Session Rail -->
           <WorkspaceSessionRail
+            id="workspace-session-rail"
             :groups="sessionGroups"
             :active-id="selectedHistory"
             :open="leftRailOpen"
+            :covered="floatingRail === 'right'"
             :is-narrow="isNarrow"
             :width="leftWidth"
             :is-resizing="isResizing"
@@ -781,6 +861,7 @@ function showContext() {
           <!-- Left Drag Resizer -->
           <div
             v-if="!isNarrow && leftRailOpen"
+            :inert="!!floatingRail"
             class="ws-splitter"
             role="separator"
             aria-orientation="vertical"
@@ -800,6 +881,7 @@ function showContext() {
           <!-- Edge Reopen Tab (Left) -->
           <button
             v-if="!isNarrow && !leftRailOpen"
+            :inert="!!floatingRail"
             type="button"
             class="ws-edge-reopen is-left"
             title="展开会话栏 ["
@@ -810,10 +892,10 @@ function showContext() {
           </button>
 
           <!-- Center Conversation Stage -->
-          <section class="ws-chat-stage" aria-label="AI 统一工作台">
+          <section class="ws-chat-stage" aria-label="AI 统一工作台" :inert="!!floatingRail">
             <div v-if="!missingSession" class="stage-subbar">
               <div class="stage-subbar-left">
-                <button type="button" class="ws-btn ws-btn-sm ws-btn-ghost" title="切换会话栏 [" @click="toggleLeft">
+                <button ref="leftTrigger" type="button" class="ws-btn ws-btn-sm ws-btn-ghost" title="切换会话栏 [" aria-label="切换会话栏" aria-controls="workspace-session-rail" :aria-expanded="leftRailOpen" @click="toggleLeft">
                   ☰
                 </button>
                 <strong class="stage-title">{{ currentSessionDisplayTitle }}</strong>
@@ -840,8 +922,8 @@ function showContext() {
                 >
                   {{ exportCopied ? '已复制' : '导出' }}
                 </button>
-                <button type="button" class="ws-btn ws-btn-sm" title="切换检查器 ]" @click="toggleRight">
-                  {{ rightRailOpen ? '收起检查器' : '展开检查器' }}
+                <button ref="rightTrigger" type="button" class="ws-btn ws-btn-sm" title="切换检查器 ]" :aria-expanded="inspectorVisible" @click="panelOpen ? closeSource() : toggleRight()">
+                  {{ panelOpen ? '关闭上下文' : inspectorVisible ? '收起检查器' : '展开检查器' }}
                 </button>
               </div>
             </div>
@@ -881,7 +963,7 @@ function showContext() {
 
           <!-- Edge Reopen Tab (Right) -->
           <button
-            v-if="!isNarrow && !rightRailOpen"
+            v-if="!isNarrow && !rightRailOpen && !missingSession && !panelOpen"
             type="button"
             class="ws-edge-reopen is-right"
             title="展开检查器 ]"
@@ -893,7 +975,7 @@ function showContext() {
 
           <!-- Right Drag Resizer -->
           <div
-            v-if="!isNarrow && rightRailOpen"
+            v-if="!rightFloating && inspectorVisible"
             class="ws-splitter"
             role="separator"
             aria-orientation="vertical"
@@ -912,12 +994,13 @@ function showContext() {
 
           <!-- Right Resizable & Collapsible Inspector Studio -->
           <div
-            :inert="!rightRailOpen"
-            :class="['ws-right-wrap', { 'is-collapsed': !rightRailOpen, 'is-floating': isNarrow, 'is-resizing': isResizing }]"
-            :style="isNarrow ? undefined : { width: rightRailOpen ? `${rightWidth}px` : '0px' }"
+            :inert="!inspectorVisible"
+            :class="['ws-right-wrap', { 'is-collapsed': !inspectorVisible, 'is-floating': rightFloating, 'is-resizing': isResizing }]"
+            :style="rightFloating ? undefined : { width: inspectorVisible ? `${rightWidth}px` : '0px' }"
           >
             <WorkbenchContextPanel
-              v-if="rightRailOpen && !missingSession"
+              v-if="(rightRailOpen || preserveInspector) && !missingSession"
+              @focus-composer="focusComposer"
               id="workbench-context-panel"
               :selected-citation="inspectorCitation"
               :selected-citation-query="inspectorCitationQuery"
@@ -932,11 +1015,15 @@ function showContext() {
         </section>
 
         <AsyncPage v-else-if="active === '/mcp'" key="mcp" :loader="pages.mcp" />
-        <AsyncPage v-else-if="active === '/document'" key="document" :loader="pages.document" :document-id="documentId" :page="documentPage" :citation="documentCitation" />
+        <AsyncPage v-else-if="active === '/document' && adminDocument" :key="route" :loader="pages.document" :document-id="documentId" :page="documentPage" />
         <AsyncPage
-          v-else-if="active === '/knowledge-governance'"
-          key="knowledge-governance"
+          v-else-if="active === '/knowledge/library' || active === '/document'"
+          :key="route"
           :loader="pages.knowledge"
+          :document-id="active === '/document' ? documentId : undefined"
+          :parameters="documentParams"
+          :citation="documentCitation"
+          :page="documentPage"
           :selected-citation-id="source?.id"
           :selected-citation-key="source ? citationKey(source) : undefined"
           @citation="showSource"
@@ -946,6 +1033,7 @@ function showContext() {
           key="tasks"
           :loader="pages.tasks"
           :run-id="runId"
+          @preview="openEvidencePreview"
           :selected-citation-id="source?.id"
           :selected-citation-key="source ? citationKey(source) : undefined"
           @citation="showSource"
@@ -967,7 +1055,10 @@ function showContext() {
               <template v-if="source">
                 <div class="drawer-heading">
                   <span class="eyebrow plain">{{ isArchivedDocumentId(source.documentId) ? '已归档文档引用' : '引用来源' }}</span>
-                  <button class="quiet" aria-label="关闭来源" @click="closeSource()"><Icon name="x" /></button>
+                  <button class="quiet" :aria-label="contextOpen ? '返回服务上下文' : '关闭来源'" @click="closeSource()">
+                    <template v-if="contextOpen"><Icon name="arrow-left" />返回上下文</template>
+                    <Icon v-else name="x" />
+                  </button>
                 </div>
                 <CitationPager :blocks="sourceBlocks" :current="source" @select="stepSource" />
                 <div class="source-body">
@@ -990,23 +1081,25 @@ function showContext() {
                   >
                     {{ source.hasBbox ? '打开原件页图与框选高亮 ↗' : '打开原件页图预览 ↗' }}
                   </button>
+                  <VisualEvidenceViewer v-if="previewCitation && citationKey(previewCitation) === citationKey(source)"
+                    :citation="source" />
                   <a class="button secondary" :href="citationDocumentHref(source)">
                     查看文档登记信息 <Icon name="chevron-right" :size="16" />
                   </a>
                   <OriginalAccess :key="`${citationKey(source)}:${source.originRunId ?? ''}`" :citation="source" />
                 </div>
               </template>
-              <template v-else>
-                <div class="drawer-heading">
+              <template v-if="contextOpen">
+                <div v-show="!source" class="drawer-heading">
                   <h2 id="context-title">服务上下文</h2>
                   <button class="quiet" aria-label="关闭服务上下文" @click="closeSource()"><Icon name="x" /></button>
                 </div>
                 <ServiceContextPanel
+                  v-show="!source"
                   id="service-context-panel"
                   :snapshot="currentServiceContext"
                   :busy="!!activeRun || sessionRecovery[session.id]?.status === 'loading'"
-                  @citation="showSource"
-                @preview="openEvidencePreview"
+                  @citation="showContextCitation"
                   @refresh="restoreSession(session.id, true)"
                 />
               </template>
@@ -1015,28 +1108,19 @@ function showContext() {
         </Transition>
       </template>
     </AppShell>
-    <EvidencePreviewModal
-      v-if="chatPreview.open"
-      :open="chatPreview.open"
-      :sku-id="chatPreview.skuId"
-      :spec="chatPreview.spec"
-      :all-specs="chatPreview.allSpecs"
-      @close="chatPreview.open = false"
-      @select-spec="selectPreviewSpec"
-      @consult-manual="chatPreview.open = false"
-    />
-    <ImportDialog
-      v-if="mcpImportOpen"
-      v-model:draft="mcpImportDraft"
-      v-model:auto-sync="mcpAutoSync"
-      :open="mcpImportOpen"
-      :busy="mcpImportBusy"
-      :error="mcpImportError"
-      :notice="mcpImportNotice"
-      @sample="fillMcpSample"
-      @submit="submitMcpImport"
-      @close="mcpImportOpen = false"
-    />
+    <div v-if="mcpImportOpen" data-private-view>
+      <ImportDialog
+        v-model:draft="mcpImportDraft"
+        v-model:auto-sync="mcpAutoSync"
+        :open="mcpImportOpen"
+        :busy="mcpImportBusy"
+        :error="mcpImportError"
+        :notice="mcpImportNotice"
+        @sample="fillMcpSample"
+        @submit="submitMcpImport"
+        @close="mcpImportOpen = false"
+      />
+    </div>
     <MotionModal :open="!!pendingDelete" labelled-by="delete-heading" @close="pendingDelete = ''">
       <section class="confirm-panel">
         <h2 id="delete-heading">删除会话？</h2>
@@ -1065,10 +1149,10 @@ function showContext() {
           v-for="item in state.notices"
           :key="item.id"
           layout
-          :initial="{ opacity: 0, y: 14, scale: 0.96 }"
+          :initial="prefersReducedMotion() ? false : { opacity: 0, y: 14, scale: 0.96 }"
           :animate="{ opacity: 1, y: 0, scale: 1 }"
-          :exit="{ opacity: 0, y: 8, scale: 0.96 }"
-          :transition="motionSprings.snappy"
+          :exit="prefersReducedMotion() ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }"
+          :transition="prefersReducedMotion() ? { duration: 0 } : motionSprings.snappy"
           class="toast-item"
         >
           <span class="toast-text">{{ item.text }}</span>
@@ -1084,7 +1168,7 @@ function showContext() {
 .ws-shell {
   position: relative;
   display: flex;
-  height: calc(100dvh - 58px);
+  height: min(100%, var(--visible-height, 100dvh));
   width: 100%;
   overflow: hidden;
   background: var(--color-surface-subtle);
@@ -1097,172 +1181,9 @@ function showContext() {
   backdrop-filter: blur(4px);
 }
 
-/* Left Session Rail */
-.ws-session-rail {
-  width: 260px;
-  flex-shrink: 0;
-  background: var(--color-surface);
-  border-right: 1px solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-
-}
-.ws-session-rail.is-collapsed {
-  width: 0;
-  border-right: 0;
-}
-.ws-session-rail.is-floating.is-collapsed {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-.ws-session-rail.is-floating {
-  width: min(260px, 88vw);
-  transition: transform var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 30;
-  box-shadow: 0 12px 28px -6px color-mix(in srgb, var(--color-shadow) 16%, transparent);
-}
-.ws-rail-head {
-  padding: 12px 12px 10px;
-  display: grid;
-  gap: 10px;
-  border-bottom: 1px solid var(--color-border);
-}
-.ws-search-box {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 9px;
-  background: var(--color-surface-subtle);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
-}
-.ws-search-box:focus-within {
-  background: var(--color-surface);
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent);
-}
-.ws-search-box input {
-  width: 100%;
-  border: 0;
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-  font-size: 12.5px;
-  color: var(--color-text);
-}
-
-.ws-rail-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 10px 8px;
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-.ws-rail-group { display: grid; gap: 2px; }
-.ws-rail-group-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-secondary);
-  padding: 0 8px 4px;
-}
-.ws-session-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: background-color 120ms ease;
-}
-.ws-session-row:hover { background: var(--color-surface-subtle); }
-.ws-session-row.is-active {
-  background: var(--color-selected);
-  border-color: var(--color-primary-border);
-}
-.ws-session-btn {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 8px;
-  border: 0;
-  background: transparent;
-  color: var(--color-secondary);
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-.ws-session-row.is-active .ws-session-btn {
-  color: var(--color-primary-hover);
-  font-weight: 600;
-}
-.ws-session-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ws-pin-tag {
-  font-size: 10px;
-  color: var(--color-primary);
-  flex-shrink: 0;
-}
-.ws-session-menu-wrap { position: relative; flex-shrink: 0; }
-.ws-more-btn {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-secondary);
-  cursor: pointer;
-  opacity: 0;
-}
-.ws-session-row:hover .ws-more-btn,
-.ws-session-row.is-active .ws-more-btn,
-.ws-more-btn:focus-visible { opacity: 1; }
-.ws-more-btn:hover { background: var(--color-border); color: var(--color-text); }
-.ws-session-menu-wrap :deep(.ws-action-popover) {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 40;
-  min-width: 112px;
-  padding: 4px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--color-shadow) 14%, transparent);
-  display: grid;
-  gap: 2px;
-}
-.ws-action-popover button {
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--color-text);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.ws-action-popover button:hover { background: var(--color-surface-subtle); }
-.ws-action-popover button.is-danger { color: var(--color-danger); }
-.ws-action-popover button.is-danger:hover { background: var(--color-danger-bg); }
-.ws-rename-box { width: 100%; }
-.ws-empty-hint { padding: 16px; font-size: 12px; color: var(--color-secondary); text-align: center; margin: 0; }
-
 /* Center Stage */
 .ws-chat-stage {
+  container: conversation / inline-size;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -1270,7 +1191,7 @@ function showContext() {
   overflow: hidden;
 }
 .stage-subbar {
-  height: 48px;
+  height: auto;
   min-height: 48px;
   flex-shrink: 0;
   padding: 0 16px;
@@ -1290,6 +1211,18 @@ function showContext() {
   min-width: 0;
   flex-wrap: nowrap;
 }
+@container conversation (max-width: 720px) {
+  .stage-subbar {
+    padding: 6px 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .stage-subbar-left, .stage-subbar-right { width: 100%; }
+  .stage-subbar-right { flex-wrap: wrap; gap: 6px; }
+  .stage-subbar-right > button:last-child { margin-left: auto; }
+  .stage-subbar-right .ws-token-pill { white-space: normal; }
+  .stage-subbar .ws-view-seg button { min-height: 34px; font-size: 13px; }
+}
 .stage-title {
   font-size: 13.5px;
   font-weight: 600;
@@ -1298,13 +1231,8 @@ function showContext() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ws-context-count {
-  font-size: 11.5px;
-  color: var(--color-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
 .ws-stage-body {
+  container-type: size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1313,6 +1241,15 @@ function showContext() {
 }
 
 /* Right Rail Wrapper */
+.ws-stage-body > .empty-state {
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.ws-stage-body > .empty-state button { height: auto; white-space: normal; }
+@media (max-height: 520px) {
+  .stage-subbar { max-height: 30dvh; overflow-y: auto; }
+}
 .ws-right-wrap {
   flex-shrink: 0;
   height: 100%;
@@ -1331,7 +1268,7 @@ function showContext() {
   pointer-events: none;
 }
 .ws-right-wrap.is-floating {
-  width: min(380px, 94vw);
+  width: min(380px, 94%);
   transition: transform var(--duration-panel) var(--ease-panel), opacity var(--duration-micro);
   position: absolute;
   top: 0;
@@ -1400,12 +1337,13 @@ function showContext() {
   border: 1px solid var(--color-border);
 }
 .ws-view-seg button {
+  min-height: 28px;
   padding: 2px 7px;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--color-secondary);
-  font-size: 11px;
+  font-size: var(--font-auxiliary);
   font-weight: 500;
   cursor: pointer;
 }
@@ -1421,7 +1359,7 @@ function showContext() {
   border: 1px solid var(--color-border);
   background: var(--color-surface-subtle);
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: var(--font-auxiliary);
   white-space: nowrap;
 }
 .ws-token-pill.is-warn { color: var(--color-warning); border-color: var(--color-warning-border); background: var(--color-warning-bg); }
@@ -1447,9 +1385,6 @@ function showContext() {
   flex-shrink: 0;
 }
 .ws-btn:hover { background: var(--color-surface-subtle); border-color: var(--color-secondary); }
-.ws-btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
-.ws-btn-primary:hover { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
-.ws-btn-full { width: 100%; }
 .ws-btn-sm { height: 28px; padding: 0 9px; font-size: 12px; }
 .ws-btn-ghost { border-color: transparent; background: transparent; color: var(--color-secondary); }
 .ws-btn-ghost:hover { background: var(--color-surface-subtle); border-color: transparent; color: var(--color-text); }

@@ -5,14 +5,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from zhanggui.catalog.models import Category, DocumentLink, LegacySkuLink, Product, Sku, SpecAttribute, SpecValue
 from zhanggui.catalog.schemas import CatalogQuery, SpecFilter
-from zhanggui.catalog.quality import located_specification, published_spec_links
+from zhanggui.catalog.quality import located_specification, published_spec_links, readable_links
 from zhanggui.core.errors import PlatformError
 from zhanggui.catalog.domains import catalog_domains
-from zhanggui.knowledge.ingestion.models import KnowledgeDocument, KnowledgeRevision, KnowledgeSource
 
 
 class CatalogRepository:
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, owner_id: str | None = None):
+        self.owner_id = owner_id
         self.session = session
 
     async def categories(self):
@@ -37,25 +37,15 @@ class CatalogRepository:
         selected_brands = list(dict.fromkeys(([query.brand] if query.brand else []) + query.brands))
         if selected_brands:
             conditions.append(Product.brand.in_(selected_brands))
-        published = exists(select(DocumentLink.id).join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id).join(
-            KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id
-        ).where(DocumentLink.sku_id == Sku.id, KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
-                KnowledgeRevision.document_id == KnowledgeDocument.id, KnowledgeRevision.status == "published",
-                exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)))
-        if query.doc_status == "archived":
-            conditions.append(published)
-        elif query.doc_status == "kb_manual":
-            confirmed = exists(select(DocumentLink.id).join(KnowledgeDocument, KnowledgeDocument.id == DocumentLink.document_id).join(
-                KnowledgeRevision, KnowledgeRevision.id == DocumentLink.revision_id
-            ).where(DocumentLink.sku_id == Sku.id, DocumentLink.confirmed.is_(True),
-                    KnowledgeDocument.published_revision_id == KnowledgeRevision.id,
-                    KnowledgeRevision.document_id == KnowledgeDocument.id, KnowledgeRevision.status == "published",
-                    exists().where(KnowledgeSource.published_sha256 == KnowledgeDocument.id)))
-            conditions.append(confirmed)
-        elif query.doc_status == "source_only":
-            source = exists(select(DocumentLink.id).where(DocumentLink.sku_id == Sku.id,
-                or_(DocumentLink.source_url.is_not(None), DocumentLink.source_document_sha256.is_not(None))))
-            conditions.extend([~published, or_(Sku.source_url.is_not(None), source)])
+        if query.doc_status in {"archived", "kb_manual", "source_only"}:
+            published = exists(readable_links(self.owner_id).where(DocumentLink.sku_id == Sku.id))
+            if query.doc_status == "source_only":
+                source = exists(select(DocumentLink.id).where(
+                    DocumentLink.sku_id == Sku.id, DocumentLink.document_id.is_(None),
+                    DocumentLink.revision_id.is_(None), DocumentLink.source_url.is_not(None)))
+                conditions.extend([~published, or_(Sku.source_url.is_not(None), source)])
+            else:
+                conditions.append(published)
         if query.category_id is not None:
             if await self.session.get(Category, query.category_id) is None:
                 raise PlatformError("INVALID_CATALOG_FILTER", "指定类目不存在。", 422)
@@ -92,14 +82,14 @@ class CatalogRepository:
             comparison = column == value if item.operator == "eq" else column >= value if item.operator == "gte" else column <= value
             conditions.append(exists(select(SpecValue.sku_id).where(
                 SpecValue.sku_id == Sku.id, SpecValue.attribute_id == item.attribute_id,
-                *located_specification(), comparison,
+                *located_specification(self.owner_id), comparison,
             )))
         statement = select(Sku, Product, Category).select_from(Sku).join(Product, Product.id == Sku.product_id).join(Category, Category.id == Product.category_id)
         total = await self.session.scalar(select(func.count()).select_from(Sku).join(Product).where(*conditions))
         if query.sort == "completeness_desc":
             known = select(func.count()).select_from(SpecValue).join(SpecAttribute).where(
                 SpecValue.sku_id == Sku.id, SpecAttribute.category_id == Product.category_id,
-                *located_specification()).correlate(Sku, Product).scalar_subquery()
+                *located_specification(self.owner_id)).correlate(Sku, Product).scalar_subquery()
             expected = select(func.count()).select_from(SpecAttribute).where(
                 SpecAttribute.category_id == Product.category_id).correlate(Product).scalar_subquery()
             completeness = func.coalesce(known / func.nullif(expected, 0), 0)
@@ -146,8 +136,13 @@ class CatalogRepository:
     async def specifications(self, identifiers: list[str]):
         if not identifiers:
             return []
+        # 已归档的手册链接不能在撤权后退化成普通外链摘录。
+        linked_url = exists(select(DocumentLink.id).where(
+            DocumentLink.sku_id == SpecValue.sku_id, DocumentLink.document_id.is_not(None),
+            DocumentLink.source_url == SpecValue.source_url))
         rows = (await self.session.execute(select(SpecValue, SpecAttribute).join(SpecAttribute).where(
-            SpecValue.sku_id.in_(identifiers)
+            SpecValue.sku_id.in_(identifiers),
+            or_(~linked_url, exists(published_spec_links(self.owner_id)))
         ).order_by(SpecAttribute.display_order, SpecAttribute.id).limit(5001))).all()
         if len(rows) > 5000:
             raise PlatformError("CATALOG_DATA_LIMIT", "规格数量超过当前读取上限。", 503)
@@ -166,7 +161,7 @@ class CatalogRepository:
     async def documents(self, identifiers: list[str]):
         if not identifiers:
             return []
-        rows = (await self.session.scalars(select(DocumentLink).where(DocumentLink.sku_id.in_(identifiers)).order_by(DocumentLink.id).limit(5001))).all()
+        rows = (await self.session.scalars(readable_links(self.owner_id).where(DocumentLink.sku_id.in_(identifiers)).order_by(DocumentLink.id).limit(5001))).all()
         if len(rows) > (50 if len(identifiers) == 1 else 5000):
             raise PlatformError("CATALOG_DATA_LIMIT", "资料元信息超过当前读取上限。", 503)
         return rows
@@ -174,10 +169,10 @@ class CatalogRepository:
     async def published_evidence_sources(self, identifiers: list[str]) -> dict[str, dict[str, DocumentLink]]:
         if not identifiers:
             return {}
-        link_id = published_spec_links().order_by(DocumentLink.id).limit(1).scalar_subquery()
+        link_id = published_spec_links(self.owner_id).order_by(DocumentLink.id).limit(1).scalar_subquery()
         rows = await self.session.execute(select(SpecValue.sku_id, SpecValue.attribute_id, DocumentLink)
             .select_from(SpecValue).join(DocumentLink, DocumentLink.id == link_id)
-            .where(SpecValue.sku_id.in_(identifiers), *located_specification()))
+            .where(SpecValue.sku_id.in_(identifiers), *located_specification(self.owner_id)))
         sources = {}
         for sku_id, attribute_id, link in rows:
             sources.setdefault(sku_id, {})[attribute_id] = link

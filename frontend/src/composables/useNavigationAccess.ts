@@ -28,8 +28,9 @@ export function provideNavigationAccess(path: ComputedRef<string>) {
     admin.data.value?.permissions.filter(value => value !== 'ai.propose' || proposals.data.value?.can_propose) ?? [],
     catalog.data.value?.can_manage === true, knowledge.data.value?.can_manage === true))
   provide(navigationKey, links)
-  const allowed = computed(() => links.value.some(link =>
-    link.path === (path.value === '/knowledge/governance' ? '/admin/knowledge' : path.value)))
+  const allowed = computed(() => path.value === '/knowledge/governance'
+    ? Boolean(knowledge.data.value?.can_read_governance || knowledge.data.value?.can_recover || knowledge.data.value?.can_manage)
+    : links.value.some(link => link.path === path.value))
   const checking = computed(() => loginCheck.refreshing || [admin, catalog, knowledge, proposals].some(read => read.loading.value))
   const failed = computed(() => [admin, catalog, knowledge, proposals].some(read => read.error.value))
   return { allowed, checking, failed, retry: () => { attempt.value++ } }

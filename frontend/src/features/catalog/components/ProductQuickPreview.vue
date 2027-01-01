@@ -16,8 +16,14 @@ const props = defineProps<{
   hasPrev?: boolean
   hasNext?: boolean
   positionLabel?: string
+  transitionImage?: boolean
+  transitionImageSrc?: string
 }>()
-const emit = defineEmits<{ close: []; ask: [skuId: string]; step: [delta: -1 | 1] }>()
+const emit = defineEmits<{
+  close: [options?: { transition?: boolean }]
+  ask: [skuId: string]
+  step: [delta: -1 | 1]
+}>()
 const detail = useCatalogRead(signal => catalogClient.detail(props.skuId, signal), () => `detail:${props.skuId}`)
 const isCompared = computed(() => selection.compareIds.includes(props.skuId))
 const isSelected = computed(() => selection.items.some(item => item.skuId === props.skuId))
@@ -97,7 +103,7 @@ function step(delta: -1 | 1) {
 
 function switchModel(event: KeyboardEvent) {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
-  if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"], .detail-gallery')) return
+  if (event.target instanceof Element && event.target.closest('button, a[href], input, textarea, select, [contenteditable], [role="combobox"], [role="listbox"], .detail-gallery')) return
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   event.preventDefault()
   event.stopPropagation()
@@ -119,7 +125,6 @@ async function handleAddSelection() {
 }
 
 function handleAsk() {
-  emit('close')
   emit('ask', props.skuId)
 }
 </script>
@@ -191,6 +196,8 @@ function handleAsk() {
               :name="detail.data.value.name"
               :category-id="detail.data.value.category_id"
               :category-name="detail.data.value.category_name"
+              :transition-image="transitionImage"
+              :transition-image-src="transitionImageSrc"
               detail
             />
           </div>
@@ -239,17 +246,16 @@ function handleAsk() {
             <p v-else class="modal-desc">暂未登记规格，请查看完整详情和关联资料。</p>
           </section>
 
-          <div class="preview-more">
-            <a class="modal-detail-link" :href="detailHref" @click="emit('close')">详情与文档</a>
-            <button type="button" class="modal-btn-outline" @click="handleAsk">问 AI 助手</button>
-            <CheckoutAvailability :key="skuId" ref="checkoutEntry" :disabled="!detail.data.value" @open="openCheckout" />
-          </div>
         </div>
       </div>
     </div>
 
     <footer class="modal-foot">
-      <a v-if="!detail.data.value" class="modal-detail-link" :href="detailHref" @click="emit('close')">详情与文档</a>
+      <div class="modal-foot-secondary">
+        <a class="modal-detail-link" :href="detailHref" @click="emit('close', { transition: false })">详情与文档</a>
+        <button v-if="detail.data.value" type="button" class="modal-btn-outline" @click="handleAsk">问 AI 助手</button>
+        <CheckoutAvailability v-if="detail.data.value" :key="skuId" ref="checkoutEntry" @open="openCheckout" />
+      </div>
       <p v-if="selectionError" class="preview-selection-error" role="alert">{{ selectionError }}</p>
       <p v-else-if="selection.persistence === 'unavailable' || selection.persistence === 'conflict'" class="preview-selection-error" role="status">
         {{ selection.persistence === 'unavailable' ? '本机存储不可用，清单仅在本页内存中保留。' : selection.notice }}
@@ -689,8 +695,8 @@ function handleAsk() {
 .modal-detail-link:hover {
   color: var(--color-primary-hover);
 }
-.preview-more, .modal-foot-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.preview-more { margin-top: auto; padding-top: 8px; }
+.modal-foot-secondary, .modal-foot-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.modal-foot-secondary { min-width: 0; }
 .modal-foot-actions {
   margin-left: auto;
   align-items: center;
@@ -780,12 +786,15 @@ function handleAsk() {
   .stepper-kbd { display: none; }
   .preview-stepper .stepper-btn { min-height: 44px; padding: 0 6px; font-size: 13px; }
   .preview-spec-grid, .preview-sk-grid { grid-template-columns: 1fr; }
-  .modal-foot { padding: 8px 12px; gap: 4px; }
+  .modal-foot { padding: 8px 12px; gap: 8px; }
+  .modal-foot-secondary { width: 100%; order: 2; }
   .modal-foot-actions { width: 100%; flex-wrap: nowrap; }
+  .modal-foot-actions { order: 1; }
   .modal-foot-actions > button { flex: 1; min-height: 44px; }
 }
 @media (max-height: 480px) {
   .modal-head { flex-wrap: nowrap; padding-block: 4px; }
+  .modal-head-copy { width: auto; }
   .modal-head-controls { width: auto; }
   .modal-head-copy { max-height: 48px; }
   .modal-foot { padding-block: 4px; max-height: 30dvh; overflow: auto; }

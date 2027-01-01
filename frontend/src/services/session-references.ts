@@ -17,17 +17,27 @@ export interface ReferenceOptions {
 
 const storageKey = 'zhanggui.session-references.v1'
 onAccessInvalidated(() => { references = undefined })
-const identifier = /^[A-Za-z0-9_-]{1,128}$/
+export const sessionIdentifier = /^[A-Za-z0-9_-]{1,128}$/
+const legacyPrefix = '/sessions/'
+
+export const sessionPath = (id: string) => '/workspace?session=' + encodeURIComponent(id)
+export const legacySessionPath = (localId: string) => legacyPrefix + encodeURIComponent(localId)
+
+export function legacySessionId(route: string) {
+  const id = route.startsWith(legacyPrefix) ? route.slice(legacyPrefix.length) : ''
+  return sessionIdentifier.test(id) ? id : undefined
+}
+
 let references: SessionReference[] | undefined
 
 function parseReference(value: unknown): SessionReference | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const item = value as Record<string, unknown>
-  if (typeof item.localId !== 'string' || !identifier.test(item.localId)
-    || typeof item.sessionId !== 'string' || !identifier.test(item.sessionId)
+  if (typeof item.localId !== 'string' || !sessionIdentifier.test(item.localId)
+    || typeof item.sessionId !== 'string' || !sessionIdentifier.test(item.sessionId)
     || !['auto', 'analytics', 'knowledge', 'service'].includes(String(item.mode))) return null
   for (const field of ['runId', 'caseId']) {
-    if (item[field] !== undefined && (typeof item[field] !== 'string' || !identifier.test(item[field] as string))) return null
+    if (item[field] !== undefined && (typeof item[field] !== 'string' || !sessionIdentifier.test(item[field] as string))) return null
   }
   return { localId: item.localId, mode: item.mode as Mode, sessionId: item.sessionId,
     ...(typeof item.runId === 'string' ? { runId: item.runId } : {}),

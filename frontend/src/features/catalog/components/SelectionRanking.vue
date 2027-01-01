@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import CountUpNumber from '../../../components/ui/CountUpNumber.vue'
-import BorderBeam from '../../../components/ui/BorderBeam.vue'
 import AnimatedGraphic from '../../../components/ui/AnimatedGraphic.vue'
 import { PlatformApiError } from '../../../services/api'
 import { rankCatalogSelection } from '../../../services/catalog'
@@ -175,7 +174,7 @@ function enrichRow(row: SelectionRankItem) {
       label: unknown ? '待核对' : excluded ? (passed ? '未命中排除项' : '命中排除项') : passed ? '满足' : '不满足',
     }
   })
-  return { ...row, detail, checks, pending: checks.some(check => check.priority === 'excluded' && check.unknown) }
+  return { ...row, detail, checks, pending: checks.some(check => check.unknown) }
 }
 
 const rows = computed(() => (effectiveByMethod.value[method.value] ?? []).map(enrichRow))
@@ -214,12 +213,11 @@ const topCandidate = computed(() => compareRows.value.find(r => r.eligible) ?? n
 
 const hardViolations = computed(() =>
   compareRows.value
-    .filter(r => r.eligible)
     .reduce(
       (sum, row) =>
         sum +
         row.checks.filter(
-          c => (c.priority === 'required' && !c.passed) || (c.priority === 'excluded' && !c.passed),
+          c => !c.unknown && ((c.priority === 'required' && !c.passed) || (c.priority === 'excluded' && !c.passed)),
         ).length,
       0,
     ),
@@ -307,7 +305,7 @@ function deltaLabel(delta: number): string {
         <button type="button" class="btn-small" @click="retry++">重试服务端排序</button>
       </template>
       <template v-else>
-        <span class="audit-pill is-ok">硬约束违反 <CountUpNumber :value="hardViolations" /> 次</span>
+        <span class="audit-pill" :class="hardViolations ? 'is-danger' : 'is-ok'">硬约束未通过 <CountUpNumber :value="hardViolations" /> 次</span>
         <span class="audit-pill is-info">入选 <CountUpNumber :value="eligibleCount" /> / {{ compareRows.length }} 款</span>
         <span class="audit-pill is-neutral">未知属性保守不计分（待核对 <CountUpNumber :value="unknownChecksCount" /> 项）</span>
         <span v-if="local" class="audit-pill is-warn">本机离线保守估算 · 与服务端同口径</span>
@@ -319,14 +317,13 @@ function deltaLabel(delta: number): string {
       class="relative mb-3.5 overflow-hidden rounded-2xl border border-border-strong bg-surface p-4 shadow-sm"
       aria-label="当前 Top-1 推荐商品"
     >
-      <BorderBeam color-from="#2E5A88" color-to="#2D6A4F" :duration="7" :border-width="1.5" />
       <div class="relative z-10 flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex items-center rounded-full bg-success-bg px-2.5 py-0.5 text-[11px] font-semibold text-success">
               Top-1 推荐优选
             </span>
-            <strong class="font-serif text-base font-semibold text-text">
+            <strong class="font-sans text-base font-semibold text-text">
               {{ topCandidate.brand }} {{ topCandidate.model_code }}
             </strong>
             <span v-if="topCandidate.detail" class="truncate text-xs text-secondary">{{ topCandidate.detail.name }}</span>
@@ -346,7 +343,7 @@ function deltaLabel(delta: number): string {
       </div>
     </div>
 
-    <div v-if="viewMode === 'compare' && compareRows.length" class="compare-matrix-wrap" :aria-busy="busy">
+    <div v-if="viewMode === 'compare' && compareRows.length" class="compare-matrix-wrap" :aria-busy="busy" role="region" aria-label="三种排序算法对比表，可横向滚动" tabindex="0">
       <table class="compare-matrix">
         <thead>
           <tr>
@@ -365,7 +362,7 @@ function deltaLabel(delta: number): string {
                 <div class="sku-cell-head">
                   <strong>{{ row.brand }} {{ row.model_code }}</strong>
                   <span :class="['status-pill', row.pending ? 'is-warn' : row.eligible ? 'is-ok' : 'is-danger']">
-                    {{ row.eligible ? '入选' : '未入选' }}{{ row.pending ? ' · 排除项待核对' : '' }}
+                    {{ row.eligible ? '入选' : '未入选' }}{{ row.pending ? ' · 存在待核对项' : '' }}
                   </span>
                 </div>
                 <small v-if="row.detail" class="sku-subname">{{ row.detail.name }}</small>
@@ -447,6 +444,7 @@ function deltaLabel(delta: number): string {
         </tbody>
       </table>
     </div>
+    <p v-if="viewMode === 'compare' && compareRows.length" class="matrix-scroll-hint">窄屏可横向滚动查看完整算法对照，候选型号与核验明细仍保持同一行。</p>
 
     <div v-else-if="viewMode === 'single'" class="selection-ranking" :aria-busy="busy">
       <details v-for="(row, idx) in rows" :key="row.sku_id">
@@ -454,7 +452,7 @@ function deltaLabel(delta: number): string {
           <span class="rank-badge">#{{ idx + 1 }}</span>
           <strong>{{ row.brand }} {{ row.model_code }}</strong>
           <span :class="['status-pill', row.pending ? 'is-warn' : row.eligible ? 'is-ok' : 'is-danger']">
-            {{ row.eligible ? '入选' : '未入选' }}{{ row.pending ? ' · 排除项待核对' : '' }}
+            {{ row.eligible ? '入选' : '未入选' }}{{ row.pending ? ' · 存在待核对项' : '' }}
           </span>
           <span v-for="(value, label) in { 偏好得分: row.score, 证据覆盖: row.evidence_coverage }" :key="label" class="rank-meter">
             <span>{{ label }}</span>
@@ -594,8 +592,8 @@ function deltaLabel(delta: number): string {
 .compare-matrix tbody tr.is-ineligible td { background: color-mix(in srgb, var(--color-danger-bg) 35%, var(--color-surface)); }
 .col-sku { min-width: 210px; }
 .sku-cell-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sku-subname { display: block; margin-top: 2px; font-size: 11.5px; color: var(--color-secondary); }
-.sku-reason { display: block; margin-top: 3px; font-size: 11.5px; color: var(--color-danger); }
+.sku-subname { display: block; margin-top: 2px; font-size: var(--font-auxiliary); color: var(--color-secondary); }
+.sku-reason { display: block; margin-top: 3px; font-size: var(--font-auxiliary); color: var(--color-danger); }
 
 .col-algo { min-width: 130px; }
 .algo-cell { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
@@ -606,7 +604,7 @@ function deltaLabel(delta: number): string {
   min-width: 24px;
   padding: 1px 6px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: var(--font-auxiliary);
   font-weight: 700;
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border);
@@ -660,7 +658,7 @@ function deltaLabel(delta: number): string {
   gap: 6px;
 }
 .check-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
-.check-priority { font-size: 11.5px; color: var(--color-secondary); font-weight: 600; }
+.check-priority { font-size: var(--font-auxiliary); color: var(--color-secondary); font-weight: 600; }
 .check-meta { margin: 0; font-size: 12px; color: var(--color-secondary); }
 .check-detail-card blockquote {
   margin: 0;

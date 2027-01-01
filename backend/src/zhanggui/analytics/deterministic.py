@@ -21,7 +21,7 @@ _DIMENSION = r"(?:按|各|每个)(?:地区|区域|大区|商品类别|品类|分
 _TIME_SCOPE = re.compile(
     r"(?:(?:19|20)\d{2}年(?:\d{1,2}月|第?[一二三四1234]季度)|"
     r"(?:19|20)\d{2}年|今年|去年|(?:本|上|下)(?:个)?(?:年|财年|季度|月|周|日)|"
-    r"(?:最近|过去)\s*(?:\d+|[一二三四五六七八九十]+)\s*(?:天|周|月|季度|年)|"
+    r"(?:最近|过去|近)\s*(?:\d+|[一二三四五六七八九十]+)\s*(?:天|周|月|季度|年)|"
     r"按\s*(?:年|财年|季度|月|周|日)|同比|环比)"
 )
 _REGION_VALUE_FILTER = re.compile(
@@ -35,7 +35,8 @@ _QUERY = re.compile(
     rf"(?:统计|查询|计算|查看)?(?P<period>全部历史|所有历史|全部|所有|历史|(?:19|20)\d{{2}}年|今年|去年)?"
     rf"(?P<group_after>{_DIMENSION})?(?:统计|查询|计算|查看)?(?:的)?"
     rf"(?P<metrics>{_METRIC_PATTERN}(?:{_SEPARATOR}{_METRIC_PATTERN}){{0,4}})"
-    rf"(?P<qualifiers>(?:[，,；;](?:保留没有匹配地区的订单|不假设币种)){{0,2}})[。？?]?"
+    rf"(?P<qualifiers>(?:[，,；;](?:保留没有匹配地区的订单|不假设币种)){{0,2}})"
+    rf"(?P<ordering>[，,；;]?(?:并)?按(?P<sort_by>{_METRIC_PATTERN})(?P<direction>升序|降序|从高到低|从低到高)(?:排列|排序)?)?[。？?]?"
 )
 
 
@@ -44,6 +45,8 @@ class QueryPlan:
     metrics: tuple[str, ...]
     group_dimension: str | None
     period: str | None
+    sort_metric: str | None = None
+    descending: bool = False
 
 
 def ensure_query_contract(query: str) -> None:
@@ -65,7 +68,9 @@ def ensure_query_contract(query: str) -> None:
             "支付状态过滤不在当前批准问数范围内，已停止查询，未静默忽略该条件。",
             422,
         )
-    if _REGION_VALUE_FILTER.search(normalized):
+    # 完整语法能区分“统计今年各地区”与“统计华东地区”，不放宽实际地区值过滤。
+    plan = parse_query(query)
+    if plan is None and _REGION_VALUE_FILTER.search(normalized):
         raise PlatformError(
             "SQL_UNSUPPORTED_FILTER",
             "当前问数契约不支持按地区值筛选，已停止查询，未静默忽略该条件。",
@@ -89,7 +94,8 @@ def ensure_query_contract(query: str) -> None:
             "问数请求包含绕过只读边界的指令，已拒绝且未执行查询。",
             422,
         )
-    metric_ids = [_NAMES[match.group(0)] for match in re.finditer(_METRIC_PATTERN, normalized)]
+    # 排序引用同一个指标不算重复选择。只有完整匹配并验证的语句享有此例外。
+    metric_ids = plan.metrics if plan else tuple(_NAMES[match.group(0)] for match in re.finditer(_METRIC_PATTERN, normalized))
     if len(metric_ids) != len(set(metric_ids)):
         raise PlatformError(
             "SQL_DUPLICATE_METRIC",
@@ -119,7 +125,10 @@ def parse_query(query: str) -> QueryPlan | None:
         return None
     normalized = re.sub(r"\s+", "", query)
     dimension = ("category" if re.search(r"(?:商品类别|品类|分类|类别)", normalized) else "region") if grouped else None
-    return QueryPlan(metrics, dimension, match["period"])
+    sort_metric = _NAMES.get(match["sort_by"])
+    if sort_metric is not None and (not dimension or sort_metric not in metrics):
+        return None
+    return QueryPlan(metrics, dimension, match["period"], sort_metric, match["direction"] in {"降序", "从高到低"})
 
 
 async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dict[str, Any]:
@@ -200,8 +209,15 @@ async def compile_query(plan: QueryPlan, repository: Any, warehouse: Any) -> dic
     if has_year:
         sql += "\nLEFT JOIN dim_date ON fact_order.date_id = dim_date.date_id"
         sql += f"\nWHERE dim_date.year = {year}"
-    if plan.group_dimension == "region":
-        sql += "\nGROUP BY dim_region.region_name\nORDER BY dim_region.region_name"
-    elif plan.group_dimension == "category":
-        sql += "\nGROUP BY dim_product.category\nORDER BY dim_product.category"
+    if plan.group_dimension:
+        group = "dim_region.region_name" if plan.group_dimension == "region" else "dim_product.category"
+        order = group
+        if plan.sort_metric is not None:
+            if plan.sort_metric not in plan.metrics:
+                raise PlatformError("SQL_UNKNOWN_METRIC", "排序指标不在本次查询内。", 422)
+            alias = f"`{plan.sort_metric}`"
+            direction = "DESC" if plan.descending else "ASC"
+            # 缺失值排在有值项之后，同值保持维度顺序。截断前在数据库完成排序。
+            order = f"{alias} IS NULL, {alias} {direction}, {group}"
+        sql += f"\nGROUP BY {group}\nORDER BY {order}"
     return {"sql": sql, "date_info": dates, "deterministic": True}

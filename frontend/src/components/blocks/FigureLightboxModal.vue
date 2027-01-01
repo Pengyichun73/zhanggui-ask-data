@@ -11,13 +11,11 @@ const titleId = useId()
 const notice = ref('')
 const urlCopied = ref(false)
 const zoom = ref(100)
-const lastFigure = ref<FigureAsset | null>(props.figure)
 let alive = true
 let copyTimer: number | undefined
-const activeFigure = computed(() => props.figure ?? lastFigure.value)
+const activeFigure = computed(() => props.figure)
 watch(() => props.figure, value => {
   if (value) {
-    lastFigure.value = value
     zoom.value = 100
     notice.value = ''
     urlCopied.value = false

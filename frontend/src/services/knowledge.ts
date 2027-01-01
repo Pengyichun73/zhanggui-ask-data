@@ -60,7 +60,21 @@ export interface KnowledgeRevision {
   next_attempt_at: string | null
   error: KnowledgeError | null
 }
+export interface PublishedDocument {
+  id: string
+  name: string
+  title: string
+  revision_id: string
+  published_revision_id: string
+  status: 'published'
+  page_count: number
+  published_at: string | null
+}
 export interface IngestedDocument extends KnowledgeRevision {
+  latest_revision_id: string | null
+  published_status: KnowledgeDisplayStatus | null
+  visibility?: 'private' | 'public'
+  version?: number
   id: string
   name: string
   title: string
@@ -84,8 +98,9 @@ export interface KnowledgeDocumentDetail extends IngestedDocument {
   revisions: KnowledgeRevision[]
 }
 export interface KnowledgeDocumentPage { items: IngestedDocument[]; total: number; limit: number; offset: number }
-export interface KnowledgeDocumentQuery { limit?: number; offset?: number; status?: KnowledgeStatus }
-export interface KnowledgeIngestion {
+export interface KnowledgeDocumentQuery { q?: string; view?: 'user' | 'admin'; limit?: number; offset?: number; status?: KnowledgeStatus }
+export type KnowledgeIngestion = { total_documents: number } | ManagementIngestion
+interface ManagementIngestion {
   counts: Record<KnowledgeStatus, number>
   total_documents: number
   total_sources: number
@@ -149,9 +164,20 @@ function revision(value: unknown): KnowledgeRevision {
     next_attempt_at: nullableText(data.next_attempt_at), error: safeError(data.error),
   }
 }
+function publishedItem(value: unknown): PublishedDocument {
+  const data = record(value)
+  const id = text(data.id), revision = text(data.revision_id)
+  if (!isArchivedDocumentId(id) || !isArchivedDocumentId(revision) || revision !== data.published_revision_id || data.status !== 'published')
+    throw new KnowledgeClientError('无法核对资料发布版本。', 'INVALID_REVISION')
+  return { id, name: text(data.name), title: text(data.title), page_count: numeric(data.page_count),
+    status: 'published', published_at: nullableText(data.published_at), published_revision_id: revision, revision_id: revision }
+}
 function documentItem(value: unknown): IngestedDocument {
   const data = record(value)
   return {
+    latest_revision_id: nullableText(data.latest_revision_id), published_status: data.published_status == null ? null : status(data.published_status),
+    visibility: data.visibility === 'public' || data.visibility === 'private' ? data.visibility : undefined,
+    version: typeof data.version === 'number' && Number.isSafeInteger(data.version) && data.version > 0 ? data.version : undefined,
     ...revision(data), id: text(data.id), name: text(data.name), title: text(data.title), sha256: text(data.sha256),
     size_bytes: numeric(data.size_bytes), published_revision_id: nullableText(data.published_revision_id),
     sources_count: numeric(data.sources_count), source_missing: boolean(data.source_missing),
@@ -275,7 +301,7 @@ export class KnowledgeClient {
   async getAdminContent(documentId: string, page = 1, signal?: AbortSignal): Promise<AdminDocumentContent> {
     const resp = await fetch(
       `${this.baseUrl}/api/v1/knowledge/documents/${encodeURIComponent(documentId)}/admin-content?page=${Math.max(1, Math.floor(page))}`,
-      { credentials: 'include', signal },
+      { credentials: 'include', signal, cache: 'no-store' },
     )
     if (!resp.ok) {
       throw new KnowledgeClientError(`原件内容读取失败（HTTP ${resp.status}）`, 'ADMIN_CONTENT_ERROR', resp.status)
@@ -283,23 +309,32 @@ export class KnowledgeClient {
     return (await resp.json()) as AdminDocumentContent
   }
 
-  async listDocuments(query: KnowledgeDocumentQuery = {}, signal?: AbortSignal): Promise<KnowledgeDocumentPage> {
+  async listDocuments(query: KnowledgeDocumentQuery & { view: 'admin' }, signal?: AbortSignal): Promise<KnowledgeDocumentPage>
+  async listDocuments(query?: KnowledgeDocumentQuery, signal?: AbortSignal): Promise<Omit<KnowledgeDocumentPage, 'items'> & { items: PublishedDocument[] }>
+  async listDocuments(query: KnowledgeDocumentQuery = {}, signal?: AbortSignal) {
     const parameters = new URLSearchParams({ limit: String(query.limit ?? PAGE_SIZE), offset: String(query.offset ?? 0) })
+    parameters.set('view', query.view ?? 'user')
+    if (query.q?.trim()) parameters.set('q', query.q.trim())
     if (query.status) parameters.set('status', query.status)
     const data = record(await this.api.getKnowledgeDocuments(parameters, signal))
-    return { items: array(data.items).map(documentItem), total: numeric(data.total), limit: numeric(data.limit), offset: numeric(data.offset) }
+    return { items: query.view === 'admin' ? array(data.items).map(documentItem) : array(data.items).map(publishedItem), total: numeric(data.total), limit: numeric(data.limit), offset: numeric(data.offset) }
   }
 
-  async getDocument(documentId: string, signal?: AbortSignal): Promise<KnowledgeDocumentDetail> {
+  async getDocument(documentId: string, signal: AbortSignal | undefined, view: 'admin'): Promise<KnowledgeDocumentDetail>
+  async getDocument(documentId: string, signal?: AbortSignal, view?: 'user'): Promise<PublishedDocument>
+  async getDocument(documentId: string, signal?: AbortSignal, view: 'user' | 'admin' = 'user') {
     if (!isArchivedDocumentId(documentId)) {
       throw new KnowledgeClientError('该引用尚未关联已归档文档，无法提供文档详情或正文。', 'UNARCHIVED_REFERENCE')
     }
-    const data = record(await this.api.getKnowledgeDocument(documentId, signal))
+    const data = record(await this.api.getKnowledgeDocument(documentId, signal, view))
+    if (data.id !== documentId) throw new KnowledgeClientError('文档不匹配。', 'INVALID_DOCUMENT')
+    if (view === 'user') return publishedItem(data)
     return { ...documentItem(data), sources: array(data.sources).map(source), revisions: array(data.revisions).map(revision) }
   }
 
   async getIngestion(signal?: AbortSignal): Promise<KnowledgeIngestion> {
     const data = record(await this.api.getKnowledgeIngestion(signal))
+    if (!('counts' in data)) return { total_documents: numeric(data.total_documents) }
     const counts = record(data.counts)
     return {
       counts: Object.fromEntries(knowledgeStatuses.map(key => [key, numeric(counts[key])])) as Record<KnowledgeStatus, number>,
@@ -312,7 +347,7 @@ export class KnowledgeClient {
       worker_heartbeat_age_seconds: data.worker_heartbeat_age_seconds === null ? null : numeric(data.worker_heartbeat_age_seconds),
       actual_enabled: data.actual_enabled === null ? null : boolean(data.actual_enabled), vector_mode: text(data.vector_mode),
       enabled: boolean(data.enabled), scan_interval_seconds: numeric(data.scan_interval_seconds),
-      parser: text(data.parser), embedding_model: text(data.embedding_model), retrieval_mode: text(data.retrieval_mode),
+      parser: nullableText(data.parser) ?? '未知', embedding_model: text(data.embedding_model), retrieval_mode: nullableText(data.retrieval_mode) ?? '未知',
       source_mode: text(data.source_mode),
     }
   }

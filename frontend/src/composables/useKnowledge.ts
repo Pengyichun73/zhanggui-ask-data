@@ -1,3 +1,7 @@
+import { onAccessInvalidated } from '../services/access-context'
+import { PAGE_SIZE } from '../services/pagination'
+import { PlatformApi } from '../services/api'
+import { resolveBaseUrl } from '../services/analytics'
 import { onMounted, onScopeDispose, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import {
   knowledgeClient, knowledgeReadError, type KnowledgeClientError, type KnowledgeDocumentQuery,
@@ -11,13 +15,14 @@ const errorPollInterval = 30_000
 const processingStatuses = new Set(['parsing', 'chunking', 'embedding', 'indexing'])
 
 function ingestionActive(value: KnowledgeIngestion | null): boolean {
-  return value !== null && value.worker_heartbeat_age_seconds !== null
+  return value !== null && 'worker_heartbeat_age_seconds' in value && value.worker_heartbeat_age_seconds !== null
     && value.worker_heartbeat_age_seconds <= 60 && (value.actual_enabled === true || value.scan_running)
 }
 
 function useKnowledgeRead<Result>(
   load: (signal: AbortSignal) => Promise<Result>, key: () => unknown,
   interval: (value: Result | null) => number,
+  enabled: () => boolean = () => true,
 ) {
   const data = shallowRef<Result | null>(null)
   const error = shallowRef<KnowledgeClientError | null>(null)
@@ -39,7 +44,7 @@ function useKnowledgeRead<Result>(
   }
 
   async function refresh() {
-    if (!mounted || disposed || document.hidden || loading.value) return
+    if (!mounted || disposed || document.hidden || loading.value || !enabled()) return
     stop()
     const request = new AbortController()
     controller = request
@@ -82,45 +87,76 @@ function useKnowledgeRead<Result>(
     } else void refresh()
   }
 
-  watch(key, () => {
+  function changed() {
+    stop()
+    data.value = error.value = updatedAt.value = null
+    connection.value = 'idle'
+    void refresh()
+  }
+  const unsubscribe = onAccessInvalidated(() => {
+    stop()
+    data.value = error.value = updatedAt.value = null
+    connection.value = 'idle'
+  })
+  watch([key, enabled], () => {
     stop()
     data.value = null
     error.value = null
     updatedAt.value = null
     connection.value = 'idle'
     void refresh()
-  })
+  }, { flush: 'sync' })
   onMounted(() => {
     mounted = true
+    window.addEventListener('zhanggui:knowledge-changed', changed)
     document.addEventListener('visibilitychange', visibilityChanged)
     void refresh()
   })
   onScopeDispose(() => {
+    unsubscribe()
     disposed = true
     stop()
+    window.removeEventListener('zhanggui:knowledge-changed', changed)
     document.removeEventListener('visibilitychange', visibilityChanged)
   })
 
   return { data: readonly(data), error: readonly(error), connection: readonly(connection), loading: readonly(loading), updatedAt: readonly(updatedAt), refresh }
 }
 
-export function useKnowledgeDocuments(
-  query: MaybeRefOrGetter<KnowledgeDocumentQuery> = {},
-  ingestion?: () => KnowledgeIngestion | null,
-) {
-  return useKnowledgeRead(signal => knowledgeClient.listDocuments(toValue(query), signal), () => {
-    const value = toValue(query)
-    return JSON.stringify([value.limit ?? 20, value.offset ?? 0, value.status ?? null])
-  }, value => ingestionActive(ingestion?.() ?? null)
-    || value?.items.some(item => processingStatuses.has(item.status)) ? knowledgePollInterval : idlePollInterval)
+function listKey(value: KnowledgeDocumentQuery) {
+  return JSON.stringify([value.view ?? 'user', value.q?.trim(), value.limit ?? PAGE_SIZE, value.offset ?? 0, value.status])
 }
 
-export function useKnowledgeIngestion() {
+export function useKnowledgeDocuments(query: MaybeRefOrGetter<KnowledgeDocumentQuery>, enabled: () => boolean) {
+  return useKnowledgeRead(signal => knowledgeClient.listDocuments({ ...toValue(query), view: 'admin' }, signal),
+    () => listKey(toValue(query)), value => value?.items.some(item => processingStatuses.has(item.status))
+      ? knowledgePollInterval : idlePollInterval, enabled)
+}
+
+export function usePublishedDocuments(query: MaybeRefOrGetter<KnowledgeDocumentQuery>, enabled: () => boolean) {
+  return useKnowledgeRead(signal => knowledgeClient.listDocuments({ ...toValue(query), view: 'user' }, signal),
+    () => listKey(toValue(query)), () => idlePollInterval, enabled)
+}
+
+export function usePublishedDocument(id: () => string, revision: () => string | undefined) {
+  return useKnowledgeRead(async signal => {
+    const doc = await knowledgeClient.getDocument(id(), signal)
+    if (revision() && doc.revision_id !== revision()) throw new Error('原发布版已不可用。')
+    return doc
+  }, () => JSON.stringify([id(), revision()]), () => idlePollInterval, () => Boolean(id()))
+}
+
+export function useKnowledgeIngestion(enabled: () => boolean) {
   return useKnowledgeRead(signal => knowledgeClient.getIngestion(signal), () => 'ingestion',
-    value => ingestionActive(value) ? knowledgePollInterval : idlePollInterval)
+    value => ingestionActive(value) ? knowledgePollInterval : idlePollInterval, enabled)
 }
 
 export function useKnowledgeDocument(documentId: MaybeRefOrGetter<string>) {
-  return useKnowledgeRead(signal => knowledgeClient.getDocument(toValue(documentId), signal), () => toValue(documentId),
+  const api = new PlatformApi(resolveBaseUrl())
+  return useKnowledgeRead(async signal => {
+    const access = await api.knowledgeAccess(signal)
+    if (!access.can_manage) throw new Error('未取得管理权限。')
+    return knowledgeClient.getDocument(toValue(documentId), signal, 'admin')
+  }, () => toValue(documentId),
     value => value && processingStatuses.has(value.status) ? knowledgePollInterval : idlePollInterval)
 }

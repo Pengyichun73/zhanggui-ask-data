@@ -26,6 +26,9 @@ const showHighlight = ref(true)
 const zoom = ref<number>(100)
 const imageFailed = ref(false)
 const canvasWrap = ref<HTMLElement>()
+const lightboxRoot = ref<HTMLElement>()
+const lightboxCloseButton = ref<HTMLButtonElement>()
+let lightboxOpener: HTMLElement | undefined
 let abortController: AbortController | null = null
 
 const lightbox = ref<{ open: boolean; src: string; caption: string; isMainPage: boolean; zoom: number }>({
@@ -37,10 +40,16 @@ const lightbox = ref<{ open: boolean; src: string; caption: string; isMainPage: 
 })
 
 function openLightbox(src: string, caption: string, isMainPage = false) {
+  lightboxOpener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   lightbox.value = { open: true, src, caption, isMainPage, zoom: isMainPage ? 150 : 175 }
+  void nextTick(() => lightboxCloseButton.value?.focus({ preventScroll: true }))
 }
 function closeLightbox() {
   lightbox.value.open = false
+  void nextTick(() => {
+    if (lightboxOpener?.isConnected && lightboxOpener.getClientRects().length) lightboxOpener.focus({ preventScroll: true })
+    lightboxOpener = undefined
+  })
 }
 function handleModalClose() {
   if (lightbox.value.open) {
@@ -48,6 +57,28 @@ function handleModalClose() {
     return
   }
   emit('close')
+}
+
+function handleLightboxKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeLightbox()
+    return
+  }
+  if (event.key !== 'Tab') return
+  const controls = Array.from(lightboxRoot.value?.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]') ?? [])
+  const first = controls[0]
+  const last = controls.at(-1)
+  if (!first || !last) return
+  event.stopPropagation()
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus({ preventScroll: true })
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus({ preventScroll: true })
+  }
 }
 
 const activeHighlights = computed(() =>
@@ -89,10 +120,22 @@ const highlightedDescription = computed(() => {
   return { before: text, hit: '', after: '' }
 })
 
+import { onAccessInvalidated } from '../../../services/access-context'
+const failure = ref('')
+function clearEvidence() {
+  abortController?.abort()
+  data.value = null
+  failure.value = ''
+  if (props.open) emit('close')
+}
+const unsubscribe = onAccessInvalidated(clearEvidence)
+window.addEventListener('zhanggui:knowledge-changed', clearEvidence)
+document.addEventListener('visibilitychange', clearEvidence)
 async function loadPreview(spec: CatalogSpecification, page?: number) {
   abortController?.abort()
   const active = new AbortController()
   abortController = active
+  failure.value = ''
   data.value = null
   loading.value = true
   imageFailed.value = false
@@ -105,7 +148,10 @@ async function loadPreview(spec: CatalogSpecification, page?: number) {
     await nextTick()
     scrollHighlightIntoView()
   } catch (error) {
-    if ((error as Error).name !== 'AbortError') imageFailed.value = true
+    if (!active.signal.aborted && active === abortController) {
+      failure.value = error instanceof Error ? error.message : '资料暂不可用。'
+      imageFailed.value = true
+    }
   } finally {
     if (active === abortController) loading.value = false
   }
@@ -124,7 +170,7 @@ function changePage(delta: number) {
 }
 
 watch(
-  () => [props.open, props.spec?.id] as const,
+  () => [props.open, props.spec?.id, props.skuId, props.spec?.evidence_link_id] as const,
   ([isOpen, specId]) => {
     if (isOpen && props.spec && specId) {
       zoom.value = 100
@@ -132,12 +178,17 @@ watch(
       void loadPreview(props.spec, props.spec.page_start ?? 1)
     } else if (!isOpen) {
       abortController?.abort()
+      data.value = null
     }
   },
   { immediate: true },
 )
 
-onBeforeUnmount(() => abortController?.abort())
+onBeforeUnmount(() => {
+  window.removeEventListener('zhanggui:knowledge-changed', clearEvidence)
+  document.removeEventListener('visibilitychange', clearEvidence)
+  unsubscribe(); abortController?.abort()
+})
 </script>
 
 <template>
@@ -149,7 +200,7 @@ onBeforeUnmount(() => abortController?.abort())
             <span :class="['evidence-pill', tierInfo.cls]">
               {{ tierInfo.label }}
             </span>
-            <h2 id="evidence-modal-title">{{ data?.document.title ?? spec?.source_title ?? '来源核验' }}</h2>
+            <h2 id="evidence-modal-title">{{ data?.document.title ?? '来源核验' }}</h2>
             <code v-if="data?.document.sha256_short" class="evidence-sha">SHA {{ data.document.sha256_short }}</code>
             <code v-if="data?.document.revision_short" class="evidence-sha">Rev {{ data.document.revision_short }}</code>
           </div>
@@ -179,7 +230,8 @@ onBeforeUnmount(() => abortController?.abort())
           </div>
         </header>
 
-        <div class="evidence-modal-body">
+        <p v-if="failure" class="evidence-loading" role="alert">{{ failure }}</p>
+        <div v-else class="evidence-modal-body">
           <section ref="canvasWrap" class="evidence-stage">
             <div v-if="loading" class="evidence-loading" role="status">
               <span class="ev-spinner" aria-hidden="true"></span>
@@ -260,7 +312,7 @@ onBeforeUnmount(() => abortController?.abort())
                   <span>定位页码：<strong>{{ data?.document.page_start ? `第 ${data.document.page_start} 页` : '简介 / 目录摘要' }}</strong></span>
                   <span v-if="data?.document.sha256_short" class="mono">指纹 {{ data.document.sha256_short }}</span>
                 </div>
-                <mark class="evidence-text-mark">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无可展示的原文摘录。' }}</mark>
+                <mark class="evidence-text-mark">{{ data?.ocr_text_fallback || '暂无可展示的原文摘录。' }}</mark>
               </div>
 
               <div v-if="highlightedDescription" class="evidence-context-card">
@@ -272,9 +324,9 @@ onBeforeUnmount(() => abortController?.abort())
 
               <div class="evidence-degrade-actions">
                 <a
-                  v-if="data?.document.official_url || spec?.source_url"
+                  v-if="data?.document.official_url"
                   class="evidence-btn-primary"
-                  :href="(data?.document.official_url || spec?.source_url) ?? '#'"
+                  :href="(data?.document.official_url) ?? '#'"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -287,7 +339,7 @@ onBeforeUnmount(() => abortController?.abort())
             </div>
           </section>
 
-          <aside class="evidence-inspector">
+          <aside v-if="data" class="evidence-inspector">
             <div class="inspector-hero-card">
               <div class="inspector-hero-top">
                 <span class="inspector-label">当前核验参数</span>
@@ -307,7 +359,7 @@ onBeforeUnmount(() => abortController?.abort())
             <div class="inspector-block">
               <span class="inspector-label">原文摘录依据</span>
               <blockquote class="inspector-quote">
-                <mark class="evidence-text-mark is-compact">{{ data?.ocr_text_fallback || spec?.source_excerpt || '暂无摘录' }}</mark>
+                <mark class="evidence-text-mark is-compact">{{ data?.ocr_text_fallback || '暂无摘录' }}</mark>
               </blockquote>
 
               <div v-if="data?.figures?.length" class="inspector-figures">
@@ -347,9 +399,9 @@ onBeforeUnmount(() => abortController?.abort())
                   AI 手册问答核验 →
                 </button>
                 <a
-                  v-if="data?.document.official_url || spec?.source_url"
+                  v-if="data?.document.official_url"
                   class="inspector-ext-link"
-                  :href="(data?.document.official_url || spec?.source_url) ?? '#'"
+                  :href="(data?.document.official_url) ?? '#'"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -379,14 +431,17 @@ onBeforeUnmount(() => abortController?.abort())
         <!-- Built-in HD Lightbox rendered inside native <dialog> Top Layer -->
         <div
           v-if="lightbox.open"
+          ref="lightboxRoot"
           class="evidence-lightbox"
           role="dialog"
           aria-modal="true"
-          :aria-label="lightbox.caption"
+          aria-labelledby="evidence-lightbox-title"
+          tabindex="-1"
           @click.self="closeLightbox"
+          @keydown="handleLightboxKeydown"
         >
           <div class="lightbox-bar">
-            <strong class="lightbox-title">{{ lightbox.caption }}</strong>
+            <strong id="evidence-lightbox-title" class="lightbox-title">{{ lightbox.caption }}</strong>
             <div class="lightbox-controls">
               <button type="button" :class="{ active: lightbox.zoom === 100 }" @click="lightbox.zoom = 100">100%</button>
               <button type="button" :class="{ active: lightbox.zoom === 150 }" @click="lightbox.zoom = 150">150%</button>
@@ -394,7 +449,7 @@ onBeforeUnmount(() => abortController?.abort())
               <button type="button" @click="lightbox.zoom = Math.max(75, lightbox.zoom - 25)">−</button>
               <span class="lightbox-zoom-val">{{ lightbox.zoom }}%</span>
               <button type="button" @click="lightbox.zoom = Math.min(300, lightbox.zoom + 25)">+</button>
-              <button type="button" class="lightbox-close" aria-label="退出放大" @click="closeLightbox">✕ 关闭</button>
+              <button ref="lightboxCloseButton" type="button" class="lightbox-close" aria-label="退出放大" @click="closeLightbox">✕ 关闭</button>
             </div>
           </div>
           <div class="lightbox-stage" @click.self="closeLightbox">
@@ -456,9 +511,9 @@ onBeforeUnmount(() => abortController?.abort())
   font-weight: 700;
   white-space: nowrap;
 }
-.evidence-pill.is-original { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.evidence-pill.is-original { background: var(--color-success-bg); color: var(--color-success); border: 1px solid var(--color-success-border); }
 .evidence-pill.is-excerpt { background: var(--color-selected); color: var(--color-primary); border: 1px solid var(--color-primary-border); }
-.evidence-pill.is-catalog { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.evidence-pill.is-catalog { background: var(--color-warning-bg); color: var(--color-warning); border: 1px solid var(--color-warning-border); }
 
 .evidence-sha {
   font-size: 11.5px;
@@ -488,7 +543,7 @@ onBeforeUnmount(() => abortController?.abort())
   cursor: pointer;
 }
 .evidence-seg button:hover:not(.active), .evidence-zoom button:hover { background: var(--color-surface-subtle); color: var(--color-text); }
-.evidence-seg button.active { background: var(--color-primary-hover); color: #fff; font-weight: 600; }
+.evidence-seg button.active { background: var(--color-primary-hover); color: var(--color-on-primary); font-weight: 600; }
 .evidence-zoom .zoom-preset { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--color-text); min-width: 48px; }
 .evidence-expand-btn {
   padding: 5px 11px;
@@ -536,7 +591,7 @@ onBeforeUnmount(() => abortController?.abort())
   border: 1px solid var(--color-border);
   font-size: 13px;
   color: var(--color-secondary);
-  box-shadow: 0 8px 24px -14px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 8px 24px -14px color-mix(in srgb, var(--color-shadow) 16%, transparent);
 }
 .ev-spinner {
   width: 15px;
@@ -583,26 +638,27 @@ onBeforeUnmount(() => abortController?.abort())
   border: 1px solid var(--color-border);
 }
 .evidence-status-chip.is-hit {
-  background: #fffbeb;
-  color: #b45309;
-  border-color: #fde68a;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border-color: var(--color-warning-border);
   font-weight: 600;
 }
 
 .evidence-paper-desk {
   width: 100%;
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   padding-bottom: 16px;
 }
 .evidence-canvas-frame {
+  flex: none;
   position: relative;
-  background: #ffffff;
+  background: var(--color-surface);
   border: 1px solid color-mix(in srgb, var(--color-border-strong) 80%, transparent);
   border-radius: 10px;
   box-shadow:
-    0 18px 40px -20px rgba(15, 23, 42, 0.28),
-    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+    0 18px 40px -20px color-mix(in srgb, var(--color-shadow) 28%, transparent),
+    0 4px 12px -4px color-mix(in srgb, var(--color-shadow) 8%, transparent);
   transition: width 0.16s ease;
 }
 .evidence-page-image { display: block; width: 100%; height: auto; border-radius: 10px; }
@@ -610,10 +666,10 @@ onBeforeUnmount(() => abortController?.abort())
 
 .evidence-bbox {
   position: absolute;
-  border: 2px solid #f59e0b;
-  background: rgba(245, 158, 11, 0.18);
+  border: 2px solid var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
   border-radius: 5px;
-  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-warning) 16%, transparent);
   pointer-events: none;
   animation: evidence-pulse 2s ease-out 2;
 }
@@ -624,11 +680,11 @@ onBeforeUnmount(() => abortController?.abort())
   white-space: nowrap;
   padding: 2px 8px;
   border-radius: 5px;
-  background: #d97706;
-  color: #fff;
+  background: var(--color-warning);
+  color: var(--color-warning-bg);
   font-size: 11px;
   font-weight: 700;
-  box-shadow: 0 4px 10px -4px rgba(180, 83, 9, 0.55);
+  box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--color-warning) 55%, transparent);
 }
 
 .evidence-excerpt-card {
@@ -638,7 +694,7 @@ onBeforeUnmount(() => abortController?.abort())
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 14px;
-  box-shadow: 0 12px 28px -16px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 12px 28px -16px color-mix(in srgb, var(--color-shadow) 14%, transparent);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -660,8 +716,8 @@ onBeforeUnmount(() => abortController?.abort())
   display: block;
   padding: 9px 12px;
   border-radius: 8px;
-  background: #fffbeb;
-  border-left: 3px solid #f59e0b;
+  background: var(--color-warning-bg);
+  border-left: 3px solid var(--color-warning);
   color: var(--color-text);
   font-size: 14px;
   line-height: 1.65;
@@ -678,14 +734,14 @@ onBeforeUnmount(() => abortController?.abort())
 }
 .context-card-label { font-size: 11.5px; font-weight: 700; color: var(--color-secondary); }
 .context-card-text { margin: 0; font-size: 13px; line-height: 1.7; color: var(--color-secondary); }
-.context-hit { padding: 1px 4px; border-radius: 4px; background: #fef08a; color: #0f172a; font-weight: 600; }
+.context-hit { padding: 1px 4px; border-radius: 4px; background: var(--color-warning-bg); color: var(--color-warning); font-weight: 600; }
 
 .evidence-degrade-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .evidence-btn-primary {
   padding: 8px 15px;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--color-link) 0%, var(--color-primary) 100%);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -721,9 +777,9 @@ onBeforeUnmount(() => abortController?.abort())
 .inspector-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .inspector-label { display: block; font-size: 11px; font-weight: 700; color: var(--color-secondary); letter-spacing: 0.04em; }
 .inspector-tier-dot { font-size: 11px; font-weight: 700; }
-.inspector-tier-dot.is-original { color: #047857; }
+.inspector-tier-dot.is-original { color: var(--color-success); }
 .inspector-tier-dot.is-excerpt { color: var(--color-primary); }
-.inspector-tier-dot.is-catalog { color: #b45309; }
+.inspector-tier-dot.is-catalog { color: var(--color-warning); }
 .inspector-hero-card h3 { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--color-text); }
 .inspector-value { margin: 0; font-size: 18px; font-weight: 800; color: var(--color-primary-hover); font-variant-numeric: tabular-nums; }
 .inspector-meta-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
@@ -741,11 +797,11 @@ onBeforeUnmount(() => abortController?.abort())
 .inspector-quote { margin: 0; }
 .inspector-figures { display: grid; gap: 10px; }
 .inspector-fig-card { margin: 0; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-subtle); overflow: hidden; }
-.inspector-fig-trigger { position: relative; display: block; width: 100%; padding: 6px; border: 0; background: #fff; cursor: zoom-in; }
+.inspector-fig-trigger { position: relative; display: block; width: 100%; padding: 6px; border: 0; background: var(--color-surface); cursor: zoom-in; }
 .inspector-fig-trigger img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--color-border); }
-.inspector-fig-zoom-hint { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: rgba(15, 23, 42, 0.78); color: #fff; font-size: 11px; font-weight: 600; }
+.inspector-fig-zoom-hint { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: var(--color-media-overlay); color: var(--color-media-ink); font-size: 11px; font-weight: 600; }
 .inspector-fig-card figcaption { display: flex; align-items: center; gap: 6px; padding: 7px 10px; font-size: 12px; color: var(--color-secondary); }
-.fig-page-badge { font-size: 10.5px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 4px; padding: 1px 5px; flex-shrink: 0; }
+.fig-page-badge { font-size: 10.5px; font-weight: 700; color: var(--color-warning); background: var(--color-warning-bg); border: 1px solid var(--color-warning-border); border-radius: 4px; padding: 1px 5px; flex-shrink: 0; }
 
 .inspector-table-wrap { overflow: auto; border: 1px solid var(--color-border); border-radius: 8px; }
 .inspector-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -788,29 +844,31 @@ onBeforeUnmount(() => abortController?.abort())
 }
 .inspector-siblings small { font-variant-numeric: tabular-nums; color: var(--color-secondary); }
 
-.evidence-lightbox { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px); }
-.lightbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px; background: rgba(15, 23, 42, 0.88); border-bottom: 1px solid rgba(255, 255, 255, 0.14); color: #f8fafc; }
+.evidence-lightbox { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; background: var(--color-canvas); }
+.lightbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); color: var(--color-text); overflow-wrap: anywhere; max-height: 50dvh; overflow-y: auto; }
 .lightbox-title { font-size: 13.5px; font-weight: 600; }
 .lightbox-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.lightbox-controls button { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 6px; background: rgba(255, 255, 255, 0.08); color: #f8fafc; font-size: 12px; cursor: pointer; }
-.lightbox-controls button.active { background: var(--color-link); border-color: var(--color-link); }
+.lightbox-controls button { padding: 5px 10px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-text); font-size: 12px; cursor: pointer; }
+.lightbox-controls button.active { background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); }
 .lightbox-zoom-val { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 42px; text-align: center; }
-.lightbox-close { background: rgba(239, 68, 68, 0.22) !important; border-color: rgba(248, 113, 113, 0.5) !important; }
-.lightbox-stage { flex: 1; overflow: auto; padding: 24px; display: flex; justify-content: center; align-items: flex-start; }
-.lightbox-frame { position: relative; max-width: none; background: #fff; border-radius: 8px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45); flex-shrink: 0; }
+.lightbox-controls .lightbox-close { background: var(--color-danger-bg); color: var(--color-danger); border-color: var(--color-danger-border); }
+.lightbox-stage { flex: 1; overflow: auto; padding: 24px; display: flex; justify-content: safe center; align-items: flex-start; }
+.lightbox-frame { position: relative; max-width: none; background: var(--color-surface); border-radius: 8px; box-shadow: 0 18px 48px color-mix(in srgb, var(--color-shadow) 45%, transparent); flex-shrink: 0; }
 .lightbox-frame img { display: block; width: 100%; height: auto; border-radius: 8px; }
 .mono { font-family: var(--font-mono); }
 
 @keyframes ev-spin { to { transform: rotate(360deg); } }
 @keyframes evidence-pulse {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.16); }
-  50% { box-shadow: 0 0 0 9px rgba(245, 158, 11, 0.28); }
+  0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-warning) 16%, transparent); }
+  50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--color-warning) 28%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ev-spinner, .evidence-bbox { animation: none; }
 }
 @media (max-width: 860px) {
-  .evidence-modal-body { grid-template-columns: 1fr; }
-  .evidence-inspector { border-left: 0; border-top: 1px solid var(--color-border); max-height: 260px; }
+  .evidence-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .evidence-inspector { border-left: 0; border-top: 1px solid var(--color-border); max-height: min(260px, 36dvh); }
+  .lightbox-controls button, .evidence-close { min-width: 44px; min-height: 44px; }
+  .lightbox-stage { padding: 12px; }
 }
 </style>

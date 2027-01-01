@@ -128,24 +128,31 @@ class VectorWriter:
         except Exception:
             raise IngestionError("INDEXING_FAILED") from None
 
-    def finish(self, revision_id: str, chunk_ids: list[str]) -> None:
+    def finish(self, revision_id: str, chunk_ids: list[str], *,
+               expected_chunks: dict[str, dict[str, Any]] | None = None) -> None:
         try:
+            if (not chunk_ids or len(set(chunk_ids)) != len(chunk_ids)
+                    or expected_chunks is not None and set(expected_chunks) != set(chunk_ids)):
+                raise IngestionError("INDEXING_FAILED")
             self.client.flush(collection_name=self.collection, timeout=self.timeout)
             if self.sparse_collection:
                 self.client.flush(collection_name=self.sparse_collection, timeout=self.timeout)
             for start in range(0, len(chunk_ids), 128):
                 ids = chunk_ids[start:start + 128]
-                fields = ["chunk_id", "revision_id", "document_id", "title", "parent_title", "item_name", "content"]
+                fields = [key for key in FIELDS if key != "dense_vector"]
                 rows = self.client.get(
                     collection_name=self.collection, ids=ids, output_fields=fields,
                     consistency_level="Strong", timeout=self.timeout,
                 )
-                if {row["chunk_id"] for row in rows if row["revision_id"] == revision_id} != set(ids):
+                if (len(rows) != len(ids) or {row["chunk_id"] for row in rows} != set(ids)
+                        or any(row["revision_id"] != revision_id or expected_chunks is not None and any(
+                            row[key] != expected_chunks[row["chunk_id"]][key] for key in fields
+                        ) for row in rows)):
                     raise IngestionError("INDEXING_FAILED")
                 if self.sparse_collection:
                     sparse = self.client.get(collection_name=self.sparse_collection, ids=ids,
                         output_fields=[*fields, "bm25_text"], consistency_level="Strong", timeout=self.timeout)
-                    expected = {row["chunk_id"]: sparse_row(row) for row in rows}
+                    expected = {row["chunk_id"]: sparse_row({key: row[key] for key in fields}) for row in rows}
                     if ({row["chunk_id"] for row in sparse} != set(ids) or len(sparse) != len(ids)
                             or any(any(row[key] != value for key, value in expected[row["chunk_id"]].items())
                                    for row in sparse)):

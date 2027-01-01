@@ -55,20 +55,18 @@ defineEmits<{ retry: [] }>()
 <style scoped>
 .page-load-state {
   position: relative;
-  min-height: calc(100dvh - var(--header-height, 56px));
+  min-height: 0;
   width: 100%;
+  height: 100%;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: 24px 16px;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 22% 18%, color-mix(in srgb, var(--color-primary) 5%, transparent), transparent 44%),
-    radial-gradient(circle at 78% 82%, color-mix(in srgb, var(--color-primary) 3%, transparent), transparent 48%),
-    var(--color-canvas, #faf8f5);
+  overflow: auto;
+  background: var(--color-canvas);
 }
 
 .pls-top-bar {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -91,15 +89,10 @@ defineEmits<{ retry: [] }>()
 .pls-glass-card {
   width: min(100%, 420px);
   padding: 32px 28px 26px;
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--color-surface, #ffffff) 78%, transparent);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid color-mix(in srgb, var(--color-border-strong, #cbd5e1) 70%, #ffffff 30%);
-  box-shadow:
-    0 20px 44px -20px rgba(15, 23, 42, 0.18),
-    0 4px 14px -6px color-mix(in srgb, var(--color-link) calc(0.1 * 100%), transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -118,13 +111,13 @@ defineEmits<{ retry: [] }>()
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border-strong);
   box-shadow: var(--shadow-card);
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
 }
 
 .pls-emblem.is-error {
-  background: var(--color-danger-bg, #fef2f2);
-  border-color: var(--color-danger-border, #fecaca);
-  color: var(--color-danger, #dc2626);
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
   font-size: 22px;
   font-weight: 800;
   box-shadow: none;
@@ -144,7 +137,6 @@ defineEmits<{ retry: [] }>()
   font-size: 19px;
   font-weight: 800;
   color: var(--color-primary, var(--color-link));
-  letter-spacing: -0.02em;
   animation: pls-breathe 2.2s ease-in-out infinite;
 }
 
@@ -158,8 +150,7 @@ defineEmits<{ retry: [] }>()
   margin: 0;
   font-size: 16px;
   font-weight: 700;
-  color: var(--color-text, #0f172a);
-  letter-spacing: -0.01em;
+  color: var(--color-text);
 }
 
 .pls-copy p:not(.pls-title),
@@ -167,7 +158,7 @@ defineEmits<{ retry: [] }>()
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
-  color: var(--color-secondary, #64748b);
+  color: var(--color-secondary);
 }
 
 .pls-bars {
@@ -176,21 +167,15 @@ defineEmits<{ retry: [] }>()
   gap: 8px;
   margin-top: 4px;
   padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--color-border, #e2e8f0) 75%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
 }
 
 .pls-bar {
   display: block;
   height: 8px;
   border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--color-border, #e2e8f0) 75%, transparent) 0%,
-    color-mix(in srgb, var(--color-primary, var(--color-link)) 18%, #ffffff) 50%,
-    color-mix(in srgb, var(--color-border, #e2e8f0) 75%, transparent) 100%
-  );
-  background-size: 200% 100%;
-  animation: pls-shimmer 1.6s linear infinite;
+  background: var(--skeleton-fill) 0 0 / 200% 100%;
+  animation: var(--skeleton-motion);
 }
 
 .pls-bar.is-short { width: 46%; }
@@ -208,7 +193,7 @@ defineEmits<{ retry: [] }>()
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--color-secondary, #64748b);
+  color: var(--color-secondary);
 }
 
 @keyframes pls-beam-slide {
@@ -230,10 +215,6 @@ defineEmits<{ retry: [] }>()
   50% { opacity: 1; transform: scale(1.06); }
 }
 
-@keyframes pls-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: 0% 0; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .pls-top-beam,

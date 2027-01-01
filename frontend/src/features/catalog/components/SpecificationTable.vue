@@ -137,6 +137,7 @@ function qualityClass(item: CatalogSpecification) {
                   v-if="item.source_title && item.evidence_origin === 'published_document'"
                   type="button"
                   class="provenance-primary-btn"
+                  :aria-label="`${item.evidence_preview_available === false ? '查看受控摘录' : '查看证据'}：${item.label}`"
                   @click="emit('preview', item)"
                 >
                   <span>{{ item.evidence_preview_available === false ? '查看受控摘录' : '查看证据' }}</span>
@@ -188,7 +189,7 @@ function qualityClass(item: CatalogSpecification) {
 .spec-quality-badge { padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .spec-quality-badge.is-known { background: var(--color-success-bg); color: var(--color-success); }
 .spec-quality-badge.is-excerpt { background: var(--color-info-bg); color: var(--color-info); border: 1px solid var(--color-info-border); }
-.spec-quality-badge.is-blocked { background: var(--color-danger-bg, #fef2f2); color: var(--color-danger, #b91c1c); border: 1px solid var(--color-danger-border, #fecaca); }
+.spec-quality-badge.is-blocked { background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border); }
 .spec-quality-badge.is-unknown { background: var(--color-surface-subtle); color: var(--color-secondary); }
 .spec-quality-badge.is-not_applicable { background: var(--color-surface-subtle); color: var(--color-secondary); }
 .spec-val-cell { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--color-text); }

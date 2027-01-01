@@ -6,8 +6,9 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, literal, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from zhanggui.capabilities.registry import RunMode
@@ -16,6 +17,7 @@ from zhanggui.storage.models import PlatformMessage, PlatformRun, PlatformRunEve
 from zhanggui.unified.contracts import check_idempotency, request_hash
 from zhanggui.unified.repository import case_for_session, finish_case, prepare_case_run, transition
 from zhanggui.orchestration.delivery import apply_delivery, stable_blocks
+from zhanggui.knowledge.governance import evidence_references, validate_relations
 
 
 ACTIVE_RUN_STATUSES = ("queued", "running", "cancelling")
@@ -55,6 +57,25 @@ class PlatformRepository:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
         return record
 
+    async def _check_messages(self, session, owner_id, messages):
+        grouped = {}
+        for message in messages:
+            if message.role != "user" and message.run_id:
+                grouped.setdefault(message.run_id, []).append(message)
+        if not grouped:
+            return
+        rows = await session.scalars(select(PlatformRun).where(visible_run(owner_id), PlatformRun.id.in_(grouped)))
+        for run in rows:
+            records = grouped.pop(run.id)
+            try:
+                await self._check_result(session, run, messages=records)
+            except PlatformError:
+                for item in records:
+                    set_committed_value(item, "blocks_json", [])
+        for records in grouped.values():
+            for item in records:
+                set_committed_value(item, "blocks_json", [])
+
     async def get_session_detail(self, owner_id: str, session_id: str) -> dict[str, Any]:
         record = await self.get_session(owner_id, session_id)
         async with self._sessions() as session:
@@ -75,6 +96,7 @@ class PlatformRepository:
                     )
                 ).all()
             )
+            await self._check_messages(session, owner_id, messages)
         return {
             **_encode_session(record),
             **record.state_json,
@@ -224,6 +246,7 @@ class PlatformRepository:
         statement = statement.order_by(PlatformMessage.created_at.desc(), PlatformMessage.id.desc()).limit(limit + 1)
         async with self._sessions() as session:
             rows = list((await session.scalars(statement)).all())
+            await self._check_messages(session, owner_id, rows)
         next_cursor = _encode_message_cursor(rows[limit - 1]) if len(rows) > limit else None
         return {
             "items": [
@@ -289,7 +312,7 @@ class PlatformRepository:
                     ):
                         raise PlatformError("CATALOG_THREAD_CONFLICT", "请为商品咨询新建独立会话，不能复用业务办理线程。", 409)
                     input_value = {**input_value, "catalog_snapshot": await resolve_snapshot(
-                        session, CatalogContext.model_validate(input_value["catalog_context"]))}
+                        session, CatalogContext.model_validate(input_value["catalog_context"]), owner_id=owner_id)}
                     session_record.state_json = {**session_record.state_json, "catalog_thread": True}
                 elif session_record.state_json.get("catalog_thread"):
                     raise PlatformError("CATALOG_THREAD_CONFLICT", "商品咨询会话不能转换为订单办理，请新建会话。", 409)
@@ -311,7 +334,7 @@ class PlatformRepository:
                 if active_run is not None:
                     raise PlatformError("SESSION_BUSY", "当前会话已有正在处理的任务。", 409)
                 pending = session_record.state_json.get("pending_input")
-                if mode == RunMode.SERVICE and isinstance(pending, dict) and pending.get("source") == "service":
+                if pending:
                     raise PlatformError("PENDING_SERVICE_INPUT", "请先完成或结束当前客服流程。", 409)
 
                 run = PlatformRun(
@@ -359,19 +382,74 @@ class PlatformRepository:
             return prior, False
         return run, True
 
+    @staticmethod
+    async def _check_result(session, run, events=(), messages=()):
+        if run.status in {"cancelling", "cancelled", "failed", "interrupted"}:
+            set_committed_value(run, "result_json", None)
+            for item in messages:
+                set_committed_value(item, "blocks_json", [])
+            return
+        refs = list(evidence_references([run.result_json, run.input_json.get("pending_action"),
+                                         *[event.payload_json for event in events],
+                                         *[message.blocks_json for message in messages]]))
+        try:
+            await validate_relations(session, refs, owner_id=run.owner_id)
+            from zhanggui.unified.repository import validate_customer_access
+            await validate_customer_access(session, run.owner_id, run.result_json or {})
+            if run.input_json.get("catalog_snapshot"):
+                from zhanggui.catalog.quality import readable_links
+                from zhanggui.catalog.models import DocumentLink
+                items = run.input_json["catalog_snapshot"]["items"]
+                accepted = {(item["sku_id"], link["document_id"], link["revision_id"])
+                            for item in items for link in item["documents"] if link["confirmed"]}
+                links = await session.scalars(readable_links(run.owner_id).where(
+                    DocumentLink.sku_id.in_([item["sku_id"] for item in items])))
+                current = {(link.document_id, link.revision_id) for link in links
+                           if (link.sku_id, link.document_id, link.revision_id) in accepted}
+                targets = {(ref.get("targetDocumentId", ref["documentId"]), ref.get("targetRevisionId", ref["revisionId"]))
+                           for ref in refs if ref.get("id") and ref.get("title")}
+                used = {spec["evidence_link_id"] for item in items for spec in item["specifications"]
+                        if spec.get("evidence_link_id")}
+                targets.update((link["document_id"], link["revision_id"]) for item in items
+                               for link in item["documents"] if link["id"] in used)
+                if not targets.issubset(current):
+                    raise PlatformError("KNOWLEDGE_SCOPE_CHANGED", "手册关联已失效。", 409)
+        except PlatformError:
+            raise PlatformError("RESOURCE_NOT_FOUND", "任务依据已失效，请重新查询。", 404) from None
+        if isinstance(run.result_json, dict) and "_evidence" in (run.result_json.get("delivery") or {}):
+            set_committed_value(run, "result_json", {**run.result_json, "delivery": {
+                k: v for k, v in run.result_json["delivery"].items() if k != "_evidence"}})
+
     async def get_run(self, owner_id: str, run_id: str) -> PlatformRun:
         async with self._sessions() as session:
             run = await session.scalar(
                 select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id))
             )
+            if run is not None:
+                await self._check_result(session, run)
         if run is None:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
         return run
 
+    async def input_target(self, owner_id: str, session_id: str, key: str) -> PlatformRun:
+        async with self._sessions() as session:
+            prior = await session.scalar(select(PlatformRun).where(
+                visible_run(owner_id), PlatformRun.session_id == session_id, PlatformRun.idempotency_key == key))
+            if prior is not None:
+                return prior
+            parent = await session.scalar(select(PlatformSession).where(PlatformSession.owner_id == owner_id,
+                PlatformSession.id == session_id, PlatformSession.deleted_at.is_(None)))
+            if parent is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
+            waiting = await _waiting_run(session, parent)
+            if waiting is None:
+                raise PlatformError("STALE_INPUT", "当前交互已失效。", 409)
+            return waiting
+
     async def get_latest_run_for_session(self, owner_id: str, session_id: str) -> PlatformRun:
         async with self._sessions() as session:
             record = await session.scalar(select(PlatformSession.id).where(
-                PlatformSession.id == session_id, PlatformSession.owner_id == owner_id,
+                PlatformSession.id == session_id, PlatformSession.owner_id == owner_id, PlatformSession.deleted_at.is_(None),
             ))
             if record is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
@@ -407,30 +485,52 @@ class PlatformRepository:
             "queue_wait_ms": payload.get("queue_wait_ms"),
         } for run_id, payload in rows}
 
+    async def get_run_detail(self, owner_id: str, run_id: str) -> tuple[PlatformRun, str, str]:
+        title, origin = _run_fields()
+        async with self._sessions() as session:
+            row = (await session.execute(select(PlatformRun, title, origin).join(
+                PlatformSession, PlatformSession.id == PlatformRun.session_id,
+            ).where(PlatformRun.id == run_id, visible_run(owner_id)))).one_or_none()
+            if row is None:
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
+            await self._check_result(session, row[0])
+            return row[0], row[1], row[2]
+
     async def list_runs(
-        self,
-        owner_id: str,
-        limit: int,
-        cursor: str | None,
-        session_id: str | None = None,
+        self, owner_id: str, limit: int, cursor: str | None, session_id: str | None = None,
+        *, q: str | None = None, mode: str | None = None, status: str | None = None,
+        origin: str | None = None,
     ) -> dict[str, Any]:
         cursor_values = _decode_cursor(cursor)
-        statement = select(PlatformRun).where(visible_run(owner_id))
-        if session_id is not None:
-            statement = statement.where(PlatformRun.session_id == session_id)
+        title, source = _run_fields()
+        base = select(PlatformRun.id.label("run_id"), PlatformRun.session_id, PlatformRun.mode,
+                      PlatformRun.status, PlatformRun.created_at, title.label("title"), source.label("origin")
+                      ).join(PlatformSession, PlatformSession.id == PlatformRun.session_id).where(visible_run(owner_id))
+        for column, value in ((PlatformRun.session_id, session_id), (PlatformRun.mode, mode),
+                              (PlatformRun.status, status), (source, origin)):
+            if value is not None:
+                base = base.where(column == value)
+        keyword = (q or "").strip()
+        if keyword:
+            base = base.where(or_(title.icontains(keyword, autoescape=True),
+                                  PlatformRun.id.icontains(keyword, autoescape=True)))
+        statement = base
         if cursor_values is not None:
             created_at, record_id = cursor_values
-            statement = statement.where(
-                or_(
-                    PlatformRun.created_at < created_at,
-                    and_(PlatformRun.created_at == created_at, PlatformRun.id < record_id),
-                )
-            )
+            statement = statement.where(or_(
+                PlatformRun.created_at < created_at,
+                and_(PlatformRun.created_at == created_at, PlatformRun.id < record_id),
+            ))
         statement = statement.order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc()).limit(limit + 1)
         async with self._sessions() as session:
-            rows = list((await session.scalars(statement)).all())
-        next_cursor = _encode_cursor(rows[limit - 1]) if len(rows) > limit else None
-        return {"items": [_encode_run_summary(record) for record in rows[:limit]], "next_cursor": next_cursor}
+            total = await session.scalar(select(func.count()).select_from(base.subquery()))
+            rows = (await session.execute(statement)).mappings().all()
+        next_cursor = None
+        if len(rows) > limit:
+            last = rows[limit - 1]
+            next_cursor = _run_cursor(last["created_at"], last["run_id"])
+        return {"items": [dict(row, created_at=row["created_at"].isoformat()) for row in rows[:limit]],
+                "total": total, "next_cursor": next_cursor}
 
     async def cancel_run(self, owner_id: str, run_id: str) -> PlatformRun:
         started = time.monotonic()
@@ -444,6 +544,12 @@ class PlatformRepository:
             )
             if run is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
+            if run.status == "waiting_input":
+                parent = await session.get(PlatformSession, run.session_id)
+                if parent is None or await _waiting_run(session, parent) is not run:
+                    raise PlatformError("STALE_INPUT", "该交互已更新，请刷新后重试。", 409)
+                if run.input_json.get("case_id"):
+                    raise PlatformError("STALE_INPUT", "请从原客服问题结束本次等待。", 409)
             if run.status in {"queued", "waiting_input"}:
                 await self._finalize_cancelled(session, run)
             elif run.status == "running":
@@ -519,24 +625,16 @@ class PlatformRepository:
                         raise PlatformError("IDEMPOTENCY_CONFLICT", "幂等键已用于其他请求。", 409)
                     check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
-                if session_record.version != service_version:
-                    raise PlatformError("STALE_ACTION", "客服办理状态已更新，请刷新后重试。", 409)
-                latest = await session.scalar(
-                    select(PlatformRun)
-                    .where(PlatformRun.session_id == session_id)
-                    .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
-                    .limit(1)
-                    .with_for_update()
-                )
+                if session_record.version != service_version or session_record.state_json.get("case_id"):
+                    raise PlatformError("STALE_INPUT", "客服办理状态已更新，请刷新后重试。", 409)
+                latest = await _waiting_run(session, session_record)
                 if latest is None or latest.status != "waiting_input" or latest.mode != RunMode.SERVICE.value:
-                    raise PlatformError("STALE_ACTION", "当前会话没有可继续的客服办理任务。", 409)
-                if session_record.version != service_version:
-                    raise PlatformError("STALE_ACTION", "客服办理状态已更新，请刷新后重试。", 409)
+                    raise PlatformError("STALE_INPUT", "当前会话没有可继续的客服办理任务。", 409)
                 pending_action = latest.input_json.get("pending_action") or {}
                 options = pending_action.get("options") or []
                 selected = next((option for option in options if option.get("action_id") == action_id), None)
                 if selected is None:
-                    raise PlatformError("STALE_ACTION", "该办理选项已失效，请刷新后重新选择。", 409)
+                    raise PlatformError("STALE_INPUT", "该办理选项已失效，请刷新后重新选择。", 409)
                 active = await session.scalar(
                     select(PlatformRun.id)
                     .where(
@@ -568,6 +666,7 @@ class PlatformRepository:
                 )
                 session_record.version += 1
                 latest.status = "completed"
+                latest.result_json = {**(latest.result_json or {}), "blocks": []}
                 _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
                 session.add(run)
@@ -627,18 +726,12 @@ class PlatformRepository:
                     check_idempotency(prior.input_json.get("request_hash", ""), digest)
                     return prior, False
                 case_record = await case_for_session(session, session_record)
-                if case_record is not None:
-                    if case_record.id != case_id or case_record.version != expected_case_version:
-                        raise PlatformError("STALE_CASE", "服务问题已更新，请刷新后继续。", 409)
-                    if case_record.status != "waiting_input":
-                        raise PlatformError("STALE_INPUT", "服务问题当前没有可继续的选择。", 409)
-                latest = await session.scalar(
-                    select(PlatformRun)
-                    .where(PlatformRun.session_id == session_id)
-                    .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
-                    .limit(1)
-                    .with_for_update()
-                )
+                if case_record is None and (case_id is not None or expected_case_version is not None):
+                    raise PlatformError("STALE_INPUT", "当前交互不属于该服务问题。", 409)
+                if case_record is not None and (case_record.status != "waiting_input"
+                        or case_record.id != case_id or case_record.version != expected_case_version):
+                    raise PlatformError("STALE_INPUT", "服务问题已更新，请重新读取原交互。", 409)
+                latest = await _waiting_run(session, session_record)
                 if latest is None or latest.status != "waiting_input":
                     raise PlatformError("STALE_INPUT", "当前会话没有待处理的澄清问题。", 409)
                 if expected_capability_id is not None and latest.capability_id != expected_capability_id:
@@ -650,10 +743,12 @@ class PlatformRepository:
                 if case_record is not None:
                     pending = session_record.state_json.get("pending_input") or {}
                     if (pending.get("id") != interaction_id or pending.get("version") != interaction_version
-                            or pending.get("target_run_id") != latest.id or pending.get("source") != "auto"):
+                            or latest.input_json.get("case_id") != case_id or pending.get("source") != "auto"):
                         raise PlatformError("STALE_INPUT", "当前服务问题的澄清指针已变化，请重新读取状态。", 409)
                 if latest.capability_id not in {"knowledge.query", "analytics.query", "customer_service.turn", "orchestration.auto"}:
                     raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
+                await validate_relations(session, list(evidence_references(latest.input_json.get("pending_action"))),
+                                         owner_id=owner_id, lock=True)
                 if latest.mode in {"service", "auto", "knowledge"}:
                     options = (latest.input_json.get("pending_action") or {}).get("options") or []
                     if options and text not in [option.get("value") for option in options]:
@@ -680,6 +775,8 @@ class PlatformRepository:
                         "interaction_id": interaction_id,
                         "interaction_version": interaction_version,
                         "answer": text,
+                        **{key: latest.input_json[key] for key in ("catalog_context", "catalog_snapshot")
+                           if key in latest.input_json},
                         "request_hash": digest,
                         **({"mcp_request": latest.input_json["mcp_request"]}
                            if isinstance(latest.input_json.get("mcp_request"), dict) else {}),
@@ -694,6 +791,7 @@ class PlatformRepository:
                 if case_record is not None:
                     transition(session, case_record, "open", "input_consumed", run_id)
                 latest.status = "completed"
+                latest.result_json = {**(latest.result_json or {}), "blocks": []}
                 _append_event(session, latest, "input.consumed", {"continuation_run_id": run_id})
                 session_record.state_json = {**session_record.state_json, "pending_input": None}
                 session.add(run)
@@ -728,15 +826,10 @@ class PlatformRepository:
             )
             if session_record is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该会话。", 404)
-            latest = await session.scalar(
-                select(PlatformRun)
-                .where(PlatformRun.session_id == session_id)
-                .order_by(PlatformRun.created_at.desc(), PlatformRun.id.desc())
-                .limit(1)
-                .with_for_update()
-            )
+            latest = await _waiting_run(session, session_record)
             if (
                 latest is None
+                or latest.input_json.get("case_id")
                 or latest.status != "waiting_input"
                 or latest.input_json.get("interaction_id") != interaction_id
                 or latest.input_json.get("interaction_version") != interaction_version
@@ -770,6 +863,8 @@ class PlatformRepository:
             run = await session.scalar(select(PlatformRun).where(PlatformRun.id == run_id, visible_run(owner_id)))
             if run is None:
                 raise PlatformError("RESOURCE_NOT_FOUND", "未找到该任务。", 404)
+            if after_sequence < 0 or after_sequence > run.last_event_sequence:
+                raise PlatformError("INVALID_CURSOR", "事件游标超出当前进度。", 400)
             statement = (
                 select(PlatformRunEvent)
                 .join(PlatformRun, PlatformRun.id == PlatformRunEvent.run_id)
@@ -777,14 +872,14 @@ class PlatformRepository:
                     PlatformRun.id == run_id,
                     PlatformRun.owner_id == owner_id,
                     PlatformRunEvent.sequence > after_sequence,
+                    PlatformRunEvent.sequence <= run.last_event_sequence,
                 )
                 .order_by(PlatformRunEvent.sequence.asc())
                 .limit(200)
             )
             events = list((await session.scalars(statement)).all())
-            if after_sequence > run.last_event_sequence:
-                raise PlatformError("INVALID_CURSOR", "事件游标超出当前进度。", 400)
-            if (not events and after_sequence < run.last_event_sequence) or any(
+            await self._check_result(session, run, events)
+            if len(events) != min(200, run.last_event_sequence - after_sequence) or any(
                 event.sequence != after_sequence + index for index, event in enumerate(events, start=1)
             ):
                 raise PlatformError("EVENT_CURSOR_EXPIRED", "历史事件不完整，请重新读取任务。", 409)
@@ -960,11 +1055,9 @@ class PlatformRepository:
             if "catalog_context" in run.input_json:
                 from zhanggui.catalog.validation import validate_result
 
-                await validate_result(session, run.input_json["catalog_snapshot"], result_value)
-            else:
-                from zhanggui.knowledge.governance import validate_relations
-                await validate_relations(session, [block['citation'] for block in result_value.get('blocks', [])
-                                                   if block.get('type') == 'citation'], lock=True)
+                await validate_result(session, run.input_json["catalog_snapshot"], result_value, owner_id=run.owner_id)
+            await validate_relations(session, list(evidence_references(result_value)),
+                                     owner_id=run.owner_id, lock=True)
             run.status = "completed"
             requested_status = result_value.get("case_status", "answered")
             if (run.capability_id == "orchestration.auto" and "catalog_context" not in run.input_json
@@ -987,6 +1080,9 @@ class PlatformRepository:
             from zhanggui.knowledge.media_resolver import strip_transient_media
             if 'blocks' in result_value:
                 result_value = {**result_value, 'blocks': strip_transient_media(result_value['blocks'])}
+            if run.input_json.get("case_id"):
+                from zhanggui.unified.repository import validate_customer_access
+                await validate_customer_access(session, run.owner_id, result_value)
             run.result_json = result_value
             if run.mode == "service":
                 session_record = await session.scalar(
@@ -1081,6 +1177,8 @@ class PlatformRepository:
                 return False
             if run.status != "running":
                 raise PlatformError("WORKER_LEASE_LOST", "任务取消或租约失效。", 409)
+            await validate_relations(session, list(evidence_references([pending_action, blocks])),
+                                     owner_id=run.owner_id, lock=True)
             run.status = "waiting_input"
             run.input_json = {
                 **run.input_json,
@@ -1230,8 +1328,10 @@ class PlatformRepository:
                 )
                 .with_for_update()
             )
-            if run is None:
-                raise PlatformError("STALE_INPUT", "该澄清任务已变化，请刷新后重试。", 409)
+            if (run is None or run.input_json.get("case_id")
+                    or run.input_json.get("interaction_id") != interaction_id
+                    or run.input_json.get("interaction_version") != interaction_version):
+                raise PlatformError("STALE_INPUT", "请重新核对原交互，客服问题须从原问题结束。", 409)
             if run.capability_id not in {"knowledge.query", "analytics.query", "orchestration.auto", "customer_service.turn"}:
                 raise PlatformError("CAPABILITY_UNAVAILABLE", "该澄清流程尚未接入统一后端。", 503)
             await self._finalize_cancelled(session, run)
@@ -1340,16 +1440,32 @@ def _decode_session_cursor(cursor: str | None) -> tuple[bool, datetime, str] | N
         raise PlatformError("INVALID_CURSOR", "会话游标已失效，请重新读取首页。", 400) from None
 
 
-def _encode_run_summary(record: PlatformRun) -> dict[str, Any]:
-    return {
-        "run_id": record.id,
-        "session_id": record.session_id,
-        "mode": record.mode,
-        "status": record.status,
-        "created_at": record.created_at.isoformat(),
-        "result": None if record.status in {"cancelling", "cancelled", "failed", "interrupted"} else record.result_json,
-        "error": record.error_json,
-    }
+async def _waiting_run(session: Any, parent: PlatformSession) -> PlatformRun | None:
+    pending = parent.state_json.get("pending_input") or {}
+    if not pending.get("id") or not pending.get("target_run_id"):
+        return None
+    run = await session.scalar(select(PlatformRun).where(
+        PlatformRun.id == pending["target_run_id"], PlatformRun.owner_id == parent.owner_id,
+        PlatformRun.session_id == parent.id, PlatformRun.status == "waiting_input",
+    ).with_for_update())
+    if (run is None or run.input_json.get("interaction_id") != pending["id"]
+            or run.input_json.get("interaction_version") != pending.get("version")):
+        return None
+    return run
+
+
+def _run_fields():
+    # 补充及动作已保存原问题，标题和搜索不能随会话改名。
+    question = PlatformRun.input_json["query"].as_string()
+    mode_name = case({"auto": "智能工作台", "analytics": "经营分析", "service": "智能客服",
+                      "knowledge": "知识问答"}, value=PlatformRun.mode, else_=PlatformRun.mode)
+    title = func.coalesce(func.nullif(func.substr(func.regexp_replace(question, "^[[:space:]]+|[[:space:]]+$", ""), 1, 96), ""),
+                          mode_name + literal(" · ") + PlatformRun.id)
+    source = case((and_(PlatformSession.state_json["catalog_thread"].as_boolean().is_(True),
+                         PlatformRun.input_json["catalog_context"].as_json().is_not(None),
+                         PlatformRun.input_json["catalog_snapshot"].as_json().is_not(None)), "catalog"),
+                  else_="workspace")
+    return title, source
 
 
 def _encode_session(record: PlatformSession) -> dict[str, Any]:
@@ -1366,7 +1482,11 @@ def _encode_session(record: PlatformSession) -> dict[str, Any]:
 
 
 def _encode_cursor(record: Any) -> str:
-    payload = json.dumps([record.created_at.isoformat(), record.id], separators=(",", ":")).encode()
+    return _run_cursor(record.created_at, record.id)
+
+
+def _run_cursor(created_at: datetime, run_id: str) -> str:
+    payload = json.dumps([created_at.isoformat(), run_id], separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(payload).decode().rstrip("=")
 
 
@@ -1382,8 +1502,7 @@ def _decode_cursor(cursor: str | None) -> tuple[datetime, str] | None:
 
 
 def _encode_message_cursor(record: PlatformMessage) -> str:
-    payload = json.dumps([record.created_at.isoformat(), record.id], separators=(",", ":")).encode()
-    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+    return _encode_cursor(record)
 
 
 def _decode_message_cursor(cursor: str | None) -> tuple[datetime, str] | None:

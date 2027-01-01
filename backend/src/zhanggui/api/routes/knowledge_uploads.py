@@ -107,7 +107,7 @@ async def access(request: Request, owner: str = Depends(get_owner_id)):
         owner in {value.strip() for value in settings.catalog_admin_owner_ids.split(',') if value.strip()},
     )
     return {'can_manage': bool(managing), 'can_recover': bool(recovery),
-            'can_read_governance': bool(settings.knowledge_governance_read_enabled or managing or recovery)}
+            'can_read_governance': bool(settings.knowledge_governance_read_enabled or managing)}
 
 
 @router.get('/admin/knowledge/uploads')
@@ -318,6 +318,9 @@ async def revoke(relation_id: str, payload: Revocation, request: Request, owner:
         relation = await session.get(KnowledgeDocumentRelation, relation_id, with_for_update=True)
         if not relation:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到资料关系。", 404)
+        for endpoint in (relation.source_doc_id, relation.target_doc_id):
+            if not await session.get(KnowledgeDocument, endpoint):
+                raise PlatformError("RESOURCE_NOT_FOUND", "未找到资料关系。", 404)
         if relation.relation_type == 'supersedes':
             raise invalid("不能通过撤销补充关系回滚整本换代。")
         if relation.status != payload.status:
@@ -338,20 +341,25 @@ async def governance(document_id: str, request: Request, owner: str = Depends(ge
     if not managing and not request.app.state.settings.knowledge_governance_read_enabled:
         raise PlatformError('RESOURCE_NOT_FOUND', '知识治理未开放。', 404)
     async with sessions(request)() as session:
-        doc = await session.get(KnowledgeDocument, document_id)
+        from zhanggui.knowledge.visibility import readable_ids
+        permitted = select(KnowledgeDocument.id).correlate(None) if managing else readable_ids(owner)
+        doc = await session.scalar(select(KnowledgeDocument).where(
+            KnowledgeDocument.id == document_id, KnowledgeDocument.id.in_(permitted)))
         sources = list(await session.scalars(select(KnowledgeSource.id).where(KnowledgeSource.published_sha256 == document_id).order_by(KnowledgeSource.id)))
-        if not doc or not managing and not sources:
+        if not doc:
             raise PlatformError("RESOURCE_NOT_FOUND", "未找到这份知识文档。", 404)
         relation = KnowledgeDocumentRelation
         relations = list(await session.scalars(select(relation).join(KnowledgeDocument, KnowledgeDocument.id == relation.source_doc_id)
             .join(KnowledgeRevision, KnowledgeRevision.id == KnowledgeDocument.published_revision_id).where(
                 relation.target_doc_id == document_id, KnowledgeRevision.document_id == relation.source_doc_id,
+                relation.source_doc_id.in_(permitted), relation.target_doc_id.in_(permitted),
                 KnowledgeRevision.status == 'published', select(KnowledgeSource.id).where(KnowledgeSource.published_sha256 == relation.source_doc_id).exists(),
                 relation.relation_type != 'supersedes', relation.status == 'active').order_by(relation.priority.desc(), relation.id)))
         frontier, visited, edges = {document_id}, set(), {}
         while frontier:
             visited.update(frontier)
             chain = await session.scalars(select(relation).where(relation.relation_type == 'supersedes',
+                relation.source_doc_id.in_(permitted), relation.target_doc_id.in_(permitted),
                 relation.status == 'active', relation.source_doc_id.in_(frontier) | relation.target_doc_id.in_(frontier)).order_by(relation.id).limit(513))
             frontier = set()
             for row in chain:
@@ -369,4 +377,4 @@ async def governance(document_id: str, request: Request, owner: str = Depends(ge
                 "relations": [{"id": row.id, "source_doc_id": row.source_doc_id, "target_doc_id": row.target_doc_id,
                                "relation_type": row.relation_type, "status": row.status, "effective_scope": row.effective_scope,
                                **({"summary": row.summary} if managing else {})} for row in relations],
-                "figures": [{"id": row.id, "caption": row.caption, "page": row.page_number} for row in figures]}
+                "figures": [{"id": row.id, "caption": row.caption, "page": row.page_number} for row in figures] if request.app.state.settings.knowledge_figures_enabled else []}
